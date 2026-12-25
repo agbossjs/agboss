@@ -1,5 +1,13 @@
 import { AmbientBuffer, bufferOfWork, withBuffer } from "./ambient-buffer.js";
 export { AmbientBuffer as BufferedTransaction };
+import { markedOver, reliedOver } from "./undo-over-results.js";
+import type {
+  EffectReliance,
+  EffectUndoFacts,
+  RelianceRequest,
+  UndoMarkAnswer,
+  UndoMarkRequest,
+} from "../../../src/infrastructure/effect-undo.js";
 import type { StoreDescriptor } from "../../../src/infrastructure/execution-lease.repository.js";
 /**
  * Deliberately broken fencing stores (#526 AC3, AC6): each gets one thing wrong the way a port to
@@ -20,7 +28,8 @@ import {
   InMemoryExecutionLeaseRepository,
   LeaseCheck,
 } from "../../../src/infrastructure/execution-lease.repository.js";
-import { replayedFromOf, storedKeyFactsOf } from "../../../src/infrastructure/fenced-effect-key.js";
+import { replayWriterOf } from "../../../src/infrastructure/fenced-effect-writer.js";
+import { storedKeyFactsOf } from "../../../src/infrastructure/fenced-effect-key.js";
 import { stepIdentityOf } from "../../../src/infrastructure/step-rows.js";
 import {
   FencedEffectRepository,
@@ -30,7 +39,7 @@ import {
   type FencedEffectWork,
 } from "../../../src/infrastructure/fenced-effect.repository.js";
 import { checkInMemoryCancel, treeKeyOf } from "../../../src/infrastructure/in-memory-database.js";
-import { prunedFencedAt } from "../../../src/infrastructure/in-memory-expiry.js";
+import { prunedFencedAt } from "../../../src/infrastructure/in-memory-effect-expiry.js";
 import {
   checkInMemoryFence,
   InMemoryFencedEffectRepository,
@@ -51,7 +60,7 @@ import {
 /** One real millisecond: the gap a network round trip leaves between a read and a write. */
 const roundTrip = () => new Promise((resolve) => setTimeout(resolve, 1));
 
-interface StoredResult {
+interface StoredResult extends EffectUndoFacts {
   readonly token: number;
   readonly storedAt: number;
   readonly expiresAt: number | null;
@@ -79,11 +88,27 @@ abstract class BrokenEffects extends FencedEffectRepository {
     let removed = 0;
     for (const [row, stored] of this.results)
       if (stored.expiresAt !== null && stored.expiresAt <= now.getTime()) {
-        this.results.delete(row);
+        if (stored.undoState === undefined) this.results.delete(row);
+        else this.results.set(row, { ...stored, result: "", expiresAt: null });
         removed += 1;
       }
     // the scopes' marks, kept in the database as every store's (the latest expiry of a scope's results)
     return Promise.resolve(removed + prunedFencedAt(this.seam.database, now.getTime()));
+  }
+
+  async markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer> {
+    await Promise.resolve();
+    this.check(key);
+    return markedOver(this.results, key, request);
+  }
+
+  async relyOn(
+    key: EffectKey,
+    request: RelianceRequest,
+  ): Promise<EffectReliance<IdempotencyRunOutcome<unknown>>> {
+    await Promise.resolve();
+    this.check(key);
+    return reliedOver(this.results, key, request);
   }
 
   /** The stored result of `key`, replayed. */
@@ -91,12 +116,12 @@ abstract class BrokenEffects extends FencedEffectRepository {
     key: EffectKey,
     stored: StoredResult,
   ): IdempotencyRunOutcome<TResult> {
-    const replayedFrom = replayedFromOf(key, stored);
+    const writer = replayWriterOf(key, stored);
     return {
       status: IdempotencyRunStatus.Replayed,
       result: JSON.parse(stored.result) as TResult,
       token: stored.token,
-      ...(replayedFrom === undefined ? {} : { replayedFrom }),
+      ...writer,
     };
   }
 

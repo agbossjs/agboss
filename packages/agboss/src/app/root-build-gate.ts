@@ -1,11 +1,14 @@
+import type { PauseRecord } from "../infrastructure/pause-record.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { IncompatibleResumePolicy, ResumeVersions } from "../run/resume-guard.js";
 import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import type { OwnBuild } from "./own-build.js";
+import type { AdmittingLease } from "./root-admission.js";
 import { decideResume } from "./resume-gate.js";
-import { restingPointOfRoot } from "./resting-point.js";
+import type { RestingPoint } from "../resume/resume-problems.js";
+import { pausePointsOf, restingPointOfRoot } from "./resting-point.js";
 import type { ExecutionRequest } from "./run-events.js";
 import type { TreeState } from "./tree-move-types.js";
 
@@ -30,13 +33,17 @@ export type GatedRoot = Pick<Turn, "tenantId" | "threadId"> &
  */
 export const rootGateOf =
   ({ deps, current, policy, ownBuild }: RootGateParts) =>
-  (root: GatedRoot, options?: Parameters<typeof decideResume>[2]): Promise<void> => {
+  (
+    root: GatedRoot,
+    options?: Parameters<typeof decideResume>[2],
+    point?: () => Promise<RestingPoint | undefined>,
+  ): Promise<void> => {
     const { tenantId, threadId, runId, configVersion, configHash } = root;
     const workflow = deps.config.name;
     const request = {
       ...{ tenantId, threadId, rootExecutionId: runId, current, policy, rootWorkflow: workflow },
       paused: { workflowVersion: configVersion ?? "", configHash: configHash ?? "" },
-      point: () => restingPointOfRoot(deps, { tenantId, runId, workflow }),
+      point: point ?? (() => restingPointOfRoot(deps, { tenantId, runId, workflow })),
     };
     return decideResume(ownBuild, request, options);
   };
@@ -58,15 +65,24 @@ const withAnswerKept = (error: unknown): unknown => {
 export const answeredRootGateOf = (
   parts: RootGateParts,
   admit: <T>(request: ExecutionRequest, checks: () => Promise<T>) => Promise<T>,
-): ((state: TreeState) => Promise<void>) => {
+): ((
+  state: TreeState,
+  lease?: AdmittingLease,
+  pauses?: readonly Pick<PauseRecord, "workflow" | "nodeId">[],
+) => Promise<void>) => {
   const gate = rootGateOf(parts);
-  return async ({ tenantId, threadId, runId }) => {
+  return async ({ tenantId, threadId, runId }, lease, pauses) => {
     const record = await parts.deps.turns.findByTenantIdAndRunId(tenantId, runId);
     const root = { ...record, tenantId, threadId, runId };
-    await admit({ operation: ExecutionOperation.Resume, tenantId, threadId }, () =>
-      gate(root).catch((error: unknown) => {
+    const options = lease === undefined ? {} : { lease };
+    const [first, ...rest] = pausePointsOf(pauses);
+    await admit({ operation: ExecutionOperation.Resume, tenantId, threadId }, async () => {
+      try {
+        for (const point of rest) await gate(root, { stamps: false }, () => Promise.resolve(point));
+        await gate(root, options, first === undefined ? undefined : () => Promise.resolve(first));
+      } catch (error: unknown) {
         throw withAnswerKept(error);
-      }),
-    );
+      }
+    });
   };
 };

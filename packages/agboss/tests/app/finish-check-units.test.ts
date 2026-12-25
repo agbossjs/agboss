@@ -13,11 +13,14 @@ vi.mock("../../src/app/compensation/root-unwind.js", () => ({
   canUnwind: () => true,
   checkpointOf: found.checkpointOf,
   marksOf: () => undefined,
+}));
+vi.mock("../../src/app/compensation/undone-in-full.js", () => ({
   recordAtOnce: () => Promise.resolve(),
 }));
 vi.mock("../../src/flow/runtime/remote/children-settling.js", () => ({
   settledChildrenOf: found.settledChildrenOf,
 }));
+vi.mock("../../src/app/pause-frame.js", () => ({ treeStateOf: () => Promise.resolve({}) }));
 vi.mock("../../src/app/compensation/root-losses.js", () => ({
   assertNoneLost: found.assertNoneLost,
 }));
@@ -34,7 +37,11 @@ vi.mock("../../src/flow/runtime/compensation/unwind.js", () => ({
 }));
 
 const OPEN = { key: "child-1:pay-action:1", status: CompensationEntryStatus.Open };
-const DEPS = { graph: { nodes: new Map([["child", { id: "child", kind: "workflow" }]]) } } as never;
+const DEPS = {
+  graph: { nodes: new Map([["child", { id: "child", kind: "workflow" }]]) },
+  config: { name: "shop-workflow" },
+  turns: { threadOwner: () => Promise.resolve(undefined) },
+} as never;
 const STATE = { tenantId: "acme", threadId: "t-1", runId: "root-1" } as never;
 
 const finish = (call: object): Promise<void> =>
@@ -67,5 +74,18 @@ describe("#1850: the last look before a finish", () => {
     await finish({ kept: [OPEN] });
     expect(found.unwound).not.toHaveBeenCalled();
     expect(found.assertNoneLost).toHaveBeenCalledOnce();
+  });
+
+  it("#1621: the undo of what is left is judged among the committed steps of that child too, and the root's own", async () => {
+    const committed = { key: "child-1:charge-action:1", status: CompensationEntryStatus.Committed };
+    const ofRoot = { key: "root-1:book-action:1", status: CompensationEntryStatus.Committed };
+    found.checkpointOf.mockResolvedValue({ entries: [committed, OPEN, ofRoot] });
+    found.unwound.mockResolvedValue({ closed: [], usage: [], failures: [] });
+
+    await finish({ kept: [ofRoot] });
+
+    expect(found.unwound).toHaveBeenCalledWith(
+      expect.objectContaining({ known: [OPEN], others: [committed, OPEN, ofRoot] }),
+    );
   });
 });

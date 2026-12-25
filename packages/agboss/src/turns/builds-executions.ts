@@ -9,8 +9,7 @@ import type {
 } from "./build-types.js";
 import { ExecutionRow } from "./builds-rows.js";
 import { snapshotMethods, type QueuedSnapshots } from "./builds-snapshots.js";
-import { stamps } from "./builds-stamp.js";
-import type { ErasedWriteGuard } from "./types.js";
+import { stamps, type StampGuards } from "./builds-stamp.js";
 
 /** What the build store keeps of snapshots and of the builds each root execution rests under. */
 
@@ -103,7 +102,7 @@ function countsOf(db: DatabaseSync, application: string): readonly RestingCount[
 export const buildExecutionMethods = (
   db: DatabaseSync,
   queued: QueuedSnapshots,
-  refuseErased: ErasedWriteGuard,
+  guards: StampGuards,
 ): Pick<
   BuildStore,
   | "findSnapshot"
@@ -116,5 +115,5 @@ export const buildExecutionMethods = (
 > => ({
   ...snapshotMethods(db, queued),
   ...resting(db),
-  ...stamps(db, refuseErased),
+  ...stamps(db, guards),
 });

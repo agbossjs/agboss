@@ -13,6 +13,7 @@ import {
 } from "../resume/resume-problems.js";
 import { seconds } from "../units/index.js";
 import type { BuildRef } from "../turns/index.js";
+import type { HeldExecutionLease } from "./execution-leases.js";
 import { UNREGISTERED_BUILD, type OwnBuild } from "./own-build.js";
 
 /**
@@ -110,10 +111,26 @@ async function comparable(own: OwnBuild | undefined, request: GateRequest) {
   return row?.application === own.application ? { own, mine, row } : undefined;
 }
 
+async function stampUnderLease(
+  own: OwnBuild,
+  request: GateRequest,
+  mine: { readonly buildSequence: number },
+  lease: Pick<HeldExecutionLease, "assertHeld" | "token"> | undefined,
+): Promise<void> {
+  // and only a holder writes it: one that stalled since its take, past its lease, is no holder any more. Known here it
+  // spares the write; the store proves the token in the write's own transaction (#1614)
+  lease?.assertHeld();
+  const stamped = await own.stamp(request.tenantId, request.rootExecutionId, lease);
+  if (!stamped.isStamped) throw olderBuild(request, stamped.latest, mine.buildSequence);
+}
+
 /**
  * Decides whether this build may continue the execution; throws `ExecutionError.IncompatibleResume` when it may not.
  * Without a build of its own (a test's minimal deps) or without a recorded build for the execution, the 0.1.1 rule —
  * the same config hash, else the project's `onIncompatibleResume` — applies, which only ever refuses more.
+ *
+ * With the execution's `lease` this build is written on it as the one that took it last. Without one nothing is written (#1614): a
+ * holder of another build may still move the execution, and an answer may still be refused.
  */
 export async function decideResume(
   own: OwnBuild | undefined,
@@ -122,6 +139,8 @@ export async function decideResume(
     readonly stamps?: boolean;
     /** `false`: where the execution rests is not read now, and a decision that needs it is left to a later one (#1878). */
     readonly isPointKnown?: boolean;
+    /** The lease the stamp is written under: trusted here, and proven by its token in the store's own transaction (#1614). */
+    readonly lease?: Pick<HeldExecutionLease, "assertHeld" | "token"> | undefined;
   } = {},
 ): Promise<void> {
   // a build that never registered has no rank to compare: it continues nothing (fail closed), never the 0.1.1 rule
@@ -138,12 +157,11 @@ export async function decideResume(
     throw olderBuild(request, row.latest, mine.buildSequence);
   if (row.latest.snapshotHash !== mine.snapshotHash)
     await compatible(found.own, request, row.latest.snapshotHash, options.isPointKnown);
-  // asked only whether this build may (a poll's guard): nothing is taken
+  // asked only whether this build may (an answer, a poll's guard, a look before its take): nothing is taken
   if (options.stamps === false) return;
   // the stamp is the decision: a compare-and-set on the rank in the store, so a build that read a lower rank
   // a moment ago cannot continue what a higher one took in between
-  const stamped = await found.own.stamp(request.tenantId, request.rootExecutionId);
-  if (!stamped.isStamped) throw olderBuild(request, stamped.latest, mine.buildSequence);
+  await stampUnderLease(found.own, request, mine, options.lease);
 }
 
 /**

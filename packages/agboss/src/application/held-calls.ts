@@ -6,10 +6,11 @@ import type { TenantContextBranded } from "../app/tenant-args.js";
 import type { InstanceSurface } from "./compose-app.js";
 
 /** What the commands over the held executions read and write, of an instance. */
-const holdSurfaceOf = (surface: InstanceSurface): HoldSurface => ({
+export const holdSurfaceOf = (surface: InstanceSurface): HoldSurface => ({
   leases: surface.executionLeases,
   pauses: surface.pausedExecutions,
   trees: surface.executionTrees,
+  calls: surface.outboundCalls,
   records: surface.records,
   clock: surface.clock,
   build:

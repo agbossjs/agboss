@@ -60,7 +60,8 @@ export declare namespace OutboundCallError {
       | "reconcile.threw"
       | "reconcile.no-verdict"
       | "key-retention.passed"
-      | "earlier-attempt.unknown";
+      | "earlier-attempt.unknown"
+      | "attempt.unknown";
     /** What was said, masked: the lookup's own reason, the thrown error's message, the key's age. */
     readonly detail: string;
   };

@@ -6,7 +6,7 @@ import { Application } from "../../../../src/application/application.js";
 import { type ChannelAsk } from "../../../../src/channels/channel-handler.js";
 import { ChannelOutcome } from "../../../../src/channels/channel-outcome.js";
 import { Channel } from "../../../../src/components/decorators.js";
-import { Bool } from "../../../../src/dto/index.js";
+import { Bool, Text } from "../../../../src/dto/index.js";
 import {
   Action,
   ApplicationContext,
@@ -96,12 +96,24 @@ export class IsolatedDecisionDto {
   @Bool({ prompt: "whether it goes on" })
   approved!: boolean;
 }
+/** The decision of a newer build: with a note. */
+class NotedDecisionDto {
+  @Bool({ prompt: "whether it goes on" })
+  approved!: boolean;
+  @Text({ prompt: "a note on the decision", optional: true })
+  note?: string;
+}
+// a DTO is known by its class name: both builds give it the same one
+Object.defineProperty(NotedDecisionDto, "name", { value: "IsolatedDecisionDto" });
+/** The build is read as the module loads: a fork started after a deployment (#1614) loads another one than the process that runs. */
+const DecisionDto =
+  process.env.AGBOSS_ISOLATED_TEST_NOTED === "1" ? NotedDecisionDto : IsolatedDecisionDto;
 
 @ExternalTask({
   name: "isolated-external-task",
   description: "Asks whether the item goes on",
   input: ItemResultDto,
-  output: IsolatedDecisionDto,
+  output: DecisionDto,
   respondent: PauseRespondent.Delegate,
   timeout: days(365),
 })
@@ -126,7 +138,7 @@ export class IsolatedChannel {
   description: "Records the decision",
   effect: "at-least-once",
   reason: "a test double: a repeat of its step is harmless",
-  input: { result: ItemResultDto, decision: IsolatedDecisionDto },
+  input: { result: ItemResultDto, decision: DecisionDto },
   output: ItemResultDto,
   deps: [ApplicationContext],
 })

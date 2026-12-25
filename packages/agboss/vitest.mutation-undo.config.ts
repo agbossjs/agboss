@@ -26,6 +26,8 @@ export default defineConfig({
       "tests/app/{held-undo,held-undo-units,kept-entries,kept-entries-units}.test.ts",
       // #1850: the effects of unknown outcome a tree is held for
       "tests/app/remote-effects.test.ts",
+      // #1843: a cancel over calls of unknown outcome, and the undo of one carried out after all
+      "tests/app/{unknown-call-cancel,unknown-call-undo,owed-undo-calls,owed-undo-crash,owed-undo-crash.sqlite}.test.ts",
       "tests/budgets/{held-undo,held-branch,exemption-scope}.test.ts",
       "tests/infrastructure/{sqlite/sqlite-unwind,execution-lease-retire-bites}.test.ts",
       "tests/errors/recorded-error.test.ts",

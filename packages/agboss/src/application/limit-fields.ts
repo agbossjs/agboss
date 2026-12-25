@@ -4,7 +4,7 @@ import type { ApplicationOptions } from "./application.js";
 import { maxTakeoversOf } from "./recovery-options.js";
 
 /** The default of how long a stop waits for the running executions (#265). */
-const SHUTDOWN_TIMEOUT: Milliseconds = seconds(25);
+export const SHUTDOWN_TIMEOUT: Milliseconds = seconds(25);
 
 /** The defaults of how long a look of the recovery sweep waits for the erasures it finishes, and of the longest pause between two tries of one (#1400). */
 const ERASURE_LOOK_TIMEOUT: Milliseconds = seconds(10);

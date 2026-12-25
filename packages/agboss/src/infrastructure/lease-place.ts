@@ -14,6 +14,15 @@ function leaseBackendOf(leases: Infrastructure["executionLeases"]): string | und
   return databaseBackend === undefined ? backendOfStore(leases) : databaseBackend.call(leases);
 }
 
+/** Whether the child queue's store has the rows of the leases (#1897): both declare one backend. */
+export function leasesBesideChildren({
+  executionLeases,
+  childQueue,
+}: Pick<Infrastructure, "executionLeases" | "childQueue">): boolean {
+  const backend = leaseBackendOf(executionLeases);
+  return backend !== undefined && backendOfStore(childQueue) === backend;
+}
+
 /**
  * Whether a durable queue cannot see the rows of the leases (#1616): they are of two backends, or one of them does not declare its own
  * (`static store = { backend }`). A claimed row without a lease row is then taken for a run at work, not for a dead worker's: a run

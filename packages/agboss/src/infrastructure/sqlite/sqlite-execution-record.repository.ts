@@ -22,18 +22,19 @@ import {
   type Turn,
   type TurnOutcome,
 } from "../../turns/index.js";
-import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
+import { Clock, IdGenerator, StoreClock, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
   TurnStoreRecordRepository,
   type ExecutionRecordStatusQuery,
 } from "../execution-record.repository.js";
+import type { StoreDescriptor } from "../execution-lease-contract.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { BuildStore, StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { queuedSnapshotsOn } from "./sqlite-queued-snapshots.js";
-import { answeredUnlessGone, refusedIfGone } from "./sqlite-erasure-late.js";
-import { servedBuildStore } from "./sqlite-served-builds.js";
+import { answeredUnlessGone } from "./sqlite-erasure-late.js";
+import { servedBuildStore, stampGuardsOn } from "./sqlite-served-builds.js";
 import { sqliteEndGuardOf } from "./sqlite-stop.js";
 import { unleasedRootsRead } from "./sqlite-wake-demand.js";
 import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
@@ -46,14 +47,16 @@ import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
  * are compare-and-set (`completeIfStatus`, one statement). A new thread's id comes from the
  * application's `IdGenerator` (#313). On the application's `@DatabaseStorage({ driver: SqliteDriver({ path }) })`.
  * A project subclasses it through public tokens only (#265 S70): `@Injectable({ deps:
- * [SqliteConnection, Clock, ApplicationContext, IdGenerator] })`, the same `deps` as this class.
+ * [SqliteConnection, Clock, ApplicationContext, IdGenerator, StoreClock] })`, the same `deps` as this class.
  * It holds the Turn store privately and delegates every method to it (#895): the store's seam is
  * no public API.
  */
-@Injectable({ deps: [SqliteConnection, Clock, ApplicationContext, IdGenerator] })
+@Injectable({ deps: [SqliteConnection, Clock, ApplicationContext, IdGenerator, StoreClock] })
 export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
+
+  static override readonly store: StoreDescriptor = { backend: "sqlite" };
 
   readonly #records: TurnStoreRecordRepository;
   /** The build store, each call an operation of the connection: it waits for another process's lock (#1465). */
@@ -64,6 +67,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     private readonly clock: Clock,
     applicationContext: ApplicationContext,
     idGenerator: IdGenerator,
+    /** The leases' clock, as the lease store has it: a build's lease token is checked by it (#1614). */
+    storeClock: Pick<StoreClock, "now"> = connection.storeClock,
   ) {
     super();
     this.#records = new TurnStoreRecordRepository(
@@ -73,10 +78,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
           queuedSnapshots: () => queuedSnapshotsOn(connection.database),
-          // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
-          refuseErased: (tree, writer) => {
-            refusedIfGone(connection.database, tree, writer);
-          },
+          ...stampGuardsOn(connection.database, storeClock),
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)

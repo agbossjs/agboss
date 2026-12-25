@@ -105,24 +105,27 @@ class KeptBusinessKeyApplication {}
 const kept = testWith(KeptBusinessKeyApplication);
 
 /**
- * `app` sends a charge that never returns, then cancels its thread: the unwind of the cancelled pass
- * is event-loop turns only — no wait on the clock — so they run without moving time, until its
- * lease's release waits for the hung attempt. Its execution, which settles when that wait ends.
+ * `app` sends a charge that never returns, then cancels its thread: under #1852 the cancel waits
+ * for the step (`sendOnce` does not return until its attempt `timeout`, `minutes(2)`), so neither
+ * `cancelled` nor the pass finishes before `deadline`.
  */
 async function hungAndCancelled(
   app: TestApp,
   threadId: string,
-): Promise<{ readonly execution: Promise<unknown> }> {
+): Promise<{
+  readonly execution: Promise<unknown>;
+  readonly isCancelled: () => boolean;
+  readonly isReleasing: () => boolean;
+}> {
   const released = vi.spyOn(LeaseAttempts.prototype, "settled");
   hungCharge();
   const execution = execute(app, SendChargeStart, charge, { threadId });
   execution.catch(() => undefined);
   await frozenLedger(1);
   const isCancelled = settledFlag(app.cancel(threadId, { tenantId: "default" }));
+  await settle();
   const isReleasing = () => isCancelled() && released.mock.calls.length > 0;
-  // bounded by real time, not by a count of turns: on a cold runner the unwind first loads modules
-  await untilReached(isReleasing, "the cancelled pass never reached its lease's release");
-  return { execution };
+  return { execution, isCancelled, isReleasing };
 }
 
 /** The `timeout` the fixtures' calls are sent with. */
@@ -184,20 +187,22 @@ describe("#508 re-review HIGH1: a send that never returns bounds every wait on i
     expect(isClosed()).toBe(true);
   });
 
-  test("cancel with a hung send: the cancel returns at once, and the execution settles exactly at the attempt's start + timeout — never hung", async ({
+  test("cancel with a hung send: the cancel returns pending while the step waits, and the execution settles at the attempt's start + timeout — never hung", async ({
     app,
     clock,
   }) => {
     await app.ready();
     const deadline = deadlineOf(clock.now().getTime());
-    const { execution } = await hungAndCancelled(app, "thread-c");
+    const { execution, isCancelled, isReleasing } = await hungAndCancelled(app, "thread-c");
     const isDone = settledFlag(execution);
 
     await advancedTo(clock, deadline - 1);
     const isDoneBefore = isDone();
     await advancedTo(clock, deadline);
+    await untilReached(isReleasing, "the cancelled pass never reached its lease's release");
 
     expect(isDoneBefore).toBe(false);
+    expect(isCancelled()).toBe(true);
     expect(isDone()).toBe(true);
     await expect(execution).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
   });
@@ -381,10 +386,15 @@ describe("#508 re-review LOW/MEDIUM6: a AttemptSuperseded attempt is logged on t
       services: [SupersedingOutboundCallRepository, RecordingLogger],
     });
 
-    // #795: the step fails with OutboundCallError.Superseded — and the log says it all the same
-    await expect(run({ message: { text: "order-1" } })).rejects.toThrow(
-      /attempt 1 was answered after attempt 2/u,
-    );
+    // #795: the call fails with OutboundCallError.Superseded, which holds its step (#1843) — and the log says it all the same
+    await expect(run({ message: { text: "order-1" } })).rejects.toMatchObject({
+      code: "execution.hold.call-outcome-unknown",
+      cause: {
+        cause: {
+          message: expect.stringMatching(/attempt 1 was answered after attempt 2/u) as unknown,
+        },
+      },
+    });
 
     expect(logged).toEqual([
       expect.objectContaining({
@@ -425,7 +435,9 @@ function joiningRun(outcome: Promise<unknown>, isAnswered: boolean) {
   const run = {
     parts: { live },
     key,
-    frame: { execution: { signal: controller.signal, lease: undefined } },
+    frame: {
+      execution: { executionId: "execution-1", signal: controller.signal, lease: undefined },
+    },
     options: { target: "payments", operation: "charge" },
     idempotencyKey: "k:charge",
     answer: { isAnswered: false },

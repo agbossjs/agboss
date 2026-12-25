@@ -16,13 +16,13 @@ import { OwnBuild } from "../../src/app/own-build.js";
 import type { ChannelSender } from "../../src/channels/channel-sender.js";
 import {
   HOLD_POLICY_PAGE,
-  SettledNotices,
   HoldPolicyAction,
   holdPolicyLookOf,
   type HoldPolicyActionRecord,
   type HoldPolicySources,
   type HoldPolicyWorkflow,
 } from "../../src/application/hold-policy-look.js";
+import { SettledNotices } from "../../src/application/settled-notices.js";
 import type { HoldPolicy } from "../../src/application/hold-policy.js";
 import type { Infrastructure } from "../../src/infrastructure/contracts.js";
 import {

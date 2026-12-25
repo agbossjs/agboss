@@ -9,6 +9,7 @@ import {
 } from "../../../src/flow/context/application-context.js";
 import { DATABASE_SETTINGS } from "../../../src/storage/settings.js";
 import type { Token } from "../../../src/components/injection.js";
+import { StoreClock } from "../../../src/infrastructure/clock.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
 import type { ContractTarget, StoreInstanceContext } from "../../../src/testing/contracts/index.js";
@@ -58,13 +59,14 @@ export const applicationOn = (path: string, instanceId = "store-test"): Applicat
   });
 
 /** A connection of this test to `path` as an application's container makes it, closed after it. */
-export function connectionTo(path: string): SqliteConnection {
+export function connectionTo(path: string, storeClock?: Pick<StoreClock, "now">): SqliteConnection {
   const container = createContainer({
     modules: [],
     core: new Map<Token, unknown>([
       [ApplicationContext, applicationOn(path)],
       // the SQLite stores read their file from the database storage's settings (`SqliteDriver({ path })`)
       [DATABASE_SETTINGS, { kind: "sqlite", path }],
+      ...(storeClock === undefined ? [] : ([[StoreClock, storeClock]] as const)),
     ]),
   });
   const connection = container.get(SqliteConnection);
@@ -125,7 +127,7 @@ export function sqliteTarget<TStore>(make: StoreFactory<TStore>): ContractTarget
       path = preparedSqlitePath();
     },
     instance: (seam) => {
-      const connection = connectionTo(path);
+      const connection = connectionTo(path, seam.storeClock);
       current.push(connection);
       return make({ ...seam, database: new InMemoryDatabase(), connection: () => connection });
     },

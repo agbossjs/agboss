@@ -10,6 +10,7 @@ import type { ExecutionContext } from "../flow/context/execution-context.js";
 import { fenceOf } from "../flow/context/execution-fence.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { keyedDigestOf } from "../pii/tokens.js";
+import { isSameVisit } from "./effect-undo.js";
 import { issuedKey } from "./issued-keys.js";
 import {
   fingerprintFactsOf,
@@ -106,6 +107,7 @@ export function effectKeyOf<TFingerprint>(
     executionId: executionContext.executionId,
     nodeId: step.nodeId,
     visitNumber: step.visitNumber,
+    ...(step.itemIndex === undefined ? {} : { itemIndex: step.itemIndex }),
   };
   const key = {
     scopeKey: fence.scopeKey,
@@ -210,12 +212,10 @@ export const storedKeyFactsOf = (
 });
 
 const sameOrigin = (left: FencedEffectOrigin, right: FencedEffectOrigin | undefined): boolean =>
-  left.executionId === right?.executionId &&
-  left.nodeId === right.nodeId &&
-  left.visitNumber === right.visitNumber;
+  left.executionId === right?.executionId && isSameVisit(left, right);
 
 /** A stored step, checked: `undefined` for none, `StoreError.UnreadableRecord` for a value that is not one (#1230). */
-function storedOriginOf(value: unknown): FencedEffectOrigin | undefined {
+export function storedOriginOf(value: unknown): FencedEffectOrigin | undefined {
   if (value === undefined || value === null) return undefined;
   const origin = value as Partial<Record<keyof FencedEffectOrigin, unknown>>;
   if (

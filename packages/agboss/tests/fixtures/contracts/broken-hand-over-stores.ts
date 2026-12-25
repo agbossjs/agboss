@@ -1,4 +1,12 @@
 import { AmbientBuffer, bufferOfWork, withBuffer } from "./ambient-buffer.js";
+import { markedOver, reliedOver } from "./undo-over-results.js";
+import type {
+  EffectReliance,
+  EffectUndoFacts,
+  RelianceRequest,
+  UndoMarkAnswer,
+  UndoMarkRequest,
+} from "../../../src/infrastructure/effect-undo.js";
 import type { StoreDescriptor } from "../../../src/infrastructure/execution-lease.repository.js";
 /**
  * A fenced-effect store whose lease check takes no lock and is not made again at its commit
@@ -9,7 +17,8 @@ import type { StoreDescriptor } from "../../../src/infrastructure/execution-leas
  * the take. Its work may wait (its rows' insert is asynchronous).
  */
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
-import { replayedFromOf, storedKeyFactsOf } from "../../../src/infrastructure/fenced-effect-key.js";
+import { replayWriterOf } from "../../../src/infrastructure/fenced-effect-writer.js";
+import { storedKeyFactsOf } from "../../../src/infrastructure/fenced-effect-key.js";
 import { stepIdentityOf } from "../../../src/infrastructure/step-rows.js";
 import {
   FencedEffectRepository,
@@ -23,7 +32,7 @@ import {
   raiseInMemoryMark,
 } from "../../../src/infrastructure/in-memory-fenced-effect.repository.js";
 import { checkInMemoryCancel } from "../../../src/infrastructure/in-memory-database.js";
-import { prunedFencedAt } from "../../../src/infrastructure/in-memory-expiry.js";
+import { prunedFencedAt } from "../../../src/infrastructure/in-memory-effect-expiry.js";
 import type { FencedEffectTarget } from "../../../src/testing/contracts/index.js";
 import {
   sharedInMemory,
@@ -34,7 +43,7 @@ import {
 /** Its transaction: the business rows, applied at the commit. */
 export { AmbientBuffer as DeferredTransaction };
 
-export interface Stored {
+export interface Stored extends EffectUndoFacts {
   readonly token: number;
   readonly storedAt: number;
   readonly expiresAt: number | null;
@@ -64,11 +73,29 @@ export class UnlockedCheckEffects extends FencedEffectRepository {
     let removed = 0;
     for (const [row, stored] of this.results)
       if (stored.expiresAt !== null && stored.expiresAt <= now.getTime()) {
-        this.results.delete(row);
+        if (stored.undoState === undefined) this.results.delete(row);
+        else this.results.set(row, { ...stored, result: "", expiresAt: null });
         removed += 1;
       }
     // the scopes' marks, kept in the database as every store's (the latest expiry of a scope's results)
     return Promise.resolve(removed + prunedFencedAt(this.seam.database, now.getTime()));
+  }
+
+  async markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer> {
+    await Promise.resolve();
+    checkInMemoryFence(this.seam.database, this.seam.storeClock, key);
+    raiseInMemoryMark(this.seam.database, this.seam.storeClock, key);
+    return markedOver(this.results, key, request);
+  }
+
+  async relyOn(
+    key: EffectKey,
+    request: RelianceRequest,
+  ): Promise<EffectReliance<IdempotencyRunOutcome<unknown>>> {
+    await Promise.resolve();
+    checkInMemoryFence(this.seam.database, this.seam.storeClock, key);
+    raiseInMemoryMark(this.seam.database, this.seam.storeClock, key);
+    return reliedOver(this.results, key, request);
   }
 
   protected runInTransaction<TResult>(
@@ -96,12 +123,12 @@ export class UnlockedCheckEffects extends FencedEffectRepository {
     const row = stepIdentityOf(key);
     const found = this.results.get(row);
     if (found !== undefined) {
-      const replayedFrom = replayedFromOf(key, found);
+      const writer = replayWriterOf(key, found);
       return {
         status: IdempotencyRunStatus.Replayed,
         result: JSON.parse(found.result) as TResult,
         token: found.token,
-        ...(replayedFrom === undefined ? {} : { replayedFrom }),
+        ...writer,
       };
     }
     checkInMemoryCancel(this.seam.database, key); // #909: the cancel is checked as the real store does

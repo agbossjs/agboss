@@ -104,6 +104,17 @@ const EXPERIMENTS: MigrationStepInfo = {
 };
 
 /**
+ * The marks of an effect's undo (#1621): the columns of both effect tables. Stop-required: an older build would answer with an effect
+ * that was undone, and undo one that another execution relies on.
+ */
+const EFFECT_UNDO: MigrationStepInfo = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "effect-undo-marks",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: SQLITE_SCHEMA_VERSION,
+};
+
+/**
  * What an interrupted migration left to do: the stamp is there, a table or column of it is not (a process was killed between them).
  * Online-safe: every older build refuses the stamp already. `agboss db migrate` does it, and so does the next start,
  * its Turn part only in an application that keeps turns.
@@ -125,6 +136,7 @@ const STEPS = [
   FAIR_CLAIMS,
   REFLECTION,
   EXPERIMENTS,
+  EFFECT_UNDO,
 ];
 
 const isFinished = (database: DatabaseSync): boolean =>

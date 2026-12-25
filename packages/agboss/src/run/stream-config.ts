@@ -3,6 +3,7 @@ import { newRunContext, type RunContext } from "../core/run-context.js";
 import type { PiiRuntime } from "../pii/runtime.js";
 import { ROOT_EXECUTION_ID_KEY } from "../infrastructure/checkpoint-threads.js";
 import { runConfig } from "./paused.js";
+import { PASS_WAIT_KEY } from "./pass-wait.js";
 import { rootChainOf } from "../tracing/workflow-chain.js";
 import type { TracedContexts } from "../tracing/types.js";
 import { traceOriginOfInbound } from "../mesh/inbound-trace.js";
@@ -133,6 +134,7 @@ export function streamConfig<TName extends string>(
     ...runConfig(runId, tenantId, services, {
       ...options.configurable,
       [ROOT_EXECUTION_ID_KEY]: runId,
+      ...(deps.passWait === undefined ? {} : { [PASS_WAIT_KEY]: deps.passWait }),
     }),
     streamMode: "values",
     durability: "sync",

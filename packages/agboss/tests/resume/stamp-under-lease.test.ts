@@ -9,7 +9,7 @@ import { expireRootOf } from "../../src/app/expire-root.js";
 import { OwnBuild } from "../../src/app/own-build.js";
 import { treesReadBy } from "../../src/app/recent-ids.js";
 import { recoverRootOf } from "../../src/app/recover-root.js";
-import type { ExpiryTaking, TreeMoves } from "../../src/app/tree-moves.js";
+import type { AdmitRecovery, ExpiryTaking, TreeMoves } from "../../src/app/tree-moves.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { TurnStoreRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import type { RestingPoint } from "../../src/resume/resume-problems.js";
@@ -66,14 +66,14 @@ async function buildOf(buildId: string, options: OfferOptions): Promise<OwnBuild
 
 /** The moves of one instance: a take fails while another holds the tree, else the build is admitted under the lease. */
 function partsOf(ownBuild: OwnBuild, hasReadIt = false) {
-  const move = async (admit: (() => Promise<unknown>) | undefined): Promise<void> => {
+  const move = async (admit: ExpiryTaking["admit"] | AdmitRecovery): Promise<void> => {
     if (tree.isHeldByOther) return;
-    await admit?.();
+    await admit?.(HELD);
     tree.moved.push(ownBuild.sources.buildId);
   };
   const moves = {
     endIfEnding: () => Promise.resolve(false),
-    recovered: (_run: unknown, _call: unknown, admit?: () => Promise<unknown>) => move(admit),
+    recovered: (_run: unknown, _call: unknown, admit?: AdmitRecovery) => move(admit),
     expired: (_run: unknown, _call: unknown, taking?: ExpiryTaking) => move(taking?.admit),
   };
   const versions = { workflowVersion: "1.0.0", configHash: "hash-a" };
@@ -98,6 +98,8 @@ function partsOf(ownBuild: OwnBuild, hasReadIt = false) {
 const latest = async (): Promise<string | undefined> =>
   (await records.builds.executionBuild("default", ROOT))?.latest.buildId;
 
+/** The lease of a take: trusted. */
+const HELD = { token: 1, assertHeld: () => undefined };
 const signal = new AbortController().signal;
 
 beforeEach(() => {

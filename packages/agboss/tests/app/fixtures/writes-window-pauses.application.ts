@@ -15,6 +15,10 @@ import {
   ExternalTask,
   Ttl,
 } from "../../../src/index.js";
+import {
+  IN_MEMORY_DATABASE,
+  type InMemoryDatabase,
+} from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";
 import type { PathSource } from "../../../src/flow/ast.js";
 import { fromSource, type PathBuilder } from "../../../src/flow/path-builder.js";
@@ -205,12 +209,17 @@ export function wroteWrites(config: ConfigArgument, writes: readonly (readonly u
 
 export const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
-@Injectable({ deps: [Clock, IdGenerator, ApplicationContext] })
+@Injectable({ deps: [Clock, IdGenerator, ApplicationContext, IN_MEMORY_DATABASE] })
 export class PausesWindowMemoryRecords extends InMemoryExecutionRecordRepository {
   readonly #instanceId: string;
 
-  constructor(clock: Clock, idGenerator: IdGenerator, applicationContext: ApplicationContext) {
-    super(clock, idGenerator);
+  constructor(
+    clock: Clock,
+    idGenerator: IdGenerator,
+    applicationContext: ApplicationContext,
+    database: InMemoryDatabase,
+  ) {
+    super(clock, idGenerator, database);
     this.#instanceId = applicationContext.instanceId;
   }
 

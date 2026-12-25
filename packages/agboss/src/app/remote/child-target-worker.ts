@@ -1,11 +1,10 @@
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
-import { isSameRunningClaim } from "./child-registry.js";
+import { returnedChild } from "./child-returns.js";
 import { takeChildLease } from "./child-take.js";
-import { reclaimedLease } from "./child-takeover.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { ChildWorkerParts, ChildWorkers } from "./child-workers.js";
-import { requeuedClaim, requeueIfStillClaimed } from "./look-pacing.js";
+import { requeueIfStillClaimed } from "./look-pacing.js";
 
 /**
  * The worker of an isolated fork (#1286b): it claims the one child the process was started for, by
@@ -30,20 +29,6 @@ async function runClaimed(parts: ChildWorkerParts, row: QueuedChildExecution): P
   const lease = await takeChildLease(parts, row, false);
   if (lease === undefined) await requeueIfStillClaimed(parts.queue, row, () => undefined);
   else await executeClaimed(parts, row, lease);
-}
-
-/**
- * Puts a child back in the queue once its worker's lease ran out: this process waits for it and runs none. The lease is given back first,
- * so the next claim finds it free; the queue takes the row only while it is still the dead worker's claim (#520).
- */
-async function requeueAbandoned(parts: ChildWorkerParts, row: QueuedChildExecution): Promise<void> {
-  const current = await parts.queue.findByTenantIdAndExecutionId(row.tenantId, row.executionId);
-  if (!isSameRunningClaim(current, row)) return;
-  // the take writes down what the dead worker had under way (#1850): the next claim is no takeover any more
-  const lease = await reclaimedLease(parts, current);
-  if (lease === undefined) return;
-  await lease.release();
-  await requeuedClaim(parts, current);
 }
 
 export function startTargetWorker(
@@ -72,7 +57,7 @@ export function startTargetWorker(
       parts.fairness?.entered(row);
       // a store that fails is asked again at the parent's next look
       const offRunning = remoteChildSignals.onRunning(
-        (child) => void requeueAbandoned(parts, child).catch(() => undefined),
+        (child) => void returnedChild(parts, child).catch(() => undefined),
       );
       await runClaimed(parts, row).finally(() => {
         offRunning();

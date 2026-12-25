@@ -11,7 +11,7 @@ import { isApprovalPause, pauseRespondentOf } from "../infrastructure/pause-reco
 import { copyOf } from "../infrastructure/instants.js";
 import { copiedTrail } from "../infrastructure/pause-copies.js";
 import { finishedTaskIdsOf, runConfig } from "./paused.js";
-import { childGraphOf, waitingForOf } from "../flow/runtime/child-thread.js";
+import { childGraphOf, waitingForOf, type WaitingFor } from "../flow/runtime/child-thread.js";
 
 /**
  * Where an execution waits (#267 AC1): every `interrupt()` of its pending superstep — a paused
@@ -41,6 +41,18 @@ export function livePauseOf(
   return current;
 }
 
+/**
+ * The pauses `pauseIds` of a resume map stand for: the map names a pause as its interrupt carries it, and a reassigned one's answer is
+ * its live pause's (#946).
+ */
+export function livePausesOf(
+  records: readonly PauseRecord[],
+  pauseIds: readonly string[],
+): readonly PauseRecord[] {
+  const byId = new Map(records.map((record) => [record.pauseId, record]));
+  return pauseIds.flatMap((pauseId) => livePauseOf(byId, pauseId) ?? []);
+}
+
 /** One interrupt of the pending superstep: LangGraph's id and the pause it is. */
 export interface WaitingInterrupt {
   readonly interruptId: string;
@@ -51,17 +63,41 @@ export interface WaitingInterrupt {
    * (a child of the old layout too: its interrupt is the root's).
    */
   readonly via: readonly string[];
+  /** The executions of the children on any instance it is in, from the outermost down (#1614); absent: none. */
+  readonly remote?: readonly string[];
 }
 
 /** What the pause step puts in an interrupt (`pause.ts`), read back at the LangGraph boundary. */
 const PauseInterrupt = z.object({ pauseId: z.string() });
 
+/** Where an execution waits: its pause interrupts, and the children on any instance its parents wait for, with a pause or without. */
+export interface WaitingPoints {
+  readonly interrupts: readonly WaitingInterrupt[];
+  readonly remoteChildren: ReadonlySet<string>;
+}
+
+interface Found {
+  readonly interrupts: Map<string, WaitingInterrupt>;
+  readonly remoteChildren: Set<string>;
+}
+
+/** What is above the interrupts of the child that `waiting`, the marker of interrupt `id`, names. */
+const belowOf = (
+  { via, remote }: Pick<WaitingInterrupt, "via" | "remote">,
+  id: string,
+  { remote: isRemote, executionId }: WaitingFor,
+): Pick<WaitingInterrupt, "via" | "remote"> => {
+  const own = isRemote === true && executionId !== undefined ? [executionId] : [];
+  const executions = [...(remote ?? []), ...own];
+  return { via: [...via, id], ...(executions.length === 0 ? {} : { remote: executions }) };
+};
+
 /** Every pause interrupt of one thread's pending superstep, a waiting marker followed to its child. */
 async function interruptsIn(
   graph: ExecutionGraph,
   run: { readonly runId: string; readonly tenantId: string },
-  via: readonly string[],
-  found: Map<string, WaitingInterrupt>,
+  above: Pick<WaitingInterrupt, "via" | "remote">,
+  found: Found,
 ): Promise<void> {
   const snapshot = await graph.getState(runConfig(run.runId, run.tenantId));
   const finished = await finishedTaskIdsOf(graph.checkpointer, run);
@@ -70,16 +106,18 @@ async function interruptsIn(
     if (id === undefined) continue;
     const carried = PauseInterrupt.safeParse(value);
     if (carried.success) {
-      found.set(id, { interruptId: id, pauseId: carried.data.pauseId, via });
+      found.interrupts.set(id, { interruptId: id, pauseId: carried.data.pauseId, ...above });
       continue;
     }
     const waiting = waitingForOf(value);
+    if (waiting?.remote === true && waiting.executionId !== undefined)
+      found.remoteChildren.add(waiting.executionId);
     const child = waiting === undefined ? undefined : await childGraphOf(graph, waiting);
     if (waiting !== undefined && child !== undefined)
       await interruptsIn(
         child,
         { runId: waiting.thread, tenantId: run.tenantId },
-        [...via, id],
+        belowOf(above, id, waiting),
         found,
       );
   }
@@ -93,9 +131,17 @@ export async function waitingInterruptsOf(
   graph: ExecutionGraph,
   run: { readonly runId: string; readonly tenantId: string },
 ): Promise<readonly WaitingInterrupt[]> {
-  const found = new Map<string, WaitingInterrupt>();
-  await interruptsIn(graph, run, [], found);
-  return [...found.values()];
+  return (await waitingPointsOf(graph, run)).interrupts;
+}
+
+/** The same, with the children on any instance the execution waits for (#1614). */
+export async function waitingPointsOf(
+  graph: ExecutionGraph,
+  run: { readonly runId: string; readonly tenantId: string },
+): Promise<WaitingPoints> {
+  const found: Found = { interrupts: new Map(), remoteChildren: new Set() };
+  await interruptsIn(graph, run, { via: [] }, found);
+  return { interrupts: [...found.interrupts.values()], remoteChildren: found.remoteChildren };
 }
 
 /** A pause record as the execution's result lists it: an approval's, or a question's (#659). */

@@ -231,7 +231,8 @@ A record is closed by
 - a **finish** of the root, for a record without `committedBy` (with one, the rules close it first); a child
   workflow's finish commits nothing: the child's open records move up to its parent, whose finish commits them and whose
   failure undoes them ([Workflow as a step](Workflow-as-a-step));
-- its **undo action on a side path** — it closes the newest open record of the action it undoes:
+- its **undo action on a side path** — it closes the open record whose step had the values the undo action reads, the newest of
+  several:
   `CompensationReason.SidePath`, `CompensationStatus.Compensated`, or `Failed` (with its error) when
   the undo's own `.onError` took its failure. That undo keeps its own visit's key. A visit of it
   that a limit held back before it ran — the budget exhausted on the main path, [FinOps](FinOps) —
@@ -243,6 +244,104 @@ A record is closed by
 order they ended — `CompensationRecord { compensated, compensator, reason, status, error?,
 startedAt, endedAt }`; a run that undid nothing has `[]`. Tests: `toHaveCompensated(Action, { by,
 reason?, status? })` ([Testing](Testing)).
+
+## An effect another execution made is not undone (#1621)
+
+A business key gives a step what another execution did under it: `runOnce` and `sendOnce` of `Idempotency` answer with
+that one's result (`replayedFrom` names its step), and nothing is sent again. The payment is then the other execution's,
+which may have shipped the order and stands by it. An undo of this execution would take it back. So the framework notes, for
+every call of an undoable action, who made its effect, and an undo follows from that, in a plain execution, in a child
+beside another one and in a fork alike:
+
+| The effects of the step                                                              | When its execution fails or is cancelled                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| All its own: sent or written now, or before a crash and replayed from its own record | The undo action runs, once                                                                                                                                                                                   |
+| All made by other executions                                                         | Nothing to undo, and nothing is held: the undo action is skipped, and `result.compensations` says so (`status: skipped`, `skipped.others` names whose the effects are)                                       |
+| Its own beside another execution's                                                   | The undo action would undo both, so it does not run. Every other step is undone, then the execution is held with `effect-outcome-unknown`; the hold names the step, its own effects and whose the others are |
+| The record does not say who made one                                                 | As the row above                                                                                                                                                                                             |
+
+- Who made an outbound call is who sent its **last** attempt. When an execution was declined and yours sent the next
+  attempt, the payment is yours. When yours sent again relying on the other system's replay of the key
+  (`NotSentTrust.KeyReplay`) after an attempt of another execution, nobody can say whose request was carried out: not known.
+- A record does not say who made its last attempt when a node of 0.1.3 or older sent it after an earlier attempt, and a
+  `runOnce` row does not when a version before 0.1.1 wrote it. That matters only when the execution fails.
+- A held execution goes on when a person has undone the step's own effect by hand and lifted the hold
+  ([Held executions](Held-executions#the-reasons-and-their-runbooks)). No undo action runs after that.
+- **An undo action on a side path** (`.onError(NoStockError, toAction(Refund)…)`) follows the same rule. When every effect it
+  would undo is another execution's, the node is skipped and the flow goes on along its next edge; the step's record says so in
+  `undoSkipped` (the step it would have undone, and whose the effects are), and the log has `compensation.undo-skipped`. With an
+  effect of its own beside, or an unknown maker, the execution is held at that node; when the hold is lifted, the node is skipped.
+  - It is judged by the step whose values the undo action reads, also when that step failed after its effect. In a loop over
+    orders, a payment of an earlier order does not decide. When a step between wrote the values anew, all open steps the action
+    undoes count.
+  - It undoes one charge a visit: of two instalments of one order the newest one, and its next visit the one before.
+  - A skipped undo stays skipped when the node is visited again. One a limit held back undoes the same charge it would have undone
+    by running, or none.
+  - A branch of a join that failed after its charge counts as well, when the join's side path undoes it.
+  - A skipped undo has no output. A later node with an `optional` slot for it gets `undefined`. When a later node requires it, the
+    execution is held at the undo action, before anything after it runs (`required-input-missing`). Make the slot `optional`.
+- **One payment per step.** Keep one effect to an action, and this never holds: a charge under a business key in one action, its fee or
+  its label in another.
+- The framework sees what goes through `Idempotency` only. An action that takes a replayed payment from it and writes
+  something else past it, with the step's own key, say, looks as if all were the other execution's: that write is not
+  undone. Send it through `Idempotency` as well.
+
+## One effect is undone once, and never while another execution relies on it (#1621)
+
+A business key can give one effect to several: to another execution, to two steps of one execution, to one step in a loop. So
+right before an undo action runs, the framework asks the record of each effect of the step under a business key, in one
+transaction of its store: is it still ours, does anybody rely on it, has an undo of it begun already?
+
+| What the record says                                                                              | The undo action                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nobody else has it                                                                                | Runs. The record is marked first: from now on nobody is given the effect                                                                                                                                       |
+| Another execution was given it | Does not run. Every other step is undone, then the execution is held with `effect-outcome-unknown`; `reliedOn` names the executions |
+| Another step of this execution made it: this one was only given it again | Is skipped, nothing is held: `result.compensations` has a record with the status `skipped`, and its `skipped.otherSteps` names the step that made it, whose undo is the one for it |
+| Another step of this execution made it and succeeded, and its action has no `compensateWith` | Is skipped too, also when the whole execution fails: the effect stands, and `skipped.otherSteps` names the step that made it |
+| Another step of this execution made it, and nothing says how that step ended | Does not run, held: `otherSteps` names that step. A person looks whether its work stands |
+| The same, and this step has an effect of its own beside it | Does not run. The execution is held, and the hold names the own effect and the step that made the other one |
+| A later step of this execution was given it and still stands, while only a part is undone | Does not run, held: `reliedOn` names the effect and the visits that have it |
+| It is gone: its `ttl` was over                                                                    | Does not run: nobody can say who was given the effect. The execution is held, and `expired` names it                                                                                                           |
+| The call is still `pending`                                                                       | Does not run, held: nobody can say whether it took effect                                                                                                                                                      |
+
+**What is guaranteed when both happen at once** — execution B asks with the key while A's undo begins: the store writes one
+after the other. Either B is given the effect and A's undo does not run, or the undo begins and B is refused with
+`IdempotencyError.EffectUndone` (`idempotency.effect-undone`) before anything is sent. B is never given a payment that is
+refunded.
+
+- **Put `compensateWith` on the action that makes the payment.** An undo action on a later step that is only given the payment again
+  never refunds it: not when a join fails, not in a parent after its child has finished, not when the whole execution fails. Only when the
+  paying step itself failed does the payment belong to the first later step that was given it.
+- An agent whose tool paid counts as the step that made the payment. When the agent paused after that call, for an approval, say,
+  nothing says so any more once it is resumed, on the same instance or another one: an undo of a later step that was given the payment
+  does not run, and the execution is held for a person.
+- **Inside one execution an effect belongs to the visit that made it**: the step, which time it ran in a
+  loop, and which item of a list it was launched for. When that visit
+  failed after the effect, it belongs to the first later one that was given it. Its undo is the only one that runs, whatever undo
+  actions the others have.
+- **No other step makes up for an undo that failed.** When the one undo that may run fails, or nobody knows how it ended, the
+  steps that got the same effect do not try theirs: the execution ends with `execution.compensation-failed` (or is held, as the undo
+  action's own `onUnknown` says). A person has to look whether the money went back.
+- **After an undo has begun, its key is used up**, for every execution, the one that made the effect too, and for good: whether
+  the undo went through, failed, or a person was asked instead. An execution that was given the effect **before** may ask again
+  and gets it; that is what the payment stays for.
+- **A new attempt after a refund needs a new business key.** Make it from what makes the attempt a new one:
+  `charge:order-42:attempt-2`, with the attempt's number kept with the order — not a time or a random value, which would be new
+  after a crash as well and charge twice. A later payment for the order, after its first one was undone, needs a new key too,
+  also when the first call was declined and its step undone.
+- A payment that was kept because another execution relies on it keeps its key as well: a new execution of that order is refused
+  under it, and needs a key of its own once a person has decided.
+- **A marked record never expires.** When its `ttl` is over its request and its result are removed, the key's digest and the
+  mark stay. Erasing a person's data removes what is left, as for every record ([Data retention and erasure](ADR-0037-Erasure-is-a-two-phase-fence-on-the-tree-fence-row)).
+- **The `ttl` of an effect whose action has a `compensateWith` must be longer than the longest run, its pauses included**, or
+  `Ttl.Forever`. Otherwise the record is gone when the undo asks, and the execution is held.
+- When the whole tree ends (its root fails or is cancelled), an execution of the same tree that was given the effect ends with
+  it: it does not keep the undo from running. When only a part is undone (a failed join, one child, a side path), it does. The same
+  goes for the steps of one execution: its end undoes the effect once, whoever of them was given it; a part of it does not while a step
+  outside that part has the effect.
+- A record names ten executions that were given the effect, and ten visits of its own execution, and counts what it gave beyond
+  them: the hold then says "up to N more executions" or "visits" (one that asked twice counts twice).
+- Effects without a business key are the step's alone: nobody else is given them, and nothing is asked.
 
 ## A failed join undoes its finished branches
 

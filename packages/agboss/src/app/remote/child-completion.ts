@@ -6,6 +6,7 @@ import { leaseScope } from "../lease-scope.js";
 import type { AnnouncedPass } from "./child-end-event.js";
 import { isLeftToSweep } from "./child-watch.js";
 import { runQueuedChild } from "./queued-child-run.js";
+import { cleanupsRan, type SharedCleanupBound } from "../../flow/runtime/interrupt-wait.js";
 import type { QueuedChildParts } from "./queued-child-failure.js";
 
 /** A child's pass and whether its completion won the queue row. */
@@ -43,6 +44,25 @@ function isHeldStill(lease: HeldExecutionLease): boolean {
   }
 }
 
+/** The `onInterrupted` cleanups of the claimed child's interrupted steps ended, up to `shutdownTimeout`. */
+async function childCleanupsRan(
+  { registry, interruption }: QueuedChildParts,
+  { tenantId, rootExecutionId, rootWorkflow }: QueuedChildExecution,
+  lease: HeldExecutionLease,
+  bound: SharedCleanupBound,
+): Promise<void> {
+  const deps = registry.rootOf(rootWorkflow)?.deps;
+  await cleanupsRan({
+    tree: { tenantId, rootExecutionId },
+    stepEntries: deps?.stepEntries,
+    timeout: deps?.compensation?.interruptTimeout,
+    clock: deps?.clock,
+    bound,
+    lost: AbortSignal.any([lease.signal, interruption]),
+    matches: (entry) => entry.scopeKey === lease.scopeKey,
+  });
+}
+
 /**
  * The child run and its completion in the queue under `lease` (#928): the lease is held up to and
  * including `completeByTenantIdAndExecutionId`, so an unanswered call there abandons it — never
@@ -53,12 +73,18 @@ export async function completedChild(
   row: QueuedChildExecution,
   lease: HeldExecutionLease,
   signal: AbortSignal,
+  executionSignal?: AbortSignal,
 ): Promise<CompletedChild | undefined> {
   return leaseScope(lease, async () => {
     const { tenantId, rootExecutionId, executionId } = row;
+    const cleanupBound: SharedCleanupBound = {};
     const pass = await atWork(parts, row, lease, () =>
-      inPassOf({ tenantId, rootExecutionId }, () => runQueuedChild(parts, row, lease, signal)),
+      inPassOf({ tenantId, rootExecutionId }, () =>
+        runQueuedChild(parts, row, lease, signal, executionSignal, cleanupBound),
+      ),
     );
+    // a cancelled or paused child's cleanups first (#1341b): shares PassWait's bound
+    await childCleanupsRan(parts, row, lease, cleanupBound);
     if (pass === undefined || !isHeldStill(lease)) return undefined;
     // its root ended and nobody removed its row (#1892): an ended row would hide the tree from the sweep
     if (isLeftToSweep(signal)) return { pass, done: false };

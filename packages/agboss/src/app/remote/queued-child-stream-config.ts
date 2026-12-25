@@ -17,6 +17,7 @@ import { RunStream } from "../../run/stream/run-stream.js";
  */
 export interface ChildRunSite {
   readonly signal: AbortSignal;
+  readonly executionSignal?: AbortSignal | undefined;
   readonly lease: HeldExecutionLease;
   readonly pii: Pick<PiiRuntime, "observability" | "fieldKey"> | undefined;
   /** The application's idempotency keys (#825): its steps' fingerprints. */

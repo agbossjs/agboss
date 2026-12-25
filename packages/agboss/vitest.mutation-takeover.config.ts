@@ -62,6 +62,7 @@ export default defineConfig({
       "tests/app/takeover-{limit,outage,payload,position,reading,reading-units,slow-effect,streak,unbegun}.test.ts",
       "tests/app/{fenced-work-time,store-outages}.test.ts",
       "tests/tracing/takeover-audit.test.ts",
+      "tests/app/recovery-take-units.test.ts",
     ],
   },
 });

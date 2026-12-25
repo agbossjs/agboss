@@ -1,3 +1,6 @@
+import type { OnUnknownOutcome } from "../../app/outbound-call-types.js";
+import { componentOf } from "../../components/metadata.js";
+import type { ServiceEffectClass } from "../../components/service-effect.js";
 import type { AgentCard } from "@a2a-js/sdk";
 import { millisecondsOf } from "../../mesh/mesh-durations.js";
 import { signatureTo, type MeshSignature } from "../../mesh/outbound-http.js";
@@ -78,4 +81,17 @@ export function callPeerOf(
   const least = Math.min(kept, peer.idempotencyRetention) as Milliseconds;
   const idempotencyRetention = direct.includes(false) ? least : kept;
   return { peer: { ...peer, idempotencyRetention }, isUntrusted: false, signature };
+}
+
+/** What a repeat of cannot do harm: a call of an agent that declares it is an ordinary failure when its outcome is unknown. */
+const HARMLESS: ReadonlySet<ServiceEffectClass | undefined> = new Set<ServiceEffectClass>([
+  "pure",
+  "reads",
+  "writes-idempotent",
+]);
+
+/** What a send of unknown outcome to the agent does (#1843): it holds the execution, unless its `@A2AAgent` says it does no harm. */
+export function onUnknownOf(client: unknown): OnUnknownOutcome {
+  const meta = typeof client === "function" ? componentOf(client) : undefined;
+  return meta?.kind === "a2a-agent" && HARMLESS.has(meta.meta.effect) ? "fail" : "hold";
 }

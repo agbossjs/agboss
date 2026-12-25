@@ -13,6 +13,7 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record-status
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { totalCost } from "../finops/usage.js";
 import { runningOutcome } from "../run/execute.js";
+import { parkInitialRun } from "../run/append-on-thread.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
 import { StatusTrigger, type Turn } from "../turns/index.js";
@@ -155,6 +156,7 @@ async function runUnderLease(
     { ownerId },
     (moving, signal) => runOpenedAgent(begun, moving, { ...options, signal }, budgets),
     lease,
+    (moving) => parkInitialRun(begun, moving, options, budgets),
   );
   return { kind: "ended", status: STATUS_OF[result.status] };
 }

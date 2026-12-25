@@ -58,7 +58,7 @@ export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
   readonly ttl?: never;
 }
 
-/** The policy of a tree with an effect of unknown outcome (#1850): only a person can look, so it is told, never lifted nor cancelled. */
+/** The policy of a tree with an effect of unknown outcome (#1843, #1850): it is told, never lifted onto a build nor cancelled on a timer. One held for calls alone goes on by itself once they are settled. */
 export interface UnknownEffectHoldPolicy extends Omit<UnreadableHoldPolicy, "autoLift"> {
   readonly autoLift?: never;
 }
@@ -177,14 +177,16 @@ const LIFTED_BY_DEFAULT: ReadonlySet<HoldReason> = new Set([
   HoldReason.VariantUnavailable,
 ]);
 
-/** The reasons a timer never cancels for: the undo cannot be read, cannot know what it would leave (#1850), or the cause is not known. */
+/** The reasons no timer cancels: the undo cannot be read or cannot know what it would leave (#1850), or the cause is not known. */
 const NEVER_TIMED: ReadonlySet<HoldReason> = new Set([
   HoldReason.CheckpointUnreadable,
   HoldReason.EffectOutcomeUnknown,
   HoldReason.Unrecognised,
 ]);
-
-/** The reasons never lifted by themselves: a lift of an unknown effect says that a person looked (#1850); what this build cannot name it does not lift. */
+/**
+ * The reasons no timer lifts, whatever a JavaScript caller wrote: a lift of an unknown effect says that a person looked (#1850),
+ * and what this build cannot name it cannot prove repaired (`[hold-policy.action-on-unrecognised]` at assembly).
+ */
 const NEVER_LIFTED: ReadonlySet<HoldReason> = new Set([
   HoldReason.EffectOutcomeUnknown,
   HoldReason.Unrecognised,

@@ -28,7 +28,8 @@ export interface CancelOutput {
    * `true` when the call answered before a cancelled tree had ended: not settled yet — steps may still be in flight and
    * undoes still owed, and one of them may still fail, or the tree be held, with nobody left to reject to. So it is for a
    * tree that was running, here or on another instance, for a queued one a worker had just claimed, and for one at rest whose
-   * end took longer than `executionLimits.compensationTimeout`. `false` when the tree was `cancelled` before the call
+   * end took longer than `executionLimits.compensationTimeout`, or is held for an outbound call whose outcome is unknown and
+   * whose step has an undo (#1843). `false` when the tree was `cancelled` before the call
    * returned, and whenever `cancelled` is `false`. Do not count an effect as refunded while it is `true`: read
    * `app.getExecution` until the execution is over (`failed`: an undo failed), and `app.listHeld`.
    */

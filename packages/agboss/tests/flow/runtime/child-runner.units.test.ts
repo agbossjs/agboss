@@ -59,7 +59,8 @@ vi.mock("../../../src/flow/runtime/start-input.js", () => ({
     return { validated: input };
   },
 }));
-vi.mock("../../../src/flow/runtime/child-identity.js", () => ({
+vi.mock("../../../src/flow/runtime/child-identity.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/flow/runtime/child-identity.js")>()),
   childEnteredAt: (args: unknown) => {
     said("childEnteredAt", args);
     return Promise.resolve(h.entered);

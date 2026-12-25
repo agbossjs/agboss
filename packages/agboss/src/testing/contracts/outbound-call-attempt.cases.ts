@@ -47,6 +47,29 @@ const movedOnce: OutboundCallCase = {
   },
 };
 
+/** An owner id as long as one may be: it names the step that makes the attempt, whatever its execution's id holds (#1621). */
+const OWNER_HEAD = '0b1c2d3e-0000-4000-8000-000000000000@["Éxecution #1 @ ';
+const OWNER_TAIL = '","pay",2]';
+const LONG_OWNER = `${OWNER_HEAD}${"x".repeat(255 - OWNER_HEAD.length - OWNER_TAIL.length)}${OWNER_TAIL}`;
+
+const ownerKept: OutboundCallCase = {
+  name: "#1621: an attempt owner of 255 characters is kept and compared as it is: recorded, moved, looked up, completed",
+  run: async ({ first }) => {
+    const key = keyOf(await leaseOf(first));
+    await recorded(first, key);
+    await first.calls.markFailed(key, "owner-1", FAILURE, null);
+
+    expect(await first.calls.markPending(key, FAILED, nextOf(LONG_OWNER))).toBe(true);
+
+    expect((await first.calls.findByKey(key))?.attemptOwner).toBe(LONG_OWNER);
+    expect(await first.calls.markCompleted(key, LONG_OWNER.slice(0, -1), '"no"', null)).toBe(false);
+    expect(await first.calls.markCompleted(key, LONG_OWNER.toLowerCase(), '"no"', null)).toBe(
+      false,
+    );
+    expect(await first.calls.markCompleted(key, LONG_OWNER, '"yes"', null)).toBe(true);
+  },
+};
+
 const STALE_READS: readonly (readonly [string, OutboundCallState])[] = [
   ["another status", { ...FAILED, status: OutboundCallStatus.Pending }],
   ["another attempt", { ...FAILED, attempt: 2 }],
@@ -141,6 +164,7 @@ export const outboundAttemptCases = (): ContractGroup<OutboundCallTarget> => ({
   title: "new attempts",
   cases: [
     movedOnce,
+    ownerKept,
     ...STALE_READS.map(staleReadRefused),
     noIntent,
     racedOnce,

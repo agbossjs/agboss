@@ -1,4 +1,5 @@
 import { assertAppCallOutsideRunOnce } from "../app/idempotency-scope.js";
+import { assertNotForUndo } from "../app/for-undo.js";
 import type { AnyTenantApp } from "../app/types.js";
 import { outsideStep } from "../flow/runtime/outside-step.js";
 
@@ -78,7 +79,10 @@ type Method = (...given: unknown[]) => Promise<unknown>;
 const doorOf =
   (name: string, call: AppCall, method: Method): Method =>
   async (...given) => {
-    if (call === AppCall.Acts) assertAppCallOutsideRunOnce(name);
+    if (call === AppCall.Acts) {
+      assertAppCallOutsideRunOnce(name);
+      assertNotForUndo(`app.${name}`);
+    }
     return outsideStep(() => method(...given));
   };
 

@@ -9,6 +9,7 @@ import {
 } from "../../src/application/deployment.js";
 import { deploymentOf } from "../../src/application/deployment.js";
 import { DryRunScope, inDryRun, resolvedDryRun } from "../../src/app/dry-run-scope.js";
+import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { ApplicationStoppingError } from "../../src/core/errors.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../../src/resume/resume-snapshot.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -107,7 +108,7 @@ const store = (): BuildStore => ({
   forgetExecutionBuilds: () => Promise.resolve(0),
 });
 
-const build = (unattestedReason?: string): OwnBuild =>
+const build = (unattestedReason?: string, isLeaseProven?: boolean): OwnBuild =>
   new OwnBuild({
     application: "shop",
     instanceId: "pod-1",
@@ -115,6 +116,7 @@ const build = (unattestedReason?: string): OwnBuild =>
     snapshot: SNAPSHOT,
     snapshotHash: "h-1",
     unattestedReason,
+    isLeaseProven,
     records: store(),
     clock,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
@@ -328,6 +330,39 @@ describe("an instance's own build", () => {
         unattestedReason: "no manifest",
       },
     ]);
+  });
+
+  it("#1614: with the leases beside the records a stamp under a lease carries its token, and one without a lease none", async () => {
+    const own = build(undefined, true);
+    await own.register({});
+
+    await own.stamp("t1", "r1", { token: 7 });
+    await own.stamp("t1", "r2");
+
+    expect(stamps.map((one) => [one.rootExecutionId, one.leaseToken])).toEqual([
+      ["r1", 7],
+      ["r2", undefined],
+    ]);
+  });
+
+  it("#1614: with the leases on another database the store has no row to check, so it is given no token", async () => {
+    const own = build();
+    await own.register({});
+
+    await own.stamp("t1", "r1", { token: 7 });
+
+    expect(stamps.map((one) => one.leaseToken)).toEqual([undefined]);
+  });
+
+  it("#1614: under a yielded lease, which has no token to prove, nothing is stamped: a hand-over", async () => {
+    const own = build();
+    await own.register({});
+
+    await expect(own.stamp("t1", "r1", { token: undefined })).rejects.toBeInstanceOf(
+      ExecutionLeaseLostError,
+    );
+
+    expect(stamps).toEqual([]);
   });
 
   it("#1620 AC1: in a dry run it takes the execution for its build and stamps nothing in the store", async () => {

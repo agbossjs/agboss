@@ -29,7 +29,7 @@ export async function drainTree(
   const { state, call } = at;
   const { lease, first } = run;
   // what the undo of the pass that ends the tree ran: its record lists it, as its event (#635)
-  const undo: EndedTreeUndo = {};
+  const undo: EndedTreeUndo = { cleanupBound: {} };
   // the tree's terminal record (finished, failed, stopped or cancelled) is durable (#928)
   let isEnded = false;
   let leaveWatch: (() => void) | undefined;
@@ -61,7 +61,7 @@ export async function drainTree(
     throw error;
   } finally {
     leaveWatch?.();
-    await passEnded(live, deps, state);
+    await passEnded(live, deps, state, lease, undo.hasUnstoredWrites === true, undo.cleanupBound);
     await released(parts, { lease, state }, isEnded);
   }
 }

@@ -10,6 +10,7 @@ import { IdempotencyError } from "../core/error-families/effect-errors.js";
 import { isWriting, portEffectOf, type ServiceEffectClass } from "../components/service-effect.js";
 import { componentOf } from "../components/metadata.js";
 import { InjectionToken, type Class, type Token } from "../components/injection.js";
+import { channelRefusedForUndo } from "./for-undo.js";
 import { dryRunWrite, refusedUnderDryRun } from "./dry-run-service.js";
 
 export {
@@ -200,12 +201,16 @@ function mcpToolEffect(cls: Class, fb: ServiceEffectClass, tool: unknown): Servi
 
 /** The instance of a service behind the guard of `statement`; `pure` and unstated return as-is. */
 export function guarded<T>(instance: T, token: Token, statement: GuardedStatement | undefined): T {
-  if (statement === undefined) return refusedUnderDryRun(instance);
-  if (statement.effect === "pure") return instance;
+  if (statement === undefined) {
+    const given = refusedUnderDryRun(instance);
+    // a message through a channel is an effect that states nothing: the framework sends its own from a pause
+    return channelRefusedForUndo(given, instance, token);
+  }
+  if (statement.effect === "pure") return channelRefusedForUndo(instance, instance, token);
   if (typeof instance !== "object" || instance === null) return instance;
   const key = JSON.stringify([statement.label, statement.effect, Boolean(statement.selfFenced)]);
   const known = proxies.get(instance)?.get(key);
-  if (known !== undefined) return known as T;
+  if (known !== undefined) return channelRefusedForUndo(known as T, instance, token);
   const service = (instance as { constructor: { name: string } }).constructor.name;
   const proxy = new Proxy(instance, {
     get(target, property) {
@@ -228,5 +233,5 @@ export function guarded<T>(instance: T, token: Token, statement: GuardedStatemen
   const byKey = proxies.get(instance) ?? new Map<string, object>();
   byKey.set(key, proxy);
   proxies.set(instance, byKey);
-  return proxy;
+  return channelRefusedForUndo(proxy as T, instance, token);
 }

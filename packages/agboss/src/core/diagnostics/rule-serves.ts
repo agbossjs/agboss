@@ -130,7 +130,7 @@ naming:
 advice:
   ask.channel-ignored a2a.inline-files-without-store a2a.skill-tags application.in-memory-child-queue
   application.in-memory-cost-ledger application.in-memory-execution-history
-  application.in-memory-pauses flow.path-too-deep
+  application.in-memory-pauses application.records-backend-undeclared flow.path-too-deep
   graph.child-without-failure-finish judge.same-model-family judge.zero-retries
   limits.child-concurrency-above-parent limits.max-steps-above-0.1.0-default
   pause.remind-before-below-tick retention.history-not-kept retention.unbounded-storage

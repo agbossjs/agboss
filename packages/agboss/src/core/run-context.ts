@@ -26,6 +26,12 @@ export interface RunContext {
   readonly threadId: string;
   /** Aborted by `app.cancel(thread)` or by the caller's own `signal`. */
   readonly signal: AbortSignal;
+  /**
+   * The execution's own signal before any parallel launch's `giveUp` signal is combined into
+   * `signal` (#1341): stays untouched through nested launches and local child workflows so
+   * execution-level interrupts and the caller's signal always outrank `Dropped`.
+   */
+  readonly executionSignal?: AbortSignal | undefined;
   /** Who the thread belongs to (`execute(…, { ownerId })`); only that owner may continue it. */
   readonly ownerId?: string;
   /** The tenant the run works for (#261): `"default"` when it names none. */

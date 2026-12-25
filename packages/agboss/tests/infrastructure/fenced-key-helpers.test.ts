@@ -20,6 +20,7 @@ import {
   effectKeyIdentityOf,
   pendingOutboundCallOf,
   replayedFromOf,
+  replayWriterOf,
   storedKeyFactsOf,
   type OutboundCallIntent,
   type StoredKeyFacts,
@@ -123,6 +124,17 @@ describe("#526 AC5: replayedFromOf — the replay and conflict rule", () => {
     ).toBeUndefined();
     expect(replayedFromOf(BUSINESS, { fingerprint: "f-10" })).toBeUndefined();
     expect(replayedFromOf(BUSINESS, { fingerprint: "f-10", origin: null })).toBeUndefined();
+  });
+
+  it("#1621: replayWriterOf says so when a business key's row names no step, and only then", () => {
+    const row = { fingerprint: "f-10" };
+    expect(replayWriterOf(BUSINESS, row)).toEqual({ isWriterUnknown: true });
+    expect(replayWriterOf(BUSINESS, { ...row, origin: null })).toEqual({ isWriterUnknown: true });
+    expect(replayWriterOf(BUSINESS, { ...row, origin: BUSINESS.origin })).toEqual({});
+    expect(replayWriterOf(BUSINESS, { ...row, origin: OTHER_STEP })).toEqual({
+      replayedFrom: OTHER_STEP,
+    });
+    expect(replayWriterOf(STEP, {})).toEqual({});
   });
 
   it.each([

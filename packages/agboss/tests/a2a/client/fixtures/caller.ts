@@ -50,6 +50,8 @@ export interface CallerSpec {
   readonly name?: string;
   readonly target?: A2ATarget;
   readonly price?: Usd;
+  /** What the agent declares it does; none: it writes. */
+  readonly effect?: "reads";
   readonly mesh?: A2AMesh;
   readonly timeout?: Milliseconds;
   /** How many times the tool calls the agent in one run, each with its own question. */
@@ -84,6 +86,11 @@ function costOf({ price, target }: CallerSpec): { readonly costPerCall?: Usd } {
   return target?.application === undefined ? { costPerCall: usd(0) } : {};
 }
 
+const declaredOf = ({ mesh, effect }: CallerSpec) => ({
+  ...(mesh === undefined ? {} : { mesh }),
+  ...(effect === undefined ? {} : { effect }),
+});
+
 export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
   const name = spec.name ?? "caller";
   const { agent } = spec;
@@ -97,7 +104,7 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
     input: WorkflowStartTextDto,
     output: spec.isTextReply === true ? WorkflowFinishTextDto : ReplyDto,
     ...costOf(spec),
-    ...(spec.mesh === undefined ? {} : { mesh: spec.mesh }),
+    ...declaredOf(spec),
     ...(spec.credential === undefined ? {} : { headers: { authorization: bearer(callerEnv.key) } }),
   })
   class PeerA2AAgent extends A2AClient<WorkflowStartTextDto, ReplyDto> {

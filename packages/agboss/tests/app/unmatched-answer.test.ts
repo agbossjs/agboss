@@ -90,7 +90,9 @@ describe("an answer that reaches no step", () => {
       holdReason: HoldReason.AnswerNotTaken,
     });
     const after = await written();
-    expect(after).toMatchObject({ acts: ["before", "child", "ask"], calls: 1, rows: 1 });
+    // two rows of one pass: the parent cannot tell an answer that matches nothing from one the worker's build cannot use (#1614), so it
+    // hands it down once more, for a worker of its own build only; that one leaves it too, and the tree is held
+    expect(after).toMatchObject({ acts: ["before", "child", "ask"], calls: 1, rows: 2 });
     for (let look = 0; look < 10; look += 1) await passLive(clock, seconds(31));
     expect(await written()).toEqual(after);
     expect((await pauseAt("asked-external-task")).status).toBe(PauseStatus.Resolved);

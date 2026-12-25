@@ -3,13 +3,12 @@ import { ExecutionStoppedError } from "../../../app/lease-stopped.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
+import type { CompensationEntry, FailedJoinUndo } from "../../compensation.js";
 import {
   COMPENSATION_TIMEOUT,
   CompensationEntryStatus,
   CompensationReason,
-  type CompensationEntry,
-  type FailedJoinUndo,
-} from "../../compensation.js";
+} from "./entry-status.js";
 import { rootFactsOf } from "../../context/frame.js";
 import type { JoinDeps } from "../launch/join-node.js";
 import type { LaunchTicket } from "../launch/records.js";
@@ -33,7 +32,8 @@ import { heldUndoSiteOf, holderOf } from "./held-entries.js";
  * (#607): each undo that succeeded is marked done in the tree's store
  * (`@agboss/compensated/<compensationKey>`) before the next undo starts and before the join's update
  * or error is written, and the entries are read through those marks first — so a holder that takes
- * the tree over and runs the launch's superstep again, or undoes the root, skips what was undone.
+ * the tree over and runs the join again, or undoes the root, skips what was undone. The branches that
+ * finished are kept with the launch and never run again, so none asks for an effect whose undo has begun.
  */
 
 /** Where a failed join undoes: its state, config, launch, deps, and the branch's error. */
@@ -68,6 +68,7 @@ function undoSiteOf(site: JoinUnwindSite): UndoSite & { readonly tree: Execution
     execution,
     clock: extractRunContext(config, state.runId).clock,
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
+    interruptTimeout: deps.compensation?.interruptTimeout,
     stepEntries: deps.stepEntries,
     reason:
       site.excluded === undefined
@@ -101,7 +102,10 @@ async function unwindSiteOf(site: JoinUnwindSite): Promise<UnwindSite> {
     tree: undo.tree,
     covers,
     runs: (entry) => entry.executionId === executionId && ids.has(entry.nodeId),
+    lost: undo.execution.lease?.signal,
     known: await withUndoneMarks(marks, site.state.compensations.filter(covers)),
+    others: site.state.compensations,
+    goesOn: executionId,
     // a child's entry undoes in its own workflow, under the launching step's lease (#1281b)
     undoSiteOf: (entry) => heldUndoSiteOf(undo, site.deps, entry),
     parts: site.deps.compensation,
@@ -109,6 +113,7 @@ async function unwindSiteOf(site: JoinUnwindSite): Promise<UnwindSite> {
     clock: undo.clock,
     timeout: undo.timeout,
     isSealing: false,
+    budgets: site.deps.limits.budgets,
     isStopped: site.cause instanceof ExecutionStoppedError,
     record: (usage) => site.deps.limits.budgets.record(usage),
     onUndone: (entry) => markUndone(marks, entry),
@@ -120,6 +125,24 @@ async function unwindSiteOf(site: JoinUnwindSite): Promise<UnwindSite> {
  * undo's spend for the join's update, or `ExecutionError.CompensationFailed` when one of them failed.
  */
 export async function unwoundJoin(site: JoinUnwindSite): Promise<FailedJoinUndo> {
+  const { state, config, ticket, deps } = site;
+  const node = deps.graph.nodes.get(ticket.launcher);
+  // a visit of the tree, as a failed step's: the seal of the tree's own undo stands until it is over, so a join that hung
+  // while the tree ended finds what it covers undone and undoes nothing a second time
+  const leave =
+    node &&
+    deps.stepEntries?.visits.enter(
+      stepFrameAt({ node, visitNumber: ticket.visitNumber }, state, config, deps),
+      { isUndoable: false },
+    );
+  try {
+    return await undoneJoin(site);
+  } finally {
+    leave?.();
+  }
+}
+
+async function undoneJoin(site: JoinUnwindSite): Promise<FailedJoinUndo> {
   const unwind = await unwindSiteOf(site);
   const { closed, usage, failures } = await unwound(unwind);
   if (failures.length > 0) {

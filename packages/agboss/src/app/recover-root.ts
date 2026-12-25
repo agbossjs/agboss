@@ -4,6 +4,7 @@ import { rootGateOf, type RootGateParts } from "./root-build-gate.js";
 import type { Turn } from "../turns/index.js";
 import { quotedErrorRecordOf } from "../pii/known-records.js";
 import { withTreeOrigin } from "./tree-origin.js";
+import type { AnswerFit } from "./answer-fit.js";
 import type { TreeMoves } from "./tree-moves.js";
 import type { InterruptedRun } from "../run/continue-agent.js";
 import { treesReadBy } from "./recent-ids.js";
@@ -26,6 +27,8 @@ export type RecoverRoot = (
 /** What continuing a root needs from its workflow's app. */
 export interface RecoverRootParts extends RootGateParts {
   readonly moves: TreeMoves;
+  /** Whether this build can use the answers recorded for the root (#1614); absent: it can. */
+  readonly answerFit?: AnswerFit | undefined;
   /** The durable queue and the leases: a root of the queue that never began is started by a claim, not recovered (#1609). */
   readonly cancel: Pick<UnbegunRootParts, "rootQueue" | "leases" | "trees">;
 }
@@ -61,17 +64,19 @@ export const recoverRootOf = (parts: RecoverRootParts): RecoverRoot => {
     const { rootQueue, leases, trees } = cancel;
     // loaded with the first recovery, never with the package (#205)
     const { lookedAtQueued } = await lazyLoad(import("./unbegun-root.js"));
-    const take = recoveryTakeOf({ deps }, facts, facts);
+    const take = recoveryTakeOf({ deps, answerFit: parts.answerFit }, facts, facts);
     const look = await lookedAtQueued({ deps, rootQueue, leases, trees }, facts, take);
     if (look.isLeft) return;
     const root = { ...record, runId };
     // where it rests is read under the lease the first time (`treesReadBy`)
     if (look.lease === undefined)
       await gate(root, { stamps: false, isPointKnown: treesReadBy(deps).has(runId) });
+    // an answer this build cannot use: left as it is, no lease taken (#1614)
+    if ((await parts.answerFit?.isLeft({ tenantId, runId })) === true) return;
     // every worker told of an answer tries for the lease, and one gets it (#1614): the checkpoint is loaded under it. The build is
     // written on the tree only under it too: a holder of another build may still move it
-    const admit: AdmitRecovery = async () => {
-      await gate(root);
+    const admit: AdmitRecovery = async (lease) => {
+      await gate(root, { lease });
       onTaken?.();
       const { origin, contexts } = await withTreeOrigin<InterruptedRun & ObservedExecution>(
         deps,

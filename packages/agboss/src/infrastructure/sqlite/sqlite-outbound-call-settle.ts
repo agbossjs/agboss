@@ -9,7 +9,15 @@ import type {
   StalePendingCalls,
 } from "../outbound-call-record.js";
 import { oneRowChanged } from "./sqlite-connection.js";
-import { PENDING_FROM, recordOf, SENT_KEY } from "./sqlite-outbound-call-schema.js";
+import {
+  LISTED_COLUMNS,
+  listedRecordOf,
+  PENDING_FROM,
+  READ_COLUMNS,
+  recordOf,
+  recordTextOf,
+  SENT_KEY,
+} from "./sqlite-outbound-call-schema.js";
 
 /** What reads and ends a call outside its lease, on the SQLite file: `settledInFile` inside the caller's `BEGIN IMMEDIATE`. */
 
@@ -26,7 +34,7 @@ export const sentWith = (
 ): readonly { readonly seq: number; readonly record: OutboundCallRecord }[] =>
   database
     .prepare(
-      `SELECT seq, record FROM outbound_calls WHERE tenant_id = ? AND ${SENT_KEY} = ? AND erased = 0 ORDER BY status = 'pending' DESC, seq DESC`,
+      `SELECT ${READ_COLUMNS} FROM outbound_calls WHERE tenant_id = ? AND ${SENT_KEY} = ? AND erased = 0 ORDER BY status = 'pending' DESC, seq DESC`,
     )
     .all(tenantId, idempotencyKey)
     .map((row) => ({ seq: Place.parse(row).seq, record: recordOf(row) }));
@@ -49,7 +57,7 @@ export function settledInFile(
   const record = actors.guard.value(settling.tenantId, ActorShape.OutboundCall, found.settled);
   const { changes } = database
     .prepare("UPDATE outbound_calls SET status = ?, expires_at = ?, record = ? WHERE seq = ?")
-    .run(record.status, settling.expiresAt?.getTime() ?? null, JSON.stringify(record), found.seq);
+    .run(record.status, settling.expiresAt?.getTime() ?? null, recordTextOf(record), found.seq);
   const named = actorIdsOf(ActorShape.OutboundCall, record);
   actors.index(OUTBOUND_CALLS_ACTORS, settling.tenantId, [found.seq], named);
   return oneRowChanged(changes);
@@ -63,8 +71,8 @@ export function pendingInFile(database: DatabaseSync, before: Date): StalePendin
   );
   const oldest = database
     .prepare(
-      `SELECT record FROM outbound_calls WHERE ${PENDING} ORDER BY ${PENDING_FROM}, seq LIMIT 1`,
+      `SELECT ${LISTED_COLUMNS} FROM outbound_calls WHERE ${PENDING} ORDER BY ${PENDING_FROM}, seq LIMIT 1`,
     )
     .get(from);
-  return { count, ...(oldest === undefined ? {} : { oldest: recordOf(oldest) }) };
+  return { count, ...(oldest === undefined ? {} : { oldest: listedRecordOf(oldest) }) };
 }

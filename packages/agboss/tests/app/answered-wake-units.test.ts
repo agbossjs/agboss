@@ -9,7 +9,7 @@ import { usd } from "../../src/units/index.js";
 import { describe, expect, it, vi } from "vitest";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import { wakeAnsweredOf } from "../../src/app/answered-wake.js";
-import { answeredPassOf } from "../../src/app/recovery-pass.js";
+import { answeredPassOf, unlessLeft } from "../../src/app/recovery-pass.js";
 import type { TreeMoveParts } from "../../src/app/tree-move-types.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import type { LeaseTake } from "../../src/app/execution-leases.js";
@@ -102,7 +102,7 @@ describe("#1187: the drain marks its record running before it takes an answer af
       true,
     );
 
-    expect(answered?.resume).toBe(RESUME);
+    expect(unlessLeft(answered)?.resume).toBe(RESUME);
     expect(completeIfStatus).toHaveBeenCalledWith(
       "turn-1",
       ExecutionRecordStatus.Paused,

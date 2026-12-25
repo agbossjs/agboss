@@ -1,12 +1,13 @@
 import { markBusinessKeyWriter } from "../components/container/fenced-reach.js";
 import { Injectable } from "../components/decorators.js";
-import { ConfigError } from "../core/error-families/config-errors.js";
 import { ttlProblemOf } from "../storage/ttl-problem.js";
 import { currentFrame } from "../flow/context/frame.js";
-import { assertStepNotHeld } from "../flow/context/step-hold.js";
+import { assertStepMayCall, assertStepNotHeld } from "../flow/context/step-hold.js";
 import { liveExecutionContextOf } from "../flow/context/live-context.js";
 import { asThisComponent } from "./component-scope.js";
+import { assertNotForUndo } from "./for-undo.js";
 import { assertNoEffectScope, inEffectScope } from "./effect-guard.js";
+import { inFenced } from "./fenced-scope.js";
 import {
   FencedEffectRepository,
   type IdempotencyRunOutcome,
@@ -15,7 +16,7 @@ import { OutboundMasking } from "./outbound-masking.js";
 import { Clock, lazyLoad } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
-import { kilobytes, seconds, Ttl, type Bytes, type Milliseconds } from "../units/index.js";
+import { seconds, Ttl, type Milliseconds } from "../units/index.js";
 import { MAX_TIMEOUT, timerProblemOf } from "../units/timer-limits.js";
 import { EXECUTION_LEASE } from "./lease-fence.js";
 import type { IdempotencyRunOptions } from "./idempotency-types.js";
@@ -24,6 +25,7 @@ import { callKeyIn } from "./idempotency-keys.js";
 import { dryFenced, dryRunOnce, drySendOnce } from "./dry-run-seams.js";
 import { assertNotNested, assertOutsideRunOnce, inRunOnce } from "./idempotency-scope.js";
 import { checkedRecovery } from "./outbound-call-contract.js";
+import { refused, sendDefaultsOf } from "./outbound-call-defaults.js";
 import { expiryOf, type LiveCall } from "./outbound-call-parts.js";
 import type {
   IdempotencySendOptions,
@@ -45,26 +47,6 @@ export type { OutboundCallPart } from "./outbound-call-errors.js";
 
 /** The default bound of `runOnce`'s `execute`: below the lease's 30 s. */
 const DEFAULT_RUN_TIMEOUT: Milliseconds = seconds(15);
-
-/** The default largest request or result of a call: 64 KB. */
-const DEFAULT_PAYLOAD_SIZE: Bytes = kilobytes(64);
-
-/** The `operation` (the call's name) and the payload bound (`kilobytes(64)`) of a call that names none. */
-const sendDefaultsOf = (options: {
-  readonly name: string;
-  readonly operation?: string | undefined;
-  readonly maxPayloadSize?: Bytes | undefined;
-}): { readonly operation: string; readonly maxPayloadSize: Bytes } => ({
-  operation: options.operation ?? options.name,
-  maxPayloadSize: options.maxPayloadSize ?? DEFAULT_PAYLOAD_SIZE,
-});
-
-/** A refusal of the call's own options, before anything is recorded or run. */
-function refused(method: string, problem: string): ConfigError.Option {
-  return new ConfigError.Option({
-    message: `Idempotency.${method}: ${problem} — nothing was recorded, run or sent`,
-  });
-}
 
 /** Why a `timeout` is not one (a positive duration, at most a day), or `undefined`. */
 function timeoutProblemOf(timeout: unknown): string | undefined {
@@ -140,8 +122,11 @@ export class Idempotency {
     const effectKey = callKeyIn(context, name, parts, "runOnce");
     const bounded = boundedWork(this.clock, { name, timeout }, execute);
     // `execute` runs in the scope of its runOnce, closed once it ended (a store may call it again)
-    const scoped: typeof bounded = () =>
-      inRunOnce(name, () => inEffectScope("run-once", name, bounded));
+    const scoped: typeof bounded = async () => {
+      // nothing is stored under the key: a new effect, which a step run only for its undo may not have (#1843)
+      assertNotForUndo(name);
+      return inRunOnce(name, () => inEffectScope("run-once", name, bounded));
+    };
     return this.effects.runOnce<TResult>(effectKey, asThisComponent(scoped));
   }
 
@@ -163,15 +148,16 @@ export class Idempotency {
     assertStepNotHeld();
     if (typeof fn !== "function") throw refused("fenced", "fn is not a function");
     const context = liveExecutionContextOf(undefined, "Idempotency");
-    context.signal.throwIfAborted();
+    assertNotForUndo(name);
     // #1620: a dry run answers the call itself — `fn` never runs
     const dryRun = dryFenced<TResult>(name, options?.simulate);
     if (dryRun !== undefined) return dryRun;
+    context.signal.throwIfAborted();
     // Stryker disable next-line OptionalChaining: equivalent: context.signal above already threw ExecutionContextUnavailableError when no frame is open
     const lease = currentFrame()?.execution.lease;
     await lease?.renewNow();
     lease?.assertHeld();
-    const result = await inEffectScope("fenced", name, fn);
+    const result = await inFenced(name, fn);
     lease?.assertHeld();
     return result;
   }
@@ -191,8 +177,8 @@ export class Idempotency {
     const { name, key, target, request, timeout, ttl, send, recovery, isDefiniteFailure } = options;
     assertOutsideRunOnce(`Idempotency.sendOnce "${name}"`);
     assertNoEffectScope(`Idempotency.sendOnce "${name}"`);
-    assertStepNotHeld();
-    const { operation, maxPayloadSize } = sendDefaultsOf(options);
+    assertStepMayCall();
+    const { operation, maxPayloadSize, onUnknown } = sendDefaultsOf(options);
     const timeoutProblem = timeoutProblemOf(timeout);
     if (timeoutProblem !== undefined) throw refused("sendOnce", timeoutProblem);
     const ttlProblem = ttl === Ttl.Forever ? undefined : ttlProblemOf(ttl, true);
@@ -224,7 +210,8 @@ export class Idempotency {
           ? undefined
           : (error) => inEffectScope("is-definite-failure", name, () => isDefiniteFailure(error)),
       reconcile: (lookup) => inEffectScope("reconcile", name, () => checked.reconcile(lookup)),
-      notSent: checked.notSent,
+      ...{ notSent: checked.notSent, isLookup: checked.isLookup },
+      onUnknown,
     };
     const { sendOutboundCall } = await lazyLoad(import("./outbound-call-protocol.js"));
     const parts = {

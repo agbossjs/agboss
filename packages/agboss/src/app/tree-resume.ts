@@ -4,10 +4,12 @@ import { executionEventAt } from "./run-events.js";
 import type { TreeState } from "./tree-move-types.js";
 import { treeOf } from "./tree-ends.js";
 import { inPassOf } from "../flow/runtime/outside-step.js";
+import { PauseStatus, type PauseRecord } from "../infrastructure/pause-record.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { pauseKeyOf } from "../infrastructure/pause-record.js";
 import { ResumeReason } from "../core/observability.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
+import { untakenNow, type UntakenAnswers } from "./kept-answers.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { ExecutionEvent } from "../flow/observers/execution-event.js";
 import { readingGraphOf } from "../run/run-budgets.js";
@@ -42,35 +44,77 @@ export async function treeResumeNow(
   return treeResumeOf(interrupts, records, passed);
 }
 
+/** The answers of `resume` still recorded and untaken: a step marks an answer `Taken` before it acts on it (#1614). */
+export async function untakenOf(
+  deps: AgentExecutionDeps<string>,
+  resume: TreeResume,
+): Promise<readonly PauseRecord[]> {
+  const untaken: PauseRecord[] = [];
+  for (const { tenantId, pauseId } of resume.taken) {
+    const pause = await deps.pause?.pauses.findByTenantIdAndPauseId(tenantId, pauseId);
+    if (pause?.status === PauseStatus.Resolved) untaken.push(pause);
+  }
+  return untaken;
+}
+
+/** What a pass did with the answers it was given. */
+export interface PassAnswers {
+  /** It moved none of them, and none waits with a kept child: the next pass could only repeat it. */
+  readonly isUnmoved: boolean;
+  /** The tree has work below it: a child kept for a build that can use its answer, or one such a build moved since (#1614). */
+  readonly hasWorkBelow: boolean;
+}
+
+const NOTHING_LEFT: PassAnswers = { isUnmoved: false, hasWorkBelow: false };
+
+/** Whether the pass that took `resume` left all of it as `now` finds it, but for what waits with a kept child. */
+function isUnmovedBy(resume: TreeResume, now: UntakenAnswers): boolean {
+  const isKept = (id: string): boolean => now.kept.pauseIds.has(id);
+  const waiting = new Set(now.resume?.pauseIds);
+  const untaken = new Set(now.resume?.taken.map((pause) => pause.pauseId));
+  const given = resume.pauseIds.filter((id) => !isKept(id));
+  const isNoneTaken = resume.taken.every(({ pauseId }) => untaken.has(pauseId));
+  return given.length > 0 && isNoneTaken && given.every((id) => waiting.has(id));
+}
+
+/** Says in the log that an answer reached no step; by its key: a pause's id is the right to answer it. */
+function tellNotTaken(
+  { log }: Pick<AgentExecutionDeps<string>, "log">,
+  { tenantId, pauseId, rootExecutionId: executionId, step }: PauseRecord,
+): void {
+  const text = `an answer for ${step} of execution ${executionId} reached no step: it stays recorded (pauseKey ${pauseKeyOf(tenantId, pauseId)})`;
+  log?.warn("pause.answer-not-taken", text, { executionId, tenantId });
+}
+
 /**
  * Marks the pauses a pass took `Taken`, once their steps are stored (the pass returned). After a pass that rests, one whose
  * interrupt still waits was given to no step: it stays `Resolved`, and the log says so — a pause marked `Taken` that nothing
- * took would leave the run paused for ever, with nothing left to answer. `true` when the pass moved none of its answers: the
+ * took would leave the run paused for ever, with nothing left to answer. `isUnmoved` when the pass moved none of its answers: the
  * next one could only repeat it, and is not made (`drain-passes.ts` holds the tree). After one that moved some, the rest is
- * given to a later pass (`answered-wake.ts`).
+ * given to a later pass (`answered-wake.ts`). One that waits with a kept child is neither lost nor a reason to hold the tree.
  */
 export async function markTaken(
   deps: AgentExecutionDeps<string>,
   resume: TreeResume,
   rests: boolean,
-): Promise<boolean> {
+): Promise<PassAnswers> {
   const [first] = resume.taken;
-  if (first === undefined) return false;
+  if (first === undefined) return NOTHING_LEFT;
   const tree = { tenantId: first.tenantId, runId: first.rootExecutionId };
-  const left = rests ? await treeResumeNow(deps, tree) : undefined;
+  const now = rests ? await untakenNow(deps, tree) : undefined;
   // a step marks what it takes itself: only what is still `Resolved` reached none
-  const untaken = new Set(left?.taken.map((pause) => pause.pauseId));
-  for (const { tenantId, pauseId, step } of resume.taken) {
-    if (!untaken.has(pauseId)) {
+  const untaken = new Set(now?.resume?.taken.map((pause) => pause.pauseId));
+  for (const { tenantId, pauseId } of resume.taken)
+    if (!untaken.has(pauseId))
       await deps.pause?.pauses.markTakenByTenantIdAndPauseId(tenantId, pauseId);
-      continue;
-    }
-    // by its key: a pause's id is the right to answer it
-    const text = `an answer for ${step} of execution ${tree.runId} reached no step: it stays recorded (pauseKey ${pauseKeyOf(tenantId, pauseId)})`;
-    deps.log?.warn("pause.answer-not-taken", text, { executionId: tree.runId, tenantId });
-  }
-  const isUnmoved = resume.pauseIds.every((id) => left?.pauseIds.includes(id) === true);
-  return isUnmoved && resume.taken.every((pause) => untaken.has(pause.pauseId));
+  if (now === undefined) return NOTHING_LEFT;
+  const given = new Set(resume.pauseIds);
+  now.resume?.taken
+    .filter(({ pauseId }) => given.has(pauseId) && !now.kept.pauseIds.has(pauseId))
+    .forEach((pause) => {
+      tellNotTaken(deps, pause);
+    });
+  return { isUnmoved: isUnmovedBy(resume, now), hasWorkBelow: now.hasWorkBelow };
 }
 
 /** One `onExecutionResume` event as `announceResume` tells it. */

@@ -1,3 +1,4 @@
+import { assertNotForUndo } from "../app/for-undo.js";
 import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { DtoClass } from "../dto/types.js";
@@ -176,7 +177,9 @@ export abstract class McpServerClient<TTools extends ServerTools> {
     name: K,
     ...rest: McpCallArguments<TTools[K]>
   ): Promise<ResultOf<TTools[K]>> {
-    assertOutsideRunOnce(`${this.#wiring?.name ?? this.constructor.name}.call("${name}")`);
+    const server = this.#serverName();
+    assertOutsideRunOnce(`${server}.call("${name}")`);
+    assertNotForUndo(`${server}.call("${name}")`);
     const tool = this.#tools.get(name);
     if (tool === undefined) throw new McpError.MethodNotFound();
     const takesInput = this.#declaredToolOf(name)?.input !== undefined;
@@ -186,13 +189,18 @@ export abstract class McpServerClient<TTools extends ServerTools> {
     ];
     const key = checkedKey(options);
     // made before the wait for a slot: the position of a keyless call is the order it was asked in
-    const callId = callIdOf(this.#wiring?.name ?? this.constructor.name, name, key, args);
+    const callId = callIdOf(server, name, key, args);
     const release = await this.#gate?.enter();
     try {
       return (await this.#called(name, tool, args, options, callId)) as ResultOf<TTools[K]>;
     } finally {
       release?.();
     }
+  }
+
+  /** The server's name, as errors and the ledger show it. */
+  #serverName(): string {
+    return this.#wiring?.name ?? this.constructor.name;
   }
 
   /** The tool as the class declares it; absent for a stub made of handlers only. */
@@ -208,7 +216,7 @@ export abstract class McpServerClient<TTools extends ServerTools> {
     options: McpCallOptions | undefined,
     callId: string | undefined,
   ): Promise<unknown> {
-    const server = this.#wiring?.name ?? this.constructor.name;
+    const server = this.#serverName();
     const bound = boundOf(`${server}.${name}`, options);
     try {
       const result = await withCallIdentity({ callId }, () =>

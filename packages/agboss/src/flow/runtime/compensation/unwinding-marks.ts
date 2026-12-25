@@ -23,6 +23,8 @@ import { compensationKeyOf } from "../../context/idempotency.js";
 import { asGivenUp, isGivenUpEnd } from "../given-up.js";
 import { ComponentKind } from "../records.js";
 import { recordedEndOf } from "../recorded-end.js";
+import type { MixedEffects } from "./foreign-effects.js";
+import { keptMixedOf, treeValueOf } from "./mixed-kept.js";
 
 /**
  * The durability of an automatic undo (#340 PR 4, AC4): reserved keys of the tree's shared
@@ -149,7 +151,7 @@ function markOf(value: ExecutionTreeValue | undefined): UnwindingMark | undefine
 
 /** The undo under way under `key` of the tree; `undefined` when there is none. */
 export async function unwindingOf(
-  trees: ExecutionTreeRepository,
+  trees: Pick<ExecutionTreeRepository, "findByIdInTree">,
   tree: ExecutionTree,
   key: string,
 ): Promise<UnwindingMark | undefined> {
@@ -158,7 +160,7 @@ export async function unwindingOf(
 
 /** Whether a root's undo is under way in the tree (a store error is thrown: asked again later). */
 export async function isUnwinding(
-  trees: ExecutionTreeRepository,
+  trees: Pick<ExecutionTreeRepository, "findByIdInTree">,
   tree: ExecutionTree,
 ): Promise<boolean> {
   return (await unwindingOf(trees, tree, UNWINDING_KEY)) !== undefined;
@@ -197,11 +199,12 @@ export function causeOfMark(mark: UnwindingMark): Error {
   return end ?? new AGBossError(mark.cause.message);
 }
 
-/** Marks an undo that succeeded as done; a failed one is not marked (it runs again). */
+/** Marks an undo as done: one that succeeded, or was skipped for good (#1621). A failed one is not marked (it runs again). */
 export async function markUndone(marks: UndoneMarks, entry: CompensationEntry): Promise<void> {
   const { undo } = entry;
   const { trees } = marks;
-  if (trees === undefined || undo?.status !== CompensationStatus.Compensated) return;
+  if (trees === undefined || undo === undefined || undo.status === CompensationStatus.Failed)
+    return;
   const { name, schemaHash } = undo.compensator;
   const value = {
     compensator: name,
@@ -209,9 +212,21 @@ export async function markUndone(marks: UndoneMarks, entry: CompensationEntry): 
     reason: undo.reason,
     startedAt: undo.startedAt,
     endedAt: undo.endedAt,
+    ...(undo.skipped === undefined ? {} : { skipped: treeValueOf({ own: [], ...undo.skipped }) }),
   };
   await trees.saveIfAbsentInTree(marks.tree, compensatedKeyOf(entry.key), value);
 }
+
+/** How the undo ended: it ran, or was skipped for what is not its step's own (#1621). */
+const endOf = (
+  skipped: MixedEffects | undefined,
+): Pick<CompensationRecord, "status" | "skipped"> =>
+  skipped === undefined
+    ? { status: CompensationStatus.Compensated }
+    : {
+        status: CompensationStatus.Skipped,
+        skipped: { otherSteps: skipped.otherSteps ?? [], others: skipped.others },
+      };
 
 /** The record of a done undo, from its mark; `undefined` when the entry has none. */
 function recordOf(entry: CompensationEntry, value: unknown): CompensationRecord | undefined {
@@ -219,6 +234,9 @@ function recordOf(entry: CompensationEntry, value: unknown): CompensationRecord 
     return undefined;
   const { startedAt, endedAt, schemaHash } = value;
   if (typeof startedAt !== "string" || typeof endedAt !== "string") return undefined;
+  const skipped = keptMixedOf(value.skipped);
+  // a skip that does not read back is none: the store is asked again, and answers the same
+  if (value.skipped !== undefined && skipped === undefined) return undefined;
   return {
     compensated: entry.compensated,
     compensator: {
@@ -228,7 +246,7 @@ function recordOf(entry: CompensationEntry, value: unknown): CompensationRecord 
       schemaHash: typeof schemaHash === "string" ? schemaHash : undefined,
     },
     reason: value.reason,
-    status: CompensationStatus.Compensated,
+    ...endOf(skipped),
     startedAt,
     endedAt,
   };

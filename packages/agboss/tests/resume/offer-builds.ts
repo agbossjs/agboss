@@ -24,6 +24,8 @@ import { resumeSnapshotOf } from "../../src/resume/resume-contracts.js";
 import type { ResumeSnapshot } from "../../src/resume/resume-snapshot.js";
 import type { Class } from "../../src/components/injection.js";
 import type { DtoClass } from "../../src/dto/types.js";
+import type { InputFields } from "../../src/flow/decorators/declaration.js";
+import { RecordingLogger } from "../helpers/log.js";
 import {
   SharedCheckpointSaver,
   SharedExecutionRecordRepository,
@@ -32,6 +34,7 @@ import {
 
 /** What every build of a test runs on: a database the builds share, as a real durable store is. */
 const DURABLE = [
+  RecordingLogger,
   SharedCheckpointSaver,
   SharedPausedExecutionRepository,
   SharedExecutionRecordRepository,
@@ -58,6 +61,8 @@ export interface OfferOptions {
   readonly maxVisits?: number;
   /** A bound on the draft's text: another schema for a value the checkpoint holds. */
   readonly draftMaxLength?: number;
+  /** What the task's `permitAnswer` says to every answer; absent: the task has none. */
+  readonly permits?: boolean;
   /** Runs on the shared durable stores of a test: every build of it reads the same database. */
   readonly durable?: boolean;
   /** Runs on this database storage instead: stores that can erase, as an erasure asks of them. */
@@ -145,6 +150,13 @@ function answerDto(options: OfferOptions): DtoClass {
 /** The application of one build; its classes differ build to build, their names do not. */
 export const offerBuild = (options: OfferOptions = {}): Class => buildOffer(options).app;
 
+function attachPermitAnswer(task: Class, permits: OfferOptions["permits"]): void {
+  if (permits !== undefined)
+    Object.defineProperty(task.prototype, "permitAnswer", {
+      value: () => Promise.resolve(permits),
+    });
+}
+
 /** One build of the offer application and the classes a test starts and answers it by. */
 export function buildOffer(options: OfferOptions = {}): OfferBuild {
   const Draft =
@@ -156,6 +168,9 @@ export function buildOffer(options: OfferOptions = {}): OfferBuild {
   @WorkflowStart({ name: "offer-workflow-start", description: "A request", input: RequestDto })
   class OfferStart {}
 
+  const agentLimits =
+    options.maxVisits === undefined ? {} : { executionLimits: { maxVisits: options.maxVisits } };
+
   @Agent({
     name: "drafter-agent",
     description: "Drafts the offer",
@@ -163,9 +178,7 @@ export function buildOffer(options: OfferOptions = {}): OfferBuild {
     model: "test/drafter",
     input: { request: RequestDto },
     output: Draft,
-    ...(options.maxVisits === undefined
-      ? {}
-      : { executionLimits: { maxVisits: options.maxVisits } }),
+    ...agentLimits,
   })
   class DrafterAgent {}
 
@@ -178,6 +191,7 @@ export function buildOffer(options: OfferOptions = {}): OfferBuild {
     timeout: days(1),
   })
   class ApproveTask {}
+  attachPermitAnswer(ApproveTask, options.permits);
 
   @Channel({
     name: "offer-inbox-channel",
@@ -191,12 +205,13 @@ export function buildOffer(options: OfferOptions = {}): OfferBuild {
     }
   }
 
+  const cancelInput: InputFields = readsDraft ? { draft: Draft } : { booking: BookingDto };
   @Action({
     timeout: hours(1),
     name: "cancel-booking-action",
     description: "Cancels the booking",
     effect: "idempotent",
-    input: readsDraft ? { draft: Draft } : { booking: BookingDto },
+    input: cancelInput,
   })
   class CancelAction {
     execute(_input: Record<string, unknown>): Promise<void> {

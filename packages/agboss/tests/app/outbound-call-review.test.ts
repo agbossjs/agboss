@@ -120,8 +120,11 @@ describe("#508 review 2, #795: a lost completion is OutboundCallError.Superseded
       services: [SupersedingOutboundCallRepository],
     });
 
-    const failed = await run(order).catch((error: unknown) => error);
+    const held = await run(order).catch((error: unknown) => error);
 
+    // nobody knows what becomes of the newer attempt: the step is held (#1843)
+    expect(held).toMatchObject({ code: "execution.hold.call-outcome-unknown" });
+    const failed = (held as { cause?: { cause?: unknown } }).cause?.cause;
     expect(failed).toBeInstanceOf(OutboundCallError.Superseded);
     expect(failed).toMatchObject({
       code: "outbound-call.superseded",

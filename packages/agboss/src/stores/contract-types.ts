@@ -87,6 +87,7 @@ export type {
   ChildExecutionQueueWatch,
   OpenChild,
   OpenChildPage,
+  WithdrawalLease,
   ChildExecutionRecord,
   ChildLaunchRecord,
   CompensationEntry,

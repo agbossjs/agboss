@@ -43,10 +43,12 @@ export function fencingEffectsShard() {
       "src/infrastructure/business-key-digest.ts",
       // #1317c: the buffer a test's in-memory rows write into
       "src/infrastructure/in-memory-effect-writes.ts",
+      // #1621: an in-memory store beside other leases is refused
+      "src/infrastructure/in-memory-lease-match.ts",
       // #825: a store's static store, read as declared
       "src/infrastructure/store-descriptor.ts",
       // #657, #658 (ambiguity): an error of unknown outcome, the key's age and its retention
-      "src/app/outbound-call-{protocol,ambiguity,attempt}.ts",
+      "src/app/outbound-call-{protocol,reconcile,ambiguity,attempt,unknown}.ts",
     ],
   };
 }
@@ -67,6 +69,8 @@ export function sqliteStoresShard() {
       "src/infrastructure/sqlite/sqlite-fenced-effect-replay.ts",
       // #1317c: the hold of a runOnce's attempt, and the cancel mark's write and the tree's fence checks (#1336)
       "src/infrastructure/sqlite/sqlite-{attempt,tree-fence}.ts",
+      // #1621: the scope's mark; the undo mark of an effect and who relies on it
+      "src/infrastructure/sqlite/sqlite-{fence-mark,effect-undo,undo-columns}.ts",
     ],
   };
 }
@@ -151,6 +155,7 @@ export function keysAndCallsShard() {
       "src/app/idempotency-work.ts",
       // #795: how far a resend is trusted, and the call's errors
       "src/app/outbound-call-contract.ts",
+      "src/app/outbound-call-defaults.ts",
       "src/app/outbound-call-errors.ts",
       // #1317: the recovery and the lookup's verdicts
       "src/app/outbound-recovery.ts",
@@ -197,8 +202,12 @@ export function recoveryShard() {
       "src/application/answered-watch.ts",
       "src/app/ended-outcome.ts",
       "src/app/ended-tree.ts",
+      "src/app/ended-tree-readable.ts",
+      "src/app/cancel-request-anew.ts",
       "src/app/tree-ends.ts",
-      "src/app/{tree-moves,recovery-take,tree-drain,lost-attempt,unstarted-run}.ts",
+      "src/app/{tree-moves,tree-resume-take,recovery-take,tree-drain,lost-attempt,unstarted-run}.ts",
+      // #1614: whether this build may continue a root, asked and written under its lease
+      "src/app/{root-admission,answer-admission}.ts",
     ],
   };
 }
@@ -211,7 +220,7 @@ export function undoShard() {
   return {
     configFile: "vitest.mutation-undo.config.ts",
     mutate: [
-      "src/flow/runtime/compensation/{undo,undo-lease,undo-timeout,held-undo,registry,durable-order,unwinding-marks,unknown-effects,visit-entries,checkpoint-entries,entries-below,step-place,lost-step}.ts",
+      "src/flow/runtime/compensation/{undo,undo-action,undo-lease,undo-timeout,held-undo,registry,durable-order,unwinding-marks,unknown-effects,visit-entries,visit-facts,checkpoint-entries,entries-below,step-place,lost-step}.ts",
     ],
   };
 }
@@ -225,6 +234,7 @@ export function unwindShard() {
     configFile: "vitest.mutation-undo.config.ts",
     mutate: [
       "src/flow/runtime/compensation/unwind.ts",
+      "src/flow/runtime/compensation/unwind-settle.ts",
       "src/flow/runtime/compensation/child-unwind.ts",
       "src/flow/runtime/compensation/join-unwind.ts",
       // #1281b: a child's undo moved up to its parent, and where it undoes
@@ -240,14 +250,24 @@ export function unwindShard() {
       "src/flow/runtime/launch/{branch-skip,branch-loss}.ts",
       "src/flow/runtime/launch/items-limit.ts",
       "src/app/compensation/root-unwind.ts",
+      "src/app/compensation/root-unwind-site.ts",
+      "src/app/compensation/after-undo-look.ts",
       "src/app/compensation/left-undone.ts",
+      // #1852: held-stop check isolated behind one fail-closed function
+      "src/app/held-stop-check.ts",
       // #1850: the last look before a finish, and what the lost instance of a root had under way
       "src/app/compensation/{calls-told,finish-check,finish-reversed,root-losses,step-loss}.ts",
+      // #1843: a cancel over calls of unknown outcome: what holds the tree, what is left, and the undo of a call carried out after all
+      "src/app/compensation/{calls-left,cut-off-steps,owed-undos,recorded-calls,undone-in-full}.ts",
+      "src/app/{cancel-cut,for-undo,kept-for-next}.ts",
+      "src/flow/runtime/compensation/completed-step.ts",
       "src/app/root-loss-take.ts",
       // #1763: an undo that cannot go on holds its tree, and the entries only this instance knows are kept for the one after
       "src/app/{held-undo,compensation/kept-entries}.ts",
       // #1860: every undo of the tree that failed, whoever ran it, told once
       "src/app/compensation/tree-failures.ts",
+      // the undos that ran before the tree's own, as its end counts them
+      "src/app/compensation/undos-before-end.ts",
       "src/app/compensation/tree-undo-sites.ts",
       "src/app/tree-unwind.ts",
       "src/app/unwinding-takeover.ts",

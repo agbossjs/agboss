@@ -53,7 +53,7 @@ export const s14AmbiguousAnswer: RunnableFaultScenario = {
   id: "s14-ambiguous-answer-reconciled",
   title:
     "14: the gateway charged and its answer was lost; killed in the undo, the key forgotten, the order paid again — reconciled, one payment",
-  run: (cluster) => ambiguousAnswer(cluster, FaultPayment.Lookup),
+  run: (cluster) => ambiguousAnswer(cluster, FaultPayment.LookupFailOnUnknown),
 };
 
 /** 14's sabotage (#657 AC2): every error a definite failure, as before #657 — resent, two payments. */
@@ -104,7 +104,7 @@ export const s15KeyExpired: RunnableFaultScenario = {
   id: "s15-key-expired-not-resent",
   title:
     "15: killed with the answer in flight on a gateway with no lookup, the key expired — the next pod is told its age and sends nothing",
-  run: (cluster) => keyExpired(cluster, FaultPayment.ReplayOnly),
+  run: (cluster) => keyExpired(cluster, FaultPayment.ReplayOnlyFailOnUnknown),
 };
 
 /**

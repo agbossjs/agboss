@@ -43,6 +43,7 @@ vi.mock("../../src/app/interrupt-requests.js", () => ({
   interruptOf: mocks.interruptOf,
   markedInterruptStrictOf: mocks.markedInterruptStrictOf,
   interruptErrorOf: mocks.interruptErrorOf,
+  reasonOfError: () => undefined,
 }));
 vi.mock("../../src/app/run-events.js", () => ({
   observeLeg: mocks.observeLeg,
@@ -126,11 +127,13 @@ function setup(
 const run = (s: ReturnType<typeof setup>) =>
   observedPass(s.parts as never, STATE, s.call, s.held as never, s.pass as never);
 
+const MOVING_DEPS = { name: "moving deps" };
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.executionEventAt.mockReturnValue("the event");
   mocks.leasedDeps.mockReturnValue("leased deps");
-  mocks.unwindingDeps.mockReturnValue("moving deps");
+  mocks.unwindingDeps.mockReturnValue(MOVING_DEPS);
   mocks.runResultOf.mockReturnValue("the result");
   mocks.maskedRecordOf.mockReturnValue("the masked output");
   mocks.maskedPendingOf.mockReturnValue("masked pending");
@@ -156,7 +159,10 @@ describe("#1366: one pass of a tree, observed and settled", () => {
     });
     expect(s.tracked.state).toBe(STATE);
     expect(s.pass).toHaveBeenCalledOnce();
-    expect(s.pass.mock.calls[0]?.[0]).toBe("moving deps");
+    expect(s.pass.mock.calls[0]?.[0]).toMatchObject({
+      ...MOVING_DEPS,
+      passWait: expect.anything(),
+    });
     expect(s.pass.mock.calls[0]?.[1]).toBe(s.tracked.signal);
     expect(s.settle).toHaveBeenCalledWith(RUN);
     expect(mocks.runResultOf).toHaveBeenCalledWith(RUN, false, expect.any(Function));
@@ -211,13 +217,30 @@ describe("#1366: one pass of a tree, observed and settled", () => {
     for (const source of ["lease", "watch", "call"] as const) {
       const caller = new AbortController();
       const s = setup({ callSignal: caller.signal });
+      const seen: boolean[] = [];
+      s.pass.mockImplementation((_deps, signal) => {
+        seen.push(signal.aborted);
+        ({ lease: s.lease, watch: s.watch, call: caller })[source].abort();
+        seen.push(signal.aborted);
+        return Promise.resolve(RUN);
+      });
       await run(s);
-      expect(s.tracked.signal?.aborted).toBe(false);
 
-      ({ lease: s.lease, watch: s.watch, call: caller })[source].abort();
-
+      expect(seen).toEqual([false, true]);
       expect(s.tracked.signal?.aborted).toBe(true);
     }
+  });
+
+  it("a caller's signal aborted before the pass ends it at once; one aborted after it is not listened to", async () => {
+    const gone = setup({ callSignal: AbortSignal.abort() });
+    await run(gone);
+    expect(gone.tracked.signal?.aborted).toBe(true);
+
+    const caller = new AbortController();
+    const s = setup({ callSignal: caller.signal });
+    await run(s);
+    caller.abort();
+    expect(s.tracked.signal?.aborted).toBe(false);
   });
 
   it("with no caller signal the tracked signal ends with the lease or the watch only, and not with the instance's interruption", async () => {

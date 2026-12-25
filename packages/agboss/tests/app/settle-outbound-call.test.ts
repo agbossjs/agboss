@@ -3,7 +3,7 @@
  * protocol and stores: only a pending call past its attempt's timeout, one winner of any two, the step that
  * made the call goes on or fails by the operator's word, and an answer that comes later is never lost.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { settleOutboundCallIn, type SettleSurface } from "../../src/app/settle-outbound-call.js";
 import type { SettleOutboundCallRequest } from "../../src/app/settle-types.js";
 import { OutboundCallError } from "../../src/core/error-families/effect-errors.js";
@@ -337,6 +337,67 @@ describe("#1843: one winner", () => {
     expect(refused?.reason).toBeInstanceOf(OutboundCallError.NotPending);
   });
 
+  describe("an operator's own word, said again since its answer was lost", () => {
+    const WORDS = [
+      ["executed with a result", { outcome: "executed", result: { paid: "p-1" } }],
+      ["executed without one", { outcome: "executed" }],
+      ["not executed", { outcome: "not-executed" }],
+    ] as const;
+
+    it.each(WORDS)("%s: the call as it is kept, unchanged", async (_name, word) => {
+      const { frame, id } = await pendingCall();
+      const { auditLog, settle } = operatorOf(frame);
+      const first = await settle({ id, ...word });
+      const before = await onlyCall(frame);
+      await frame.clock.advance(seconds(30));
+
+      const again = await settle({ id, ...word });
+
+      expect(again).toMatchObject({ status: first.status, settlement: first.settlement });
+      expect(await onlyCall(frame)).toEqual(before);
+      // the first one's audit row may be lost with its answer: both say the same, of the same moment
+      const [row, ...others] = await rowsOf(frame, auditLog);
+      expect(others).toEqual([expect.objectContaining({ occurredAt: row?.occurredAt })]);
+    });
+
+    it.each(WORDS)(
+      "%s, by a store that repeats a commit nobody heard of and answers false: settled, one audit row",
+      async (_name, word) => {
+        const { frame, id } = await pendingCall();
+        const once = frame.store.settle.bind(frame.store);
+        vi.spyOn(frame.store, "settle").mockImplementation(async (settling) => {
+          await once(settling);
+          return once(settling);
+        });
+        const { auditLog, settle } = operatorOf(frame);
+
+        const settled = await settle({ id, ...word });
+
+        expect(settled.settlement).toMatchObject({ outcome: word.outcome, actor: { id: "ada" } });
+        expect(await rowsOf(frame, auditLog)).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ["another operator", { actor: { id: "bob", orgId: "bank" } }],
+      ["another organisation", { actor: { id: "ada", orgId: "shop" } }],
+      ["another reason", { reason: "a guess" }],
+      ["another result", { result: { paid: "p-2" } }],
+      ["another outcome", { outcome: "not-executed", result: undefined }],
+    ] as const)("not with %s: NotPending, the first word stands", async (_name, other) => {
+      const { frame, id } = await pendingCall();
+      const { settle } = operatorOf(frame);
+      const word = { id, outcome: "executed", result: { paid: "p-1" } } as const;
+      await settle(word);
+      const before = await onlyCall(frame);
+
+      const error = await rejectionOf(settle({ ...word, ...other }));
+
+      expect(error).toBeInstanceOf(OutboundCallError.NotPending);
+      expect(await onlyCall(frame)).toEqual(before);
+    });
+  });
+
   it("a reconciliation that was first wins; the settlement changes nothing", async () => {
     const { frame, key, options, id } = await pendingCall();
     const { auditLog, settle } = operatorOf(frame, {
@@ -506,6 +567,26 @@ describe("#1843: the other system answers after the settlement", () => {
     },
   );
 
+  it("settled as not executed, then answered: the operator's same word again is NotPending, not a success", async () => {
+    const { frame, answer, id } = await stillOut();
+    const { auditLog, settle } = operatorOf(frame);
+    await settle({ id, outcome: "not-executed" });
+    answer({ paid: "p-7" });
+    await expect
+      .poll(() => frame.reports.at(-1)?.outcome)
+      .toBe(OutboundCallEventOutcome.AnsweredAfterSettlement);
+    const before = await onlyCall(frame);
+
+    const error = await rejectionOf(settle({ id, outcome: "not-executed" }));
+
+    expect(error).toBeInstanceOf(OutboundCallError.NotPending);
+    expect(error).toMatchObject({ status: OutboundCallStatus.Completed });
+    expect(await onlyCall(frame)).toEqual(before);
+    // who settled it is in the audit log, though the first row may be lost with its answer
+    const [row, ...others] = await rowsOf(frame, auditLog);
+    expect(others).toEqual([expect.objectContaining({ occurredAt: row?.occurredAt })]);
+  });
+
   it("settled as executed, then refused for certain: the operator's word is kept, told and logged as an error", async () => {
     const { frame, fail, id } = await stillOut();
     await operatorOf(frame).settle({ id });
@@ -605,5 +686,44 @@ describe("#1843: the other system answers after the settlement", () => {
     await expect.poll(() => frame.reports.at(-1)?.outcome).toBe(OutboundCallEventOutcome.Sent);
 
     expect((await onlyCall(frame)).settlement).toBeUndefined();
+  });
+});
+
+describe("#1843: two rows sent with one key, as a file of a version up to 0.1.3 may hold", () => {
+  it("the peer's word replaces a wrong one given during the lookup, told and logged, whichever row is read first", async () => {
+    const frame = outboundFrame();
+    const { key } = await frame.keyIn("execution-1");
+    const { options } = charge(lost);
+    await rejectionOf(frame.send(key, options));
+    await frame.clock.advance(seconds(16));
+    const rows = frame.database.outboundCalls;
+    const [[place, own] = []] = [...rows];
+    if (place === undefined || own === undefined) throw new Error("expected one row");
+    // the other lease's row stays pending, so a read by the sent key finds it first
+    rows.set("other-lease", { ...structuredClone(own), attemptOwner: "another-attempt" });
+    const { settle } = operatorOf(frame);
+    const told = frame.reports.length;
+    const recovery = OutboundRecovery.permanentLookup(async () => {
+      // the operator's word on this very attempt, beside the other row
+      rows.delete("other-lease");
+      await settle({ id: own.idempotencyKey, outcome: "not-executed" });
+      rows.set("other-lease", { ...structuredClone(own), attemptOwner: "another-attempt" });
+      return Reconciliation.completed({ paid: "p-9" });
+    });
+
+    const outcome = await frame.send(key, { ...options, recovery });
+
+    expect(outcome).toMatchObject({ result: { paid: "p-9" } });
+    expect(rows.get(place)).toMatchObject({
+      status: OutboundCallStatus.Completed,
+      result: '{"paid":"p-9"}',
+      settlement: { outcome: "not-executed" },
+    });
+    expect(frame.reports.slice(told).map((report) => report.outcome)).toContain(
+      OutboundCallEventOutcome.AnsweredAfterSettlement,
+    );
+    expect(frame.logger.entries.map(({ code }) => code)).toContain(
+      "outbound-call.answered-after-settlement",
+    );
   });
 });

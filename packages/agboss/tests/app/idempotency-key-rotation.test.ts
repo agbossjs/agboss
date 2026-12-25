@@ -98,10 +98,15 @@ describe("#825 AC7: an outbound call recorded before the rotation", { timeout: 6
     expect(gateway.calls).toHaveLength(1);
   });
 
-  it("left pending before (its answer lost), retried during it: reconciled, never resent", async () => {
-    gateway.failNext = 1; // an error of unknown outcome: the intent stays pending
+  it("left pending before (its answer lost, holding under #1843), retried during it: reconciled, never resent", async () => {
+    gateway.failNext = 1; // an error of unknown outcome: the intent stays pending and the execution is held (#1843)
     const before = await instanceOf(RotationBeforeApplication);
-    await expect(execute(before, ChargeOrderStart, ORDER)).rejects.toThrow();
+    const held = await execute(before, ChargeOrderStart, ORDER);
+    expect(held).toMatchObject({
+      status: "paused",
+      isHeld: true,
+      holdReason: "effect-outcome-unknown",
+    });
     await closed(before);
     const wireKey = gateway.calls[0]?.idempotencyKey ?? "";
     gateway.charges.set(wireKey, { chargeId: "ch-42-lost" });

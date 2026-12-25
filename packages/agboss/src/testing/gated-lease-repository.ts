@@ -138,14 +138,16 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.repository.raiseFrameworkHold(tree, request, transition);
   }
 
-  async latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+  async latchHoldLift(tree: ExecutionTree, holdEpoch?: number): Promise<FrameworkHold | undefined> {
     await this.gate.passed();
-    return this.repository.latchHoldLift(tree);
+    return this.repository.latchHoldLift(tree, holdEpoch);
   }
 
-  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+  async clearFrameworkHold(
+    ...given: Parameters<ExecutionLeaseRepository["clearFrameworkHold"]>
+  ): Promise<void> {
     await this.gate.passed();
-    return this.repository.clearFrameworkHold(tree, transition);
+    return this.repository.clearFrameworkHold(...given);
   }
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {

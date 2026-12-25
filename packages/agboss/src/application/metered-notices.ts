@@ -8,6 +8,8 @@ import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
 export interface MeteredNotices {
   /** Counts an execution left to a newer build for its snapshot's format (#1465). */
   readonly onNewerFormat: (() => void) | undefined;
+  /** Counts a pause whose answer is left to another build (#1614). */
+  readonly onAnswerLeft: (() => void) | undefined;
   /** Counts what the hold policy did on its own (#1552). */
   readonly onHoldPolicyAction: ((record: HoldPolicyActionRecord) => void) | undefined;
   /** Counts a claim a tenant's cap skipped (#1616, `agboss.instance.queue.quota_skips`). */
@@ -22,6 +24,7 @@ export const meteredNoticesOf = (metrics: InstanceMetrics | undefined): MeteredN
   metrics === undefined
     ? {
         onNewerFormat: undefined,
+        onAnswerLeft: undefined,
         onHoldPolicyAction: undefined,
         onQuotaSkip: undefined,
         onShadowDropped: undefined,
@@ -30,6 +33,9 @@ export const meteredNoticesOf = (metrics: InstanceMetrics | undefined): MeteredN
     : {
         onNewerFormat: () => {
           metrics.counters.resumeSkippedNewerFormat.add(1);
+        },
+        onAnswerLeft: () => {
+          metrics.counters.resumeSkippedAnswer.add(1);
         },
         onHoldPolicyAction: (record) => {
           metrics.counters.holdPolicyActions.add(1, { ...record });

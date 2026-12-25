@@ -168,6 +168,7 @@ export async function acceptedThrough(call: AcceptCall, runtime: AcceptRuntime):
       send,
       recovery: recoveryOf(call, messageIdFor),
       isDefiniteFailure: isDefiniteSendFailure,
+      onUnknown: call.onUnknown ?? "hold",
     });
     const isNew =
       outcome.status === OutboundCallSendStatus.Sent ||

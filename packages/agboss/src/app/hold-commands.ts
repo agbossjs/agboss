@@ -2,15 +2,14 @@ import { AGBossError } from "../core/errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
-import {
-  unknownEffectsOf,
-  type UnknownEffect,
-  type UnknownEffectsAt,
-} from "../flow/runtime/compensation/unknown-effects.js";
+import type { UnknownEffectsAt } from "../flow/runtime/compensation/unknown-effects.js";
 import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
+import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { heldDetailOf, isOfTakeovers } from "./takeover-streak.js";
 import { type HeldExecution, type HeldSelection, type ListHeldQuery } from "./hold-types.js";
+import { heldEffectsOf } from "./held-effects.js";
+import { onLiftOf } from "./on-lift.js";
 import type { Page } from "./page.js";
 
 /**
@@ -42,6 +41,8 @@ export interface HoldSurface {
   >;
   /** The trees' keys: an operator's lift marks the pauses that had closed unanswered (#1571) and begins the counts of the takeovers anew (#1878); a tree's unknown effects are named there (#1850). */
   readonly trees: UnknownEffectsAt["trees"];
+  /** The outbound calls: which of the calls a tree is held for are still of unknown outcome (#1843); none: all of them. */
+  readonly calls?: Pick<OutboundCallRepository, "findByTenantIdAndIdempotencyKey"> | undefined;
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId" | "lastTurns">;
   readonly clock: Pick<Clock, "now">;
 }
@@ -66,20 +67,11 @@ export function limitOf(limit: number | undefined): number {
   throw new HeldArgumentError(`limit is a whole number from 1 to ${String(MAX_LIMIT)}`);
 }
 
-/** The effects of a tree held because their outcome is unknown (#1850); none for another reason. */
-export async function heldEffectsOf(
-  trees: UnknownEffectsAt["trees"],
-  { tenantId, rootExecutionId, hold }: HeldTree,
-): Promise<readonly UnknownEffect[]> {
-  if (hold.reason !== HoldReason.EffectOutcomeUnknown) return [];
-  return (await unknownEffectsOf({ trees, tree: { tenantId, rootExecutionId } })).effects;
-}
-
 /** A held tree as a caller sees it, its thread read from the root's record. */
 export async function shownOf(surface: HoldSurface, held: HeldTree): Promise<HeldExecution> {
   const record = await surface.records.findByTenantIdAndRunId(held.tenantId, held.rootExecutionId);
   const { hold } = held;
-  const unknownEffects = await heldEffectsOf(surface.trees, held);
+  const unknownEffects = await heldEffectsOf(surface, held);
   const { tenantId, rootExecutionId } = held;
   const detail = isOfTakeovers(hold.reason)
     ? await heldDetailOf(surface.trees, { tenantId, rootExecutionId })
@@ -93,6 +85,9 @@ export async function shownOf(surface: HoldSurface, held: HeldTree): Promise<Hel
     ...(hold.recordedReason === undefined ? {} : { recordedReason: hold.recordedReason }),
     ...(hold.heldByBuildId === undefined ? {} : { heldByBuildId: hold.heldByBuildId }),
     ...(unknownEffects.length === 0 ? {} : { unknownEffects }),
+    ...(hold.reason === HoldReason.EffectOutcomeUnknown
+      ? { onLift: await onLiftOf(surface, held) }
+      : {}),
     heldAt: new Date(hold.heldAt),
     ...(hold.liftAt === null ? {} : { liftAt: new Date(hold.liftAt) }),
     holdEpoch: hold.holdEpoch,

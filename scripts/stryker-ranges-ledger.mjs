@@ -16,6 +16,7 @@ export function ledgerRunShard() {
       "src/run/{finish,written-turn,ended-record}.ts",
       // the spend a run records as it is made, and the spend a failed run's record carries
       "src/run/run-agent.ts",
+      "src/run/run-agent-stream.ts",
       // one more pass: the spend before it is not recorded again, a failure's record carries the whole
       "src/run/continue-run.ts",
       // the spend a recovery starts from: the checkpoint's usage, or the first task's input
@@ -57,6 +58,8 @@ export function ledgerBranchShard() {
     configFile: "vitest.mutation-ledger-branch.config.ts",
     mutate: [
       "src/flow/runtime/launch/branch-runner.ts",
+      "src/flow/runtime/launch/branch-cleanup.ts",
+      "src/flow/runtime/launch/branch-failed.ts",
       "src/flow/runtime/launch/branch-answer.ts",
     ],
   };

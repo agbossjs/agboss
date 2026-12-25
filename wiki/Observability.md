@@ -404,7 +404,7 @@ Each move of a step's call that leaves the system (`Idempotency.sendOnce` —
 `target` and `operation`, the intent's `status` (`OutboundCallStatus`) and `attempt` after the
 move, `outcome` (`OutboundCallEventOutcome.Recorded` — the intent written, nothing sent yet —,
 `Sent`, `Replayed`, `Reconciled`, `NotSent` — the recovery found it never arrived (`Reconciliation.notExecuted()`), it goes out again
-—, `Unknown` — the step fails with `OutboundCallError.Unreconciled` (also a resend refused past
+—, `Unknown` — `OutboundCallError.Unreconciled`, for which the execution is held unless its workflow decides itself (#1843) (also a resend refused past
 the recovery's window, #658) —, `Failed` — a definite failure (`isDefiniteFailure`, #657) —,
 `Ambiguous` — `send` threw an error of unknown outcome: the intent stays pending, the next call
 recovers it (#657) —, `Joined` — the same

@@ -34,6 +34,14 @@ export function fenceCheckpointShard() {
     mutate: [
       "src/app/leased-checkpointer.ts",
       "src/app/observed-pass.ts",
+      // #1852: shared pass wait, late-write flushing/classification, lease retake above pause fence
+      "src/app/observed-pass-wait.ts",
+      "src/app/lease-retake.ts",
+      "src/app/lease-renew-ops.ts",
+      "src/app/lease-yield-ops.ts",
+      "src/app/remote/queued-child-context.ts",
+      "src/langchain-adapter/late-writes.ts",
+      "src/run/{pass-wait,pass-wait-config,pass-wait-helpers,late-write-flush,late-write-errors}.ts",
       // #1401: the checkpoint sealed under the application's PII secret, and the saver wrapped only when it is named
       "src/app/sealed-checkpointer.ts",
       "src/application/sealed-infrastructure.ts",
@@ -43,8 +51,10 @@ export function fenceCheckpointShard() {
       // #1763: the error of a sealed value no key opens, and the hold a step keeps whoever catches it
       "src/core/unseal-error.ts",
       "src/flow/context/{frame-hold,step-hold}.ts",
+      // #1843: a step that ends with calls of unknown outcome
+      "src/flow/runtime/{unknown-calls,compensation/unknown-effects-text}.ts",
       // #1458: the lift of a hold, crash-safe (lift_at latched, each pause shifted once per epoch, then cleared), and the bulk cancel
-      "src/app/{hold-commands,hold-changes}.ts",
+      "src/app/{hold-commands,hold-changes,held-effects,hold-of-calls,on-lift,calls-asked}.ts",
     ],
   };
 }
@@ -156,7 +166,7 @@ export function holdPolicyShard() {
   return {
     configFile: "vitest.mutation-hold-policy.config.ts",
     mutate: [
-      "src/application/{hold-policy,hold-policy-ask,hold-action-plan,hold-auto-lift,hold-notices,hold-policy-look,hold-policy-actions}.ts",
+      "src/application/{hold-policy,hold-policy-ask,hold-action-plan,hold-auto-lift,hold-notices,hold-policy-look,hold-policy-actions,hold-calls-settled,hold-calls-asked,hold-calls-pending,settled-notices}.ts",
       "src/flow/analyse/rules/hold-policy{,-ask}-rules.ts",
       // #1571: the ask for a missing required input — its pauses, its answer's shape, its fallback to a hold
       "src/flow/runtime/missing-input-{pause,answer,visit,epoch}.ts",

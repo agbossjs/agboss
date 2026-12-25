@@ -11,6 +11,7 @@ import {
   CompensationReason,
   type HeldVisitSite,
 } from "../../../src/flow/compensation.js";
+import { KeyedEffectKind } from "../../../src/flow/context/keyed-effects.js";
 import { heldUndoOf } from "../../../src/flow/runtime/compensation/held-undo.js";
 import type { UnwindSite } from "../../../src/flow/runtime/compensation/unwind.js";
 import { markUndone } from "../../../src/flow/runtime/compensation/unwinding-marks.js";
@@ -31,6 +32,7 @@ function siteOf(entries: HeldVisitSite["entries"], parts?: HeldVisitSite["parts"
   const site: HeldVisitSite = {
     node: { id: "release-room-action" },
     entries,
+    scope: {},
     frame: { execution: { tenant: { tenantId: "acme" }, executionId: "root-1" } },
     parts,
     clock: {},
@@ -83,6 +85,57 @@ describe("#633: the entry a held-back visit owes", () => {
       true,
       false,
     ]);
+  });
+
+  it("#1621: one refund for two visits: the visit that was only given the payment falls with the one that paid", async () => {
+    const charge = {
+      ...{ name: "charge", kind: KeyedEffectKind.Write, maker: "root-1" },
+      ...{ businessKey: "order-42", expiresAt: null },
+    };
+    const madeBy = { nodeId: "reserve-room-action", visitNumber: 1 };
+    const paid = entryOf("paid", { effects: { keyed: [charge], besides: [] } });
+    const again = entryOf("again", {
+      sequence: 2,
+      compensated: { ...paid.compensated, visitNumber: 2 },
+      effects: { keyed: [{ ...charge, madeBy }], besides: [] },
+    });
+    const { site } = siteOf([paid, again]);
+
+    await heldUndoOf(site);
+
+    const { known, covers } = unwindAsked();
+    expect(known.map((entry) => entry.key)).toEqual(["paid"]);
+    expect([paid, again, entryOf("other")].map((entry) => covers(entry))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it("#1621: nothing when the one its values name is another execution's payment: never an older one in its place", async () => {
+    const foreign = { own: [], others: [{ name: "charge", executionId: "e-9" }] };
+    const read = (valueId: string) => ({
+      input: { order: { slot: "OrderDto", valueId, value: {} } },
+    });
+    const { site } = siteOf([
+      entryOf("own", read("v-1") as never),
+      entryOf("foreign", { sequence: 2, foreign, ...read("v-2") } as never),
+    ]);
+    const scope = { OrderDto: { valueId: "v-2" } } as never;
+
+    expect(await heldUndoOf({ ...site, scope })).toEqual({});
+    expect(mocks.unwound).not.toHaveBeenCalled();
+  });
+
+  it("#1621: nothing when the one its values name is a failed step's, or was skipped before", async () => {
+    const undoSkipped = { own: [], others: [{ name: "charge", executionId: "e-9" }] };
+    const status = CompensationEntryStatus.Committed;
+    for (const settled of [{ isFailedStep: true }, { undoSkipped }] as const) {
+      const { site } = siteOf([entryOf("newest", { status, ...settled })]);
+
+      expect(await heldUndoOf(site)).toEqual({});
+    }
+    expect(mocks.unwound).not.toHaveBeenCalled();
   });
 
   it("#1281: its own, never a newer one a child moved up with the same undo action", async () => {

@@ -39,10 +39,12 @@ const ALIVE: readonly string[] = [ExecutionRecordStatus.Running, ExecutionRecord
 export async function isMarkedAlive(
   parts: Pick<CancelParts, "deps" | "leases">,
   state: TreeState,
+  /** A brand-new `first` pass has not written its Turn record yet: any mark on its lease row is alive. */
+  isFirstPass = false,
 ): Promise<boolean> {
   if (!(await isCancelMarkedAtTake(parts.leases, treeOf(state)))) return false;
   const record = await rootRecordOf(parts.deps, state);
-  return record !== undefined && ALIVE.includes(record.status);
+  return record === undefined ? isFirstPass : ALIVE.includes(record.status);
 }
 
 /** The history row of a cancel request (#1341d): the thread is `Cancelling` until its undo ends. */

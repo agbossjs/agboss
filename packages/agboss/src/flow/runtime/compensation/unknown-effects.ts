@@ -1,3 +1,5 @@
+import { mixedText, type MixedEffects } from "./foreign-effects.js";
+import { keptMixedOf, TEXT_MAX, treeValueOf } from "./mixed-kept.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
@@ -21,17 +23,71 @@ export interface UnknownEffect {
   readonly step?: string | undefined;
   /** The id of the call, for an effect that is a call. */
   readonly callId?: string | undefined;
+  /**
+   * The call `callId` was carried out, its execution was cancelled, and what undoes it could not be learned from the step
+   * (#1843): a person undoes it and stops the execution. A lift tries once more.
+   */
+  readonly needsUndoByHand?: true | undefined;
+  /** How often the framework ran the call's step again, by itself, to ask the other system (#1843): three times at most. */
+  readonly timesAsked?: number | undefined;
+  /**
+   * The step succeeded, and its undo was not run because it would undo another execution's work too (#1621): whose its
+   * effects are. Absent: the instance that ran it was lost, or a call's outcome is unknown.
+   */
+  readonly mixed?: MixedEffects | undefined;
 }
 
-/** An effect as it is kept. */
+/** Whether the effect is a call somebody can settle: the tree goes on by itself once each is. */
+export const isToSettle = ({ callId, needsUndoByHand, mixed }: UnknownEffect): boolean =>
+  callId !== undefined && needsUndoByHand !== true && mixed === undefined;
+
+/** An effect as the tree keeps it: what only the framework reads of it is left out of what a person is shown. */
 export interface KeptEffect extends UnknownEffect {
   /** Which loss of its step it is of, from 1: one more after a lift is news. Absent: not known, it may be any of them. */
   readonly run?: number | undefined;
+  /**
+   * The idempotency key of the step a call is of, when an undo depends on how the call ended (#1843): the step's action has
+   * one, or the step is itself an undo. None: a cancel has nothing to do for the call, whatever became of it.
+   */
+  readonly undoOf?: string | undefined;
+  /** The call of an action whose `recovery` asks the other system: its step, run again, may learn how the call ended (#1843). */
+  readonly isAskable?: true | undefined;
 }
+
+/** The effect without what only the framework reads. */
+export const shownEffect = ({
+  name,
+  executionId,
+  step,
+  callId,
+  needsUndoByHand,
+  mixed,
+}: KeptEffect): UnknownEffect => ({
+  name,
+  ...(executionId === undefined ? {} : { executionId }),
+  ...(step === undefined ? {} : { step }),
+  ...(callId === undefined ? {} : { callId }),
+  ...(needsUndoByHand === undefined ? {} : { needsUndoByHand }),
+  ...(mixed === undefined ? {} : { mixed }),
+});
+
+/**
+ * What the end of a tree is held for: every effect of unknown outcome — of a cancelled tree without the calls no undo depends
+ * on, since the cancel would do nothing for them whatever became of them (#1843).
+ */
+export const owedAtEnd = (
+  effects: readonly KeptEffect[],
+  isCancelled: boolean,
+): readonly KeptEffect[] =>
+  isCancelled
+    ? effects.filter(
+        ({ callId, undoOf, needsUndoByHand }) =>
+          callId === undefined || undoOf !== undefined || needsUndoByHand === true,
+      )
+    : effects;
 
 /** How many effects one list holds — a lost execution with more has more lists, none is dropped — and how long a name or an id is kept. */
 export const UNKNOWN_EFFECTS_MAX = 20;
-const TEXT_MAX = 200;
 
 /** The key of the tree's nth list of unknown effects: a lost execution has one, and another for what is found of it later. */
 const effectsKeyOf = (place: number): string => `@agboss/effects-unknown/${String(place)}`;
@@ -50,22 +106,36 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const cut = (text: string): string => text.slice(0, TEXT_MAX);
 
+const placeOf = (effect: Readonly<Record<string, unknown>>) => ({
+  ...(typeof effect.executionId === "string" ? { executionId: effect.executionId } : {}),
+  ...(typeof effect.step === "string" ? { step: effect.step } : {}),
+  ...(typeof effect.callId === "string" ? { callId: effect.callId } : {}),
+});
+
+const flagsOf = (effect: Readonly<Record<string, unknown>>) => {
+  const mixed = keptMixedOf(effect.mixed);
+  return {
+    ...(typeof effect.run === "number" ? { run: effect.run } : {}),
+    ...(mixed === undefined ? {} : { mixed }),
+    ...(typeof effect.undoOf === "string" ? { undoOf: effect.undoOf } : {}),
+    ...(effect.needsUndoByHand === true ? { needsUndoByHand: true as const } : {}),
+    ...(effect.isAskable === true ? { isAskable: true as const } : {}),
+  };
+};
+
+/** One kept effect parsed from stored JSON, or `undefined` when invalid. */
+function effectFrom(effect: unknown): KeptEffect | undefined {
+  if (!isRecord(effect) || typeof effect.name !== "string") return undefined;
+  return { name: effect.name, ...placeOf(effect), ...flagsOf(effect) };
+}
+
 /** The effects a key's value lists (the store's boundary: checked, not cast). */
 function effectsIn(value: ExecutionTreeValue | undefined): readonly KeptEffect[] {
   const effects: unknown = isRecord(value) ? value.effects : undefined;
   if (!Array.isArray(effects)) return [];
   return effects.flatMap((effect: unknown): readonly KeptEffect[] => {
-    if (!isRecord(effect) || typeof effect.name !== "string") return [];
-    const { name, executionId, step, callId, run } = effect;
-    return [
-      {
-        name,
-        ...(typeof executionId === "string" ? { executionId } : {}),
-        ...(typeof step === "string" ? { step } : {}),
-        ...(typeof callId === "string" ? { callId } : {}),
-        ...(typeof run === "number" ? { run } : {}),
-      },
-    ];
+    const parsed = effectFrom(effect);
+    return parsed === undefined ? [] : [parsed];
   });
 }
 
@@ -94,21 +164,21 @@ function toldOf(effects: readonly KeptEffect[]): readonly UnknownEffect[] {
 /** The tree's unknown effects, and how many lists they come from. */
 export async function unknownEffectsOf(
   at: UnknownEffectsAt,
-): Promise<{ readonly effects: readonly UnknownEffect[]; readonly count: number }> {
+): Promise<{ readonly effects: readonly KeptEffect[]; readonly count: number }> {
   const lists = await listsOf(at);
   return { effects: toldOf(lists.flatMap(effectsIn)), count: lists.length };
 }
 
-/**
- * Whether an effect that is named may be `next`: a name without its step may be of any step of its execution. One whose loss is not
- * known is of a loss that is named already; a loss with a number is known by that number only, or a later one would go unsaid.
- */
-const isSame = (known: KeptEffect, next: KeptEffect): boolean =>
-  known.name === next.name &&
-  known.executionId === next.executionId &&
-  known.callId === next.callId &&
-  (known.run === next.run || next.run === undefined) &&
-  (known.step === next.step || known.step === undefined || next.step === undefined);
+/** Whether two names may be of one effect: a name without its step may be of any step of its execution. */
+export const isSame = (one: KeptEffect, other: KeptEffect): boolean =>
+  one.name === other.name &&
+  one.executionId === other.executionId &&
+  one.callId === other.callId &&
+  one.needsUndoByHand === other.needsUndoByHand &&
+  (one.run === other.run || other.run === undefined) &&
+  // one lost and one of mixed effects are two things to look at (#1621)
+  JSON.stringify(one.mixed) === JSON.stringify(other.mixed) &&
+  (one.step === other.step || one.step === undefined || other.step === undefined);
 
 /** The effects of `next` that `known` does not name yet: two of one name are two. */
 function newIn<TEffect extends KeptEffect>(
@@ -129,13 +199,19 @@ export async function keepUnknownEffects(
   lostExecutionId: string,
   effects: readonly KeptEffect[],
 ): Promise<boolean> {
-  const found = effects.map(({ name, executionId, step, callId, run }) => ({
-    name: cut(name),
-    ...(executionId === undefined ? {} : { executionId: cut(executionId) }),
-    ...(step === undefined ? {} : { step: cut(step) }),
-    ...(callId === undefined ? {} : { callId: cut(callId) }),
-    ...(run === undefined ? {} : { run }),
-  }));
+  const found = effects.map(
+    ({ name, executionId, step, callId, run, mixed, undoOf, ...marks }) => ({
+      name: cut(name),
+      ...(executionId === undefined ? {} : { executionId: cut(executionId) }),
+      ...(step === undefined ? {} : { step: cut(step) }),
+      ...(callId === undefined ? {} : { callId: cut(callId) }),
+      ...(run === undefined ? {} : { run }),
+      ...(mixed === undefined ? {} : { mixed: keptMixedOf(mixed) }),
+      ...(undoOf === undefined ? {} : { undoOf }),
+      ...(marks.needsUndoByHand === undefined ? {} : { needsUndoByHand: marks.needsUndoByHand }),
+      ...(marks.isAskable === undefined ? {} : { isAskable: marks.isAskable }),
+    }),
+  );
   let isNew = false;
   for (;;) {
     const lists = await listsOf(at);
@@ -144,7 +220,8 @@ export async function keepUnknownEffects(
     if (missing.length === 0) return isNew;
     // written or lost to another instance's list: read again, until every one of them stands in a list
     const value = { of: lostExecutionId, effects: missing.slice(0, UNKNOWN_EFFECTS_MAX) };
-    if (await at.trees.saveIfAbsentInTree(at.tree, effectsKeyOf(lists.length), value)) isNew = true;
+    if (await at.trees.saveIfAbsentInTree(at.tree, effectsKeyOf(lists.length), treeValueOf(value)))
+      isNew = true;
   }
 }
 
@@ -158,11 +235,30 @@ export async function markEffectsTold(at: UnknownEffectsAt): Promise<void> {
 export const areEffectsTold = async (at: UnknownEffectsAt, count: number): Promise<boolean> =>
   (await at.trees.findByIdInTree(at.tree, toldKeyOf(count))) !== undefined;
 
-/** The effects in one line: each action and the execution it belongs to. */
+/**
+ * The tree's effects no operator has acknowledged: none once a hold was raised for all of them and lifted. `isStanding` says
+ * whether that hold still stands.
+ */
+export async function unacknowledgedEffects(
+  at: UnknownEffectsAt,
+  isStanding: () => Promise<boolean>,
+): Promise<readonly KeptEffect[]> {
+  const { effects, count } = await unknownEffectsOf(at);
+  if (count === 0) return [];
+  return !(await isStanding()) && (await areEffectsTold(at, count)) ? [] : effects;
+}
+
+/** The effects in one line: each action or call and the execution it belongs to. */
 export const namedEffects = (effects: readonly UnknownEffect[]): string =>
   effects
-    .map(({ name, executionId, step }) => {
-      const whose = executionId === undefined ? name : `${name} of ${executionId}`;
-      return step === undefined ? whose : `${whose} (step ${step})`;
-    })
+    .map(({ name, executionId, step, callId, timesAsked, mixed }) =>
+      [
+        name,
+        ...(callId === undefined ? [] : [`(call ${callId})`]),
+        ...(executionId === undefined ? [] : [`of ${executionId}`]),
+        ...(step === undefined ? [] : [`(step ${step})`]),
+        ...(timesAsked === undefined ? [] : [`(asked again: ${String(timesAsked)})`]),
+        ...(mixed === undefined ? [] : [`(${mixedText(mixed)})`]),
+      ].join(" "),
+    )
     .join(", ");

@@ -42,6 +42,8 @@ interface Summary {
   readonly firstFork?: number;
   readonly resumedStatus?: string;
   readonly askedAtRest?: number;
+  readonly isHeld?: boolean;
+  readonly answer?: string;
   readonly killed?: number;
   readonly stopped?: number;
   readonly forkPid?: number;
@@ -118,6 +120,19 @@ describe("#1286b: an IsolatedWorker child runs in a process of its own", () => {
     expect(phases(summary, "asked")).toHaveLength(1);
     expect(asked?.pid).not.toBe(summary.firstFork);
   }, 90_000);
+
+  it("#1614: an answer the build of its forks cannot use is taken by none of them; the tree waits, and a cancel ends it", async () => {
+    const summary = await drive("misfit");
+
+    expect(summary.status).toBe("paused");
+    expect(summary.resumedStatus).toBe("paused");
+    expect(summary.isHeld).toBe(false);
+    expect(summary.answer).toBe("resolved");
+    expect(phases(summary, "start")).toHaveLength(1);
+    expect(phases(summary, "recorded")).toEqual([]);
+    expect(summary.cancelled).toBe(true);
+    for (const { pid } of summary.lines) expect(summary.alive[String(pid)]).toBe(false);
+  }, 150_000);
 
   it("a fork killed mid-step is a lost lease: the child is taken over and finished in a new fork", async () => {
     const summary = await drive("crash");

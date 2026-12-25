@@ -14,8 +14,11 @@ vi.mock("../../src/app/compensation/root-unwind.js", () => ({
   markDeferredEnd: mocks.markDeferredEnd,
 }));
 
-const deps = { tag: "deps" } as never;
-const state = { tag: "state" } as never;
+const clearTrees = { findByIdInTree: () => Promise.resolve(undefined) };
+const warn = vi.fn();
+const log = { warn };
+const deps = { compensation: { trees: clearTrees }, log } as never;
+const state = { tenantId: "default", runId: "exec-1" } as never;
 const signal = new AbortController().signal;
 const lease = { tag: "lease" } as never;
 
@@ -23,6 +26,7 @@ beforeEach(() => {
   mocks.unwoundTree.mockReset();
   mocks.markDeferredEnd.mockReset();
   mocks.markDeferredEnd.mockResolvedValue(undefined);
+  warn.mockReset();
 });
 
 describe("undoneTreeEnd", () => {
@@ -64,6 +68,51 @@ describe("undoneTreeEnd", () => {
       lease,
     });
   });
+
+  it("refuses to undo and warns when the held-stop store is missing (M1 fail-closed)", async () => {
+    const failure = new Error("the pass failed");
+    const undo: { compensations?: readonly unknown[] } = {};
+    const missingDeps = { compensation: {}, log } as never;
+
+    const end = await undoneTreeEnd(
+      missingDeps,
+      state,
+      { error: failure, signal, lease },
+      undo as never,
+    );
+
+    expect(end).toBe(failure);
+    expect(warn).toHaveBeenCalledWith(
+      "execution.held-stop-unknown",
+      expect.stringContaining("tree store is absent"),
+      expect.objectContaining({ executionId: "exec-1" }),
+    );
+    expect(mocks.unwoundTree).not.toHaveBeenCalled();
+  });
+
+  it("refuses to undo and warns when reading the held-stop row throws (M1 fail-closed)", async () => {
+    const failure = new Error("the pass failed");
+    const undo: { compensations?: readonly unknown[] } = {};
+    const failingDeps = {
+      compensation: { trees: { findByIdInTree: () => Promise.reject(new Error("store offline")) } },
+      log,
+    } as never;
+
+    const end = await undoneTreeEnd(
+      failingDeps,
+      state,
+      { error: failure, signal, lease },
+      undo as never,
+    );
+
+    expect(end).toBe(failure);
+    expect(warn).toHaveBeenCalledWith(
+      "execution.held-stop-unknown",
+      expect.stringContaining("store offline"),
+      expect.objectContaining({ executionId: "exec-1" }),
+    );
+    expect(mocks.unwoundTree).not.toHaveBeenCalled();
+  });
 });
 
 describe("unwindingDeps", () => {
@@ -78,7 +127,7 @@ describe("unwindingDeps", () => {
     mocks.unwoundTree.mockResolvedValue({ compensations: [], error: failure });
     const interrupted = vi.fn();
     const undo = {};
-    const own = { compensation: { timeout: 5 }, other: 1 } as never;
+    const own = { compensation: { timeout: 5, trees: clearTrees }, log, other: 1 } as never;
 
     const wrapped: Record<string, unknown> = {
       ...unwindingDeps(own, state, { signal, lease, undo, interrupted }),
@@ -98,7 +147,7 @@ describe("unwindingDeps", () => {
 });
 
 describe("#1694: the root unwind of a holder a pause or a hold fenced", () => {
-  const own = { compensation: { timeout: 5 } } as never;
+  const own = { compensation: { timeout: 5, trees: clearTrees }, log } as never;
   const rootUnwindOf = (isFenced?: () => Promise<boolean>) => {
     const fenced = isFenced === undefined ? {} : { isFenced };
     const at = { signal, lease, undo: {}, ...fenced };

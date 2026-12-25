@@ -30,6 +30,7 @@ export const TIMEOUTS_MS = {
   recovery: 180_000,
   undo: 130_000,
   unwind: 200_000,
+  "undone-effects": 200_000,
   money: 150_000,
   spend: 220_000,
   cancel: 170_000,

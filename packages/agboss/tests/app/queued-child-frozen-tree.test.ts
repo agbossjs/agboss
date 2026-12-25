@@ -96,10 +96,10 @@ async function queued(apps: readonly TestApp[]) {
 }
 
 describe.each([
-  ["in memory", FarPausedTreeApplication],
-  ["on SQLite", FarPausedTreeSqliteApplication],
-] as const)("a child claimed on a tree that must not move, %s", (_store, application) => {
-  const test = testWith(application, { storage: "listed", instances: 2 });
+  ["in memory", FarPausedTreeApplication, {}],
+  ["on SQLite", FarPausedTreeSqliteApplication, { storage: "listed" }],
+] as const)("a child claimed on a tree that must not move, %s", (_store, application, stores) => {
+  const test = testWith(application, { ...stores, instances: 2 });
 
   test.for([InterruptMode.AfterStep, InterruptMode.Immediate])(
     "paused (%s): nothing runs, and after the unpause the child runs once",
@@ -252,13 +252,44 @@ describe.each([
 });
 
 describe.each([
-  ["in memory", FarPausedTreeApplication],
-  ["on SQLite", FarPausedTreeSqliteApplication],
+  ["in memory", FarPausedTreeApplication, {}],
+  ["on SQLite", FarPausedTreeSqliteApplication, { storage: "listed" }],
+] as const)("a parent on an instance that runs no worker, %s", (_store, application, stores) => {
+  const test = testWith(application, {
+    ...stores,
+    instances: [{ role: ExecutionRole.Api }, { role: ExecutionRole.Worker }],
+  });
+
+  test("the child claimed under a pause starts nothing, and the other instance's worker runs it once after the unpause", async ({
+    apps,
+    clock,
+  }) => {
+    const { first, call, claims, claim } = await queued(apps);
+    expect(first.role).toBe(ExecutionRole.Api);
+    await first.pause(THREAD, { mode: InterruptMode.AfterStep });
+    claim();
+    await pass(clock, 65);
+    expect(claims.length).toBeGreaterThan(0);
+    expect(tree.ran).toEqual([]);
+    expect(await call).toMatchObject({ status: ExecutionStatus.Paused });
+
+    const unpaused = first.unpause(THREAD);
+    unpaused.catch(() => undefined);
+    // the parent cannot tell a worker of its own process: the worker finds the child at its next look
+    await pass(clock, 35);
+    expect(tree.ran).toEqual(CHILD_ONCE);
+    expect(await unpaused).toMatchObject({ status: ExecutionStatus.Finished });
+  });
+});
+
+describe.each([
+  ["in memory", FarPausedTreeApplication, {}],
+  ["on SQLite", FarPausedTreeSqliteApplication, { storage: "listed" }],
 ] as const)(
   "a worker lost while its tree is under an AfterStep pause, %s",
-  (_store, application) => {
+  (_store, application, stores) => {
     const test = testWith(application, {
-      storage: "listed",
+      ...stores,
       instances: [{ role: ExecutionRole.Api }, { role: ExecutionRole.Worker }],
     });
 

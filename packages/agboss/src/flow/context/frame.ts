@@ -1,34 +1,34 @@
 import type { HandledErrorRecord } from "../runtime/child-records.js";
-import type { InterruptReason } from "../../app/interrupt-types.js";
-import type { LimitError } from "../../core/error-families/limit-errors.js";
-import { interruptCleanups, type InterruptCleanups } from "./interrupt-cleanup.js";
-import { interruptedOf, withReport } from "./frame-interrupt.js";
-import { assertNoHold, heldEndOf, type StepHold } from "./frame-hold.js";
+import type { InterruptCleanups } from "./interrupt-cleanup.js";
+import { openFrameParts, withReport, type CleanupBudget } from "./frame-interrupt.js";
+import {
+  assertNoHold,
+  heldEndOf,
+  isRemembered,
+  keptUnderWay,
+  type CallsUnderWay,
+  type StepHold,
+} from "./frame-hold.js";
 import type { FingerprintKeys } from "../../infrastructure/fenced-effect-key.js";
 import { StepLocal } from "../../core/step-local.js";
 import { registerSpanTraceSource } from "../../core/diagnostics/span-trace.js";
 import { spanFramesOf } from "./frame-span-trace.js";
-import type { UsageRecord } from "../../finops/usage.js";
-import type { RagSearchReport } from "../runtime/rag-calls.js";
-import type { CallRecorders } from "../runtime/a2a-calls.js";
 import { idempotencyKeyOf } from "./idempotency.js";
+import { noteAsPartOf } from "./effect-makers.js";
 import type { StepDescriptor, WorkflowDescriptor } from "./execution-context.js";
 import type { ContextFields } from "./context-values.js";
 import type { TenantContext } from "./tenant-context.js";
-import type { PiiTokenMap } from "../../pii/tokens.js";
-import type { EndedChildRecord } from "../runtime/child-records.js";
-import type { CompensationEntry } from "../compensation.js";
 import type { InboundMesh } from "../../mesh/inbound-mesh.js";
-import type { MeshCallServices } from "../../mesh/mesh-call.js";
 import type { ExecutionOrigin } from "../../mesh/mesh-envelope.js";
 import type { ExecutionDeadline } from "../../budgets/execution-deadline.js";
 import type { ObservabilityMask } from "../../pii/observability-mask.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
 import type { FrameLease } from "./frame-lease.js";
+import type { FrameServices } from "./frame-services.js";
 import { otelSeam, type FrameTrace } from "./frame-trace.js";
 import type { SpanEmitter } from "../../tracing/internal-spans.js";
 
-export type { FrameLease, FrameTrace };
+export type { FrameLease, FrameServices, FrameTrace };
 
 /**
  * The frame of a step (#280 S18): what the injected `ExecutionContext` reads. The node runner
@@ -123,69 +123,6 @@ export function depthOf(execution: ExecutionFacts): number {
   return depth;
 }
 
-/**
- * What the framework's own code needs inside a frame (internal, never on the context): where a
- * tool call's model spend goes (a model call a framework service makes for a tool).
- */
-export interface FrameServices extends CallRecorders {
-  readonly reportUsage?: (usage: UsageRecord) => void;
-  /**
-   * Where a search of a `@Rag` made inside a tool call is recorded (#887): the agent's loop keeps it
-   * with the visit's retrievals. Absent where no loop is (an action's step, a unit runner): not recorded.
-   */
-  readonly reportRetrieval?: (search: RagSearchReport) => void;
-  /**
-   * The step's input as its node reads it (`InputOf<X>`, read when asked): what a test's
-   * `when(…)` script binds a model call to (#262). Absent in a tool call's frame.
-   */
-  readonly input?: () => Readonly<Record<string, unknown>>;
-  /** What a tool call or an undo was given (#1763): it has no `input`, and its log entries may quote it. */
-  readonly held?: () => unknown;
-  /** Where a child execution the step launched is recorded when it ends (#263). */
-  readonly recordChild?: (record: EndedChildRecord) => void;
-  /**
-   * Where a failed child's PII tokens go (#263, #120): into the parent's state with the error, so
-   * the side path that takes it reveals what the child masked — never on the error itself.
-   */
-  readonly keepPiiTokens?: (tokens: PiiTokenMap) => void;
-  /**
-   * Where a failed child's undone entries go (#340): into the parent's state with the error, so a
-   * later pass never undoes them again.
-   */
-  readonly keepCompensations?: (entries: readonly CompensationEntry[]) => void;
-  /**
-   * An `onInterrupted` cleanup of the step threw (#1341b): `onInterruptCleanupError` and a log entry;
-   * the remaining cleanups still run. Absent where no observer is (a unit runner): nothing is reported.
-   */
-  readonly interruptCleanupFailed?: (reason: InterruptReason, error: unknown) => Promise<void>;
-  /**
-   * The bound of a step's `onInterrupted` cleanups, all together (#1341b: `executionLimits.shutdownTimeout`):
-   * past it the step goes on — the lease is released, the undo starts — and the cleanup left is
-   * reported as failed (`onInterruptCleanupError`) and not run. `sleep` is the clock's.
-   */
-  readonly interruptBound?: {
-    readonly timeout: number;
-    readonly sleep: (delay: number, signal?: AbortSignal) => Promise<void>;
-  };
-  /** A tool call's mesh services (#398 PR 2): what its remote calls claim and report. */
-  readonly meshCall?: MeshCallServices;
-  /**
-   * What the execution may still spend, in USD (#810): what a remote call made by a step's own
-   * code (an action's) claims in its envelope; `undefined` without budgets.
-   */
-  readonly remainingBudget?: () => number | undefined;
-  /** The tokens the execution may still use (#1318): claimed beside the dollars; `undefined` without a token budget. */
-  readonly remainingTokens?: () => number | undefined;
-  /**
-   * The budget `extra` more spend would exhaust now, as its error (#1519): an embeddings batch's worst case
-   * checked before it is sent. Absent where no budgets are counted (a unit runner): no check.
-   */
-  readonly breachIf?: (extra: {
-    readonly usd: number;
-    readonly tokens: number;
-  }) => LimitError.Budget | undefined;
-}
-
 /** What a frame is opened with. */
 export interface FrameSpec {
   readonly execution: ExecutionFacts;
@@ -195,6 +132,13 @@ export interface FrameSpec {
   readonly services?: FrameServices;
   /** The failure the `.onError` side path this step runs on took in (#1316f); `undefined` off a side path. */
   readonly handledError?: HandledErrorRecord;
+  /**
+   * What ends the whole execution (#1843), where `execution.signal` ends this frame's work alone and no frame of the tree is
+   * open around it: a branch's, which its sibling's failure aborts, an undo's own bound. Else the frame around it says so.
+   */
+  readonly whole?: AbortSignal | undefined;
+  /** Where the holds the step meets are kept, for whoever opens the frame and reads them after it closed (#1843); else the frame's own. */
+  readonly hold?: StepHold | undefined;
 }
 
 /** An open (or closed) frame. */
@@ -207,6 +151,12 @@ export interface Frame extends FrameSpec {
   readonly interrupts: InterruptCleanups;
   /** The hold the step met (#1763), shared by the frames of its tree opened inside it. */
   readonly hold: StepHold;
+  /** Aborted once the whole execution ends or is handed over, never by a bound of this frame's work alone (#1843). */
+  readonly whole: AbortSignal;
+  /** The calls this frame's work sent and has no end of yet (#1843). */
+  readonly underWay: CallsUnderWay;
+  /** Shared `shutdownTimeout` cleanup budget across nested frames unwinding together (#1341). */
+  readonly cleanupBudget: CleanupBudget;
 }
 
 const storage = new StepLocal<Frame>();
@@ -220,40 +170,59 @@ registerSpanTraceSource(() => {
 /** The frame the current async context runs in; `undefined` outside any execution. */
 export const currentFrame = (): Frame | undefined => storage.getStore();
 
-/** The hold of the open frame a frame of `execution` is opened in (#1763); none outside its tree. */
-function openHoldOf(execution: ExecutionFacts): StepHold | undefined {
-  const outer = currentFrame();
-  if (outer === undefined || outer.isClosed()) return undefined;
-  const isSameTree =
-    rootFactsOf(outer.execution).executionId === rootFactsOf(execution).executionId;
-  return isSameTree ? outer.hold : undefined;
-}
-
-/** Runs `work` in a new frame, closed when `work` settles (also when it throws or pauses). */
-export async function runInFrame<TResult>(
+/** Runs `work` in a new frame, closed when `work` settles (also when it throws or pauses); it ends with the hold its step met. */
+export const runInFrame = <TResult>(
   spec: FrameSpec,
   work: () => Promise<TResult>,
+): Promise<TResult> => framed(spec, work, true);
+
+/**
+ * Runs a part of the current step in a frame of its own, for its trace alone: it ends with what `work` gave or threw. The step
+ * around it ends with the hold — here the hold would take the place of an answer another system gave (#1843).
+ */
+export const runInSpanFrame = <TResult>(
+  spec: FrameSpec,
+  work: () => Promise<TResult>,
+): Promise<TResult> => framed(spec, work, false);
+
+async function framed<TResult>(
+  spec: FrameSpec,
+  work: () => Promise<TResult>,
+  endsHeld: boolean,
 ): Promise<TResult> {
   let closed = false;
-  const interrupts = interruptCleanups();
-  const services = spec.services ?? {};
-  const hold = openHoldOf(spec.execution) ?? {};
-  const activeAtOpen = otelSeam.activeTrace?.();
-  const isClosed = (): boolean => closed;
-  const frame: Frame = { ...spec, services, isClosed, interrupts, hold, activeAtOpen };
+  const outer = currentFrame();
+  const same =
+    outer !== undefined &&
+    !outer.isClosed() &&
+    rootFactsOf(outer.execution).executionId === rootFactsOf(spec.execution).executionId;
+  const parts = openFrameParts(spec, outer, same);
+  const { services, cleanups, hold, cleanupBudget, interrupted, release } = parts;
   const { signal } = spec.execution;
-  const interrupted = interruptedOf(interrupts, services, signal);
+  const active = same ? outer : undefined;
+  const whole = spec.whole ?? active?.whole ?? signal;
+  const underWay = new Map() as CallsUnderWay;
+  const activeAtOpen = otelSeam.activeTrace?.();
+  const frame: Frame = {
+    ...spec,
+    ...{ services, isClosed: () => closed, interrupts: cleanups.interrupts, hold, cleanupBudget },
+    ...{ whole, underWay, activeAtOpen },
+  };
   return storage.run(frame, async () => {
     try {
       const result = await work();
+      if (isRemembered(whole)) keptUnderWay(hold, underWay);
+      if (!whole.aborted && endsHeld) assertNoHold(hold);
       if (signal.aborted) await interrupted();
-      else assertNoHold(hold);
       return result;
     } catch (error) {
+      if (isRemembered(whole, error)) keptUnderWay(hold, underWay);
       await interrupted(error);
-      throw heldEndOf(hold, error, signal);
+      throw endsHeld ? heldEndOf(hold, error, whole) : error;
     } finally {
       closed = true;
+      cleanups.closed();
+      release();
     }
   });
 }
@@ -277,12 +246,9 @@ export function toolCallFrameOf(
     callId,
   });
   const callExecution = signal === undefined ? execution : Object.freeze({ ...execution, signal });
-  return {
-    execution: callExecution,
-    step: Object.freeze({ ...step, callId, idempotencyKey }),
-    services,
-    trace: parent.trace,
-  };
+  const call = Object.freeze({ ...step, callId, idempotencyKey });
+  noteAsPartOf(step, call);
+  return { execution: callExecution, step: call, services, trace: parent.trace };
 }
 
 /**
@@ -320,6 +286,7 @@ export function inLoopFrame<TResult>(
   const frame = currentFrame();
   if (frame === undefined || frame.isClosed()) return work();
   const step = Object.freeze({ ...frame.step, ...progress });
+  noteAsPartOf(frame.step, step);
   const { execution, services, trace } = frame;
   return runInFrame({ execution, step, services, trace }, work);
 }

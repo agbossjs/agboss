@@ -150,7 +150,8 @@ for (const store of ["memory", "sqlite"] as const) {
       test(`${part}: an unanswered refund is told and listed as pending`, async ({ app }) => {
         outbound.isRefundUnanswered = true;
 
-        expect(await undone(app, starts[part], part)).toBe("execution.compensation-failed");
+        // nobody knows whether the refund was made (#1843): the tree waits for the word on it
+        expect(await undone(app, starts[part], part)).toBe("paused");
 
         const listed = await app.outboundCallsOf(TREE);
         expect(

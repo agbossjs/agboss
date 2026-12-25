@@ -24,6 +24,8 @@ const NO_RECORD = "the run has no record yet: nothing of it can be found, taken 
 const REASONED: Readonly<Record<string, string>> = {
   "agboss/src/app/cancel-queued-record.ts › deps.turns.appendIfRunAbsent(ended, contextOf(command))":
     "written only when the run has no record; a worker finds it ended, and its move from `queued` is refused",
+  "agboss/src/app/ended-tree.ts › deps.turns.appendIfRunAbsent(recordEnd)":
+    "written only on a brand-new `first` pass when no record exists yet (`appendIfRunAbsent` refuses to overwrite a record begun meanwhile)",
   "agboss/src/app/enqueue-recorded.ts › turns.appendIfRunAbsent(record)":
     "the root's `queued` record, built by `queuedTurnOf` in its caller",
   "agboss/src/eval/run/case-history.ts › deps.turns.append(await turnOf(deps, thread, past))":

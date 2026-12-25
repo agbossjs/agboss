@@ -1,3 +1,4 @@
+import { assertNotForUndo } from "../../app/for-undo.js";
 import { currentShadowRun } from "../../experiments/shadow-run.js";
 import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import { StepLocal } from "../../core/step-local.js";
@@ -182,6 +183,7 @@ export async function runModelCall<T>(
   caller: AbortSignal | null | undefined,
 ): Promise<T> {
   assertOutsideRunOnce(`a model call to ${options.provider}`);
+  assertNotForUndo(`a model call to ${options.provider}`);
   const clock = options.clock ?? systemClock;
   const limits = {
     gate: options.gate,

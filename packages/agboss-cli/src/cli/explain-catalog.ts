@@ -28,8 +28,8 @@ import { EXIT_CODE_OF_LAYER, LAYER_OF_KIND, ruleLayerOf, type CodeLayer } from "
 /** One code, explained. */
 export interface Explanation {
   readonly code: string;
-  /** `rule`: reported by `agboss check` before a run; `error`: thrown while it runs; `command`: what a command ends with (#1494). */
-  readonly kind: "rule" | "error" | "command";
+  /** `rule`: reported by `agboss check` before a run; `error`: thrown while it runs; `command`: what a command ends with (#1494); `event`: told in the log and the history of a run that goes on (#1621). */
+  readonly kind: "rule" | "error" | "command" | "event";
   /** What it means, one or two sentences. */
   readonly means: string;
   /** How to fix it: `before → after`, when the catalog gives one. */
@@ -103,7 +103,18 @@ function variantsOf(): readonly Explanation[] {
   );
 }
 
-/** Every code `agboss explain` knows, by code: a rule's row of the catalog, an error's family variant, or both. */
+/** What a run tells of without failing: its code in the log. */
+const EVENTS: readonly Omit<Explanation, "layer" | "exitCode">[] = [
+  {
+    code: "compensation.undo-skipped",
+    kind: "event",
+    means:
+      "An undo action of the flow did not run, because the step it undoes got its effect from another execution: that one made it under the same business key and still stands by it. The flow went on along the action's next edge; the step's record names the effect and the execution that made it (undoSkipped).",
+    fix: "nothing to fix when two executions share a business key on purpose. Else give each its own: key: `charge:${orderId}` → key: `charge:${orderId}:${attemptId}`",
+  },
+];
+
+/** Every code `agboss explain` knows, by code: a rule's row of the catalog, an error's family variant, or both; a run's event. */
 export function explanationsOf(): ReadonlyMap<string, Explanation> {
   const known = new Map<string, Explanation>();
   for (const code of explainedRuleCodes()) {
@@ -120,6 +131,7 @@ export function explanationsOf(): ReadonlyMap<string, Explanation> {
       row === undefined ? variant : { ...row, kind: "error", thrownAs: variant.thrownAs },
     );
   }
+  for (const event of EVENTS) known.set(event.code, layered(event, "runtime"));
   for (const cli of CLI_CODES) known.set(cli.code, withCommand(cli, known.get(cli.code)));
   return new Map([...known].map(([code, explanation]) => [code, withStatement(explanation)]));
 }

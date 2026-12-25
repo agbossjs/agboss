@@ -39,9 +39,14 @@ export function racedWith<T>(work: Promise<T>, expired: AbortSignal): Promise<T>
 /** The clean-up signal: the bound, a lost lease, the app's stop — never the execution's cancel. */
 export function cleanUpSignalOf(
   site: UndoSite,
-  entry: CompensationEntry,
+  entry: Pick<CompensationEntry, "compensator">,
   declaration: ActionDeclaration,
-): { readonly signal: AbortSignal; readonly expired: AbortSignal; release: () => void } {
+): {
+  readonly signal: AbortSignal;
+  readonly handedOver: AbortSignal;
+  readonly expired: AbortSignal;
+  release: () => void;
+} {
   const bound = undoTimeoutOf(site.timeout, declaration);
   const timeout = timeoutOn(site.clock, bound, () => outcomeUnknown(entry.compensator, bound));
   const handedOver = new AbortController();
@@ -54,6 +59,7 @@ export function cleanUpSignalOf(
   else run.addEventListener("abort", watch);
   return {
     signal: AbortSignal.any([timeout.signal, handedOver.signal]),
+    handedOver: handedOver.signal,
     expired: timeout.signal,
     release: (): void => {
       timeout.release();

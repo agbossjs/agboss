@@ -232,6 +232,9 @@ export class HookedPausedExecutionRepository extends InMemoryPausedExecutionRepo
 /** The application's execution records: in memory, every write seen. */
 @Injectable()
 export class SeenExecutionRecordRepository extends TurnStoreRecordRepository {
+  /** Rows of their own, on no database of a lease store (#1614). */
+  static override readonly store = { backend: "test-records" };
+
   constructor() {
     super(createSqliteTurnStore(":memory:", () => new Date()));
     seen.records.push(this);

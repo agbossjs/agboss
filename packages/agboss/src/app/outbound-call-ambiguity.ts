@@ -17,6 +17,7 @@ import {
   told,
   type CallRun,
 } from "./outbound-call-parts.js";
+import { declinedBy } from "./outbound-call-maker.js";
 
 /**
  * When the outcome of a call is not known (#657, #658), loaded with the protocol: an error `send`
@@ -67,6 +68,11 @@ export function leftPending<TRequest, TResult>(
     : `threw an error of unknown outcome (${code})`;
   const text = `outbound call "${run.key.name}" (${operation} on ${target}) attempt ${String(attempt)} ${why}: its intent stays pending, and the next call asks reconcile before anything is sent again`;
   run.parts.log.warn("outbound-call.outcome-unknown", text, subjectOf(run));
+  if (!isDefinite)
+    run.answer.unknown = unknownError(run, error, {
+      reason: "attempt.unknown",
+      detail: `attempt ${String(attempt)} ended with an error of unknown outcome (${code})`,
+    });
 }
 
 /** A time the store wrote, in ms since the epoch; `undefined` when it wrote none (or not a time). */
@@ -134,19 +140,18 @@ export interface SentAttempt {
   readonly isEarlierUnknown: boolean;
 }
 
-/** Attempt `attempt` was not carried out, an earlier one is of unknown outcome: the call's outcome stays unknown. */
-const earlierUnknownError = <TRequest, TResult>(
+/** The call may have been carried out, for the reason `why` names. */
+const unknownError = <TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
-  attempt: number,
   cause: unknown,
+  why: Pick<OutboundCallError.Unreconciled, "reason" | "detail">,
 ): OutboundCallError.Unreconciled =>
   unreconciledError({
     call: run.key.name,
     target: run.options.target,
     operation: run.options.operation,
     idempotencyKey: run.idempotencyKey,
-    reason: "earlier-attempt.unknown",
-    detail: `attempt ${String(attempt)} was not carried out, which says nothing of the earlier one`,
+    ...why,
     cause,
   });
 
@@ -168,7 +173,13 @@ export async function failedOrPending<TRequest, TResult>(
     // the other system's error, nothing to write: a call joined to this one shares it
     run.answer.isAnswered = true;
     leftPending(run, attempt, error, isDefinite);
-    return isDefinite ? earlierUnknownError(run, attempt, error) : undefined;
+    // the attempt was not carried out, an earlier one may have been: the call's outcome stays unknown
+    return isDefinite
+      ? unknownError(run, error, {
+          reason: "earlier-attempt.unknown",
+          detail: `attempt ${String(attempt)} was not carried out, which says nothing of the earlier one`,
+        })
+      : undefined;
   }
   const failure = await maskedFailureOf(run, error);
   const isFailed = () => run.parts.repository.markFailed(run.key, owner, failure, endExpiryOf(run));
@@ -179,6 +190,8 @@ export async function failedOrPending<TRequest, TResult>(
     return (await failedAfterSettlement(run, { attempt, owner }))
       ? undefined
       : supersededErrorOf(run, attempt, error);
+  declinedBy(run, owner);
   told(run, OutboundCallEventOutcome.Failed, [OutboundCallStatus.Failed, attempt]);
+  run.answer.isFailed = true;
   return undefined;
 }

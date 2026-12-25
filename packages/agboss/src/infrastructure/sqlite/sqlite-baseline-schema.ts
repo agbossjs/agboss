@@ -113,6 +113,13 @@ const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ["root_execution_queue", "is_waiting", "INTEGER"],
   ["root_execution_queue", "waiting_token", "INTEGER"],
   ["root_execution_queue", "fair_charge", "INTEGER"],
+  // #1621: the undo of an effect under a business key and who relies on it — an older build refuses the file, it would ignore them
+  ["outbound_calls", "undo_state", "TEXT"],
+  ["outbound_calls", "undo_begun_by", "TEXT"],
+  ["outbound_calls", "relied_by", "TEXT"],
+  ["fenced_effect_business_results", "undo_state", "TEXT"],
+  ["fenced_effect_business_results", "undo_begun_by", "TEXT"],
+  ["fenced_effect_business_results", "relied_by", "TEXT"],
   ...SCHEDULES_ADDED,
 ];
 

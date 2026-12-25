@@ -8,7 +8,8 @@ issue: 1843
 and the control plane's `POST /outbound-calls/:id/settle` (`operate`; the operator is the token's). Nothing
 ends such a call on its own; now a person who looked it up in the other system does. One winner of a settlement,
 a reconciliation, a new attempt and another operator; the other system is never asked, nothing is sent, an ended
-run is not started again. The step that made the call goes on with `result`, or fails with
+run is not started again. The same word said again by the same operator, because its answer was lost, gives the call as it
+is kept, not `NotPending`, and writes its audit row again with the same `occurredAt`. The step that made the call goes on with `result`, or fails with
 `OutboundCallError.ResultNotStored` (none given) or `OutboundCallError.NotExecuted`. New errors
 `OutboundCallError.NotExecuted`, `.NotPending`, `.NotFound`. The audit log gets an `OutboundCallSettled` row (a
 pseudonym of the actor, never the reason), and an answer that comes after the settlement is kept, told

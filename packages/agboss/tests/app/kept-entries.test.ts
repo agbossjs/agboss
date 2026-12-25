@@ -58,17 +58,31 @@ const lastStatus = async (app: TestApp) =>
 describe("#1763: the undo of a step cancelled in flight, met by a hold", () => {
   test("the checkpoint refuses the write: held all the same, and what may be lost is told", async ({
     app,
+    clock,
   }) => {
+    let isCancelling = false;
     const putWrites = Reflect.get(SqliteCheckpointSaver.prototype, "putWrites");
     vi.spyOn(SqliteCheckpointSaver.prototype, "putWrites").mockImplementation(function (
       this: SqliteCheckpointSaver,
       ...args: Parameters<SqliteCheckpointSaver["putWrites"]>
     ) {
-      if (args[2].startsWith("agboss-held-undo")) return Promise.reject(new Error("disk full"));
+      if (isCancelling || args[2].startsWith("agboss-held-undo"))
+        return Promise.reject(new Error("disk full"));
       return putWrites.apply(this, args);
     });
 
-    const output = await bookedWhile(app, () => app.cancel(THREAD));
+    const wait = { done: false };
+    const pending = bookedWhile(app, () => {
+      isCancelling = true;
+      return app.cancel(THREAD);
+    }).finally(() => {
+      wait.done = true;
+    });
+    for (let i = 0; i < 20 && !wait.done; i += 1) {
+      await new Promise(setImmediate);
+      await clock.advance(1000 as never);
+    }
+    const output = await pending;
 
     expect(output).toMatchObject({ status: ExecutionStatus.Paused, isHeld: true });
     expect((await app.listHeld()).items).toHaveLength(1);

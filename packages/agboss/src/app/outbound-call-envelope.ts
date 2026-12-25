@@ -125,3 +125,21 @@ export function openedText(keys: readonly Buffer[], site: SealSite, stored: stri
   }
   throw refused(site, UnsealReason.KeyLost);
 }
+
+/** A stored call with each of its texts opened, as `openedText` does. */
+export function openedCallOf(
+  keys: readonly Buffer[],
+  record: OutboundCallRecord,
+): OutboundCallRecord {
+  const { request, result, failure } = record;
+  const opened = (part: SealSite["part"], stored: string): string =>
+    openedText(keys, { ...record, part }, stored);
+  return {
+    ...record,
+    request: opened("request", request),
+    ...(result === undefined ? {} : { result: opened("result", result) }),
+    ...(failure === undefined
+      ? {}
+      : { failure: { ...failure, message: opened("failure", failure.message) } }),
+  };
+}

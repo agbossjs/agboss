@@ -1,3 +1,4 @@
+import type { OutboundCallRepository } from "../../infrastructure/outbound-call.repository.js";
 import { canHoldEntries } from "../../flow/runtime/compensation/held-entries.js";
 import type { ChildrenSettling } from "../../flow/runtime/remote/children-settling.js";
 import { decodedRun, type ParentRecord } from "../../flow/runtime/remote/remote-child-run.js";
@@ -15,6 +16,8 @@ import type { ChildTakeParts } from "./child-take.js";
 export interface SettlingParts extends ChildTakeParts {
   readonly leases: Pick<ExecutionLeases, "tryHold" | "pauseOf">;
   readonly clock: Clock;
+  /** The outbound calls: which of the calls listed as unknown are so still (#1843); absent: all of them. */
+  readonly calls?: Pick<OutboundCallRepository, "findByTenantIdAndIdempotencyKey"> | undefined;
   /** After how long a child still running is told, once (`compensationTimeout`). */
   readonly timeout: Milliseconds;
   /** Where the root's record says what is owed meanwhile; absent where the application keeps no history. */
@@ -42,14 +45,17 @@ async function isUnder(
   return above !== undefined;
 }
 
-/** Whether the settling is about the child: something it or a child of it did can be undone, and it is below what was given up. */
+/**
+ * Whether the settling is about the child: something it or a child of it did can be undone — or every child is meant
+ * (`isEvery`) —, and it is below what was given up.
+ */
 async function isMeant(
   parts: SettlingParts,
   row: QueuedChildExecution,
-  { childExecutionId }: ChildrenSettling,
+  { childExecutionId, isEvery }: ChildrenSettling,
 ): Promise<boolean> {
   const deps = parts.registry.depsOf(row.workflow);
-  if (deps !== undefined && !canHoldEntries(deps)) return false;
+  if (isEvery !== true && deps !== undefined && !canHoldEntries(deps)) return false;
   return isUnder(parts, row, childExecutionId);
 }
 

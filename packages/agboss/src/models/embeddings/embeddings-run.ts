@@ -1,3 +1,4 @@
+import { assertNotForUndo } from "../../app/for-undo.js";
 import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { currentFrame } from "../../flow/context/frame.js";
@@ -178,6 +179,7 @@ export async function runEmbeddings(
   const { consumer, service } = caller;
   // a store may run a `runOnce`'s `execute` again: an embedding paid in it would be paid twice
   assertOutsideRunOnce(`Embeddings.embed of ${consumer}`);
+  assertNotForUndo(`Embeddings.embed of ${consumer}`);
   const texts = checkedInput(consumer, given, options);
   if (texts.length === 0) return { vectors: [], tokens: 0, costUsd: usd(0), usage: [] };
   const sink = sinkOf(consumer);

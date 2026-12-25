@@ -4,9 +4,9 @@ import { z } from "zod";
 import type { BuildDrift, BuildRegistration, BuildStore } from "./build-types.js";
 import { buildExecutionMethods } from "./builds-executions.js";
 import { liveness } from "./builds-liveness.js";
+import type { StampGuards } from "./builds-stamp.js";
 import { BuildRow, buildOf, inTransaction, refOf } from "./builds-rows.js";
 import { savedSnapshot, type QueuedSnapshots } from "./builds-snapshots.js";
-import type { ErasedWriteGuard } from "./types.js";
 
 const ListedRow = BuildRow.extend({ registered_at: z.string() });
 
@@ -143,13 +143,13 @@ export function buildMethods(
   db: DatabaseSync,
   now: () => Date,
   queued: QueuedSnapshots,
-  refuseErased: ErasedWriteGuard,
+  guards: StampGuards,
 ): BuildStore {
   return {
     ...registrations(db, now),
     ...ranks(db),
     ...liveness(db),
-    ...buildExecutionMethods(db, queued, refuseErased),
+    ...buildExecutionMethods(db, queued, guards),
     ...forgetting(db),
   };
 }

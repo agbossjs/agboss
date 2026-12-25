@@ -1,4 +1,5 @@
 import type { Client } from "@a2a-js/sdk/client";
+import { assertNotForUndo } from "../../app/for-undo.js";
 import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import { minutes, type Milliseconds } from "../../units/index.js";
@@ -81,6 +82,7 @@ export class CardCache {
   async wireOf(clock: Pick<Clock, "now">, signal: AbortSignal | undefined): Promise<Wire> {
     const { url, agent, contract, policy } = this.#options;
     assertOutsideRunOnce(`a request of ${agent}`);
+    assertNotForUndo(`a request of ${agent}`);
     const now = clock.now().getTime();
     const kept = this.#wires.get(url);
     if (kept !== undefined && now - kept.fetchedAt < this.#ttl) return kept;

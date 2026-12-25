@@ -19,7 +19,8 @@ import { pausedErrorOf } from "../paused-tree.js";
 import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
 import { assertNoneLost } from "./root-losses.js";
-import { canUnwind, checkpointOf, marksOf, recordAtOnce } from "./root-unwind.js";
+import { canUnwind, checkpointOf, marksOf } from "./root-unwind.js";
+import { recordAtOnce } from "./undone-in-full.js";
 import { treeErrorOf } from "./tree-failures.js";
 import { undoSiteOf } from "./tree-undo-sites.js";
 
@@ -29,10 +30,8 @@ import { undoSiteOf } from "./tree-undo-sites.js";
  * which its finish keeps. It is read from what the stores hold of the whole tree, not from what ran in this pass: a step may
  * have failed, been given up or been lost with its instance, and nobody entered its children again. What is still open is
  * undone here; what nobody can tell the outcome of holds the tree. No worker adds to it afterwards: a live one was waited
- * for, and the lease of a lost one is taken for good, so its late write is refused.
- *
- * Until #1852 one effect is not seen: a step of this process that goes on past `compensationTimeout`, deaf to its signal, is
- * undone when it returns, from memory only.
+ * for, and the lease of a lost one is taken for good, so its late write is refused. A step of this process that returned
+ * after its pass aborted was awaited and its write stored before the pass decided its way out (#1852).
  */
 
 /** The holder that finishes the tree. */
@@ -87,7 +86,7 @@ export async function assertNothingLeft(
     const interrupted = await call.interrupted?.();
     if (interrupted !== undefined) throw interrupted;
     if ((await call.isFenced?.()) === true) throw pausedErrorOf(state.threadId);
-    failures = await undoLeft(deps, state, call, { ...stored, left });
+    failures = await undoLeft(deps, state, call, { ...stored, left, all: entries });
   }
   await assertNoneLost(deps, { tree, signal, lease }, unknown);
   // an undo that failed before, of a child given up: nobody read its error
@@ -101,8 +100,11 @@ export async function assertNothingLeft(
 async function undoLeft(
   deps: AppDeps,
   state: TreeState,
-  { signal, lease }: FinishCall,
-  found: Awaited<ReturnType<typeof checkpointOf>> & { readonly left: readonly CompensationEntry[] },
+  { signal, lease, kept }: FinishCall,
+  found: Awaited<ReturnType<typeof checkpointOf>> & {
+    readonly left: readonly CompensationEntry[];
+    readonly all: readonly CompensationEntry[];
+  },
 ): Promise<readonly CompensationRecord[]> {
   const tree = treeOf(state);
   const checkpoint = await treeStateOf(deps, tree);
@@ -120,6 +122,9 @@ async function undoLeft(
     covers: (entry) => keys.has(entry.key),
     runs: (entry) => executions.has(entry.executionId),
     known: found.left,
+    // a step the root keeps may have got the effect a child left, and a step committed or undone in that child may have made it (#1621)
+    others: [...found.all, ...kept],
+    goesOn: state.runId,
     undoSiteOf: (entry) => undoSiteOf(sites, entry),
     parts: deps.compensation,
     stepEntries: deps.stepEntries,

@@ -115,6 +115,6 @@ describe("#1850: the unknown effects of a tree", () => {
   });
 
   it("named in one line", () => {
-    expect(namedEffects([PAY, MAIL])).toBe("pay-action of child-1, mail-action");
+    expect(namedEffects([PAY, MAIL])).toBe("pay-action of child-1, mail-action (call call-1)");
   });
 });

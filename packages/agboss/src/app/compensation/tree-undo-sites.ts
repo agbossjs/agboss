@@ -17,6 +17,7 @@ import {
   launchingStepOf,
 } from "../../flow/runtime/compensation/launching-step.js";
 import type { UndoSite } from "../../flow/runtime/compensation/undo.js";
+import type { SharedCleanupBound } from "../../flow/runtime/interrupt-wait.js";
 import { joinKeysOf, workflowIdentityOf } from "../../flow/runtime/workflow-keys.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import { systemClock } from "../../infrastructure/clock.js";
@@ -44,6 +45,8 @@ export interface TreeUnwindCall<TCause> {
   readonly isLook?: boolean | undefined;
   /** Told what is still open before the first undo runs (#1878). */
   readonly takeover?: UndoTakeover | undefined;
+  /** Shared `onInterrupted` cleanup bound across `PassWait`, `rootUnwind` and `passEnded`. */
+  readonly cleanupBound?: SharedCleanupBound | undefined;
 }
 
 /** What the tree's end raises and the undo records its error event carries. */
@@ -139,7 +142,10 @@ function placeOf(
 }
 
 /** The undo site of one entry: its execution's frame, its workflow's graph and container. */
-export function undoSiteOf(sites: TreeUndoSites, entry: CompensationEntry): UndoSite {
+export function undoSiteOf(
+  sites: TreeUndoSites,
+  entry: Pick<CompensationEntry, "executionId">,
+): UndoSite {
   const { deps } = sites;
   // Stryker disable next-line StringLiteral: a namespace that names no node is the root's, as "" is
   const namespace = sites.namespaces.get(entry.executionId) ?? "";
@@ -151,6 +157,7 @@ export function undoSiteOf(sites: TreeUndoSites, entry: CompensationEntry): Undo
     execution: factsOf(sites, own, entry.executionId),
     clock: deps.clock ?? systemClock,
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
+    interruptTimeout: deps.compensation?.interruptTimeout,
     stepEntries: deps.stepEntries,
     reason: sites.reason,
     // #1713: the workflow the tree's record names, as loaded here (the version it started on, else the

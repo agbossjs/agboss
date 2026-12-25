@@ -1,8 +1,11 @@
+import type { OutboundCallError } from "../core/error-families/effect-errors.js";
+import { inFlightError } from "./outbound-call-errors.js";
 import { jsonCopyOf } from "../pii/parsed-json.js";
 import type { SpanHandle } from "../tracing/internal-spans.js";
 import { errorRecordOf } from "../core/error-record.js";
+import type { CallAnswer, LiveCall } from "./outbound-call-answer.js";
 import { shortKeyOrThrow } from "./outbound-call-keys.js";
-import type { FrameSpec } from "../flow/context/frame.js";
+import { type Frame } from "../flow/context/frame.js";
 import { nodeEventOf } from "../flow/observers/execution-event.js";
 import type {
   OutboundCallEventOutcome,
@@ -33,6 +36,8 @@ import type {
 } from "./outbound-call-types.js";
 import { Ttl, type Bytes, type Milliseconds } from "../units/index.js";
 
+export type { CallAnswer, LiveCall };
+
 /**
  * The parts of the outbound-call protocol (#505), loaded with it: one call in flight and what it
  * stores. Everything an intent stores — its request, its result, its failure's text — is masked
@@ -56,34 +61,12 @@ export interface OutboundCallParts {
   readonly clock: Pick<Clock, "monotonicNow" | "now" | "sleep">;
 }
 
-/** How a call this instance makes ended (#508): `isAnswered` once the other system answered it. */
-export interface CallAnswer {
-  isAnswered: boolean;
-  /**
-   * The attempt passed its `timeout` and its `send` is still out (#1317): its owner stays live — no
-   * call of this instance reconciles or resends it — until the late answer settles it.
-   */
-  isLate?: boolean;
-  /** Settled when the late answer of a timed-out attempt did: its lease is kept open until then. */
-  lateTail?: Promise<void>;
-}
-
-/**
- * A call this instance is making now: what it does (#508: its fingerprint), its outcome and whether
- * its error, if any, is the other system's answer — whatever was thrown, an object or not.
- */
-export interface LiveCall {
-  readonly fingerprint: string | undefined;
-  readonly outcome: Promise<OutboundCallOutcome<unknown>>;
-  readonly answer: CallAnswer;
-}
-
 /** One call in flight: its parts, key, options, the step's frame and the key it goes with. */
 export interface CallRun<TRequest, TResult> {
   readonly parts: OutboundCallParts;
   readonly key: EffectKey;
   readonly options: OutboundCallRun<TRequest, TResult>;
-  readonly frame: FrameSpec;
+  readonly frame: Frame;
   readonly idempotencyKey: string;
   /** Whether the other system answered its attempt with an error: what a joined call shares. */
   readonly answer: CallAnswer;
@@ -281,3 +264,8 @@ export function told<TRequest, TResult>(
     ...facts,
   });
 }
+
+/** Another call holds the key: nothing sent. */
+export const inFlight = <TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+): OutboundCallError.InFlight => inFlightError({ ...run.options, call: run.key.name });

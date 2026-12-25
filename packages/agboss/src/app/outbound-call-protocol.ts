@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { OutboundCallLeaseState } from "../infrastructure/execution-audit-log.repository.js";
-import { errorRecordOf } from "../core/error-record.js";
+import { mintedOwner } from "../infrastructure/attempt-owner.js";
 import { ExecutionContextUnavailableError } from "../flow/context/errors.js";
 import { currentFrame, rootFactsOf } from "../flow/context/frame.js";
-import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
+import {
+  OutboundCallEventOutcome,
+  OutboundCallLeaseState,
+} from "../infrastructure/execution-audit-log.repository.js";
 import type { EffectKey, OutboundCallKey } from "../infrastructure/fenced-effect.repository.js";
 import {
   OutboundCallStatus,
@@ -13,36 +14,24 @@ import { NotSentTrust } from "./outbound-call-contract.js";
 import { checkedCall, keyedByRequest, stateOf } from "./outbound-call-business.js";
 import { pinnedTo } from "./outbound-call-keys.js";
 import { callKeyDigestOf } from "../infrastructure/business-key-digest.js";
+import { noteReadCall } from "../flow/context/effect-makers.js";
 import {
-  lookupOf,
-  outcomeOf,
+  inFlight,
   storedJson,
-  storedResultOf,
   told,
   type CallRun,
   type OutboundCallParts,
 } from "./outbound-call-parts.js";
-import { inFlightError } from "./outbound-call-errors.js";
-import {
-  OutboundCallSendStatus,
-  type OutboundCallOutcome,
-  type OutboundCallRun,
-  type OutboundCallUnreconciledReason,
-} from "./outbound-call-types.js";
+import { madeBy, makerOf } from "./outbound-call-maker.js";
+import { assertNotUndoneCall } from "./outbound-call-reliance.js";
+import { type OutboundCallOutcome, type OutboundCallRun } from "./outbound-call-types.js";
 import { Ttl } from "../units/index.js";
-import { isReconciliation, ReconciliationVerdict } from "./outbound-recovery.js";
-
-import { attemptStartedAtOf, keyAgeOf, keyRetentionRefusalOf } from "./outbound-call-ambiguity.js";
-import {
-  cancelledBy,
-  leaseClosed,
-  refuseSettled,
-  replayed,
-  unreconciledOf,
-} from "./outbound-call-endings.js";
-import { failedAfterSettlement, lookupKept } from "./outbound-call-late.js";
-import { joinedOrMade, owning } from "./outbound-call-join.js";
-import { seconds } from "../units/index.js";
+import { cancelledBy, leaseClosed, refuseSettled, replayed } from "./outbound-call-endings.js";
+import { reconciled, type RecordedRun } from "./outbound-call-reconcile.js";
+import { joinedOrMade, owning, pausedForHolder } from "./outbound-call-join.js";
+import { outcomeAfter, outcomeKnown } from "./outbound-call-unknown.js";
+import { assertStepNotHeld } from "../flow/context/step-hold.js";
+import { stepIdentityOf } from "../infrastructure/step-rows.js";
 import { sendNow } from "./outbound-call-attempt.js";
 
 export type { OutboundCallParts } from "./outbound-call-parts.js";
@@ -64,16 +53,6 @@ export type { OutboundCallParts } from "./outbound-call-parts.js";
 /** How many times a call reads its intent when other calls keep moving it first. */
 const MAX_READS = 3;
 
-/** A call, and its request as the store keeps it: masked, its JSON. */
-interface RecordedRun<TRequest, TResult> {
-  readonly run: CallRun<TRequest, TResult>;
-  readonly request: string;
-}
-
-/** Another call holds the key: nothing sent. */
-const inFlight = <TRequest, TResult>(run: CallRun<TRequest, TResult>) =>
-  inFlightError({ ...run.options, call: run.key.name });
-
 /**
  * `found` moved to its next attempt — only while it is as read (a compare-and-set) — then sent;
  * `undefined` when another call moved it first: nothing sent.
@@ -83,11 +62,15 @@ async function movedAndSent<TRequest, TResult>(
   found: OutboundCallRecord,
   isNotSent: boolean,
 ): Promise<OutboundCallOutcome<TResult> | undefined> {
-  const { ttl, timeout } = run.options;
   // resent on the other system's replay of the key: whether the earlier attempt arrived stays unknown
   const isEarlierUnknown = isNotSent && run.options.notSent.trust === NotSentTrust.KeyReplay;
+  const { executionId } = run.frame.execution;
+  // ... and with it whose the effect is, when another execution made that one (#1621)
+  const maker =
+    isEarlierUnknown && makerOf(run, found) !== executionId ? undefined : run.key.origin;
+  const { ttl, timeout } = run.options;
   const claim = {
-    ...{ attempt: found.attempt + 1, attemptOwner: randomUUID() },
+    ...{ attempt: found.attempt + 1, attemptOwner: mintedOwner(maker) },
     // its own deadlines: the attempt before may have been made with others
     ...{ timeout, ttl: ttl === Ttl.Forever ? null : ttl },
     // and its own request (#1910), unless the one before may have arrived: a lookup asks about that one
@@ -98,51 +81,9 @@ async function movedAndSent<TRequest, TResult>(
     if (!(await run.parts.repository.markPending(run.key, stateOf(found), claim))) return undefined;
     if (isNotSent)
       told(run, OutboundCallEventOutcome.NotSent, [OutboundCallStatus.Pending, attempt]);
+    madeBy(run, { by: maker === undefined ? undefined : executionId, attemptOwner, step: maker });
     return sendNow(run, { attempt, owner: attemptOwner, isEarlierUnknown });
   });
-}
-
-/**
- * The pending intent `found` (read from `readStarted` on, the monotonic clock), reconciled:
- * completed, sent again — a `KeyReplay`'s only inside its `keyRetention` (#658) —, or the step fails.
- */
-async function reconciled<TRequest, TResult>(
-  recorded: RecordedRun<TRequest, TResult>,
-  found: OutboundCallRecord,
-  readStarted: number,
-): Promise<OutboundCallOutcome<TResult> | undefined> {
-  const { run } = recorded;
-  const unreconciled = (reason: OutboundCallUnreconciledReason, detail: string, cause?: unknown) =>
-    unreconciledOf(run, found, { reason, detail, cause });
-  const ages = {
-    attemptStartedAt: attemptStartedAtOf(found),
-    keyAge: keyAgeOf(run, found, readStarted),
-  };
-  const looked = { attempt: found.attempt, owner: found.attemptOwner };
-  let verdict: unknown;
-  try {
-    verdict = await run.options.reconcile(lookupOf(run, found, ages));
-  } catch (error) {
-    const detail = `the lookup threw: ${errorRecordOf(error).message}`;
-    throw await unreconciled("reconcile.threw", detail, error);
-  }
-  if (!isReconciliation(verdict))
-    throw await unreconciled("reconcile.no-verdict", "the lookup gave no Reconciliation verdict");
-  if (verdict.verdict === ReconciliationVerdict.NotExecuted) {
-    // the key aged while reconcile ran too: measured again, now
-    const refusal = keyRetentionRefusalOf(run, keyAgeOf(run, found, readStarted));
-    if (refusal !== undefined) throw await unreconciled("key-retention.passed", refusal);
-    const sent = await movedAndSent(recorded, found, true);
-    // an operator may have settled it while the lookup ran: their word is kept, a contradiction told
-    if (sent === undefined) await failedAfterSettlement(run, looked);
-    return sent;
-  }
-  if (verdict.verdict === ReconciliationVerdict.Unknown)
-    throw await unreconciled("reconcile.unknown", verdict.reason);
-  const stored = await storedResultOf(run, verdict.result);
-  // settled for its owner, which is gone; one that moved it on meanwhile wins: read again
-  if (!(await lookupKept(run, looked, stored))) return undefined;
-  return outcomeOf(run, OutboundCallSendStatus.Reconciled, verdict.result, found.attempt);
 }
 
 /** The first attempt: the intent recorded (fenced), then sent. */
@@ -151,7 +92,7 @@ async function recordedAndSent<TRequest, TResult>(
   request: string,
 ): Promise<OutboundCallOutcome<TResult> | undefined> {
   const { frame, key, options } = run;
-  const owner = randomUUID();
+  const owner = mintedOwner(run.key.origin);
   return owning(run, owner, async () => {
     const isSaved = await run.parts.repository.saveIfAbsent(key, {
       rootExecutionId: rootFactsOf(frame.execution).executionId,
@@ -171,18 +112,9 @@ async function recordedAndSent<TRequest, TResult>(
     if (!isSaved && key.isCompensation === true) return undefined;
     if (!isSaved) throw inFlight(run);
     told(run, OutboundCallEventOutcome.Recorded, [OutboundCallStatus.Pending, 1]);
+    madeBy(run, { by: frame.execution.executionId, attemptOwner: owner, step: key.origin });
     return sendNow(run, { attempt: 1, owner, isEarlierUnknown: false });
   });
-}
-
-/** How often an undo looks whether the lease its call is pending under still lives. */
-const HOLDER_LOOK = seconds(1);
-
-/** One look's wait for the other holder of an undo's call; the undo's own bound ends the waiting. */
-async function pausedForHolder<TRequest, TResult>(run: CallRun<TRequest, TResult>): Promise<void> {
-  const { signal } = run.frame.execution;
-  await run.parts.clock.sleep(HOLDER_LOOK, signal);
-  signal.throwIfAborted();
 }
 
 /**
@@ -201,6 +133,7 @@ async function settled<TRequest, TResult>(
   if (found === undefined) return recordedAndSent(run, request);
   // the wire key the intent was recorded with, whatever the secret is now (#1317d)
   const pinned = pinnedTo(run, found);
+  assertNotUndoneCall(pinned, found);
   const state = await checkedCall(pinned, found);
   if (state === OutboundCallLeaseState.Live) return undefined;
   if (state === OutboundCallLeaseState.LeaseClosed) leaseClosed(pinned, found);
@@ -210,7 +143,8 @@ async function settled<TRequest, TResult>(
     return movedAndSent({ run: pinned, request }, found, false);
   }
   if (read > 1) throw inFlight(pinned);
-  return reconciled({ run: pinned, request }, found, readStarted);
+  const recorded = { run: pinned, request };
+  return reconciled(recorded, found, readStarted, () => movedAndSent(recorded, found, true));
 }
 
 /**
@@ -255,5 +189,15 @@ export async function sendOutboundCall<TRequest, TResult>(
   };
   // masked for the store, within the limit, before anything is read, recorded or sent
   const request = await storedJson(run, "request", options.request);
-  return joinedOrMade(run, () => sendOnce(run, request)).catch(cancelledBy(run));
+  // nothing else is made while nobody knows what became of another call of the step (#1843)
+  assertStepNotHeld(stepIdentityOf(key));
+  try {
+    const outcome = await joinedOrMade(run, () => sendOnce(run, request));
+    noteReadCall(frame.step, outcome.idempotencyKey);
+    outcomeKnown(run);
+    return outcome;
+  } catch (error) {
+    outcomeAfter(run, error);
+    return cancelledBy(run)(error);
+  }
 }

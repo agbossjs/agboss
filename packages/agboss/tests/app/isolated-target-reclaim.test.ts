@@ -88,7 +88,7 @@ async function rigOf(
 }
 
 describe("#1286: a started process waits for a child whose worker died", () => {
-  it("the lease ran out: the child is queued again, its lease given back first", async () => {
+  it("the lease ran out: the child is queued again, and its lease given back after that", async () => {
     const statuses: unknown[] = [];
     const rig = await rigOf(() =>
       Promise.resolve({
@@ -100,7 +100,7 @@ describe("#1286: a started process waits for a child whose worker died", () => {
 
     await rig.running();
 
-    expect(statuses).toEqual([ExecutionRecordStatus.Running]);
+    expect(statuses).toEqual([ExecutionRecordStatus.Queued]);
     expect(await rig.statusOfChild()).toBe(ExecutionRecordStatus.Queued);
     await rig.end();
   });
@@ -184,6 +184,28 @@ describe("#1286: a started process waits for a child whose worker died", () => {
     await rig.running();
 
     expect(await rig.statusOfChild()).toBe(ExecutionRecordStatus.Queued);
+    await rig.end();
+  });
+
+  it("a queue that fails gives the child's lease back, and the next look puts the child back", async () => {
+    let released = 0;
+    const rig = await rigOf(() =>
+      Promise.resolve({
+        release: () => {
+          released += 1;
+          return Promise.resolve();
+        },
+      }),
+    );
+    vi.spyOn(rig.queue, "requeueIfClaimed").mockRejectedValueOnce(new Error("the store is down"));
+
+    await rig.running();
+    expect(await rig.statusOfChild()).toBe(ExecutionRecordStatus.Running);
+    expect(released).toBe(1);
+    await rig.running();
+
+    expect(await rig.statusOfChild()).toBe(ExecutionRecordStatus.Queued);
+    expect(released).toBe(2);
     await rig.end();
   });
 

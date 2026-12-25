@@ -284,8 +284,10 @@ describe("#633: a tree with an undo", () => {
     expect([unwind.covers(entryOf("x")), unwind.runs({} as never), unwind.isSealing]).toEqual([
       true,
       true,
-      true,
+      false,
     ]);
+    expect(unwind.afterLoop).toBeDefined();
+    expect(unwind.stopReasonBeforeUndo).toBeDefined();
     expect(unwind.timeout).toBe(seconds(4));
     const site = unwind.undoSiteOf(entryOf("open"));
     expect(site.execution.lease).toBe(lease.lease);
@@ -309,15 +311,14 @@ describe("#633: a tree with an undo", () => {
     expect((ended.error as ExecutionError.CompensationFailed).cause).toBe(ending.cause);
   });
 
-  it("no pause store, no compensation parts, no owner: nothing read, the default bound", async () => {
+  it("no pause store, no compensation parts, no owner: fails closed without undoing (M1)", async () => {
     const { deps } = depsOf({ nodes: [undoable], pause: false, compensation: false });
 
-    await unwoundTree(deps, STATE, call());
+    const ended = await unwoundTree(deps, STATE, call());
 
     expect(mocks.entriesInCheckpoint).not.toHaveBeenCalled();
-    expect(unwindAsked().known).toEqual([]);
-    expect(unwindAsked().timeout).toBe(COMPENSATION_TIMEOUT);
-    expect(unwindAsked().undoSiteOf(entryOf("x")).execution.ownerId).toBeUndefined();
+    expect(mocks.unwound).not.toHaveBeenCalled();
+    expect(ended.compensations).toEqual([]);
   });
 
   it("#1367: the undo's timeouts run on the application's clock, the system clock when it has none", async () => {
@@ -347,10 +348,13 @@ describe("#633: a tree with an undo", () => {
   it("an undo the registry mirrors that the checkpoint missed: listed in the records", async () => {
     const mirrored = closedOf(entryOf("side-path"));
     const { deps } = depsOf({ nodes: [undoable] });
-    (deps.compensation as { registry: unknown }).registry = {
-      entriesOf: (_tree: unknown, matches: (entry: unknown) => boolean) =>
-        [mirrored].filter(matches),
-    };
+    (deps.compensation as { registry: unknown }).registry = Object.assign(
+      new CompensationRegistry(),
+      {
+        entriesOf: (_tree: unknown, matches: (entry: unknown) => boolean) =>
+          [mirrored].filter(matches),
+      },
+    );
 
     const ended = await unwoundTree(deps, STATE, call());
 

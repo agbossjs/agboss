@@ -220,10 +220,10 @@ for (const [store, application] of [
       expect(await status()).toBe("paused");
     });
 
-    // the hook's pause waits for the step in hand: the booking has only that one left, the checkout has more
-    for (const [command, given, rest] of [
-      ["an unpause", "pause", ExecutionStatus.Finished],
-      ["an approval", "approval", ExecutionStatus.Paused],
+    // since 0a4802c38 the strict pre-pass check honours a pause requested during onExecutionResume before the step starts
+    for (const [command, given] of [
+      ["an unpause", "pause"],
+      ["an approval", "approval"],
     ] as const)
       test(`a hook told of ${command} cannot lift a pause of the execution that resumes`, async ({
         app,
@@ -248,9 +248,8 @@ for (const [store, application] of [
         }
 
         expect(refusal).toBe("pause.own-execution");
-        expect(output.status).toBe(rest);
-        if (rest === ExecutionStatus.Paused)
-          expect((await app.unpause("thread-X")).status).toBe(ExecutionStatus.Finished);
+        expect(output.status).toBe(ExecutionStatus.Paused);
+        expect((await app.unpause("thread-X")).status).toBe(ExecutionStatus.Finished);
       });
 
     test("a new execution runs to its end on its own", async ({ app }) => {

@@ -14,8 +14,10 @@ const mocks = vi.hoisted(() => ({
   calls: [] as string[],
   observedPass: vi.fn(),
   markTaken: vi.fn(),
+  restedLeft: vi.fn(),
   restedPassOf: vi.fn(),
   parkedAtRest: vi.fn(),
+  endedAtTakeOf: vi.fn(),
   markedInterruptOf: vi.fn(),
   assertRestoredValuesFitOf: vi.fn(),
   raisedHold: vi.fn(),
@@ -28,9 +30,18 @@ const mocks = vi.hoisted(() => ({
   endedDeferredAtRest: vi.fn(),
 }));
 vi.mock("../../src/app/observed-pass.js", () => ({ observedPass: mocks.observedPass }));
-vi.mock("../../src/app/tree-resume.js", () => ({ markTaken: mocks.markTaken }));
+vi.mock("../../src/app/tree-resume.js", () => ({
+  markTaken: mocks.markTaken,
+}));
+vi.mock("../../src/app/recovery-pass.js", () => ({ restedLeft: mocks.restedLeft }));
 vi.mock("../../src/app/tree-expiry.js", () => ({ restedPassOf: mocks.restedPassOf }));
-vi.mock("../../src/app/parked-output.js", () => ({ parkedAtRest: mocks.parkedAtRest }));
+vi.mock("../../src/app/parked-output.js", () => ({
+  parkedAtRest: mocks.parkedAtRest,
+}));
+vi.mock("../../src/app/take-end.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/take-end.js")>()),
+  endedAtTakeOf: mocks.endedAtTakeOf,
+}));
 vi.mock("../../src/app/interrupt-requests.js", () => ({
   markedInterruptOf: mocks.markedInterruptOf,
 }));
@@ -55,13 +66,14 @@ vi.mock("../../src/app/deferred-rest.js", () => ({
 }));
 
 const STATE = { runId: "root-1", threadId: "t-1", tenantId: "acme", startedVersion: "1" };
-const LEASE = { token: "lease-1" };
+const LEASE = { token: "lease-1", assertHeld: vi.fn() };
 const HELD = { lease: LEASE, watch: "watch", undo: "undo" };
 const CALL = { call: "call" };
 const onExecutionPause = vi.fn(() => Promise.resolve());
 const parts = {
   deps: { observer: { onExecutionPause }, name: "deps" },
   leases: { name: "leases" },
+  live: { cancelReasonOf: () => undefined },
 } as never;
 const announce = vi.fn(() => Promise.resolve());
 const steps = { announce };
@@ -88,9 +100,12 @@ beforeEach(() => {
   mocks.calls.length = 0;
   mocks.assertRestoredValuesFitOf.mockResolvedValue(undefined);
   mocks.observedPass.mockResolvedValue(finished);
-  mocks.markTaken.mockResolvedValue(undefined);
+  mocks.markTaken.mockResolvedValue({ isUnmoved: false, hasWorkBelow: false });
+  mocks.restedLeft.mockResolvedValue(undefined);
   mocks.restedPassOf.mockResolvedValue(undefined);
   mocks.parkedAtRest.mockResolvedValue(undefined);
+  mocks.endedAtTakeOf.mockResolvedValue(undefined);
+  LEASE.assertHeld.mockImplementation(() => undefined);
   mocks.markedInterruptOf.mockResolvedValue(undefined);
   mocks.holdReasonOf.mockReturnValue(undefined);
   mocks.executionEventAt.mockReturnValue({ event: "at" });
@@ -118,11 +133,57 @@ describe("#1065: a pass and the answers it took", () => {
 
     expect(output).toBe(finished);
     expect(mocks.calls).toEqual(["check", "pass"]);
+  });
+
+  it("runs endedAtTakeOf strictly before each pass, asserts the lease before announcing a pause, and skips observedPass and markTaken", async () => {
+    mocks.endedAtTakeOf.mockImplementation(() => {
+      mocks.calls.push("take-check");
+      return Promise.resolve(frozen);
+    });
+    LEASE.assertHeld.mockImplementation(() => {
+      mocks.calls.push("assertHeld");
+    });
+    mocks.announcedRest.mockImplementation(() => {
+      mocks.calls.push("announce");
+      return Promise.resolve();
+    });
+
+    const output = await drained(first(resumeOf("p-1")));
+
+    expect(output).toBe(frozen);
+    expect(mocks.calls).toEqual(["take-check", "assertHeld", "announce"]);
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+    expect(mocks.markTaken).not.toHaveBeenCalled();
+    expect(mocks.endedAtTakeOf).toHaveBeenCalledExactlyOnceWith(parts, STATE, LEASE, {
+      isBeforePass: true,
+      isFirstPass: undefined,
+      parkFirst: undefined,
+    });
     expect(mocks.assertRestoredValuesFitOf).toHaveBeenCalledExactlyOnceWith(
       (parts as { deps: unknown }).deps,
       STATE,
     );
-    expect(mocks.observedPass).toHaveBeenCalledExactlyOnceWith(parts, STATE, CALL, HELD, "pass-1");
+  });
+
+  it("throws without announcing when the lease is lost after endedAtTakeOf returns a pause", async () => {
+    mocks.endedAtTakeOf.mockResolvedValue(frozen);
+    LEASE.assertHeld.mockImplementation(() => {
+      throw new Error("lease lost");
+    });
+
+    await expect(drained(first(resumeOf("p-1")))).rejects.toThrow("lease lost");
+    expect(mocks.announcedRest).not.toHaveBeenCalled();
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+  });
+
+  it("throws when endedAtTakeOf returns an Error or rejects", async () => {
+    mocks.endedAtTakeOf.mockResolvedValueOnce(new Error("take end failed"));
+    await expect(drained()).rejects.toThrow("take end failed");
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+
+    mocks.endedAtTakeOf.mockRejectedValueOnce(new Error("store down"));
+    await expect(drained()).rejects.toThrow("store down");
+    expect(mocks.observedPass).not.toHaveBeenCalled();
   });
 
   it.each([ExecutionStatus.Cancelled, ExecutionStatus.Stopped])(
@@ -157,27 +218,46 @@ describe("#1065: a pass and the answers it took", () => {
     expect(mocks.markTaken).not.toHaveBeenCalled();
   });
 
+  it("#1614: a drain that rests above a child still at work tells it once; one with nothing below says so", async () => {
+    mocks.observedPass.mockResolvedValue(paused);
+    mocks.markTaken.mockResolvedValueOnce({ isUnmoved: false, hasWorkBelow: true });
+    mocks.restedPassOf.mockResolvedValueOnce({
+      reason: ResumeReason.Answered,
+      planned: { pass: "pass-2", resume: resumeOf("p-3") },
+    });
+
+    await drained(first(resumeOf("p-1", "p-2")));
+    expect(mocks.restedLeft).toHaveBeenCalledExactlyOnceWith(parts, STATE, paused, true);
+
+    mocks.restedLeft.mockClear();
+    await drained(first(resumeOf("p-1")));
+    expect(mocks.restedLeft).toHaveBeenCalledExactlyOnceWith(parts, STATE, paused, false);
+  });
+
   it.each([
     ["rests", paused, true],
-    ["is frozen from outside", frozen, false],
-    ["is held", { ...paused, isHeld: true }, false],
-  ])("a pass that %s says whether an answer may be left over", async (_what, result, rests) => {
-    const resume = resumeOf("p-1");
-    mocks.observedPass.mockResolvedValue(result);
+    ["is frozen from outside", frozen, true],
+    ["is held", { ...paused, isHeld: true }, true],
+  ])(
+    "a pass that %s checks the checkpoint before marking answers taken",
+    async (_what, result, checksWaiting) => {
+      const resume = resumeOf("p-1");
+      mocks.observedPass.mockResolvedValue(result);
 
-    await drained(first(resume));
+      await drained(first(resume));
 
-    expect(mocks.markTaken).toHaveBeenCalledExactlyOnceWith(
-      (parts as { deps: unknown }).deps,
-      resume,
-      rests,
-    );
-  });
+      expect(mocks.markTaken).toHaveBeenCalledExactlyOnceWith(
+        (parts as { deps: unknown }).deps,
+        resume,
+        checksWaiting,
+      );
+    },
+  );
 
   it("a pass that moved none of its answers is not repeated: the tree is held, told once and parked", async () => {
     const held = { status: ExecutionStatus.Paused, name: "held-output" };
     mocks.observedPass.mockResolvedValue(paused);
-    mocks.markTaken.mockResolvedValue(true);
+    mocks.markTaken.mockResolvedValue({ isUnmoved: true, hasWorkBelow: false });
 
     const output = await drained(first(resumeOf("p-1")));
 
@@ -205,7 +285,7 @@ describe("#1065: a pass and the answers it took", () => {
 
     const cancelled = { status: ExecutionStatus.Cancelled, name: "cancelled-at-rest" };
     mocks.observedPass.mockResolvedValue(paused);
-    mocks.markTaken.mockResolvedValue(true);
+    mocks.markTaken.mockResolvedValue({ isUnmoved: true, hasWorkBelow: false });
     mocks.endIfCancelledAtRest.mockResolvedValue(cancelled);
     expect(await drained(first(resumeOf("p-1")))).toBe(cancelled);
 

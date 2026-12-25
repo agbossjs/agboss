@@ -313,6 +313,10 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * is held (`HoldReason.EffectOutcomeUnknown`, the actions named by `app.listHeld`) and this rejects with
    * `ExecutionError.HoldUndoBlocked`; once a person has looked, `app.liftHold` ends it cancelled.
    *
+   * An outbound call whose outcome nobody knows (#1843) rejects nothing. When the step that made it has an undo, the cancel is
+   * taken and answers `isUndoPending: true`: the tree stays held until the call is settled (`app.settleOutboundCall`), then a
+   * call that was carried out is undone once. Without an undo the tree ends cancelled, and the call can still be settled.
+   *
    * This call does not wait as long as the tree: it answers a running tree's cancel once the cancel is durable, and ends a
    * tree at rest itself for up to `compensationTimeout`. What is not over by then goes on under the tree's lease, and
    * `CancelOutput.isUndoPending` is `true`: a failure or a hold after the answer rejects nothing.
@@ -354,7 +358,8 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * parking. A root of `app.enqueue` paused before it began is queued again in its place, and the call answers at once with
    * `{ status: "queued", … }` (`QueuedUnpauseOutput`), never waiting for a worker (#1890).
    * A thread not frozen from outside → `PauseError.NotPaused`; one that ended →
-   * `ExecutionError.AlreadyTerminal`. A step or an observer's hook cannot lift the pause of the execution it runs in, nor a
+   * `ExecutionError.AlreadyTerminal`; a build that may not continue the tree (#1465) →
+   * `ExecutionError.IncompatibleResume`, the tree still paused. A step or an observer's hook cannot lift the pause of the execution it runs in, nor a
    * step of its children or of an execution it called for → `PauseError.OwnExecution`, nothing changed: call it from outside (#1857). `app.stop`, `app.cancel` and
    * `app.pause` do work from a step of the same execution.
    */

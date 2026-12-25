@@ -3,12 +3,15 @@ import type {
   ExecutionTree,
   ExecutionTreeRepository,
 } from "../infrastructure/execution-tree.repository.js";
+import type { WithdrawalLease } from "../infrastructure/child-queue-results.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import { withoutRecoveryOf } from "./tree-control.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { cleanupsRan, type SharedCleanupBound } from "../flow/runtime/interrupt-wait.js";
 import type { AppDeps } from "./app-deps.js";
 import type { LiveRuns } from "./live-runs.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
+import { ExecutionLeaseLostError } from "./lease-lost.js";
 import { LeasedCheckpointSaver } from "./leased-checkpointer.js";
 import { closeTreePauses } from "./tree-end-pauses.js";
 import type { TreeMoveParts, TreeState } from "./tree-moves.js";
@@ -42,6 +45,7 @@ export function leasedGraphDeps<TName extends string>(
           remoteChildren: {
             ...remoteChildren,
             yieldWhile: (wait) => lease.yieldWhile(wait),
+            confirmHeld: () => confirmedLease(lease),
             stoppedAfterStep: () => lease.stoppedAfterStep,
           },
         }),
@@ -54,6 +58,15 @@ export function leasedGraphDeps<TName extends string>(
           },
         }),
   };
+}
+
+/** The lease and its token, once the store renewed it now; rejects when the holder lost it (#1897). */
+async function confirmedLease(lease: HeldExecutionLease): Promise<WithdrawalLease> {
+  await lease.renew();
+  lease.assertHeld();
+  const { leaseExecutionId, storedToken: token } = lease;
+  if (token === undefined) throw new ExecutionLeaseLostError({ rootExecutionId: leaseExecutionId });
+  return { leaseExecutionId, token };
 }
 
 /** The run deps of one pass: its checkpoint writes renew the tree's lease first. */
@@ -116,16 +129,45 @@ export async function forgetTree(
 }
 
 /**
- * A pass of the tree ended (#367, #340): its step bodies still running awaited (while the instance
- * stops), and its undoable actions' in-process mirror forgotten — they live on in its checkpoint.
+ * A pass of the tree ended (#367, #340, #1852): the `onInterrupted` cleanups of its interrupted
+ * steps awaited (sharing `cleanupBound` with `PassWait`, up to `shutdownTimeout`, #1341b), its step
+ * bodies and visits still running awaited (while the instance stops). If any step is still open
+ * when the shutdown deadline fires, the lease is left to expire instead of being released so the
+ * next holder raises `HoldReason.EffectOutcomeUnknown` (#1850). Otherwise the undoable actions'
+ * in-process mirror is forgotten — they live on in the checkpoint.
  */
 export async function passEnded(
-  live: Pick<LiveRuns, "stepsClosed">,
-  deps: Pick<AppDeps, "stepEntries" | "compensation">,
+  live: Pick<LiveRuns, "stepsClosed" | "stopReason" | "interruption"> & {
+    readonly forgetCancelReason?:
+      ((thread: { readonly tenantId: string; readonly threadId: string }) => void) | undefined;
+  },
+  deps: Pick<AppDeps, "stepEntries" | "compensation" | "clock">,
   state: TreeState,
+  lease?: Pick<HeldExecutionLease, "leaveToExpire" | "signal">,
+  keepEntries = false,
+  cleanupBound?: SharedCleanupBound,
 ): Promise<void> {
-  await live.stepsClosed(treeOf(state), deps.stepEntries);
-  deps.compensation?.registry.forget(treeOf(state));
+  live.forgetCancelReason?.(state);
+  const tree = treeOf(state);
+  const lost =
+    lease === undefined ? live.interruption : AbortSignal.any([lease.signal, live.interruption]);
+  await cleanupsRan({
+    tree,
+    stepEntries: deps.stepEntries,
+    timeout: deps.compensation?.interruptTimeout,
+    clock: deps.clock,
+    bound: cleanupBound,
+    // the instance's stop past its timeout ends it too: that stop is bounded already
+    lost,
+  });
+  const open = await live.stepsClosed(tree, deps.stepEntries);
+  if (open.length > 0 && lease !== undefined) {
+    lease.leaveToExpire(live.stopReason ?? new Error("step still running at shutdown"));
+    return;
+  }
+  // H1 (#1852): never forget entries of a pass whose late write was not stored.
+  if (keepEntries) return;
+  deps.compensation?.registry.forget(tree);
 }
 
 /**

@@ -1,6 +1,7 @@
 import { ApplicationStoppingError } from "../core/errors.js";
-import { currentDryRunScope } from "./dry-run-scope.js";
 import type { Clock } from "../infrastructure/clock.js";
+import { heartbeatBuildRow, stampOwnBuild } from "./own-build-stamp.js";
+import type { StampingLease } from "../run/build-stamp.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { isUnreadable, snapshotFromJson } from "../resume/resume-read.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../resume/resume-snapshot.js";
@@ -47,6 +48,8 @@ export interface OwnBuildSources {
   readonly deployment?: ApplicationDeployment | undefined;
   readonly clock: Clock;
   readonly log: FrameworkLog;
+  /** Whether the lease rows are on the records' database (#1614): then a stamp under a lease proves its token there. Default `false`. */
+  readonly isLeaseProven?: boolean | undefined;
   /** `false`: the instance is an operator's read of the store, not a build: it registers nothing and is never alive. */
   readonly registers?: boolean | undefined;
   /** The instance's execution role (#1614): an `Ingress` registers its build but beats no liveness row; an `Api` beats one that is no worker's. Default `All`. */
@@ -55,6 +58,8 @@ export interface OwnBuildSources {
   readonly isCanary?: boolean | undefined;
   /** Called each time an execution is left to a newer build for its snapshot's format (`agboss.instance.resume.skipped_newer_format`). */
   readonly onNewerFormat?: (() => void) | undefined;
+  /** Called once per pause whose answer does not fit this build's form and is left to another (`agboss.instance.resume.skipped_answer`, #1614). */
+  readonly onAnswerLeft?: (() => void) | undefined;
 }
 
 /** A stored snapshot as this build can read it. */
@@ -194,13 +199,12 @@ export class OwnBuild {
     // a profile that went or came back is told at once: others decide by it whether a variant is run by anybody
     const isDue = now - this.#beatAt >= this.deployment.heartbeatInterval || said !== this.#said;
     if (!force && !isDue) return;
-    const rank = await this.sources.records.heartbeatBuild({
+    const rank = await heartbeatBuildRow(this.sources.records, {
       application: this.sources.application,
       instanceId: this.sources.instanceId,
       buildId: ref.buildId,
       snapshotHash: ref.snapshotHash,
       at: now,
-      // an `Api` instance is alive but no background worker: `liveBuilds` never counts it as a sweeper (#1614)
       isWorker: this.sources.role === undefined || runsBackground(this.sources.role),
       isCanary: this.sources.isCanary === true,
       unavailableProfiles,
@@ -243,19 +247,15 @@ export class OwnBuild {
     return this.sources.clock.now().getTime() - this.deployment.livenessTtl;
   }
 
-  /** This build takes an execution: its start, a resume, a recovery. Refused (`isStamped: false`) for a lower rank; with no registered build, refused with `ApplicationStoppingError` — never skipped. */
-  async stamp(tenantId: string, rootExecutionId: string): Promise<StampOutcome> {
-    const ref = this.#ref;
-    if (ref === undefined) throw new ApplicationStoppingError({ message: UNREGISTERED_BUILD });
-    // #1620: a dry run takes the execution for this build and keeps nothing of it
-    if (currentDryRunScope() !== undefined) return { isStamped: true, latest: ref };
-    return this.sources.records.stampExecution({
-      tenantId,
-      rootExecutionId,
-      application: this.sources.application,
-      build: ref,
-      unattestedReason: this.sources.unattestedReason,
-    });
+  /** This build takes an execution: its start, a resume, a recovery. Refused (`isStamped: false`) for a lower rank; with no registered build, refused with `ApplicationStoppingError` — never skipped. The store checks the token of the `lease` in the same transaction where it has the lease rows (#1614): not held → `ExecutionError.Fenced`. */
+  async stamp(
+    tenantId: string,
+    rootExecutionId: string,
+    lease?: StampingLease,
+  ): Promise<StampOutcome> {
+    const { records, application, unattestedReason, isLeaseProven } = this.sources;
+    const target = { records, application, unattestedReason, isLeaseProven };
+    return stampOwnBuild(target, this.#ref, tenantId, rootExecutionId, lease);
   }
 
   /** The snapshot a build saved, read once per hash. */

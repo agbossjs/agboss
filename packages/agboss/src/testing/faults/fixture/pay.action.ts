@@ -61,11 +61,19 @@ const FAULT_PAYMENT_TIMEOUT: Milliseconds = seconds(5);
 /** The order's `payment` text as the pod's enum. */
 const PAYMENT_OF: Readonly<Record<FaultOrderDto["payment"], FaultPayment>> = {
   lookup: FaultPayment.Lookup,
+  "lookup-fail-on-unknown": FaultPayment.LookupFailOnUnknown,
   "replay-only": FaultPayment.ReplayOnly,
+  "replay-only-fail-on-unknown": FaultPayment.ReplayOnlyFailOnUnknown,
   "replay-only-trusted-as-lookup": FaultPayment.ReplayOnlyTrustedAsLookup,
   "every-error-definite": FaultPayment.EveryErrorDefinite,
   "unknown-as-not-sent": FaultPayment.UnknownAsNotSent,
 };
+
+const isFailOnUnknown = (payment: FaultPayment): boolean =>
+  payment === FaultPayment.LookupFailOnUnknown || payment === FaultPayment.ReplayOnlyFailOnUnknown;
+
+const isDeclaredReplayOnly = (payment: FaultPayment): boolean =>
+  payment === FaultPayment.ReplayOnly || payment === FaultPayment.ReplayOnlyFailOnUnknown;
 
 /** What a payment declares beside its send, by how it talks to the gateway: how definite a failure is. */
 const isDefiniteOf =
@@ -82,12 +90,12 @@ const recoveryOf = (
   payment: FaultPayment,
   reconcile: (lookup: OutboundCallLookup) => Promise<Reconciliation<PaymentReceipt>>,
 ) =>
-  payment === FaultPayment.ReplayOnly
+  isDeclaredReplayOnly(payment)
     ? OutboundRecovery.lookupWithin(FAULT_REPLAY_KEY_RETENTION, reconcile)
     : OutboundRecovery.permanentLookup(reconcile);
 
 const isReplayOnly = (payment: FaultPayment): boolean =>
-  payment === FaultPayment.ReplayOnly || payment === FaultPayment.ReplayOnlyTrustedAsLookup;
+  isDeclaredReplayOnly(payment) || payment === FaultPayment.ReplayOnlyTrustedAsLookup;
 
 /**
  * The sabotage of #928 (S2a): an unknown outcome taken for "not sent" — the charge sent again under
@@ -163,9 +171,8 @@ export class FaultPayAction {
           return { paymentId: (answer as PaymentReceipt).paymentId };
         },
         recovery: recoveryOf(payment, reconcile),
-        ...(payment === FaultPayment.ReplayOnly
-          ? {}
-          : { isDefiniteFailure: isDefiniteOf(payment) }),
+        ...(isFailOnUnknown(payment) ? { onUnknown: "fail" as const } : {}),
+        ...(isDeclaredReplayOnly(payment) ? {} : { isDefiniteFailure: isDefiniteOf(payment) }),
       })
       .catch(async (error: unknown) => {
         if (payment === FaultPayment.UnknownAsNotSent && isUnknownOutcome(error))

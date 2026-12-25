@@ -1,3 +1,4 @@
+import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.js";
 import type {
   IdempotencyRunReport,
   HandOverReport,
@@ -63,6 +64,10 @@ export abstract class ReportingLease extends CancelFoundHooks {
 
   recordOutboundCall(report: OutboundCallReport): void {
     this.#stepCall((record, log, holder) => record.recordOutboundCall(log, report, holder));
+  }
+
+  recordCallLeft(call: OutboundCallRecord): void {
+    this.reports.callLeft(this.events, call, this.scopeKey);
   }
 
   /** A step's call under the lease, written to the audit log in the lease's order. */

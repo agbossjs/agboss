@@ -5,18 +5,21 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recoveryPassOf } from "../../src/app/recovery-pass.js";
+import { NotPausedError } from "../../src/run/resume-agent.js";
 import type { InterruptedRun } from "../../src/run/continue-agent.js";
 import type { Clock } from "../../src/infrastructure/clock.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 
 const mocks = vi.hoisted(() => ({
   treeResumeNow: vi.fn(),
+  untakenOf: vi.fn(),
   continueAgent: vi.fn(),
   resumeAgent: vi.fn(),
 }));
 
 vi.mock("../../src/app/tree-resume.js", () => ({
   treeResumeNow: mocks.treeResumeNow,
+  untakenOf: mocks.untakenOf,
   callWithLostPasses: (_parts: unknown, _state: unknown, call: unknown) => Promise.resolve(call),
 }));
 vi.mock("../../src/run/continue-agent.js", async (actual) => ({
@@ -54,6 +57,7 @@ beforeEach(() => {
   mocks.treeResumeNow.mockReset();
   mocks.continueAgent.mockReset();
   mocks.resumeAgent.mockReset();
+  mocks.untakenOf.mockReset();
 });
 
 describe("#1611: the pass of a recovery", () => {
@@ -109,5 +113,47 @@ describe("#1611: the pass of a recovery", () => {
       expect(wait).toBeGreaterThan(Date.now() - ASKED.getTime() - 60_000);
       expect(wait).toBeLessThanOrEqual(Date.now() - ASKED.getTime());
     });
+  });
+});
+
+describe("#1614: a child took its answer and ended between the plan of the pass and the pass", () => {
+  const resume = { values: {}, pauseIds: ["pause-1"], decisions: [], taken: [] };
+  const run = { runId: "root-1", turnId: "tern-1" };
+  const NOTHING_WAITS = new NotPausedError({ message: "nothing waits" });
+
+  /** The pass of a tree with that answer, whose `resumeAgent` fails with `error`. */
+  async function passFailing(error: Error): Promise<unknown> {
+    mocks.treeResumeNow.mockResolvedValue(resume);
+    mocks.resumeAgent.mockRejectedValue(error);
+    mocks.continueAgent.mockResolvedValue("continued");
+    const versioned = { ...interrupted, startedVersion: "1.0.0" };
+    const recovery = await recoveryPassOf(partsOf({}, { run }), versioned, call);
+    return recovery?.pass({} as never, signal);
+  }
+
+  it("the tree goes on from its checkpoint", async () => {
+    mocks.untakenOf.mockResolvedValue([]);
+
+    expect(await passFailing(NOTHING_WAITS)).toBe("continued");
+    expect(mocks.continueAgent).toHaveBeenCalledExactlyOnceWith(
+      { ...run, startedVersion: "1.0.0" },
+      {},
+      expect.objectContaining({ signal }),
+    );
+  });
+
+  it("an answer still untaken is no such end: the failure stays", async () => {
+    mocks.untakenOf.mockResolvedValue([{ pauseId: "pause-1" }]);
+
+    await expect(passFailing(NOTHING_WAITS)).rejects.toBe(NOTHING_WAITS);
+    expect(mocks.continueAgent).not.toHaveBeenCalled();
+  });
+
+  it("any other failure of the pass stays", async () => {
+    const broken = new Error("the store is away");
+    mocks.untakenOf.mockResolvedValue([]);
+
+    await expect(passFailing(broken)).rejects.toBe(broken);
+    expect(mocks.continueAgent).not.toHaveBeenCalled();
   });
 });

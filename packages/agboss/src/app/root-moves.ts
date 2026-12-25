@@ -1,3 +1,4 @@
+import type { AnswerFit } from "./answer-fit.js";
 import { inTenant } from "../flow/context/tenant-scope.js";
 import { expireRootOf, type ExpireRoot } from "./expire-root.js";
 import type { Turn } from "../turns/index.js";
@@ -22,6 +23,8 @@ export interface RootMoves {
   readonly lookAtLeft: LookAtLeft;
   /** Runs a root a worker claimed from the durable queue (#1614). */
   readonly runQueued: RunQueuedRoot;
+  /** Whether this build can use the answers handed down to a queued child of one of its trees (#1614). */
+  readonly answerFit?: AnswerFit | undefined;
 }
 
 /** The moves of one workflow's roots. */
@@ -34,5 +37,6 @@ export function rootMovesOf(parts: RecoverRootParts & QueuedRootParts): RootMove
     lookAtLeft: lookAtLeftOf({ deps: parts.deps, leases: parts.cancel.leases }),
     // the root is its tenant's data from the claim on, before its first pass too
     runQueued: (row) => inTenant(row.tenantId, () => runQueued(row)),
+    answerFit: parts.answerFit,
   };
 }

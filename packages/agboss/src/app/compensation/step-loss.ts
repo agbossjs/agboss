@@ -6,14 +6,23 @@ import {
   unknownEffectsOf,
   type UnknownEffect,
 } from "../../flow/runtime/compensation/unknown-effects.js";
+import { makerOfAttempt } from "../../infrastructure/attempt-owner.js";
+import {
+  effectUndoTargetOf,
+  isUndoneForOther,
+  readFencedUndoState,
+  type FoundUndoState,
+} from "../../infrastructure/effect-undo-read.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
 } from "../../infrastructure/execution-tree.repository.js";
-import {
-  OutboundCallStatus,
-  type OutboundCallStep,
+import type {
+  OutboundCallRepository,
+  OutboundCallStep,
 } from "../../infrastructure/outbound-call.repository.js";
+import { OutboundCallStatus } from "../../infrastructure/outbound-call-status.js";
+import { isHandedOver } from "../handed-over-error.js";
 import { lossAt, settleLoss } from "../remote/child-losses.js";
 import { isCallOf, type CallsTold } from "./calls-told.js";
 
@@ -27,6 +36,11 @@ import { isCallOf, type CallsTold } from "./calls-told.js";
 /** What the records are read from. */
 export interface StepLossParts extends CallsTold {
   readonly trees: ExecutionTreeRepository;
+  readonly outboundCalls?:
+    | (Pick<OutboundCallRepository, "findAllByTenantIdAndRootExecutionId"> &
+        Partial<Pick<OutboundCallRepository, "findByKey">>)
+    | undefined;
+  readonly fencedEffects?: object | undefined;
 }
 
 /** The failed step. */
@@ -37,6 +51,41 @@ export interface FailedStep {
   readonly place: string;
   readonly effect: UnknownEffect & { readonly executionId: string };
   readonly at: OutboundCallStep;
+  readonly error?: unknown;
+}
+
+/**
+ * When the step failed with `IdempotencyError.EffectUndone`, re-read the business-keyed row from
+ * its store (#1621, #1850): if it is marked for undo by another execution and this execution is
+ * not listed as a relier (with no unlisted reliances), no reliance can stand and the outcome for
+ * this execution is known (`EffectUndone`, no hold). Fail closed on any doubt or listed relier.
+ */
+async function isUndoneForOtherStep(
+  parts: StepLossParts,
+  { effect, error }: FailedStep,
+): Promise<boolean> {
+  const target = effectUndoTargetOf(error);
+  if (target === undefined) return false;
+  let state: FoundUndoState | undefined;
+  try {
+    if (target.kind === "outbound") {
+      const record = await parts.outboundCalls?.findByKey?.(target.key);
+      state =
+        record === undefined
+          ? undefined
+          : {
+              undoState: record.undoState,
+              makerId: makerOfAttempt(record, effect.executionId).executionId,
+              reliedBy: record.reliedBy,
+            };
+    } else {
+      state = await readFencedUndoState(parts.fencedEffects, target.key);
+    }
+  } catch (readError) {
+    if (isHandedOver(readError)) throw readError;
+    return false;
+  }
+  return isUndoneForOther(effect.executionId, state);
 }
 
 /**
@@ -68,7 +117,10 @@ export async function unsettledLossOf(
   const { tree, holderId, place, effect } = step;
   const loss = await lossAt(trees, tree, holderId, place);
   if (loss === undefined) return undefined;
-  if (loss.isToldByCalls && (await isKnownUndone(parts, step))) {
+  if (
+    (loss.isToldByCalls && (await isKnownUndone(parts, step))) ||
+    (await isUndoneForOtherStep(parts, step))
+  ) {
     await settleLoss(trees, tree, place, loss.run);
     return undefined;
   }

@@ -14,11 +14,14 @@ import {
   configureSecrets,
   defineEnv,
   ExecutionStatus,
+  HoldReason,
   secret,
   SqliteCostLedgerRepository,
   SqliteExecutionHistoryRepository,
   SqliteExecutionLeaseRepository,
   SqliteOutboundCallRepository,
+  StoreClock,
+  StoreTimeSource,
   Ttl,
   Workflow,
   WorkflowFinish,
@@ -26,12 +29,18 @@ import {
   type Tracked,
 } from "../../../src/index.js";
 import { A2AAgent, A2AClient, A2AMesh } from "../../../src/a2a/index.js";
+import { applicationOf } from "../../../src/application/assemble.js";
+import { buildApplication } from "../../../src/application/create-app.js";
+import { TEST_IDEMPOTENCY_KEYS } from "../../../src/application/idempotency-key.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { A2ACallOperation, A2ACallStatus } from "../../../src/flow/runtime/a2a-calls.js";
+import { SWEEP_EVERY } from "../../../src/infrastructure/recovery.js";
 import { historyRecordsOf, openExecutionHistory } from "../../../src/internal.js";
+import { TEST_PSEUDONYM_KEY } from "../../../src/pii/application-key.js";
 import type { ExecutionHistoryRecord } from "../../../src/stores/index.js";
+import { VirtualClock } from "../../../src/testing/clock.js";
 import { createTestAppWith } from "../../../src/testing/create-app-with.js";
-import { days, hours, seconds, usd } from "../../../src/units/index.js";
+import { days, hours, minutes, seconds, usd } from "../../../src/units/index.js";
 import { TestStore } from "../../environments/support/rotating.js";
 import { meshEnvOf, meshKeyPair, meshOf } from "../fixtures/mesh-keys.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
@@ -124,8 +133,68 @@ function payingOf(store: TestStore, fetcher: typeof fetch, isDeclared: boolean) 
   return { PayApplication, PayStart };
 }
 
+/** Opens the paying application, on a virtual clock when the test needs to settle a hold. */
+async function openPayingApp(
+  PayApplication: ReturnType<typeof payingOf>["PayApplication"],
+  processEnv: Record<string, string>,
+  clock: VirtualClock | undefined,
+) {
+  const options = { processEnv, handleSignals: false, cloudSecrets: true };
+  if (clock === undefined) return createTestAppWith(PayApplication, options);
+  const assembled = await applicationOf(PayApplication, {
+    withoutIdempotencyKeys: true,
+    ...options,
+  });
+  const built = await buildApplication(assembled, options, {
+    registersBuild: true,
+    idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS,
+    piiTestKey: TEST_PSEUDONYM_KEY,
+    clock,
+    storeClock: new StoreClock(StoreTimeSource.Test, clock),
+  });
+  return built.app;
+}
+
+/** Runs `work` to completion while advancing `clock` by 1s ticks for retry backoffs. */
+async function runOnClock<T>(clock: VirtualClock | undefined, work: Promise<T>): Promise<T> {
+  if (clock === undefined) return work;
+  const state = { done: false };
+  void work.then(() => {
+    state.done = true;
+  });
+  while (!state.done) await clock.advance(seconds(1));
+  return work;
+}
+
+/** Settles the held call as not executed, lifts the hold, and sweeps until the tree ends. */
+async function settleAndLift(app: Awaited<ReturnType<typeof openPayingApp>>, clock: VirtualClock) {
+  const heldItem = (await app.listHeld({ tenantId: "acme" })).items[0];
+  const callId = heldItem?.unknownEffects?.[0]?.callId;
+  if (heldItem === undefined || callId === undefined) return heldItem;
+  await clock.advance(minutes(3));
+  await app.settleOutboundCall({
+    tenantId: "acme",
+    id: callId,
+    outcome: "not-executed",
+    actor: { id: "ada" },
+    reason: "the peer confirmed nothing ran",
+  });
+  await app.liftHold({
+    tenantId: "acme",
+    executionId: heldItem.executionId,
+    actor: { id: "ada" },
+    operatorReason: "the call was settled",
+  });
+  for (let sweep = 0; sweep < 4; sweep += 1) await clock.advance(SWEEP_EVERY);
+  return heldItem;
+}
+
 /** What one paid execution left: the requests, the runs of the peer's work, the kept record, intents and spend. */
-async function paid(accepts: (authorization: string | null) => boolean, isDeclared = true) {
+async function paid(
+  accepts: (authorization: string | null) => boolean,
+  isDeclared = true,
+  settleUnknown = false,
+) {
   const store = new TestStore("k1");
   let runs = 0;
   const complete = scripts.completeWith({ data: { text: "paid" } });
@@ -151,19 +220,21 @@ async function paid(accepts: (authorization: string | null) => boolean, isDeclar
     AGBOSS_SQLITE_TEST_PATH: path,
     AGBOSS_SQLITE_TEST_IDEMPOTENCY: "live-headers-test-idempotency-secret-0123456789",
   };
-  const app = await createTestAppWith(PayApplication, {
-    processEnv,
-    handleSignals: false,
-    cloudSecrets: true,
-  });
+  const clock = settleUnknown ? new VirtualClock() : undefined;
+  const app = await openPayingApp(PayApplication, processEnv, clock);
   store.value = "k2";
   let status: ExecutionStatus | undefined;
+  let heldItem: Awaited<ReturnType<typeof app.listHeld>>["items"][number] | undefined;
   try {
     const tenant = { tenantId: "acme" };
-    status = await execute(app, PayStart, { text: "invoice 7" }, { tenant }).then(
-      (output) => output.status,
-      () => undefined,
+    const output = await runOnClock(
+      clock,
+      execute(app, PayStart, { text: "invoice 7" }, { tenant }).catch(() => undefined),
     );
+    status = output?.status;
+    if (clock !== undefined && output !== undefined) {
+      heldItem = await settleAndLift(app, clock);
+    }
   } finally {
     await app.close();
   }
@@ -182,7 +253,16 @@ async function paid(accepts: (authorization: string | null) => boolean, isDeclar
   const spent = db.prepare("SELECT DISTINCT spent_usd FROM cost_ledger").all();
   db.close();
   const sends = peer.received.filter((one) => one.method === "SendMessage");
-  return { status, runs, sends, kept, intents, spent, text: JSON.stringify([kept, intents]) };
+  return {
+    status,
+    heldItem,
+    runs,
+    sends,
+    kept,
+    intents,
+    spent,
+    text: JSON.stringify([kept, intents]),
+  };
 }
 
 describe("#1619: a call sent twice for a 401 is one call", () => {
@@ -218,14 +298,21 @@ describe("#1619: a call sent twice for a 401 is one call", () => {
   });
 
   it("a peer that works and answers 401 to every credential: one message and one run however often it is sent, its outcome unknown", async () => {
-    const { runs, sends, kept, intents } = await paid(() => false);
+    const { heldItem, runs, sends, kept, intents } = await paid(() => false, true, true);
 
     // three attempts, the first of them made again with the renewed token
     expect(sends).toHaveLength(4);
     expect(new Set(sends.map((one) => one.messageId)).size).toBe(1);
     expect(runs).toBe(1);
-    // a 401 does not prove that nothing ran: one intent, still open; the record tells the call as failed for its caller
-    expect(intents).toEqual([expect.objectContaining({ status: "pending" })]);
+    // by #1843 the tree is held naming the call; once settled as not executed and lifted, the record tells it as failed
+    expect(heldItem?.reason).toBe(HoldReason.EffectOutcomeUnknown);
+    expect(heldItem?.unknownEffects).toEqual([
+      expect.objectContaining({
+        name: "a2a.payments-agent",
+        callId: expect.any(String),
+      }),
+    ]);
+    expect(intents).toHaveLength(1);
     const calls = kept.flatMap((record) => record.a2aCalls ?? []);
     expect(calls.map((call) => call.status)).toEqual([A2ACallStatus.Failed]);
   });

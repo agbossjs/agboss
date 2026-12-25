@@ -175,24 +175,21 @@ describe("#909: who writes the mark", () => {
     apps,
   }) => {
     const [first, second] = await pair(apps);
-    // the mark of the root of the next execution, before anything of it was written
+    const { call } = await chargingAt(first);
+    // the mark lands mid-step (after the pre-pass check), with no tree key written
     await second.resolve(ExecutionLeaseRepository).requestCancel({
       tenantId: "default",
       rootExecutionId: "execution-1",
     });
+    letAllGo();
 
-    const outcome = await execute(
-      first,
-      FenceChargeStart,
-      { text: "order-3" },
-      { threadId: "t-3" },
-    );
+    const outcome = await call;
     await settle();
 
     expect(outcome).toMatchObject({ status: ExecutionStatus.Cancelled });
     expect(seen.refusals[0]).toBeInstanceOf(ExecutionError.CancelFenced);
     expect(seen.charged).toEqual([]);
-    expect(seen.released).toEqual(["reservation-order-3"]);
+    expect(seen.released).toEqual(["reservation-order-1"]);
   });
 });
 

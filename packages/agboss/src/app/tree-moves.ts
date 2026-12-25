@@ -1,20 +1,15 @@
+import type { PausePoint } from "./resting-point.js";
 import { ResumeReason } from "../core/observability.js";
-import { recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
-import {
-  admittedUnder,
-  heldRoot,
-  recoveryTakeOf,
-  resumeTakeOf,
-  warnedOfRecovery,
-} from "./recovery-take.js";
+import { takeAndMoveResume } from "./tree-resume-take.js";
+import { recoveryPassOf, RootCalls } from "./recovery-pass.js";
+import { admittedUnder, heldRoot, recoveryTakeOf, warnedOfRecovery } from "./recovery-take.js";
 import type * as Tmt from "./tree-move-types.js";
 import type { InterruptedRun } from "../run/continue-agent.js";
 import type { TreeResume } from "../run/resume-map.js";
-import { currentOutputOf, refusedIfFailed } from "./current-output.js";
 import { endedAtTakeOf } from "./take-end.js";
-import { markedIfWithoutRecovery, treeOf } from "./tree-ends.js";
+import { leasedDeps, markedIfWithoutRecovery, treeOf } from "./tree-ends.js";
 import type { RecordedAnswer } from "./resume.js";
-import { announceResume, announceUnpause, callWithLostPasses } from "./tree-resume.js";
+import { announceResume, announceUnpause } from "./tree-resume.js";
 import { expiredMove } from "./tree-expiry.js";
 import { executionEventAt } from "./run-events.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
@@ -23,10 +18,12 @@ import type { HeldExecutionLease } from "./execution-leases.js";
 import { startedOrSaid } from "./unstarted-run.js";
 import { withKnownContexts, withTreeOrigin } from "./tree-origin.js";
 import type { ExecutionOutput } from "./types.js";
+import type { AgentExecutionDeps } from "../run/types.js";
 import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
 import { unpausedMove } from "./unpause-move.js";
 import { orReleased } from "./lease-guard.js";
 import { drainTree } from "./tree-drain.js";
+import { isAdmitted } from "./answer-admission.js";
 import { inPassOf } from "../flow/runtime/outside-step.js";
 import { plannedOrHeld } from "./planned-or-held.js";
 import { heldAtTakeoverLimit, heldUnread } from "./takeover-hold.js";
@@ -62,6 +59,7 @@ class TreeMover implements Tmt.TreeMoves {
     call: Tmt.TreeCall,
     pass: Tmt.TreePass,
     held?: HeldExecutionLease,
+    parkFirst?: (deps: AgentExecutionDeps<string>) => Promise<void>,
   ): Promise<ExecutionOutput> {
     // #860: a run no recovery continues says so before its first pass, in its tree's keys
     await markedIfWithoutRecovery(call, this.parts.trees, treeOf(state));
@@ -69,11 +67,15 @@ class TreeMover implements Tmt.TreeMoves {
     await this.parts.pins?.begun(treeOf(state));
     // #1030: the history's header row, before the first step — feedback finds the execution from now on
     await keepRunningHeader(this.parts.deps, state);
-    return startedOrSaid(lease, this.drained(state, call, lease, { pass }));
+    const firstPass: Tmt.PlannedPass =
+      parkFirst === undefined
+        ? { pass, isFirst: true }
+        : { pass, isFirst: true, parkFirst: (at) => parkFirst(leasedDeps(this.parts.deps, at)) };
+    return startedOrSaid(lease, this.drained(state, call, lease, firstPass));
   }
 
   async resumed(answer: RecordedAnswer, given: Tmt.TreeCall): Promise<ExecutionOutput> {
-    const { deps, paused, leases } = this.parts;
+    const { deps } = this.parts;
     const { pause, run } = answer;
     // before anything is read: the sweep leaves the tree alone from here on (#633)
     const leaving = this.#resuming.enter(pause.rootExecutionId);
@@ -84,34 +86,18 @@ class TreeMover implements Tmt.TreeMoves {
       });
       // the answer is recorded: a tree pinned elsewhere (#1665) is moved by an instance of its own, whose sweep finds it
       if (!(await this.#movesHere(state))) return await leftOutputOf(this.parts, state);
-      // answered: the tree has work again — the answer's own mark made its record `running` (#850);
-      // a mark again, for a recovery that rested it meanwhile, is made under the lease, once the
-      // answer is known to be there to take (`takenPassOf`): a write before the lease could land on
-      // the rest a holder wrote after taking this very answer (#1179)
-      const take = resumeTakeOf(deps.pause, state);
-      const lease = await leases.hold(treeOf(state), given.signal, take);
-      // ended at the take: a cancelled tree resolves cancelled (#1341); one whose undo failed, or
-      // that failed, rejects with its final error (#340 S7 1)
-      const ended = await endedAtTakeOf(this.parts, state, lease);
-      if (ended instanceof Error) throw ended;
-      if (ended !== undefined) return ended;
-      // the tree failed after the answer was recorded (#901): its holder's drain took the answer and
-      // its pass stopped (a cancel request, gone with the tree's keys), the pause left `Resolved`
-      // and the paused run of the rest before still stored — no pass moves an ended tree
-      await refusedIfFailed(this.parts, state, { lease, pauseId: pause.pauseId });
-      const unread = await heldUnread(this.parts, state, lease);
-      if (unread !== undefined) return unread;
-      const call = await orReleased(lease, () => callWithLostPasses(this.parts, state, given));
-      const plan = () => takenPassOf(this.parts, state, call, run);
-      const { held, planned: next } = await plannedOrHeld(this.parts, state, lease, plan);
-      if (held !== undefined) return held;
-      if (next === undefined) {
-        await lease.release();
-        return await currentOutputOf(deps, paused, state);
-      }
-      await orReleased(lease, async () => lease.reading?.read());
-      await orReleased(lease, () => this.announce(next.reason, next.planned.resume, state));
-      return await this.#movedOn(state, call, lease, next.planned);
+      const { admissionOf } = this.parts;
+      const hooks = {
+        isAdmitted: (s: Tmt.TreeState, l: HeldExecutionLease, ps?: readonly PausePoint[]) =>
+          admissionOf === undefined
+            ? Promise.resolve(true)
+            : isAdmitted({ deps, admissionOf }, s, l, ps),
+        announce: (r: ResumeReason, res: TreeResume | undefined, s: Tmt.TreeState) =>
+          this.announce(r, res, s),
+        moveOn: (s: Tmt.TreeState, c: Tmt.TreeCall, l: HeldExecutionLease, f: Tmt.PlannedPass) =>
+          this.#movedOn(s, c, l, f),
+      };
+      return await takeAndMoveResume(this.parts, hooks, state, given, run, pause.pauseId);
     } finally {
       leaving();
     }
@@ -182,8 +168,10 @@ class TreeMover implements Tmt.TreeMoves {
   async endIfEnding(interrupted: InterruptedRun): Promise<boolean> {
     if (this.#isBusy(interrupted)) return false;
     if (await (await cancelRequests()).endIfCancelled(this.parts, interrupted)) return true;
-    if (!(await isUnwinding(this.parts.trees, treeOf(interrupted)))) return false;
-    return (await takeover()).endUnwindingIfFree(this.parts, interrupted);
+    return (
+      (await isUnwinding(this.parts.trees, treeOf(interrupted))) &&
+      (await takeover()).endUnwindingIfFree(this.parts, interrupted)
+    );
   }
 
   async expired(

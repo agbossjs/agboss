@@ -12,6 +12,7 @@ import {
   type PauseKind,
   type PauseRecord,
 } from "../../infrastructure/pause-record.js";
+import { misfitOf } from "../../channels/answer-fit.js";
 import type { PauseChannel, PauseTarget } from "./pause-channel.js";
 import { sendOnce, type Sent } from "./pause-send.js";
 import { timedDelivery } from "../../metrics/delivery-timing.js";
@@ -132,15 +133,17 @@ const withoutAnswer = (pause: PauseRecord): Error =>
  * `Resolved` answer is marked `Taken` here, durably, before the step acts on it (#939) — so a pass
  * that fails after its tool ran leaves the audit saying the answer was taken, and a tree end never
  * closes it not-taken. A recovery that finds a `Taken` pause whose interrupt still waits runs the
- * step again with that answer.
+ * step again with that answer. `undefined`: an answer recorded meanwhile that does not fit this build's form (#1614) is not
+ * taken — the step waits on, and the tree's holder leaves it to a build that can use it.
  */
 async function settledAnswer(
-  site: Pick<PauseStepSite, "pauses" | "signal">,
+  site: Pick<PauseStepSite, "pauses" | "signal" | "validate">,
   pause: PauseRecord,
-): Promise<StepAnswer> {
+): Promise<StepAnswer | undefined> {
   const { answer } = pause;
   if (pause.status === PauseStatus.Cancelled || answer === undefined) throw withoutAnswer(pause);
   if (pause.status === PauseStatus.Resolved) {
+    if (misfitOf(answer.decision, site.validate) !== undefined) return undefined;
     // a pass that is stopped runs nothing: its tool never acts, so the answer is not taken
     site.signal?.throwIfAborted();
     await site.pauses.markTakenByTenantIdAndPauseId(pause.tenantId, pause.pauseId);
@@ -254,19 +257,22 @@ export async function pauseStep(site: PauseStepSite, question: PauseQuestion): P
   const found = await openedPause(site, question);
   assertSameQuestion(found, question);
   const pause = await livePauseAfter(site.pauses, found);
-  if (pause.status !== PauseStatus.Pending) return settledAnswer(site, pause);
-  site.signal?.throwIfAborted();
-  if (!pause.isSent) {
-    const answer = await sentOnce(site, pause);
+  const isPending = pause.status === PauseStatus.Pending;
+  if (isPending) site.signal?.throwIfAborted();
+  let isLeft = false;
+  if (!isPending || !pause.isSent) {
+    const answer = await (isPending ? sentOnce(site, pause) : settledAnswer(site, pause));
     if (answer !== undefined) return answer;
+    isLeft = !isPending;
   }
   site.signal?.throwIfAborted();
   let resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
   // a resume's value names the pause it answers: one that names an earlier pause of this step that is spent — closed,
   // or its answer taken (#1571: an ask expired before a lift; an approval taken before the move's next) — was that
   // pause's, so this one waits at the step's next interrupt (its LangGraph id may be the earlier one's: the floor gives a
-  // task's interrupts one id); any other value is a bug, loud
-  while (await isSpentPauseOfStep(site.pauses, pause, resumed))
+  // task's interrupts one id); any other value is a bug, loud.
+  // A value that hands down an answer this build does not take (#1614) lets the step go no further: it waits on
+  while (isLeft || (await isSpentPauseOfStep(site.pauses, pause, resumed)))
     resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
   // a resume answers a pause through its record, never through the interrupt's value
   throw new TypeError(`pause ${pause.pauseId} was resumed without a recorded decision`);

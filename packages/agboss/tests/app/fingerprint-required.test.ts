@@ -96,6 +96,14 @@ class UnreachedStore extends FencedEffectRepository {
   deleteExpired(): Promise<number> {
     return Promise.resolve(0);
   }
+
+  markUndoBegun(): Promise<never> {
+    return Promise.reject(new Error("the transaction was reached"));
+  }
+
+  relyOn(): Promise<never> {
+    return Promise.reject(new Error("the transaction was reached"));
+  }
 }
 
 describe("#825 AC1: the fingerprint decision at the store's entry", () => {

@@ -56,8 +56,10 @@ also could not see an **idle** old pod, which holds no lease.
   a tenant's cap and leave a stale wait or charge on the rows it moves.
   `114 → 115` (`reflection-rollups`, #1664) is `StopRequired` too and raises it to `115`: an older build would erase a person and leave the
   samples and the scores of its runs.
-  The step to `116` (`online-experiments`, #1665) is `StopRequired` and raises it to `116`: an older build's erasure would leave the
+  `115 → 116` (`online-experiments`, #1665) is `StopRequired` and raises it to `116`: an older build's erasure would leave the
   sticky pins, which name an owner and a thread.
+  `116 → 117` (`effect-undo-marks`, #1621) is `StopRequired` too and raises it to `117`: an older build would answer with an
+  effect that was undone, and undo one that another execution relies on.
 - **`liveInstances`** counts every live instance except the migrator itself, not only older builds: a `StopRequired` step
   must not run while any build is live. SQLite is one process's file and reports `0`.
 

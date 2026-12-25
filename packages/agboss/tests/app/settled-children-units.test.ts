@@ -2,6 +2,8 @@
  * #1850 — a tree that ends settles the children in the queue. That a child's worker was lost is told once, by the
  * next take of its lease: the take writes it down, so whoever took it gives the lease back at once, and the end still knows.
  */
+import { keepUnknownEffects } from "../../src/flow/runtime/compensation/unknown-effects.js";
+import { OutboundCallStatus } from "../../src/infrastructure/outbound-call-status.js";
 import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
 import { describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
@@ -57,6 +59,11 @@ async function setup() {
   };
   const settled = () =>
     settledChildren(parts as never, { tree: TREE, signal: new AbortController().signal });
+  const settledWith = (status: OutboundCallStatus) => {
+    const calls = { findByTenantIdAndIdempotencyKey: () => Promise.resolve({ status }) };
+    const call = { tree: TREE, signal: new AbortController().signal };
+    return settledChildren({ ...parts, calls } as never, call);
+  };
   const claim = async (): Promise<QueuedChildExecution> => {
     const row = await queue.claimFirstByStatusQueuedOrderByDepthDesc();
     if (row === undefined) throw new Error("nothing to claim");
@@ -74,7 +81,19 @@ async function setup() {
   const backInQueue = (row: QueuedChildExecution) =>
     queue.saveIfAbsent({ ...row, status: ExecutionRecordStatus.Queued });
   const rowNow = () => queue.findByTenantIdAndExecutionId("acme", "child-1");
-  return { backInQueue, claim, clock, log, lostWorker, queue, rowNow, settled, take, trees };
+  return {
+    backInQueue,
+    claim,
+    clock,
+    log,
+    lostWorker,
+    queue,
+    rowNow,
+    settled,
+    settledWith,
+    take,
+    trees,
+  };
 }
 
 const UNKNOWN = [{ name: "paying-workflow", executionId: "child-1" }];
@@ -161,5 +180,13 @@ describe("#1850: a queued child of a tree that ends", () => {
     });
     await lease?.release({ isRetired: true });
     expect(await settled()).toEqual(UNKNOWN);
+  });
+
+  it("#1843: a call listed as unknown and settled since holds nothing, one still pending does", async () => {
+    const { settledWith, trees } = await setup();
+    const effect = { name: "charge", callId: "call-1", executionId: "root-1" };
+    await keepUnknownEffects({ trees, tree: TREE }, "root-1", [effect]);
+    expect(await settledWith(OutboundCallStatus.Pending)).toEqual([effect]);
+    expect(await settledWith(OutboundCallStatus.Completed)).toEqual([]);
   });
 });

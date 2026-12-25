@@ -52,6 +52,8 @@ function windowProblemOfCall(
 /** What a call's recovery is run as, once checked. */
 export interface CheckedRecovery<TResult> {
   readonly notSent: OutboundCallNotSent;
+  /** Whether it asks the other system; a key that is only replayed answers "not executed" and learns nothing. */
+  readonly isLookup: boolean;
   readonly reconcile: (
     lookup: OutboundCallLookup,
   ) => Promise<Reconciliation<TResult>> | Reconciliation<TResult>;
@@ -74,6 +76,7 @@ export function checkedRecovery<TResult>(
   if (recovery.kind === "permanent-lookup")
     return {
       notSent: Object.freeze({ trust: NotSentTrust.Lookup }),
+      isLookup: true,
       reconcile: recovery.reconcile,
     };
   const window: Milliseconds = recovery.keyTtl ?? (0 as Milliseconds);
@@ -85,6 +88,7 @@ export function checkedRecovery<TResult>(
   }) as OutboundCallNotSent;
   return {
     notSent,
+    isLookup: recovery.kind !== "replay-within",
     reconcile:
       recovery.kind === "replay-within" ? () => Reconciliation.notExecuted() : recovery.reconcile,
   };

@@ -5,6 +5,7 @@ import type { AppDeps } from "./app-deps.js";
 import { keepingAlive, type Clock } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { ms } from "../units/index.js";
+import { isHeldForCalls } from "./held-undo.js";
 import type { LiveRuns } from "./live-runs.js";
 
 /** What a cancel's bound reads of its workflow's app. */
@@ -45,7 +46,10 @@ export class CancelBound {
     this.#isPending = true;
   }
 
-  /** What `end` gives when it is done in time, else `late`, with `end` going on by itself; a failure in time rejects. */
+  /**
+   * What `end` gives when it is done in time, else `late`, with `end` going on by itself; a failure in time rejects. A tree
+   * held for calls of unknown outcome (#1843) is `late` too: it ends once they are settled.
+   */
   async within<T>(tree: ExecutionTree, end: () => Promise<T>, late: T): Promise<T> {
     const { clock, live } = this.parts;
     const waited = new AbortController();
@@ -56,6 +60,10 @@ export class CancelBound {
     try {
       const first = await Promise.race([ending.then((value) => ({ value })), isOver]);
       if (first !== true && typeof first === "object") return first.value;
+    } catch (error) {
+      if (!isHeldForCalls(error)) throw error;
+      this.leave();
+      return late;
     } finally {
       waited.abort();
     }

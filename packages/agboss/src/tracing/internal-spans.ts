@@ -1,4 +1,4 @@
-import { currentFrame, runInFrame, type FrameSpec } from "../flow/context/frame.js";
+import { currentFrame, runInSpanFrame, type FrameSpec } from "../flow/context/frame.js";
 import type { FrameTrace } from "../flow/context/frame-trace.js";
 import type { AgbossSpanLink } from "./trace-origin.js";
 import {
@@ -127,5 +127,5 @@ export async function withSpan<T>(
   const emitter = frame.execution.tracing;
   if (emitter !== undefined) return emitter.span(frame, spec, work);
   const trace = derivedTraceOf(frame, spec.name);
-  return runInFrame({ ...frame, trace }, () => work(plainHandle(trace)));
+  return runInSpanFrame({ ...frame, trace }, () => work(plainHandle(trace)));
 }

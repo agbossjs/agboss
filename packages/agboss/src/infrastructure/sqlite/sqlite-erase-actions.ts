@@ -4,16 +4,23 @@ import type { Where } from "./sqlite-erase-select.js";
 
 /** What an erasure does to the rows of one collection of a SQLite file (#1471, ADR-0037): deletes, tombstones or clears them. */
 
+/** The path of `field` when the record holds no object there: what it holds instead is nobody's to read, so it goes whole. */
+const goesWhole = (field: string): string =>
+  `CASE json_type(record, '$.${field}') WHEN 'object' THEN '$.result' ELSE '$.${field}' END`;
+
+/** A call's record without its result, who settled it and why, and without a failure or a settlement that is none (#1843). */
+const CLEARED_CALL = `json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason', ${goesWhole("failure")}, ${goesWhole("settlement")})`;
+
 /**
  * What a payload tombstone sets (#1471): the key, the mark and the row stay, every payload goes and `erased`
  * is raised, so a replay of the key is refused (`EffectErasedError`) before anything is compared. An
  * outbound call's record is one JSON object whose other fields (its status, attempt and owner) are what its
  * readers and the double-charge protection need: its request, result, failure text and who settled it and why are cleared in it;
- * one that is no JSON goes whole, for nobody can say what it holds (it was unreadable before).
+ * one that is no JSON, or no call, goes whole, for nobody can say what it holds (it was unreadable before).
  */
 const TOMBSTONES: Readonly<Record<string, string>> = {
   fenced_effect_results: "result = NULL, erased = 1",
-  fenced_effect_business_results: "result = NULL, facts = NULL, erased = 1",
+  fenced_effect_business_results: "result = NULL, facts = NULL, erased = 1, relied_by = NULL",
   // a root still queued, parked (#1890) or running when its scope is erased ends here (no claim takes it, no worker's end reaches it) so it
   // never counts as waiting or running, and its ended row is cleaned up with its key's time; what a schedule's slot leaves is a
   // marker that names nobody: its key is the application's name, the schedule's and the slot's time
@@ -23,9 +30,10 @@ const TOMBSTONES: Readonly<Record<string, string>> = {
     ended_at = CASE WHEN status IN ('queued', 'running') OR (status = 'paused' AND ended_at IS NULL)
       THEN COALESCE(ended_at, queued_at) ELSE ended_at END,
     status = CASE WHEN status IN ('queued', 'running') OR (status = 'paused' AND ended_at IS NULL) THEN 'cancelled' ELSE status END`,
-  outbound_calls: `erased = 1, record = CASE WHEN NOT json_valid(record) THEN '{}' WHEN json_type(record, '$.failure') IS NULL
-    THEN json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '')
-    ELSE json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '', '$.failure.message', '') END`,
+  outbound_calls: `erased = 1, relied_by = NULL, record = CASE WHEN NOT json_valid(record) THEN '{}'
+    WHEN json_type(record, '$.name') IS NOT 'text' OR json_type(record, '$.status') IS NOT 'text' THEN '{}'
+    WHEN json_type(record, '$.failure') IS NOT 'object' THEN json_set(${CLEARED_CALL}, '$.request', '')
+    ELSE json_set(${CLEARED_CALL}, '$.request', '', '$.failure.message', '') END`,
 };
 
 /** The assignments that make a tombstone of a row of `name`. */

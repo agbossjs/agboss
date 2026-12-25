@@ -51,6 +51,15 @@ const snapshot = (order: WorkflowResumeContract): ResumeSnapshot => ({
 
 const MINE = snapshot(launching());
 const KEY = "order:order:launch";
+/** A child kept for its own snapshot (#1614): listed for this build's snapshot, never for one it proved compatible. */
+const OWN = "order:order:launch!own-snapshot";
+
+/** The snapshots a claim lists, each once. */
+const snapshotsOf = ({
+  entries,
+}: {
+  readonly entries: readonly { readonly snapshotHash: string }[];
+}) => [...new Set(entries.map((entry) => entry.snapshotHash))];
 
 let clock: VirtualClock;
 let listed: number;
@@ -171,7 +180,9 @@ describe("what a build may claim of the child queue", () => {
       buildSequence: 4,
       entries: [
         { snapshotHash: "h-mine", entryKey: KEY },
+        { snapshotHash: "h-mine", entryKey: OWN },
         { snapshotHash: "h-mine", entryKey: `${KEY}@build:mine` },
+        { snapshotHash: "h-mine", entryKey: `${OWN}@build:mine` },
       ],
     });
     expect(reads).toEqual([]);
@@ -191,6 +202,7 @@ describe("what a build may claim of the child queue", () => {
     expect(unpinned(found)).toEqual([
       { snapshotHash: "h-old", entryKey: KEY },
       { snapshotHash: "h-mine", entryKey: KEY },
+      { snapshotHash: "h-mine", entryKey: OWN },
     ]);
   });
 
@@ -219,7 +231,7 @@ describe("what a build may claim of the child queue", () => {
     const found = await eligibility();
 
     expect(listed).toBe(2);
-    expect(unpinned(found).map((entry) => entry.snapshotHash)).toEqual(["h-mine", "h-old"]);
+    expect(snapshotsOf(found)).toEqual(["h-mine", "h-old"]);
   });
 
   it("keeps what it read until five seconds passed, not a millisecond less", async () => {
@@ -268,14 +280,11 @@ describe("what a build may claim of the child queue", () => {
     const eligibility = eligibilityOf(await own());
     if (eligibility === undefined) throw new Error("a build has an eligibility");
 
-    expect(unpinned(await eligibility()).map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
+    expect(snapshotsOf(await eligibility())).toEqual(["h-mine"]);
 
     rows["h-gone"] = stored(snapshot(launching()));
     await clock.advance(RANK_REFRESH_EVERY);
-    expect(unpinned(await eligibility()).map((entry) => entry.snapshotHash)).toEqual([
-      "h-gone",
-      "h-mine",
-    ]);
+    expect(snapshotsOf(await eligibility())).toEqual(["h-gone", "h-mine"]);
     expect(reads).toEqual(["h-gone", "h-gone"]);
   });
 
@@ -285,7 +294,7 @@ describe("what a build may claim of the child queue", () => {
     const eligibility = eligibilityOf(await own());
     if (eligibility === undefined) throw new Error("a build has an eligibility");
 
-    expect(unpinned(await eligibility()).map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
+    expect(snapshotsOf(await eligibility())).toEqual(["h-mine"]);
     await clock.advance(RANK_REFRESH_EVERY);
     await eligibility();
 
@@ -310,9 +319,7 @@ describe("what a build may claim of the child queue", () => {
     });
     await uncounted.register({});
 
-    expect(unpinned(await current(uncounted)).map((entry) => entry.snapshotHash)).toEqual([
-      "h-mine",
-    ]);
+    expect(snapshotsOf(await current(uncounted))).toEqual(["h-mine"]);
   });
 
   it("is empty for a build that registered nothing: it may claim no child that names a build", async () => {
@@ -341,23 +348,36 @@ describe("#1665: the children of a pinned tree", () => {
 
     expect(await pins()).toEqual([
       "",
+      "!own-snapshot",
       "@profile:economy",
+      "!own-snapshot@profile:economy",
       "@profile:terse",
+      "!own-snapshot@profile:terse",
       "@build:mine",
+      "!own-snapshot@build:mine",
       "@build:mine@profile:economy",
+      "!own-snapshot@build:mine@profile:economy",
       "@build:mine@profile:terse",
+      "!own-snapshot@build:mine@profile:terse",
     ]);
     // at once, not at the next read of the builds
     without = ["economy"];
     expect(await pins()).toEqual([
       "",
+      "!own-snapshot",
       "@profile:terse",
+      "!own-snapshot@profile:terse",
       "@build:mine",
+      "!own-snapshot@build:mine",
       "@build:mine@profile:terse",
+      "!own-snapshot@build:mine@profile:terse",
     ]);
   });
 
   it("are all a canary takes: never a child of the primary's tree", async () => {
-    expect(await (await pinsOf({ isCanary: true }))()).toEqual(["@build:mine"]);
+    expect(await (await pinsOf({ isCanary: true }))()).toEqual([
+      "@build:mine",
+      "!own-snapshot@build:mine",
+    ]);
   });
 });

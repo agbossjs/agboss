@@ -34,6 +34,7 @@ import { SqliteExecutionLeaseRepository } from "../../../src/infrastructure/sqli
 import { SqliteExecutionTreeRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-tree.repository.js";
 import { SqliteFencedEffectRepository } from "../../../src/infrastructure/sqlite/sqlite-fenced-effect.repository.js";
 import { SqliteMeshRequestRepository } from "../../../src/infrastructure/sqlite/sqlite-mesh-request.repository.js";
+import { recordOf } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
 import { SqliteOutboundCallRepository } from "../../../src/infrastructure/sqlite/sqlite-outbound-call.repository.js";
 import { SqlitePausedExecutionRepository } from "../../../src/infrastructure/sqlite/sqlite-paused-execution.repository.js";
 import { PAUSES_SCHEMA } from "../../../src/infrastructure/sqlite/sqlite-pause-schema.js";
@@ -205,11 +206,21 @@ describe.each(TEXTS)(
         )
         .run(WRONG);
 
-      await refused(
-        () => calls.findAllByTenantIdAndRootExecutionId("default", "run-1"),
-        "outbound call record",
-        "",
-      );
+      // Listing marks the damaged row unreadable from its columns (#1843)
+      const listed = await calls.findAllByTenantIdAndRootExecutionId("default", "run-1");
+      expect(listed).toMatchObject([
+        {
+          tenantId: "default",
+          rootExecutionId: "run-1",
+          name: "charge",
+          status: "pending",
+          unreadable: true,
+        },
+      ]);
+      expect(inspect(listed, { depth: 12 })).not.toContain(SECRET);
+
+      // Reading ONE call still refuses with UnreadableRecord
+      await refused(() => recordOf({ record: WRONG }), "outbound call record", "");
     });
 
     it("a business key's facts", async () => {
@@ -306,11 +317,17 @@ describe("#1230: an object without what a record has at least is the coded unrea
         "execution audit event",
         "",
       );
-      await refused(
-        () => calls.findAllByTenantIdAndRootExecutionId("default", "run-1"),
-        "outbound call record",
-        "",
-      );
+      const listed = await calls.findAllByTenantIdAndRootExecutionId("default", "run-1");
+      expect(listed).toMatchObject([
+        {
+          tenantId: "default",
+          rootExecutionId: "run-1",
+          name: "charge",
+          status: "pending",
+          unreadable: true,
+        },
+      ]);
+      await refused(() => recordOf({ record: text }), "outbound call record", "");
     },
   );
 
@@ -519,11 +536,17 @@ describe("#1230: a column of the wrong type is the coded unreadable refusal", ()
       )
       .run(BLOB);
 
-    await refused(
-      () => calls.findAllByTenantIdAndRootExecutionId("default", "run-1"),
-      "outbound call record",
-      "",
-    );
+    const listed = await calls.findAllByTenantIdAndRootExecutionId("default", "run-1");
+    expect(listed).toMatchObject([
+      {
+        tenantId: "default",
+        rootExecutionId: "run-1",
+        name: "charge",
+        status: "pending",
+        unreadable: true,
+      },
+    ]);
+    await refused(() => recordOf({ record: BLOB }), "outbound call record", "");
   });
 
   it("a fenced effect's stored result and facts, replayed", async () => {

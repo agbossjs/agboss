@@ -54,6 +54,10 @@ export type {
 } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";
+export {
+  childWithdrawalContract,
+  type ChildWithdrawalTarget,
+} from "./child-withdrawal.contract.js";
 export { reflectionRollupContract } from "./reflection-rollup.contract.js";
 export type { ReflectionRollupTarget } from "./reflection-rollup-target.js";
 export { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
@@ -75,6 +79,10 @@ export { executionStreamContract } from "./execution-stream.contract.js";
 export { experimentContract } from "./experiment.contract.js";
 export { scheduleContract } from "./schedule.contract.js";
 export { executionRecordContract } from "./execution-record.contract.js";
+export {
+  executionRecordLeaseContract,
+  type ExecutionRecordLeaseTarget,
+} from "./execution-record-lease.contract.js";
 export {
   fencedEffectContract,
   type FencedEffectBusinessRows,

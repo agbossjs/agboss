@@ -2,7 +2,8 @@ import { ResumeReason } from "../core/observability.js";
 import type { TreeResume } from "../run/resume-map.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { observedPass } from "./observed-pass.js";
-import { markTaken } from "./tree-resume.js";
+import { markTaken, type PassAnswers } from "./tree-resume.js";
+import { restedLeft } from "./recovery-pass.js";
 import { restedPassOf } from "./tree-expiry.js";
 import type {
   HeldPass,
@@ -13,6 +14,7 @@ import type {
 } from "./tree-move-types.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { parkedAtRest } from "./parked-output.js";
+import { asHandOverOf, endedAtTakeOf } from "./take-end.js";
 import { markedInterruptOf } from "./interrupt-requests.js";
 import { treeOf } from "./tree-ends.js";
 import { announcedRest, executionEventAt } from "./run-events.js";
@@ -23,15 +25,15 @@ import { heldUndoOutputOf, isUndoHeld } from "./held-undo.js";
 import { holdReasonOf } from "./hold-reason.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
 
+/** A pass that took no answers. */
+const NOTHING_LEFT: PassAnswers = { isUnmoved: false, hasWorkBelow: false };
+
 /** What the passes of a drain call back on: the announcement. */
 export interface DrainSteps {
   announce(reason: ResumeReason, resume: TreeResume | undefined, state: TreeState): Promise<void>;
 }
 
-/**
- * What a pass that rested ended: a cancel found at rest, a pause that a cancel or a stop met
- * meanwhile, a tree frozen from outside (#1341c); `undefined` when the drain goes on.
- */
+/** A pass that rested: cancel at rest, pause met by cancel/stop, or frozen tree (#1341c); else `undefined`. */
 async function endedAtRest(
   parts: TreeMoveParts,
   state: TreeState,
@@ -51,17 +53,23 @@ async function endedAtRest(
   ) {
     // the unwind runs on a lease taken anew — at a token above the pause's fence, which the
     // parked holder's own token is under: the stale step stays fenced, the undo is not (#1341c)
+    const localReason = parts.live.cancelReasonOf(state);
     const ended = await requests.endedAnew(parts, state, run.held.lease);
     if (ended instanceof Error) throw ended;
+    if (
+      ended.status === ExecutionStatus.Cancelled &&
+      ended.reason === undefined &&
+      localReason !== undefined
+    )
+      return { ...ended, reason: localReason };
     return ended;
   }
   return endedOrParked(parts, state, run);
 }
 
 /**
- * A rest no request ended (#1341c, #1694): a fenced holder's deferred failure or cancel is ended here
- * on a lease above the fence — never parked as a pause, unless the framework holds the tree —, else
- * a tree frozen from outside parks: nothing takes an answer or an expiry before `app.unpause`.
+ * A rest no request ended (#1341c, #1694): ends a deferred failure/cancel on a lease above the fence,
+ * or parks a tree frozen from outside until `app.unpause`.
  */
 async function endedOrParked(
   parts: TreeMoveParts,
@@ -105,30 +113,24 @@ async function heldAfter(
   return (await parkedAtRest(parts, state, output, held.lease)) ?? output;
 }
 
-/**
- * The answers a pass took, marked and kept as passed; whether it moved none of them (`markTaken`). A tree frozen from
- * outside or held stopped before its steps: its lift continues it with the answers it had.
- */
+/** Marks answers consumed by the checkpoint; unconsumed ones stay `Resolved`. Holds only on a normal business rest. */
 async function answersTaken(
   parts: TreeMoveParts,
   resume: TreeResume | undefined,
   result: ExecutionOutput,
   passed: Set<string>,
-): Promise<boolean> {
-  if (resume === undefined) return false;
-  const rests =
-    result.status === ExecutionStatus.Paused &&
-    !result.isExternallyPaused &&
-    result.isHeld !== true;
-  const isUnmoved = await markTaken(parts.deps, resume, rests);
+): Promise<PassAnswers> {
+  if (resume === undefined) return NOTHING_LEFT;
+  const checksWaiting = result.status === ExecutionStatus.Paused;
+  const answers = await markTaken(parts.deps, resume, checksWaiting);
   for (const pauseId of resume.pauseIds) passed.add(pauseId);
-  return isUnmoved;
+  const rests = checksWaiting && !result.isExternallyPaused && result.isHeld !== true;
+  return { isUnmoved: rests && answers.isUnmoved, hasWorkBelow: answers.hasWorkBelow };
 }
 
 /**
- * The passes of a drain (Q58): each pass, the answers it took marked `Taken`, a cancel found at rest,
- * and the next answers or the due pauses' expiry (#941, I6), until the tree finishes, is stopped or cancelled, or rests with none left — its result.
- * A checkpoint no key opens (#1401) at any of those reads holds the tree (#1458) instead of ending it.
+ * Passes of a drain (Q58) until done, stopped, cancelled, or resting with no answers left (#941, I6).
+ * Unreadable checkpoints (#1401) hold the tree (#1458) instead of ending it.
  */
 export async function passesOf(
   parts: TreeMoveParts,
@@ -147,6 +149,44 @@ export async function passesOf(
   }
 }
 
+/** A pass never rests on a due pause (#941, I6): the holder expires it before it lets go. */
+const nextPassOf = (
+  parts: TreeMoveParts,
+  { state, call }: { readonly state: TreeState; readonly call: TreeCall },
+  result: ExecutionOutput,
+  track: Parameters<typeof restedPassOf>[3],
+): ReturnType<typeof restedPassOf> =>
+  result.status === ExecutionStatus.Paused
+    ? restedPassOf(parts, state, call, track)
+    : Promise.resolve(undefined);
+
+/** Runs the same strict pre-pass check as a lease take before starting a pass; parks or ends immediately if stopped, cancelled, paused or held. */
+async function passOrDone(
+  parts: TreeMoveParts,
+  at: { readonly state: TreeState; readonly call: TreeCall },
+  run: { readonly held: HeldPass; readonly planned: PlannedPass },
+): Promise<{ readonly result: ExecutionOutput; readonly isDone: boolean }> {
+  const { state, call } = at;
+  const { held, planned } = run;
+  const ended = await endedAtTakeOf(parts, state, held.lease, {
+    isBeforePass: true,
+    isFirstPass: planned.isFirst,
+    parkFirst: planned.parkFirst,
+  });
+  if (ended instanceof Error) throw ended;
+  if (ended !== undefined) {
+    held.lease.assertHeld();
+    if (ended.status === ExecutionStatus.Paused)
+      await announcedRest(parts.deps.observer, executionEventAt(state, parts.deps), ended);
+    return { result: ended, isDone: true };
+  }
+  const result = await observedPass(parts, state, call, held, planned.pass);
+  // a pass a stop or a cancel ended took no answer: its pauses are closed (`not taken`), never marked `Taken` (#1341)
+  const isDone =
+    result.status === ExecutionStatus.Cancelled || result.status === ExecutionStatus.Stopped;
+  return { result, isDone };
+}
+
 async function passesLoop(
   parts: TreeMoveParts,
   steps: DrainSteps,
@@ -156,26 +196,27 @@ async function passesLoop(
   const { state, call } = at;
   let planned: PlannedPass | undefined = run.first;
   let result: ExecutionOutput;
+  let hasWorkBelow = false;
   const track = { passed: new Set<string>(), tried: new Set<string>() };
   // a tree continued under another configuration than its checkpoint's: its values are checked once (#1458)
-  await assertRestoredValuesFitOf(parts.deps, state);
+  await assertRestoredValuesFitOf(parts.deps, state).catch((error: unknown) => {
+    throw asHandOverOf(state, error);
+  });
   do {
-    result = await observedPass(parts, state, call, run.held, planned.pass);
-    // a pass a stop or a cancel ended took no answer: its pauses are closed with the tree's end
-    // (`not taken`), never marked `Taken` as a pass that returned (#1341, as the throw it was)
-    if (result.status === ExecutionStatus.Cancelled || result.status === ExecutionStatus.Stopped)
-      return result;
-    const isUnmoved = await answersTaken(parts, planned.resume, result, track.passed);
+    const step = await passOrDone(parts, at, { held: run.held, planned });
+    result = step.result;
+    if (step.isDone) return result;
+    const answers = await answersTaken(parts, planned.resume, result, track.passed);
+    hasWorkBelow ||= answers.hasWorkBelow;
     const ended = await endedAtRest(parts, state, { ...run, result });
     if (ended !== undefined) return ended;
-    const isPaused = result.status === ExecutionStatus.Paused;
-    // a pass never rests on a due pause (#941, I6): the holder expires it before it lets go
-    const next = isPaused ? await restedPassOf(parts, state, call, track) : undefined;
+    const next = await nextPassOf(parts, { state, call }, result, track);
     // every look would run this pass again, tell the observers and write its rows: held for an operator instead (#333)
-    if (next === undefined && isUnmoved)
+    if (next === undefined && answers.isUnmoved)
       return heldAfter(parts, state, run.held, HoldReason.AnswerNotTaken);
     planned = next?.planned;
     if (next !== undefined) await steps.announce(next.reason, next.planned.resume, state);
   } while (planned !== undefined);
+  await restedLeft(parts, state, result, hasWorkBelow);
   return result;
 }

@@ -6,9 +6,19 @@ import {
   AS_READ,
   OUTBOUND_CALL_COLUMNS,
   recordFound,
+  recordTextOf,
   ROW,
   type FoundCall,
 } from "./sqlite-outbound-call-schema.js";
+
+/** What a fenced change does to the intent it found; `undefined`: nothing. */
+export interface CallChange {
+  readonly change: (found: OutboundCallRecord) => OutboundCallRecord | undefined;
+  /** Whether it sends: refused after the tree's cancel. */
+  readonly isSend: boolean;
+  /** When the ended intent may be removed; none while it is pending. */
+  readonly expiresAt?: number | null;
+}
 
 /**
  * Writes `changed` as the key's intent, under the key's token (inside a fenced transaction) — only
@@ -16,7 +26,7 @@ import {
  * The reference for a port to a store with row locks: here `found` was read in this same `BEGIN
  * IMMEDIATE` transaction, so exactly one row changes — any other count is a bug, thrown (#626).
  */
-export function writtenOver(
+function writtenOver(
   database: DatabaseSync,
   key: EffectKey,
   {
@@ -37,7 +47,7 @@ export function writtenOver(
     .run(
       record.status,
       expiresAt,
-      JSON.stringify(record),
+      recordTextOf(record),
       found[ROW],
       found.status,
       found.attempt,
@@ -46,8 +56,8 @@ export function writtenOver(
   return oneRowChanged(changes);
 }
 
-/** Writes the key's new intent: read absent in this same fenced transaction, so the insert cannot be ignored. */
-export function insertedIntent(
+/** Inserts `record`, the first intent of the key: read absent in this same transaction, so the insert cannot be ignored. */
+export function insertedFor(
   database: DatabaseSync,
   key: EffectKey,
   record: OutboundCallRecord,
@@ -58,23 +68,14 @@ export function insertedIntent(
     )
     .run(
       ...[key.scopeKey, key.idempotencyKey, key.name, key.tenantId, record.rootExecutionId],
-      ...[record.status, JSON.stringify(record)],
+      ...[record.status, recordTextOf(record)],
       ...[key.businessKey ?? null, key.ownerId ?? null, key.threadId ?? null],
     );
   return oneRowChanged(changes);
 }
 
-/** What a fenced change does to the intent it found; `undefined`: nothing. */
-export interface CallChange {
-  readonly change: (found: OutboundCallRecord) => OutboundCallRecord | undefined;
-  /** Whether it sends: refused after the tree's cancel. */
-  readonly isSend: boolean;
-  /** When the ended intent may be removed; none while it is pending. */
-  readonly expiresAt?: number | null;
-}
-
-/** Changes the intent `attemptOwner` owns under the key (inside a fenced transaction); none recorded, or none made: nothing, `false`. */
-export function changedCall(
+/** Changes the intent `attemptOwner` owns under the key (inside a fenced transaction): `false` when there is none, or nothing to change. */
+export function changedFor(
   database: DatabaseSync,
   key: EffectKey,
   attemptOwner: string,
@@ -82,7 +83,7 @@ export function changedCall(
 ): boolean {
   if (isSend) checkSqliteCancel(database, key);
   const found = recordFound(database, key, attemptOwner);
-  if (found === undefined) return false;
-  const changed = change(found);
-  return changed !== undefined && writtenOver(database, key, { changed, found, expiresAt });
+  const changed = found === undefined ? undefined : change(found);
+  if (found === undefined || changed === undefined) return false;
+  return writtenOver(database, key, { changed, found, expiresAt });
 }

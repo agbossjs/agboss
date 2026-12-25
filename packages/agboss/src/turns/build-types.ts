@@ -124,7 +124,20 @@ export interface BuildStamp {
   readonly application: string;
   readonly build: BuildRef;
   readonly unattestedReason?: string | undefined;
+  /**
+   * The token of the root's lease the stamping instance holds (#1614). The store checks it in the stamp's own transaction:
+   * unless the tree's lease row has this token, held and not expired → `ExecutionError.Fenced`, nothing written; no row
+   * refuses as well. Absent where no instance holds the execution yet (`app.enqueue`, an execution run on its own), and in
+   * an application whose lease store declares another `backend` than its records.
+   */
+  readonly leaseToken?: number | undefined;
 }
+
+/** Throws unless the lease of a tree is held at `token` (#1614): what a turn store asks inside its stamp's transaction. */
+export type StampFence = (
+  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+  token: number,
+) => void;
 
 /** Whether the stamp took: a build of a lower rank never replaces the identity of a higher one. */
 export interface StampOutcome {
@@ -211,9 +224,12 @@ export interface BuildStore {
   /**
    * A build takes an execution: written on the first stamp as started and latest, then as latest while the rank is not lower.
    * It throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(tenantId, rootExecutionId)` has
-   * `erased_at` (#1609): the first thing its transaction does is seed the tree's fence row when it is absent, lock it by its
+   * `erased_at` (#1609): the first thing its transaction does, but for the lock of the lease row, is seed the tree's fence row when it is absent, lock it by its
    * key alone (`FOR SHARE`; on MongoDB an upsert that changes a field of it every time, run again on a `WriteConflict`), then test `erased_at` in the
    * row returned, as `ExecutionRecordRepository.createThread` says.
+   * A `leaseToken` that is not held is then refused with `ExecutionError.Fenced` (#1614): an erased tree's refusal comes before it. That
+   * is the order of the answers, not of the locks: with a `leaseToken`, a store that waits for locks takes the lease row first and the
+   * fence row after it, as a fenced effect does, reads the time once it has both, and judges then.
    */
   readonly stampExecution: (stamp: BuildStamp) => Promise<StampOutcome>;
   readonly executionBuild: (

@@ -1,14 +1,26 @@
 import { ComponentKind } from "./runtime/records.js";
+import {
+  COMPENSATION_TIMEOUT,
+  CompensationEntryStatus,
+  CompensationReason,
+  CompensationStatus,
+  hasUndoableActions,
+} from "./runtime/compensation/entry-status.js";
+import { leavesEntry, touchesCompensations } from "./runtime/compensation/undo-target.js";
+import type {
+  EffectOfOtherStep,
+  ForeignEffect,
+  MixedEffects,
+} from "./runtime/compensation/foreign-effects.js";
+import type { KeyedEffect } from "./context/keyed-effects.js";
 import type { ErrorRecord } from "../core/error-record.js";
 import type { StepRecord } from "./context/execution-context.js";
-import type { ComponentDeclaration } from "./decorators/declaration.js";
 import type { FrameSpec } from "./context/frame.js";
 import type { RuntimeNode } from "./runtime/graph-model.js";
 import type { NodeValue } from "./runtime/scope.js";
 import type { CompensationParts } from "./runtime/compensation/registry.js";
 import type { RunnableConfig } from "../langchain-adapter/runnables.js";
 import { extractRunContext } from "../core/run-context.js";
-import { seconds, type Milliseconds } from "../units/index.js";
 import type { DtoClass } from "../dto/types.js";
 import type { ExecutionStateType } from "./runtime/state.js";
 import type { UsageRecord } from "../finops/usage.js";
@@ -27,34 +39,20 @@ import type { ExecutionLimits } from "./runtime/limits.js";
  * entry, which the root import needs (QUALITY.md → Design).
  */
 
-/** The default bound of an automatic undo action (`@Application({ compensationTimeout })`). */
-export const COMPENSATION_TIMEOUT: Milliseconds = seconds(15);
+export {
+  COMPENSATION_TIMEOUT,
+  CompensationEntryStatus,
+  CompensationReason,
+  CompensationStatus,
+  hasUndoableActions,
+};
 
-/** Why an undo action ran. */
-export enum CompensationReason {
-  /** An `.onError` side path ran it, as `agboss check` requires. */
-  SidePath = "side-path",
-  /** A join failed after some of its branches finished: their undo ran before `.onError`. */
-  JoinFailed = "join-failed",
-  /** A quorum join went on without a branch that had already completed: its undo ran at the join (#1281). */
-  QuorumExcluded = "quorum-excluded",
-  /**
-   * A plain step failed and its `.onError` took it: what its finished children left open was undone before
-   * the side path ran (#1281, D8) — the side path cannot name a child's own undo.
-   */
-  StepFailed = "step-failed",
-  /** The execution failed without a finish (an uncaught failure or limit). */
-  ExecutionFailed = "execution-failed",
-  /** The execution was cancelled (`app.cancel`). */
-  ExecutionCancelled = "execution-cancelled",
-}
-
-/** How an undo action ended. */
-export enum CompensationStatus {
-  /** It returned: the step it undoes is undone. */
-  Compensated = "compensated",
-  /** It threw: the step it undoes may still hold its side effect. */
-  Failed = "failed",
+/** Whose the effects of a step are whose undo action was skipped (#1621): names and ids only. */
+export interface SkippedUndo {
+  /** The effects another step of the execution got too: that step's undo is the only one that runs for them. */
+  readonly otherSteps: readonly EffectOfOtherStep[];
+  /** The effects another execution made. */
+  readonly others: readonly ForeignEffect[];
 }
 
 /** One undo action that ran (`result.compensations`, `ExecutionError.CompensationFailed.failures`). */
@@ -69,20 +67,12 @@ export interface CompensationRecord {
   readonly status: CompensationStatus;
   /** What it threw, when it failed. */
   readonly error?: ErrorRecord;
+  /** Why it did not run, when it was skipped. */
+  readonly skipped?: SkippedUndo;
   /** When it started (ISO 8601, the application's `Clock`). */
   readonly startedAt: string;
   /** When it ended (ISO 8601, the application's `Clock`). */
   readonly endedAt: string;
-}
-
-/** Where an entry of the `compensations` channel stands. */
-export enum CompensationEntryStatus {
-  /** The action succeeded and nothing committed or undid it yet. */
-  Open = "open",
-  /** Its committing action succeeded, or a finish was reached: nothing undoes it any more. */
-  Committed = "committed",
-  /** Its undo action ran (`undo` says how). */
-  Closed = "closed",
 }
 
 /**
@@ -99,7 +89,7 @@ export interface CompensationEntry {
   /** The action's node id (the launched node of a branch). */
   readonly action: string;
   readonly compensated: StepRecord;
-  /** The undo action's name. */
+  /** The undo action's name; empty: the action declares none, and the entry only says whose its effects are (#1621). */
   readonly compensator: string;
   /** The committing action's name; absent: a finish commits it. */
   readonly committer?: string;
@@ -131,8 +121,31 @@ export interface CompensationEntry {
   /** What the undo reads, by slot: as the scope held it right after the action. */
   readonly input: ScopeRecords;
   readonly status: CompensationEntryStatus;
+  /**
+   * The effects of the step another execution made (#1621); absent: every one is its own. The undo of a step
+   * with only such is skipped; one with its own beside them is mixed: no undo runs for it, a person looks.
+   */
+  readonly foreign?: MixedEffects | undefined;
+  /**
+   * The step failed after it had made these effects (#1621): nothing undoes it on its own, as before. Kept so that an undo action
+   * on its `.onError` side path knows whose the effects are, also after a restart.
+   */
+  readonly isFailedStep?: true;
+  /** An undo action of the flow ran for it, a failed step (#1621): no later one undoes it again. */
+  readonly isUndoSettled?: true;
+  /** An undo action of the flow was skipped for it (#1621), and why: every later one is skipped too, and nothing else undoes it. */
+  readonly undoSkipped?: MixedEffects;
+  /** The effects of the step under a business key that are, or may be, its own (#1621): absent when it has none. */
+  readonly effects?: StepEffects | undefined;
   /** The undo that ran, once `Closed`. */
   readonly undo?: CompensationRecord;
+}
+
+/** What the undo of a step asks the stores about before it runs (#1621). */
+export interface StepEffects {
+  readonly keyed: readonly KeyedEffect[];
+  /** The names of its own effects without a business key: nobody else has them. */
+  readonly besides: readonly string[];
 }
 
 /** One step on the way from an entry's holder down to the execution that opened it. */
@@ -155,43 +168,6 @@ export const hasOpenCompensations = (entries: readonly CompensationEntry[]): boo
 export const compensationRecordsOf = (
   entries: readonly CompensationEntry[] | undefined,
 ): readonly CompensationRecord[] => (entries ?? []).flatMap((entry) => entry.undo ?? []);
-
-/** Whether a graph has an action that declares its undo: only then can its executions open an entry. */
-export const hasUndoableActions = (graph: {
-  readonly nodes: ReadonlyMap<string, DeclaredNode>;
-}): boolean =>
-  [...graph.nodes.values()].some(
-    ({ declaration }) =>
-      declaration.kind === ComponentKind.Action && declaration.options.compensateWith !== undefined,
-  );
-
-/** A node as the check below reads it: its id and its declaration. */
-interface DeclaredNode {
-  readonly id: string;
-  readonly declaration: ComponentDeclaration;
-}
-
-/**
- * Whether a visit of `node` opens, commits or closes an entry — an action that declares its undo,
- * the committer or the undo of an open entry, a finish with an open entry it commits — so the
- * runtime that does it is loaded (lazily) only then.
- */
-export function touchesCompensations(
-  node: DeclaredNode,
-  entries: readonly CompensationEntry[],
-): boolean {
-  const { declaration } = node;
-  const isAction = declaration.kind === ComponentKind.Action;
-  if (isAction && declaration.options.compensateWith !== undefined) return true;
-  const open = entries.filter((entry) => entry.status === CompensationEntryStatus.Open);
-  // a finish commits its open entries, or moves them up to its parent (#1281b)
-  if (declaration.kind === ComponentKind.WorkflowFinish) return open.length > 0;
-  // a committer or an undo of the holder's own workflow only: a child's moved entry is not its node's
-  const own = open.filter((entry) => entry.childPath === undefined);
-  return (
-    isAction && own.some((entry) => entry.committer === node.id || entry.compensator === node.id)
-  );
-}
 
 /** Where a visit ran and what it left, for its compensation entries. */
 export interface VisitCompensationSite {
@@ -221,7 +197,7 @@ export interface VisitCompensationSite {
 export async function compensationsOfVisit(
   site: VisitCompensationSite,
 ): Promise<{ readonly compensations?: CompensationEntry[] }> {
-  if (!touchesCompensations(site.node, site.entries)) return {};
+  if (!leavesEntry(site)) return {};
   const { entriesOfVisit } = await lazyLoad(import("./runtime/compensation/visit-entries.js"));
   const { claimedSequence, opensEntry } = await lazyLoad(
     import("./runtime/compensation/durable-order.js"),
@@ -271,6 +247,8 @@ export interface BranchCompensationSite {
   readonly frame: FrameSpec;
   readonly config: RunnableConfig | undefined;
   readonly branch: Omit<NonNullable<VisitCompensationSite["branch"]>, "dtos">;
+  /** What it threw (#1621): it opens no undo, but a later undo action has to know whose its effects are. */
+  readonly failure?: unknown;
   readonly deps: {
     readonly graph: { readonly dtos: ReadonlyMap<string, DtoClass> };
     readonly compensation?: CompensationParts | undefined;
@@ -284,15 +262,14 @@ export function compensationsOfBranch(
   const { node, view, frame, deps } = site;
   const now = extractRunContext(site.config, view.runId).clock.now();
   const branch = { ...site.branch, dtos: deps.graph.dtos };
-  const scope = view.scope;
-  const parts = deps.compensation;
   return compensationsOfVisit({
     node,
     entries: view.compensations,
     frame,
-    scope,
+    scope: view.scope,
     branch,
-    parts,
+    parts: deps.compensation,
+    failure: site.failure,
     startedAt: now,
     endedAt: now,
   });

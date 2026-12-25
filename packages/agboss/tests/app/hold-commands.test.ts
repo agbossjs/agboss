@@ -385,6 +385,8 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
           actor: "ops",
           reason: "rolled back",
         },
+        // the hold it read, by its epoch (#1843)
+        1,
       ],
       [
         tree("run-b"),
@@ -394,6 +396,7 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
           toStatus: ThreadStatus.Paused,
           trigger: StatusTrigger.LiftHold,
         },
+        1,
       ],
     ]);
   });
@@ -409,7 +412,7 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
         hold: (await leases.pauseOf(tree("run-a"))).hold as never,
       }),
     ).toBe(true);
-    expect(calls.clear).toStrictEqual([[tree("run-a"), undefined]]);
+    expect(calls.clear).toStrictEqual([[tree("run-a"), undefined, 1]]);
 
     const unlatched = {
       ...surface,

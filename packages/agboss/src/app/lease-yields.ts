@@ -1,5 +1,6 @@
 import type { HandedOverLease } from "./hand-over-event.js";
 import type { ToolAnswerWithheldReport } from "./tool-answer-withheld.js";
+import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionLease } from "../infrastructure/execution-lease.repository.js";
@@ -187,6 +188,14 @@ export class AuditLogReports {
     if (holder === undefined) return;
     const lease = { scopeKey, holderInstanceId: holder.holderInstanceId, token: holder.token };
     this.#append(events, (recording, log) => write(recording, log, lease));
+  }
+
+  /** A call the tree leaves of unknown outcome as it ends cancelled (#1843), written under the lease that ends it. */
+  callLeft(events: AuditLogWriter | undefined, call: OutboundCallRecord, scopeKey: string): void {
+    const holder = this.#holder;
+    if (holder === undefined) return;
+    const lease = { scopeKey, holderInstanceId: holder.holderInstanceId, token: holder.token };
+    this.#append(events, (recording, log) => recording.recordCallLeft(log, call, lease));
   }
 
   /**

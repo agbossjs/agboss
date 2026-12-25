@@ -6,6 +6,7 @@ import type {
   ChildExecutionQueueWatch,
   OpenChild,
   OpenChildPage,
+  WithdrawalLease,
 } from "./child-queue-results.js";
 import type { ChildDemandCounts, DemandQuery } from "./wake-demand.js";
 
@@ -15,6 +16,7 @@ export type {
   ChildExecutionQueueWatch,
   OpenChild,
   OpenChildPage,
+  WithdrawalLease,
 };
 export type { QueueClaimFairness, QueuedChildExecution };
 import type { QueuedChildExecution } from "./queued-child-execution.js";
@@ -99,10 +101,15 @@ export abstract class ChildExecutionQueueRepository {
    * is not `Queued` (an instance claimed it, or it ended or was removed): its parent then waits for
    * it as for any claimed child. Called when an `OtherWorker` child waited past `childClaimTimeout`,
    * so a worker that comes later never runs a child its parent gave up on.
+   * With `lease` (#1897), the parent's: unless its row is held at exactly that token and not expired (a yielded lease is held; no row
+   * refuses too), rejects with `ExecutionError.Fenced` (`fencedRefusalOf`) whatever the child's row says, and changes nothing. In the
+   * withdrawal's own transaction, the lease row locked before the child's: a check before it lets a parent that froze in between
+   * withdraw the child of the instance that took its tree over. Given only when the store and the lease store declare one `backend`.
    */
   abstract withdrawByTenantIdAndExecutionIdIfQueued(
     tenantId: string,
     executionId: string,
+    lease?: WithdrawalLease,
   ): Promise<boolean>;
   /**
    * Every child of a tree the store still has a row of, in any status and any order (#1850): what a tree that ends waits

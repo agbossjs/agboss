@@ -41,6 +41,8 @@ export interface AcceptCall {
   readonly taskId: string | undefined;
   /** `call.key`: a second call of this client in one step, apart from the first. */
   readonly key: string | undefined;
+  /** What a send of unknown outcome does to the execution (#1843): by what the agent declares; absent: it is held. */
+  readonly onUnknown?: "hold" | "fail" | undefined;
   /** What rides each attempt's message: the mesh's envelope and headers. */
   readonly sign: (message: Message) => A2AMeshSigned;
   /**

@@ -1,3 +1,4 @@
+import { PauseStatus } from "../src/infrastructure/pause-record.js";
 import { NO_RECIPIENTS } from "../src/infrastructure/pause-notices.js";
 import type { ChatResult } from "../src/langchain-adapter/index.js";
 import { FakeListChatModel } from "../src/langchain-adapter/testing.js";
@@ -25,7 +26,9 @@ import { createModelGateway, type ModelGateway } from "../src/llm/gateway.js";
 import type { RouteRequest } from "../src/routers/index.js";
 import { executeAgent } from "../src/run/run-agent.js";
 import { resumeAgent } from "../src/run/resume-agent.js";
+import { treeAnswersOf } from "../src/app/child-deps.js";
 import { treeResumeNow } from "../src/app/tree-resume.js";
+import { answerValidatorOf } from "../src/channels/decision.js";
 import type {
   AgentExecutionOutput,
   AgentExecutionDeps,
@@ -246,6 +249,12 @@ export async function resumeWith(
 ): Promise<AgentExecutionOutput> {
   const [pending] = paused.pending;
   if (pending !== undefined) {
+    const record = await deps.pause?.pauses.findByTenantIdAndPauseId(
+      paused.tenantId,
+      pending.pauseId,
+    );
+    if (record?.status === PauseStatus.Pending)
+      answerValidatorOf(record, treeAnswersOf(deps))(decision);
     const answer = { decision, actor: { id: actor } };
     await deps.pause?.pauses.resolveByTenantIdAndPauseId(
       paused.tenantId,

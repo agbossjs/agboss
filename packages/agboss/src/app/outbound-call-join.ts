@@ -1,9 +1,15 @@
+import { definedFields } from "../core/defined-fields.js";
 import { stepIdentityOf } from "../infrastructure/step-rows.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../infrastructure/outbound-call.repository.js";
+import { assertNotForUndo } from "./for-undo.js";
 import { isHandedOver } from "./handed-over.js";
 import { outcomeOf, told, type CallRun, type LiveCall } from "./outbound-call-parts.js";
+import { declinedBy, madeBy, notMade } from "./outbound-call-maker.js";
+import { relianceFor, reliedUpon } from "./outbound-call-reliance.js";
+import { OutboundCallError } from "../core/error-families/effect-errors.js";
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
+import { seconds } from "../units/index.js";
 import { OutboundCallSendStatus, type OutboundCallOutcome } from "./outbound-call-types.js";
 
 /**
@@ -27,10 +33,40 @@ async function joinedTo<TRequest, TResult>(
   // a step's key has no fingerprint, the call it joins neither: only a business key can differ
   if (joined.fingerprint !== key.fingerprint)
     throw businessKeyConflict({ effect: key.name, businessKeyHash: key.businessKeyHash });
-  const first = await sharedOf(run, joined);
-  if (first === undefined) return joinedOrMade(run, make);
+  // the effect is whoever's the first call says, also when both get its error (#1621)
+  const first = await sharedOf(run, joined)
+    .finally(() => {
+      notedAs(run, joined);
+    })
+    .catch(async (error: unknown) => {
+      // it says that the effect happened, whose result nobody kept: relied on like a result
+      if (error instanceof OutboundCallError.ResultNotStored && !(await isGiven(run, joined)))
+        return undefined;
+      throw error;
+    });
+  if (first === undefined || !(await isGiven(run, joined))) {
+    notMade(run);
+    return joinedOrMade(run, make);
+  }
   told(run, OutboundCallEventOutcome.Joined, [OutboundCallStatus.Completed, first.attempt]);
   return outcomeOf(run, OutboundCallSendStatus.Joined, first.result, first.attempt);
+}
+
+/** Notes for the step of `run` what the first call says of its effect. */
+function notedAs<TRequest, TResult>(run: CallRun<TRequest, TResult>, { answer }: LiveCall): void {
+  const { made, declined } = answer;
+  if (made !== undefined) madeBy(run, made);
+  if (declined?.by === run.frame.execution.executionId) declinedBy(run, declined.attemptOwner);
+}
+
+/** Whether `run` may be given what the first call made: at once when it is its own, else once it relies on it (#1621). */
+async function isGiven<TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+  { answer: { made } }: LiveCall,
+): Promise<boolean> {
+  const reliance = made === undefined ? undefined : relianceFor(run, made);
+  if (made === undefined || reliance === undefined) return true;
+  return (await reliedUpon(run, made.attemptOwner, reliance)) !== undefined;
 }
 
 /**
@@ -54,7 +90,11 @@ async function sharedOf<TRequest, TResult>(
   });
   const shared = joined.outcome.catch((error: unknown) => {
     // never a hand-over: that is the first call's own, this one makes the call under its lease (#928)
-    if (joined.answer.isAnswered && !isHandedOver(error)) throw error;
+    if (joined.answer.isAnswered && !isHandedOver(error)) {
+      const { unknown, isFailed, sentAs } = joined.answer;
+      Object.assign(run.answer, definedFields({ unknown, isFailed, sentAs }));
+      throw error;
+    }
     return undefined;
   });
   try {
@@ -100,6 +140,8 @@ export async function owning<TRequest, TResult, TValue>(
   owner: string,
   work: () => Promise<TValue>,
 ): Promise<TValue> {
+  // a new attempt, before the store hears of it: a step run only for its undo has none (#1843)
+  assertNotForUndo(run.key.name);
   const { owners } = run.parts;
   owners.add(owner);
   try {
@@ -117,4 +159,16 @@ export async function owning<TRequest, TResult, TValue>(
     // a timed-out attempt keeps its owner live until its late answer settles (`lateAnswerOf`)
     if (run.answer.isLate !== true) owners.delete(owner);
   }
+}
+
+/** How often an undo looks whether the lease its call is pending under still lives. */
+const HOLDER_LOOK = seconds(1);
+
+/** One look's wait for the other holder of an undo's call; the undo's own bound ends the waiting. */
+export async function pausedForHolder<TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+): Promise<void> {
+  const { signal } = run.frame.execution;
+  await run.parts.clock.sleep(HOLDER_LOOK, signal);
+  signal.throwIfAborted();
 }

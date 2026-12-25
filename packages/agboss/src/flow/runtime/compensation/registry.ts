@@ -1,3 +1,4 @@
+import type { EffectStores } from "./undo-marks.js";
 import type { OutboundCallRepository } from "../../../infrastructure/outbound-call.repository.js";
 import type {
   ExecutionTree,
@@ -6,6 +7,8 @@ import type {
 import type { FrameworkLog } from "../../../infrastructure/logger.js";
 import type { Milliseconds } from "../../../units/index.js";
 import { CompensationEntryStatus, type CompensationEntry } from "../../compensation.js";
+import type { MixedEntry } from "./mixed-steps.js";
+import type { Undone } from "./undo.js";
 
 /**
  * The undoable actions of an application instance's trees, in process (#340 S2): every entry the
@@ -19,7 +22,14 @@ import { CompensationEntryStatus, type CompensationEntry } from "../../compensat
  * succeeds afterwards — its body ignored the abort and returned late — is not kept but handed to
  * the seal, which undoes it at once, in process. A seal outlives the tree's pass: it is lifted by
  * its unwind once the execution's last running body returned.
+ *
+ * One entry has one undo at a time here: two unwinds can cover it, a failed step's and the whole
+ * tree's when a cancel comes meanwhile, and the second one takes the first one's answer. That is
+ * within one instance; across instances only the tree's lease keeps two undos of one entry apart.
  */
+
+/** How the undo of an entry ended: it ran, or it is left to a person (#1621). */
+export type UndoEnd = Undone | MixedEntry;
 
 /** Undoes an entry an unwind's seal caught: it opened after the unwind ended. */
 export type LateUndo = (entry: CompensationEntry) => void;
@@ -28,6 +38,8 @@ export type LateUndo = (entry: CompensationEntry) => void;
 export interface Seal {
   readonly covers: (entry: CompensationEntry) => boolean;
   readonly undo: LateUndo;
+  /** Whether the unwind was the whole tree's: nothing is left for any other one. */
+  readonly isWholeTree: boolean;
 }
 
 /** A queued child whose worker runs on this instance. */
@@ -45,6 +57,8 @@ export class CompensationRegistry {
   readonly #writers = new Map<string, Map<string, string>>();
   /** The queued children at work here, by tree and by their lease. */
   readonly #atWork = new Map<string, Map<string, ChildAtWork>>();
+  /** The undos that run now, by tree and entry; never dropped by `forget`. */
+  readonly #undos = new Map<string, Map<string, Promise<UndoEnd>>>();
 
   /**
    * The entries written: each replaces the tree's entry with the same key — except an open one a
@@ -96,9 +110,14 @@ export class CompensationRegistry {
    * An unwind of the entries `covers` keeps ended: a later open one goes to `undo`. Returns the
    * lift — called once the executions it covers have no running body left.
    */
-  seal(tree: ExecutionTree, covers: Seal["covers"], undo: LateUndo): () => void {
+  seal(
+    tree: ExecutionTree,
+    covers: Seal["covers"],
+    undo: LateUndo,
+    isWholeTree = false,
+  ): () => void {
     const key = keyOf(tree);
-    const seal: Seal = { covers, undo };
+    const seal: Seal = { covers, undo, isWholeTree };
     const seals = this.#seals.get(key) ?? new Set<Seal>();
     seals.add(seal);
     this.#seals.set(key, seals);
@@ -106,6 +125,55 @@ export class CompensationRegistry {
       seals.delete(seal);
       if (seals.size === 0 && this.#seals.get(key) === seals) this.#seals.delete(key);
     };
+  }
+
+  /**
+   * Whether the whole tree's undo ended here, for as long as its seal stands: its marks and its
+   * entries may be gone by then, so an unwind of a part would find them open and undo them again.
+   */
+  isUnwound(tree: ExecutionTree): boolean {
+    return [...(this.#seals.get(keyOf(tree)) ?? [])].some((seal) => seal.isWholeTree);
+  }
+
+  /**
+   * Runs `undo` as the one undo of the tree's entry `entryKey`. One that runs already is awaited
+   * instead and its answer taken, a failure or a hold too; its spend is its own caller's to record.
+   */
+  async undoOnce(
+    tree: ExecutionTree,
+    entryKey: string,
+    undo: () => Promise<UndoEnd>,
+  ): Promise<UndoEnd> {
+    const key = keyOf(tree);
+    const undos = this.#undos.get(key) ?? new Map<string, Promise<UndoEnd>>();
+    const running = undos.get(entryKey);
+    if (running !== undefined) {
+      const ended = await running;
+      return "record" in ended ? { ...ended, usage: [] } : ended;
+    }
+    const started = undo();
+    undos.set(entryKey, started);
+    this.#undos.set(key, undos);
+    try {
+      return await started;
+    } finally {
+      undos.delete(entryKey);
+      if (undos.size === 0) this.#undos.delete(key);
+    }
+  }
+
+  /**
+   * Resolves once no undo of the tree runs here, to the keys of the entries whose undo it awaited; each
+   * one is bounded by its own timeout.
+   */
+  async undosSettled(tree: ExecutionTree): Promise<ReadonlySet<string>> {
+    const key = keyOf(tree);
+    const awaited = new Set<string>();
+    for (let undos = this.#undos.get(key); undos !== undefined; undos = this.#undos.get(key)) {
+      for (const entryKey of undos.keys()) awaited.add(entryKey);
+      await Promise.allSettled(undos.values());
+    }
+    return awaited;
   }
 
   /** How many trees hold a seal now: a lift of a tree's last one leaves nothing behind (#633). */
@@ -180,6 +248,12 @@ export interface CompensationParts {
    * each undo done, so another instance finishes an interrupted one; absent = no marks.
    */
   readonly trees?: ExecutionTreeRepository | undefined;
+  /** The stores an undo asks whether it may undo an effect under a business key (#1621); absent: none is asked. */
+  readonly effects?: EffectStores | undefined;
+  /** Whether a cancel was asked for the whole tree (#1621): a child's undo is then part of the tree's end; absent: never. */
+  readonly isCancelled?: ((tree: ExecutionTree) => Promise<boolean>) | undefined;
+  /** Whether the framework's hold stands on a tree (#1621): what it names is not acknowledged yet; absent: never held. */
+  readonly isHeld?: ((tree: ExecutionTree) => Promise<boolean>) | undefined;
   /** The calls that left the system (#1850): whether a step cut off with its instance is known to have taken no effect. */
   readonly outboundCalls?:
     Pick<OutboundCallRepository, "findAllByTenantIdAndRootExecutionId"> | undefined;

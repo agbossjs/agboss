@@ -1,3 +1,4 @@
+import { assertNotForUndo } from "../../app/for-undo.js";
 import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import { Injectable } from "../../components/decorators.js";
 import { ComponentOptions } from "../../components/component-options.js";
@@ -56,6 +57,7 @@ export class Files {
   /** Keeps a file for this execution's task; the descriptor its output holds. */
   async save(content: FileToSave): Promise<FileDto> {
     assertOutsideRunOnce("Files.save");
+    assertNotForUndo("Files.save");
     return (await work()).savedFile(this.store, this.clock, content, this.options);
   }
 

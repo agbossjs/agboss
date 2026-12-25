@@ -16,6 +16,7 @@ import { SCHEDULE_METRICS } from "./metric-catalog-schedules.js";
 import { MODEL_METRICS } from "./model-metric-specs.js";
 import { RAG_METRICS } from "./rag-metric-specs.js";
 import { CHANNEL_METRICS } from "./channel-metric-specs.js";
+import { NOTICE_METRICS } from "./metric-catalog-notices.js";
 
 export { MetricKind, type MetricSpec } from "./metric-spec.js";
 export {
@@ -125,6 +126,12 @@ export const METRICS = {
     "Executions the instance left to a newer build because their snapshot is of a higher format than it reads (#1465, ADR-0043): neither continued nor held; logged, throttled, as resume.newer-snapshot-format",
     [],
   ),
+  resumeSkippedAnswer: counter(
+    "agboss.instance.resume.skipped_answer",
+    "{pause}",
+    "Pauses whose recorded answer does not fit the form of the instance's build (#1614), once per pause: the answer and its execution are left to an instance of a build that accepts it; logged as recovery.incompatible",
+    [],
+  ),
   compensations: counter(
     "agboss.instance.compensations",
     "{action}",
@@ -194,16 +201,7 @@ export const METRICS = {
   ...MODEL_METRICS,
   ...RAG_METRICS,
   ...CHANNEL_METRICS,
-  noticesWaiting: gauge(
-    "agboss.cluster.pauses.notices.waiting",
-    "{mailbox}",
-    "Pause mailboxes with notices waiting for delivery, over the whole application (aggregate with max)",
-  ),
-  noticesDead: gauge(
-    "agboss.cluster.pauses.notices.dead",
-    "{mailbox}",
-    "Pause mailboxes set aside after their delivery kept failing, over the whole application (aggregate with max)",
-  ),
+  ...NOTICE_METRICS,
 } as const satisfies Readonly<Record<string, MetricSpec>>;
 
 /** How an execution ended, as `agboss.instance.executions.ended` labels it. */

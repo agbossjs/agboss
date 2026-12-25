@@ -1,4 +1,5 @@
 import type { ObservabilityMask } from "../../pii/observability-mask.js";
+import { workflowChainOf } from "../../tracing/workflow-chain.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import { extractRunContext, runIdOf, type RunContext } from "../../core/run-context.js";
@@ -146,6 +147,37 @@ export function childRunOf(
     tree: {
       parent: { execution: parent.execution, step: parent.step },
       itemIndex: identity.itemIndex,
+    },
+  };
+}
+
+/** The child's config: the parent's (its thread, namespace and callbacks) with the child's run. */
+export function childConfigOf(
+  config: RunnableConfig | undefined,
+  run: ReturnType<typeof childRunOf>,
+  child: {
+    readonly identity: ChildIdentityRecord;
+    readonly depth: number;
+    readonly workflow: { readonly name: string; readonly version: string };
+  },
+): RunnableConfig {
+  const { identity, workflow } = child;
+  return {
+    ...config,
+    signal: run.signal,
+    runName: workflow.name,
+    configurable: { ...config?.configurable, run },
+    metadata: {
+      ...config?.metadata,
+      executionId: identity.executionId,
+      parentExecutionId: identity.parentExecutionId,
+      rootExecutionId: identity.rootExecutionId,
+      workflowName: workflow.name,
+      workflowVersion: workflow.version,
+      // the workflows its spans are masked by: its chain's (#1150, `trace-router.ts`)
+      workflowChain: workflowChainOf(config?.metadata, workflow.name),
+      depth: child.depth,
+      ...(identity.itemIndex === undefined ? {} : { itemIndex: identity.itemIndex }),
     },
   };
 }

@@ -1,5 +1,6 @@
 import { assertStepNotHeld } from "../flow/context/step-hold.js";
 import { sentInSpan } from "./outbound-call-span.js";
+import { stepIdentityOf } from "../infrastructure/step-rows.js";
 import { definedOf } from "../infrastructure/clock.js";
 import {
   failedOrPending,
@@ -7,6 +8,7 @@ import {
   leftPending,
   type SentAttempt,
 } from "./outbound-call-ambiguity.js";
+import { mayBeCarriedOut } from "./outbound-call-unknown.js";
 import { supersededErrorOf } from "./outbound-call-endings.js";
 import { answerKept, failedAfterSettlement } from "./outbound-call-late.js";
 import { outcomeOf, storedResultOf, type CallRun } from "./outbound-call-parts.js";
@@ -87,6 +89,8 @@ export async function sendNow<TRequest, TResult>(
   sent: SentAttempt,
 ): Promise<OutboundCallOutcome<TResult>> {
   const { attempt, owner } = sent;
+  // sent again on the replay of its key: the earlier attempt may have been carried out, whatever becomes of this one
+  if (sent.isEarlierUnknown) mayBeCarriedOut(run);
   // a call's key is made under the lease of the step (`callKeyIn` reads its fence), so a call that is sent has one
   const lease = definedOf(
     run.frame.execution.lease,
@@ -99,9 +103,10 @@ export async function sendNow<TRequest, TResult>(
   const timedOut = attemptTimeoutOf(run, attemptEnd);
   const signal = AbortSignal.any([stepSignal, attemptEnd.signal]);
   // nothing leaves once another call of the step met a hold (#1763)
-  assertStepNotHeld();
+  assertStepNotHeld(stepIdentityOf(run.key));
   // nothing leaves after the holder's fence (#533): checked on its monotonic clock right before
   lease.assertHeld();
+  mayBeCarriedOut(run);
   let answer: TResult;
   const sending = sentInSpan(run, attempt, signal);
   try {

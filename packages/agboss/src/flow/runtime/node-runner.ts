@@ -15,7 +15,11 @@ import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
 import type { ActionCallRecord } from "./action-calls.js";
 import type { A2ACallRecord } from "./a2a-calls.js";
-import type { GuardrailDecisionRecord, JudgeVerdictRecord } from "./step-records.js";
+import type {
+  GuardrailDecisionRecord,
+  JudgeVerdictRecord,
+  UndoSkippedRecord,
+} from "./step-records.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
 
 /**
@@ -56,6 +60,8 @@ export interface NodeOutcome {
    * Only the replay hook sets it; a recorded outcome never carries it.
    */
   readonly isReplayed?: true;
+  /** The node is an undo action that did not run, because it would undo another execution's work (#1621): it gives no value. */
+  readonly undoSkipped?: UndoSkippedRecord;
 }
 
 /** Runs one node: an agent's loop, a router's decision, an action's or a finish's handler, … */

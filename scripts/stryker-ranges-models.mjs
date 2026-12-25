@@ -110,3 +110,18 @@ export function environmentsSecretsShard() {
     ],
   };
 }
+
+/**
+ * The `rate-limits` shard (#1356) of `stryker.config.mjs`: the built-in rate limit stores — the slots a
+ * provider's calls hold across instances, the windows and the pauses after a 429 — and the policy they apply.
+ */
+export function rateLimitsShard() {
+  return {
+    configFile: "vitest.mutation-rate-limits.config.ts",
+    mutate: [
+      "src/infrastructure/rate-limit.repository.ts",
+      "src/infrastructure/sqlite/sqlite-rate-limit.repository.ts",
+      "src/models/policies/rate-limit-policy.ts",
+    ],
+  };
+}

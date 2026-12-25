@@ -1,3 +1,4 @@
+import { StoredMixedEffects, StoredStepEffects } from "./stored-effects.js";
 import { assignmentOf } from "../channels/pause-assignment.js";
 import { StoredRagCall } from "./stored-rag-call.js";
 import { z } from "zod";
@@ -88,6 +89,12 @@ const StoredCompensationEntry: z.ZodType<CompensationEntry> = z.object({
   launchedBy: z.array(StoredEntryLaunch).optional(),
   input: StoredScope,
   status: z.enum(CompensationEntryStatus),
+  // whose its effects are (#1621): without them the undo of a restored entry would not ask
+  foreign: StoredMixedEffects.optional(),
+  isFailedStep: z.literal(true).optional(),
+  isUndoSettled: z.literal(true).optional(),
+  undoSkipped: StoredMixedEffects.optional(),
+  effects: StoredStepEffects.optional(),
   undo: StoredCompensation.optional(),
 });
 

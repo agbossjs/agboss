@@ -14,17 +14,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { recordToolCost, type UsageRecord } from "../../../src/finops/usage.js";
 import { LedgerState } from "../../../src/finops/ledger-mark.js";
 import { trivialExecutionGraph } from "./fixtures/execution-graph.js";
-import type { Milliseconds } from "../../../src/units/index.js";
+import { ChildPlacement } from "../../../src/flow/child-placement.js";
+import { seconds, type Milliseconds } from "../../../src/units/index.js";
 import type { ExecutionGraph } from "../../../src/flow/runtime/build.js";
 import {
   remoteChildEndOf,
   type RemoteChildSite,
 } from "../../../src/flow/runtime/remote/remote-child.js";
 import { remoteChildSignals } from "../../../src/flow/runtime/remote/remote-child-signals.js";
+import { giveUp, isGivenUpEnd } from "../../../src/flow/runtime/given-up.js";
 import { RecordedError, durableErrorOf } from "../../../src/core/error-record.js";
 import type { QueuedChildExecution } from "../../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import { treeKeyOf } from "../../../src/infrastructure/in-memory-database.js";
+import { PauseStatus, type PauseRecord } from "../../../src/infrastructure/pause-record.js";
+import { isForOwnSnapshot, ownSnapshotKeyOf } from "../../../src/resume/child-entries.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 /** What the parent's step interrupts with, and what the resume answers. */
 const interrupts = vi.hoisted(() => ({ values: [] as unknown[], answer: "{}" }));
@@ -100,6 +105,10 @@ interface RemoteSiteRead {
     };
     readonly yieldWhile?: RemoteChildSite["children"]["yieldWhile"];
     readonly build?: RemoteChildSite["children"]["build"];
+    readonly pauses?: RemoteChildSite["children"]["pauses"];
+    readonly keepSnapshot?: RemoteChildSite["children"]["keepSnapshot"];
+    readonly confirmHeld?: RemoteChildSite["children"]["confirmHeld"];
+    readonly areLeasesBesideQueue?: boolean;
   };
   readonly checkpointer: BaseCheckpointSaver;
   readonly tenantId: string;
@@ -129,6 +138,9 @@ function siteOf(
     signal?: AbortSignal;
     yieldWhile?: RemoteChildSite["children"]["yieldWhile"];
     build?: RemoteChildSite["children"]["build"];
+    pauses?: RemoteChildSite["children"]["pauses"];
+    keepSnapshot?: RemoteChildSite["children"]["keepSnapshot"];
+    confirmHeld?: RemoteChildSite["children"]["confirmHeld"];
   } = {},
 ) {
   let sleeps = 0;
@@ -146,6 +158,10 @@ function siteOf(
       clock,
       yieldWhile: options.yieldWhile,
       build: options.build,
+      pauses: options.pauses,
+      keepSnapshot: options.keepSnapshot,
+      confirmHeld: options.confirmHeld,
+      areLeasesBesideQueue: true,
     },
     checkpointer: new MemorySaver(),
     tenantId: "acme",
@@ -251,6 +267,31 @@ describe("#1366: a child on any instance, queued once and waited for", () => {
       { ...made, ledger: ELSEWHERE },
     ]);
     expect(order).toEqual(["settled", "took 2"]);
+  });
+
+  it("a child given up after a worker had run it: failed with the reason, its state and spend as of any failed child (#1897)", async () => {
+    const { queue } = queueOf([rowIn(ExecutionRecordStatus.Queued)]);
+    const budgets = budgetsOf([]);
+    const { site } = siteOf(queue);
+    const given: RemoteChildSite = {
+      ...site,
+      placement: ChildPlacement.OtherWorker,
+      isUndoable: true,
+      children: { ...site.children, claimTimeout: seconds(0) },
+    };
+
+    const end = await remoteChildEndOf(graphOf({ usage: [inherited, made] }), {}, given, budgets);
+
+    expect(end).toMatchObject({
+      error: { code: "step.child-worker-unavailable", childExecutionId: "child-1" },
+      state: { usage: [inherited, { ...made, ledger: ELSEWHERE }] },
+      failed: true,
+      announces: true,
+    });
+    expect(budgets.takeRecordedElsewhere).toHaveBeenCalledExactlyOnceWith([
+      inherited,
+      { ...made, ledger: ELSEWHERE },
+    ]);
   });
 
   it("a child whose thread holds no execution state has no state, and takes in no spend", async () => {
@@ -387,6 +428,29 @@ describe("#1366: the wait for a child's row to settle", () => {
     await expect(remoteChildEndOf(graphOf({ usage: [] }), {}, site, undefined)).rejects.toThrow(
       "the step was cancelled",
     );
+  });
+
+  it("a child given up by its launch while it waits has ended for its parent, with what it had done and spent (#1850)", async () => {
+    const abort = new AbortController();
+    const { queue } = queueOf([rowIn(ExecutionRecordStatus.Running)]);
+    const { site, clock } = siteOf(queue, { signal: abort.signal });
+    clock.sleep.mockImplementation(() => {
+      giveUp(abort);
+      return Promise.resolve();
+    });
+    const calls: string[] = [];
+
+    const end = await remoteChildEndOf(
+      graphOf({ usage: [inherited, made] }),
+      {},
+      site,
+      budgetsOf(calls),
+    );
+
+    expect(end).toMatchObject({ failed: true, announces: true });
+    expect(isGivenUpEnd(end.error)).toBe(true);
+    expect(end.state?.usage).toHaveLength(2);
+    expect(calls).toEqual(["settled", "took 2"]);
   });
 
   it("waits inside the parent's yield of its lease, and the row it returns is the child's end", async () => {
@@ -563,6 +627,92 @@ describe("#1366: a child that rests at a pause", () => {
     });
     expect(woke).toEqual(["woke"]);
     expect(end).toMatchObject({ failed: false, announces: false });
+  });
+
+  it("has the snapshot its row names looked after each time it is queued: first, with an answer, and kept for that snapshot", async () => {
+    answered({ "int-1": "yes" });
+    const paused = rowIn(ExecutionRecordStatus.Paused);
+    // queued, rests, handed the answer, rests with it untaken, kept for this build's snapshot, ends
+    const { queue, saved } = queueOf([
+      undefined,
+      paused,
+      paused,
+      paused,
+      rowIn(ExecutionRecordStatus.Answered),
+    ]);
+    const kept: unknown[] = [];
+    const { site } = siteOf(queue, {
+      build: () => ({ buildId: "build-1", snapshotHash: "hash-1", buildSequence: 1 }),
+      keepSnapshot: (row) => {
+        kept.push(row);
+        return Promise.resolve();
+      },
+      pauses: {
+        findAllByTenantIdAndRootExecutionId: () =>
+          Promise.resolve([
+            asFixture<PauseRecord>({ pauseId: "yes", status: PauseStatus.Resolved }),
+          ]),
+      },
+    });
+
+    await remoteChildEndOf(graphOf({ usage: [] }, openAt("int-1")), AS_TENANT, site, undefined);
+
+    expect(saved).toHaveLength(3);
+    expect(kept).toEqual(saved);
+    expect(saved.map(isForOwnSnapshot)).toEqual([false, false, true]);
+  });
+
+  describe("a child kept for the snapshot of a build that held the tree before (#1897)", () => {
+    /** The kept child nobody claimed, and the parent's withdrawal of it. */
+    const keptSite = (
+      withdraw: () => Promise<boolean>,
+      confirmHeld: RemoteChildSite["children"]["confirmHeld"],
+    ) => {
+      answered({ "int-1": "yes" });
+      const row = {
+        ...rowIn(ExecutionRecordStatus.Queued),
+        queuedAt: new Date(NOW.getTime() - seconds(30)),
+        snapshotHash: "hash-0",
+        entryKey: ownSnapshotKeyOf("root>node"),
+      };
+      const { queue, saved } = queueOf([row, row, rowIn(ExecutionRecordStatus.Answered)]);
+      const withdrawn = vi.fn(withdraw);
+      const { site } = siteOf(
+        { ...queue, withdrawByTenantIdAndExecutionIdIfQueued: withdrawn },
+        {
+          build: () => ({ buildId: "build-1", snapshotHash: "hash-1", buildSequence: 1 }),
+          confirmHeld,
+        },
+      );
+      const end = () =>
+        remoteChildEndOf(graphOf({ usage: [] }, openAt("int-1")), AS_TENANT, site, undefined);
+      return { end, withdrawn, saved };
+    };
+
+    it("is taken out of the queue under the parent's lease, then queued with the answer", async () => {
+      const lease = { leaseExecutionId: "root-1", token: 3 };
+      const { end, withdrawn, saved } = keptSite(
+        () => Promise.resolve(true),
+        () => Promise.resolve(lease),
+      );
+
+      await end();
+
+      expect(withdrawn).toHaveBeenCalledExactlyOnceWith("acme", "child-1", lease);
+      expect(saved).toHaveLength(1);
+    });
+
+    it("stays where it is when its parent lost the tree", async () => {
+      const lost = new Error("the lease is another instance's");
+      const { end, withdrawn, saved } = keptSite(
+        () => Promise.resolve(true),
+        () => Promise.reject(lost),
+      );
+
+      await expect(end()).rejects.toBe(lost);
+      expect(withdrawn).not.toHaveBeenCalled();
+      expect(saved).toEqual([]);
+    });
   });
 
   it("re-queues when one of several tasks has the answered pause, though another has none", async () => {

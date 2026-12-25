@@ -4,29 +4,29 @@ import type { ActorKeyring } from "./actor-keys.js";
 import type { ActorAnonymisation } from "./execution-erasure.js";
 import type { DataMap } from "./data-map.js";
 import { OUTBOUND_CALL_DATA_MAP } from "./service-data-maps.js";
-import type { StoreDescriptor } from "./execution-lease.repository.js";
 import type { EffectKey } from "./fenced-effect.repository.js";
 import { Injectable } from "../components/decorators.js";
 import { OutboundCallStatus } from "./outbound-call-status.js";
 import { OutboundCallRepository } from "./outbound-call.repository.js";
 import { StoreClock, lazyLoad } from "./clock.js";
-import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
+import { ExecutionLeaseRepository, type StoreDescriptor } from "./execution-lease.repository.js";
 import {
   checkInMemoryFence,
   inMemoryLeaseMismatch,
   raiseInMemoryMark,
 } from "./in-memory-fenced-effect.repository.js";
 import { pendingOutboundCallOf } from "./fenced-effect-key.js";
-import { changedIn, checkNotErased, recordedIn, rowOf } from "./in-memory-outbound-call-rows.js";
+import { callsOfTree, changedIn, foundFor, recordedIn } from "./in-memory-outbound-call-rows.js";
 import { inMemoryPageOf, type OutboundCallStatusQuery } from "./outbound-call-pages.js";
-import { callOfStep } from "./step-rows.js";
 import type { Page } from "../app/page.js";
 import {
   checkInMemoryCancel,
   IN_MEMORY_DATABASE,
   type InMemoryDatabase,
 } from "./in-memory-database.js";
-import { prunedCallsAt } from "./in-memory-expiry.js";
+import { prunedCallsAt } from "./in-memory-effect-expiry.js";
+import { markedCall, reliedCall } from "./in-memory-effect-undo.js";
+import type { RelianceRequest, UndoMarkAnswer, UndoMarkRequest } from "./effect-undo.js";
 import type { OutboundCallLeaseState } from "./execution-audit-log.repository.js";
 import type {
   OutboundCallClaim,
@@ -35,6 +35,7 @@ import type {
   OutboundCallFailure,
   OutboundCallIntent,
   OutboundCallRecord,
+  OutboundCallReliance,
   OutboundCallSettling,
   OutboundCallState,
   StalePendingCalls,
@@ -94,9 +95,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
 
   #read(key: EffectKey, attemptOwner?: string): Promise<OutboundCallRecord | undefined> {
     return this.#fenced(key, () => {
-      const kept = this.database.outboundCalls.get(rowOf(this.database, key));
-      checkNotErased(this.database, rowOf(this.database, key));
-      const found = callOfStep(key, kept === undefined ? [] : [kept], attemptOwner);
+      const { found } = foundFor(this.database, key, attemptOwner);
       // a copy of the row, read now (#658)
       return found === undefined ? undefined : { ...structuredClone(found), readAt: this.#now() };
     });
@@ -105,9 +104,8 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
   saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean> {
     return this.#fenced(key, () => {
       checkInMemoryCancel(this.database, key); // #909: a new intent is a new send
-      const row = rowOf(this.database, key);
-      checkNotErased(this.database, row);
-      if (this.database.outboundCalls.has(row)) return false;
+      const { row, found } = foundFor(this.database, key);
+      if (found !== undefined) return false;
       recordedIn(this.database, row, key, pendingOutboundCallOf(key, intent, this.clock.now()));
       return true;
     });
@@ -119,9 +117,8 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     claim: OutboundCallClaim,
   ): Promise<boolean> {
     const { claimedOf } = await this.#changes;
-    const startedAt = this.clock.now();
     // #909: a new attempt is a new send, refused after the tree's cancel
-    return this.#changed(key, (found) => claimedOf(found, expected, claim, startedAt), true);
+    return this.#changed(key, (found) => claimedOf(found, expected, claim, this.clock.now()), true);
   }
 
   markCompleted(
@@ -161,6 +158,14 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     );
   }
 
+  markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer> {
+    return this.#fenced(key, () => markedCall(this.database, key, request));
+  }
+
+  relyOn(key: EffectKey, request: RelianceRequest): Promise<OutboundCallReliance> {
+    return this.#fenced(key, () => reliedCall(this.database, key, request, this.#now()));
+  }
+
   async findByTenantIdAndIdempotencyKey(
     tenantId: string,
     idempotencyKey: string,
@@ -194,9 +199,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     tenantId: string,
     rootExecutionId: string,
   ): Promise<readonly OutboundCallRecord[]> {
-    return this.#where(
-      (row) => row.tenantId === tenantId && row.rootExecutionId === rootExecutionId,
-    );
+    return Promise.resolve(callsOfTree(this.database, tenantId, rootExecutionId));
   }
 
   findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>> {
@@ -210,12 +213,6 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
 
   deleteExpired(now: Date): Promise<number> {
     return Promise.resolve(prunedCallsAt(this.database, now.getTime()));
-  }
-
-  /** The rows that match, in the order recorded, as copies. */
-  #where(matches: (row: OutboundCallRecord) => boolean): Promise<readonly OutboundCallRecord[]> {
-    const found = [...this.database.outboundCalls.values()].filter(matches);
-    return Promise.resolve(found.map((row) => structuredClone(row)));
   }
 
   /**

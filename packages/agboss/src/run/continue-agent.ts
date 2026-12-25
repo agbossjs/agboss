@@ -5,8 +5,13 @@ import { AGBossError, type MessageErrorOptions } from "../core/errors.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { continueRun, type ContinueOptions } from "./continue-run.js";
 import { drainRun } from "./execute.js";
+import { settledAfterGraph } from "./pass-wait.js";
 import { hasGraphEnded } from "./graph-end.js";
-import { readingGraphOf } from "./run-budgets.js";
+import { totalCost } from "../finops/cost-report.js";
+import { systemClock } from "../infrastructure/clock.js";
+import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
+import { memoryBeforeRun } from "./compact-before-run.js";
+import { inStartFrame, readingGraphOf } from "./run-budgets.js";
 import { runConfig } from "./paused.js";
 import type { AgentExecutionOutput, AgentExecutionDeps } from "./types.js";
 
@@ -73,6 +78,49 @@ async function initialOf<TName extends string>(
  * its checkpoint), never an empty `next` (#1090): a task whose writes were saved but whose next
  * checkpoint was not is applied and the steps after it run, once.
  */
+async function loadPendingMemory<TName extends string>(
+  deps: AgentExecutionDeps<TName>,
+  run: Parameters<typeof continueRun>[0],
+  before: Partial<ExecutionStateType>,
+  options: ContinueOptions,
+  pass: {
+    readonly moving: Parameters<Parameters<typeof continueRun>[3]>[0];
+    readonly streaming: Parameters<Parameters<typeof continueRun>[3]>[1];
+    readonly record: Parameters<Parameters<typeof continueRun>[3]>[2];
+    readonly meter: Parameters<Parameters<typeof continueRun>[3]>[3];
+  },
+): Promise<void> {
+  const contexts = before.contexts ?? DEFAULT_CONTEXT_VALUES;
+  const read = await memoryBeforeRun(deps, {
+    tenantId: run.tenantId,
+    threadId: run.threadId,
+    rootExecutionId: run.runId,
+    isNewThread: false,
+    budgetUsd: pass.meter?.remaining() ?? run.budgetUsd - totalCost(run.spent),
+    budgetTokensLeft: pass.meter?.remainingTokens() ?? Number.POSITIVE_INFINITY,
+    callbacks: pass.streaming.callbacks,
+    record: pass.record,
+    sensitive: deps.pii?.contextValuesOf(contexts) ?? [],
+    inFrame: inStartFrame(deps, {
+      ...options,
+      executionId: run.runId,
+      threadId: run.threadId,
+      start: run.start,
+      contexts,
+    }),
+  });
+  await pass.moving.updateState(
+    runConfig(run.runId, run.tenantId),
+    {
+      history: read.history,
+      memory: read.memory,
+      usage: read.usage,
+      startedAt: (deps.clock ?? systemClock).now().toISOString(),
+    },
+    "__start__",
+  );
+}
+
 export async function continueAgent<TName extends string>(
   interrupted: InterruptedRun,
   deps: AgentExecutionDeps<TName>,
@@ -110,9 +158,18 @@ export async function continueAgent<TName extends string>(
     options.traceOrigin,
     takeoverLinkOf(before.lastPassTraceparent, options.takeover),
   );
-  return continueRun(run, deps, { ...options, traceOrigin }, async (moving, streaming, record) =>
-    hasGraphEnded(snapshot)
-      ? (before as ExecutionStateType)
-      : drainRun(await moving.stream(null, streaming), record, spent, interrupted.runId),
+  return continueRun(
+    run,
+    deps,
+    { ...options, traceOrigin },
+    async (moving, streaming, record, meter) => {
+      if (hasGraphEnded(snapshot)) return before as ExecutionStateType;
+      return settledAfterGraph(streaming, async () => {
+        // A first pass parked before `runOnce` saved `startedAt: ""`: load thread memory once now.
+        if (before.startedAt === "" && before.steps === 0)
+          await loadPendingMemory(deps, run, before, options, { moving, streaming, record, meter });
+        return drainRun(await moving.stream(null, streaming), record, spent, interrupted.runId);
+      });
+    },
   );
 }

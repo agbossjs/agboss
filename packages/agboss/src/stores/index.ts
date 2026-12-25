@@ -82,6 +82,7 @@ export {
   storedKeyFactsOf,
   type StoredKeyFacts,
 } from "../infrastructure/fenced-effect-key.js";
+export * from "./effect-contract-types.js";
 // the cancel as a fence (#909): the tree a key's cancel fences, the refusal a store throws with
 // `cancelFencedOf(key)` (a pause's and a stop's: `pauseFencedOf(key)`, `stopFencedOf(key)`), and finding it in a cause chain
 export { cancelFencedErrorOf } from "../app/handed-over.js";
@@ -135,8 +136,7 @@ export {
   DIRECT_MESSAGE_CLAIM,
   directMessageClaimOf,
 } from "../infrastructure/in-memory-a2a-direct-message.repository.js";
-// the class a refusal of minted ids names (#613); the runtime's time (#884): what a rate limit or a child queue store
-// injects in place of `Clock` (the business one)
+// the class a refusal of minted ids names (#613); the runtime's time (#884): what a rate limit or a child queue store injects in place of `Clock` (the business one)
 export { idGeneratorNameOf, RUNTIME_CLOCK } from "../infrastructure/clock.js";
 // what a store reads of a pause, a log entry or a kept history record, given the parsed JSON it
 // holds (#934): every field they read is checked, only the 0.1.1 shape is read, and any other value
@@ -195,22 +195,13 @@ export type {
 export * from "./storage-driver-exports.js";
 
 // the rules every store keeps the same, from the core (#1324): the status change a write makes, the
-// page of a status listing, the pause that takes another's place
+// page of a status listing (the pause that takes another's place, and its hold shift: `pause-contract-types.ts`)
 export { recordTransitionOf, transitionOf } from "../turns/index.js";
 export { statusPageOf } from "../infrastructure/execution-record-status-page.js";
-export {
-  replacementPause,
-  type PauseReplacementInput,
-} from "../infrastructure/pause-replacement.js";
 
-// the erasure and anonymisation rules every store keeps the same (#1471): the pause's hold shift, the
-// compaction and search of kept history, the key purposes (the actor write guard: `actor-contract-types.ts`), the
+// the erasure and anonymisation rules every store keeps the same (#1471): the
+// compaction and search of kept history, the actor write guard with its walkers and key purposes, the
 // erasure executors of the in-core stores and the errors a store raises or reads
-export {
-  holdShiftChange,
-  takenChange,
-  type HoldShift,
-} from "../infrastructure/pause-hold-shift.js";
 export {
   compactedRecordOf,
   endedStatuses,

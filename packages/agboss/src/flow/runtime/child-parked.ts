@@ -1,5 +1,6 @@
 import { handedOverOf } from "../../app/handed-over.js";
 import { isPause } from "../../app/lease-stopped.js";
+import { isStop } from "../../app/interrupt-requests.js";
 import { ExecutionCancelledError } from "../../core/errors.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
@@ -7,7 +8,9 @@ import { executionScopeOf } from "./carried-scope.js";
 import { takeSpend } from "./carried-spend.js";
 import type { ChildParent } from "./child-failure.js";
 import type { ChildIdentityRecord } from "./child-records.js";
+import { canHoldEntries } from "./compensation/held-entries.js";
 import { undrained } from "./drained.js";
+import { givenUpEnd, wasGivenUp } from "./given-up.js";
 import { failureBeforePauseIn } from "./run-failure.js";
 
 /**
@@ -45,17 +48,26 @@ function pauseOf(error: unknown, signal: AbortSignal): Error | undefined {
  * runs it again. The failure is marked as an undo under way (#340 PR 4), which the next pass finishes
  * and raises to the parent's step.
  */
-async function markFailedBefore(parent: ChildParent, identity: ChildIdentityRecord): Promise<void> {
-  const failure = failureBeforePauseIn(parent.undo.run, true);
+async function writeUnwindingMark(
+  parent: ChildParent,
+  identity: ChildIdentityRecord,
+  error: unknown,
+): Promise<void> {
   const trees = parent.deps.compensation?.trees;
-  if (failure === undefined || trees === undefined) return;
+  if (trees === undefined) return;
   const { childUnwindingKeyOf, markUnwinding, unwindingMarkOf } = await lazyLoad(
     import("./compensation/unwinding-marks.js"),
   );
   const { tenantId } = parent.frame.execution.tenant;
   const tree = { tenantId, rootExecutionId: identity.rootExecutionId };
   const key = childUnwindingKeyOf(identity.executionId);
-  await markUnwinding({ trees, tree, key }, unwindingMarkOf(failure));
+  await markUnwinding({ trees, tree, key }, unwindingMarkOf(error));
+}
+
+async function markFailedBefore(parent: ChildParent, identity: ChildIdentityRecord): Promise<void> {
+  const failure = failureBeforePauseIn(parent.undo.run, true);
+  if (failure === undefined) return;
+  await writeUnwindingMark(parent, identity, failure);
 }
 
 /** Throws the pause a child stopped for (`error`: `childEndCauseOf`); returns when it ended for anything else. */
@@ -73,3 +85,27 @@ export async function assertNotParked(
   if (pause !== error || spent.length > 0) await parent.undo.budgets?.record(spent);
   throw pause;
 }
+
+const isPausedOrStopped = (error: unknown, signal: AbortSignal): boolean => {
+  const reason: unknown = signal.aborted ? signal.reason : undefined;
+  return isPause(error) || isPause(reason) || isStop(error) || isStop(reason);
+};
+
+const shouldMarkGivenUp = (parent: ChildParent, thrown: unknown, signal: AbortSignal): boolean => {
+  if (isGraphInterrupt(thrown) || parent.frame.execution.lease?.signal?.aborted === true)
+    return false;
+  const met = childEndCauseOf(thrown, signal);
+  if (handedOverOf(met, signal) !== undefined || isPausedOrStopped(met, signal)) return false;
+  return wasGivenUp(met, signal) && canHoldEntries(parent.undo.child.deps);
+};
+
+/**
+ * Returns the `onStreamError` callback that marks `@agboss/unwinding:<childExecutionId>` before
+ * `PassWait.settle()` waits on a given-up child's abort-ignoring steps (#1850, #1852).
+ */
+export const givenUpStreamErrorOf =
+  (parent: ChildParent, identity: ChildIdentityRecord, signal: AbortSignal) =>
+  async (thrown: unknown): Promise<void> => {
+    if (!shouldMarkGivenUp(parent, thrown, signal)) return;
+    await writeUnwindingMark(parent, identity, givenUpEnd(identity.executionId));
+  };

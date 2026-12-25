@@ -3,6 +3,7 @@ import { invalidEffectName, unissuedKey } from "./idempotency-errors.js";
 import { markBusinessKeyWriter } from "../components/container/fenced-reach.js";
 import { cancelMet, fencedErrorOf } from "../app/handed-over.js";
 import { currentFrame, type FrameSpec } from "../flow/context/frame.js";
+import { givenInStep, writerOfJoined } from "./fenced-effect-writer.js";
 import { nodeEventOf } from "../flow/observers/execution-event.js";
 import { IdempotencyRunEventOutcome } from "./execution-audit-log.repository.js";
 import type { EffectKey, FencedEffectOrigin } from "./effect-key.js";
@@ -15,6 +16,12 @@ import {
   isEffectName,
 } from "./fenced-effect-key.js";
 import { resultTooLarge } from "./idempotency-errors.js";
+import type {
+  EffectReliance,
+  RelianceRequest,
+  UndoMarkAnswer,
+  UndoMarkRequest,
+} from "./effect-undo.js";
 import { kilobytes, type Bytes } from "../units/index.js";
 
 /**
@@ -59,8 +66,13 @@ export interface IdempotencyRunOutcome<TResult> {
   readonly result: TResult;
   /** The token the result was first written under (a replay on a newer lease: the older one). */
   readonly token: number;
-  /** A business key's replay of what another step or execution wrote (#508): that step. */
+  /** A business key's replay of what another step or execution wrote (#508), or a call that joined that one: that step. */
   readonly replayedFrom?: FencedEffectOrigin;
+  /**
+   * A business key's replay of a row that does not say which step wrote it (#1621): it may be another execution's, so the
+   * framework never undoes it on its own.
+   */
+  readonly isWriterUnknown?: true;
 }
 
 /**
@@ -75,7 +87,13 @@ export type FencedEffectWork<TResult> = () =>
   (TResult & JsonValue<TResult>) | Promise<TResult & JsonValue<TResult>>;
 
 /** The calls in flight of each store instance, by their full key: the in-process join. */
-const inFlight = new WeakMap<object, Map<string, Promise<IdempotencyRunOutcome<unknown>>>>();
+const inFlight = new WeakMap<object, Map<string, Leader>>();
+
+/** The call others on its key join, and the step that makes it. */
+interface Leader {
+  readonly key: EffectKey;
+  readonly outcome: Promise<IdempotencyRunOutcome<unknown>>;
+}
 
 /**
  * The calls one leader is joined by: the same scope, identity and token — and the same fingerprint
@@ -136,7 +154,14 @@ export abstract class FencedEffectRepository {
     const problem = keyProblemOf(key);
     if (problem !== undefined)
       return Promise.reject(unissuedKey(`not a fenced effect key: ${problem}`));
-    return observedCall(key, currentFrame(), this.#call(key, work));
+    const frame = currentFrame();
+    const call = givenInStep(key, frame, {
+      run: () => this.#call(key, work),
+      // the record is the key's own: its result is of the work's type
+      relyOn: (request) =>
+        this.relyOn(key, request) as Promise<EffectReliance<IdempotencyRunOutcome<TResult>>>,
+    });
+    return observedCall(key, frame, call);
   }
 
   /** The call itself: the leader's transaction, or the outcome of the leader on its key. */
@@ -144,13 +169,15 @@ export abstract class FencedEffectRepository {
     key: EffectKey,
     work: FencedEffectWork<TResult>,
   ): Promise<IdempotencyRunOutcome<TResult>> {
-    const calls = inFlight.get(this) ?? new Map<string, Promise<IdempotencyRunOutcome<unknown>>>();
+    const calls = inFlight.get(this) ?? new Map<string, Leader>();
     inFlight.set(this, calls);
     const joinKey = joinKeyOf(key);
     const leader = calls.get(joinKey);
     // a follower's result is the leader's, of the same key and so of the same work's type
     if (leader !== undefined)
-      return leader.then(joinedOutcome) as Promise<IdempotencyRunOutcome<TResult>>;
+      return leader.outcome.then((outcome) => joinedOutcome(outcome, leader.key, key)) as Promise<
+        IdempotencyRunOutcome<TResult>
+      >;
     const call = this.runInTransaction(key, work)
       .catch((error: unknown) => {
         // before a follower gets the same error: its own work never ran (#1878)
@@ -160,7 +187,7 @@ export abstract class FencedEffectRepository {
       .finally(() => {
         calls.delete(joinKey);
       });
-    calls.set(joinKey, call);
+    calls.set(joinKey, { key, outcome: call });
     return call;
   }
 
@@ -176,10 +203,28 @@ export abstract class FencedEffectRepository {
   ): Promise<IdempotencyRunOutcome<TResult>>;
 
   /**
+   * The undo of the effect under the business key of `key` is about to run (#1621): marks its record, in one fenced transaction
+   * with the look at who made it and who relies on it, by the rules of `undoMarkOn` — which says what to answer and what to write.
+   * A cancel never refuses it. The mark is never taken back.
+   */
+  abstract markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
+
+  /**
+   * The execution of `key`'s step (`reliantOf`) is about to be given what another one wrote (#1621): notes that it relies on it, in
+   * one fenced transaction with the look at the mark, by the rules of `relianceOn`, and gives what that transaction saw — a
+   * replay's outcome. A cancel never refuses it. The note is stored when this resolves.
+   */
+  abstract relyOn(
+    key: EffectKey,
+    request: RelianceRequest,
+  ): Promise<EffectReliance<IdempotencyRunOutcome<unknown>>>;
+
+  /**
    * Removes the results and marks whose `expires_at` has come (`<= now`, the recovery sweep, on the
    * `Clock`): a row with no expiry (`Ttl.Forever`, `NULL`) is never removed. The number of rows
    * removed. A scope's mark keeps the latest expiry of every key written under it, `NULL` first, so
-   * a short ttl never removes the mark a longer one still relies on.
+   * a short ttl never removes the mark a longer one still relies on. A result marked for its undo (#1621, `undoState`) is kept
+   * for good: its text is emptied (`""`), its expiry `NULL`; it counts as removed.
    */
   abstract deleteExpired(now: Date): Promise<number>;
 
@@ -222,17 +267,8 @@ function observedCall<TResult>(
   frame: FrameSpec | undefined,
   call: Promise<IdempotencyRunOutcome<TResult>>,
 ): Promise<IdempotencyRunOutcome<TResult>> {
-  return frame === undefined ? call : observedInStep(key, frame, call);
-}
-
-/** `observedCall` in a step's frame: told to its lease, unless that lease does not record. */
-function observedInStep<TResult>(
-  key: EffectKey,
-  frame: FrameSpec,
-  call: Promise<IdempotencyRunOutcome<TResult>>,
-): Promise<IdempotencyRunOutcome<TResult>> {
-  const { lease } = frame.execution;
-  if (lease?.recordIdempotencyRun === undefined) return call;
+  const lease = frame?.execution.lease;
+  if (frame === undefined || lease?.recordIdempotencyRun === undefined) return call;
   const record = lease.recordIdempotencyRun.bind(lease);
   const { name, scopeKey, token } = key;
   const report = (outcome: IdempotencyRunEventOutcome, tokens: object): void => {
@@ -267,13 +303,16 @@ function observedInStep<TResult>(
   );
 }
 
-/** A follower's outcome: the leader's, a copy of its result. */
+/** A follower's outcome: the leader's, a copy of its result, and who wrote it as the follower sees it. */
 const joinedOutcome = (
   outcome: IdempotencyRunOutcome<unknown>,
+  leader: EffectKey,
+  follower: EffectKey,
 ): IdempotencyRunOutcome<unknown> => ({
   status: IdempotencyRunStatus.Joined,
   result: structuredClone(outcome.result),
   token: outcome.token,
+  ...writerOfJoined(follower, leader, outcome),
 });
 
 export type {

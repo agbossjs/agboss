@@ -1,5 +1,9 @@
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
+import { interruptServicesOf } from "../interrupt-services.js";
 import { extractRunContext } from "../../../core/run-context.js";
+import { branchConfigOf, branchSignalOf, budgetStopOf, withBudgetStop } from "./branch-signal.js";
+
+export { branchConfigOf };
 import type { UsageRecord } from "../../../finops/usage.js";
 import { slotOfDto, slotOfValue } from "../../analyse/scope.js";
 import type { ScopeRecords } from "../records.js";
@@ -100,16 +104,6 @@ export function withQuorumDeadline(
   return { ...state, contexts: { ...state.contexts, quorumDeadlineAt } };
 }
 
-/** The run's config with `signal` in place of the execution's: the call, its tools and the context. */
-export function branchConfigOf(
-  config: RunnableConfig | undefined,
-  signal: AbortSignal,
-  runId: string,
-): RunnableConfig {
-  const { run } = extractRunContext(config, runId);
-  return { ...config, signal, configurable: { ...config?.configurable, run: { ...run, signal } } };
-}
-
 /** The launch a branch belongs to (the state's ticket and its graph launch). */
 export interface BranchLaunch {
   readonly ticket: LaunchTicket;
@@ -175,20 +169,6 @@ export interface BranchFrame {
   readonly budgetStop?: AbortSignal;
 }
 
-/** The pass's `exhausted` signal, unless a budget was exhausted before the branch started. */
-function budgetStopOf(deps: VisitDeps): AbortSignal | undefined {
-  const { exhausted } = deps.limits.budgets;
-  // exhausted before: its steps stop at their own check (#634), a limit's side path's actions run
-  return exhausted.aborted ? undefined : exhausted;
-}
-
-/** The step's frame with the budget's stop on its `executionContext.signal`. */
-function withBudgetStop(frame: FrameSpec, budgetStop: AbortSignal | undefined): FrameSpec {
-  if (budgetStop === undefined) return frame;
-  const signal = AbortSignal.any([frame.execution.signal, budgetStop]);
-  return { ...frame, execution: Object.freeze({ ...frame.execution, signal }) };
-}
-
 /** What a branch's frame is made from: its run so far. */
 export interface BranchFrameRun {
   readonly node: RuntimeNode;
@@ -219,28 +199,46 @@ export const branchVisitOf = (
 export function branchFrameOf(run: BranchFrameRun, view: ExecutionStateType): BranchFrame {
   const { node, ticket, deps, live } = run;
   const { run: execution } = extractRunContext(run.config, run.state.runId);
+  const ownSignal = execution.executionSignal ?? execution.signal;
   const budgetStop = budgetStopOf(deps);
-  const signal = AbortSignal.any([execution.signal, live.controller.signal]);
-  const config = branchConfigOf(run.config, signal, run.state.runId);
+  const signal = branchSignalOf(execution.signal, live.controller.signal, execution.lease?.signal);
+  const config = branchConfigOf(run.config, signal, run.state.runId, ownSignal);
   const { visitNumber, nodeId, copyNumber, itemIndex } = ticket;
   const at = { node, visitNumber, nodeId, copyNumber };
   const site = itemIndex === undefined ? at : { ...at, itemIndex };
-  const reportUsage = (record: UsageRecord): void => {
-    run.services.push(countedServiceSpend(deps.limits, node, view.path, record));
-  };
-  const recordChild = (record: EndedChildRecord): void => {
-    run.children.push(record);
-  };
-  const keepPiiTokens = (tokens: PiiTokenMap): void =>
-    void (run.piiTokens = { ...run.piiTokens, ...tokens });
-  const keepCompensations = (entries: readonly CompensationEntry[]): void => {
-    run.compensations.push(...entries);
-  };
-  const input = () => readInput(deps.graph, node, view).fields;
-  const frame = {
+  const base = {
     ...withBudgetStop(stepFrameAt(site, view, config, deps), budgetStop),
     ...handledErrorFrame(view, node, true),
-    services: { reportUsage, recordChild, keepPiiTokens, keepCompensations, input },
+    whole: ownSignal,
+    hold: {},
   };
-  return { config, frame, signal, ...(budgetStop === undefined ? {} : { budgetStop }) };
+  const { clock } = extractRunContext(run.config, run.state.runId);
+  const interrupts = interruptServicesOf(base, {
+    timeout: deps.compensation?.interruptTimeout,
+    sleep: (delay, until) => clock.sleep(delay, until),
+    now: () => clock.monotonicNow(),
+    observer: deps.observer,
+  });
+  const services = {
+    reportUsage: (record: UsageRecord): void => {
+      run.services.push(countedServiceSpend(deps.limits, node, view.path, record));
+    },
+    recordChild: (record: EndedChildRecord): void => {
+      run.children.push(record);
+    },
+    keepPiiTokens: (tokens: PiiTokenMap): void => {
+      run.piiTokens = { ...run.piiTokens, ...tokens };
+    },
+    keepCompensations: (entries: readonly CompensationEntry[]): void => {
+      run.compensations.push(...entries);
+    },
+    input: () => readInput(deps.graph, node, view).fields,
+    executionSignal: ownSignal,
+  };
+  return {
+    config,
+    frame: { ...base, services: { ...services, ...interrupts } },
+    signal,
+    ...(budgetStop === undefined ? {} : { budgetStop }),
+  };
 }

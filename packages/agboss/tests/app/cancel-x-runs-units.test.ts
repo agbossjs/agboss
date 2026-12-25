@@ -496,11 +496,13 @@ describe("#1366: the stop of the instance", () => {
 
   it("a tree's lease is released at once while the instance is not stopping, and after the step bodies once it is", async () => {
     const runs = new LiveRuns();
-    const closedOf = vi.fn(() => Promise.resolve());
-    const steps = { closedOf } as never;
+    const closedOf = vi.fn(() => Promise.resolve([]));
+    const visitClosedOf = vi.fn(() => Promise.resolve([]));
+    const steps = { closedOf, visits: { closedOf: visitClosedOf } } as never;
 
     await runs.stepsClosed(TREE, steps);
     expect(closedOf).not.toHaveBeenCalled();
+    expect(visitClosedOf).not.toHaveBeenCalled();
 
     const deadline = new AbortController();
     runs.stopBy(deadline.signal);
@@ -509,6 +511,8 @@ describe("#1366: the stop of the instance", () => {
     await runs.stepsClosed(TREE, steps);
     expect(closedOf).toHaveBeenCalledOnce();
     expect(closedOf).toHaveBeenCalledWith(TREE, deadline.signal);
+    expect(visitClosedOf).toHaveBeenCalledOnce();
+    expect(visitClosedOf).toHaveBeenCalledWith(TREE, deadline.signal);
   });
 });
 

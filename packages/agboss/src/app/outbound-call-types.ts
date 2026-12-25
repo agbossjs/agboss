@@ -1,4 +1,5 @@
 import type { FencedEffectOrigin, JsonValue } from "../infrastructure/fenced-effect.repository.js";
+import type { VisitOfStep } from "../infrastructure/effect-undo.js";
 import type { OutboundCallError } from "../core/error-families/effect-errors.js";
 import type { Bytes, Milliseconds, Ttl } from "../units/index.js";
 import type { NotSentTrust } from "./outbound-call-contract.js";
@@ -8,6 +9,9 @@ import type { OutboundRecovery, Reconciliation } from "./outbound-recovery.js";
  * The shapes of a call that leaves the system (#505), as types only — the root import loads no
  * module for them; `idempotency.ts` re-exports them.
  */
+
+/** What a call of unknown outcome does to its execution (`IdempotencySendOptions.onUnknown`). */
+export type OnUnknownOutcome = "hold" | "fail";
 
 /** What `send` gets: the call as it goes out. */
 export interface OutboundCall<TRequest> {
@@ -108,6 +112,12 @@ export interface IdempotencySendOptions<TRequest, TResult> {
    * again under the same key. Anything else is of unknown outcome and goes to `recovery`.
    */
   readonly isDefiniteFailure?: (error: unknown) => boolean;
+  /**
+   * What an unknown outcome does to the execution (#1843): `"hold"`, the default, holds it until the call is reconciled or
+   * settled (`app.settleOutboundCall`) — no `.onError`, no retry and no undo runs, for each could do again what may be
+   * done. `"fail"`: the step fails, and the workflow decides — for a call that only reads, or whose repetition does no harm.
+   */
+  readonly onUnknown?: OnUnknownOutcome;
   /** The largest request and the largest result, each in UTF-8 bytes of its JSON (default `kilobytes(64)`). */
   readonly maxPayloadSize?: Bytes;
   /**
@@ -138,6 +148,9 @@ export interface OutboundCallRun<TRequest, TResult> {
     lookup: OutboundCallLookup,
   ) => Promise<Reconciliation<TResult>> | Reconciliation<TResult>;
   readonly notSent: OutboundCallNotSent;
+  /** Whether `reconcile` asks the other system (`CheckedRecovery.isLookup`). */
+  readonly isLookup: boolean;
+  readonly onUnknown: OnUnknownOutcome;
 }
 
 /**
@@ -186,3 +199,11 @@ export type OutboundCallUnreconciledReason = OutboundCallError.Unreconciled["rea
 
 /** Why a completed call's result was not stored (a closed set of codes). */
 export type OutboundCallResultNotStoredReason = OutboundCallError.ResultNotStored["reason"];
+
+/** An attempt and the execution whose effect it is; `by` is `undefined` when nobody can say (#1621). */
+export interface MadeAttempt {
+  readonly by: string | undefined;
+  readonly attemptOwner: string;
+  /** The visit of the step that made it, when the record says so. */
+  readonly step?: VisitOfStep | undefined;
+}

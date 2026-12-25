@@ -3,8 +3,8 @@ import type { ProbedTree } from "./tree-data-probe.js";
 import * as TurnErase from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
 import type { ErasureReach, ErasureScope, StoreErasure } from "./execution-erasure.js";
-import type { ErasureTarget } from "./execution-erasure.js";
 import { ActorTurnRecords } from "./actor-turn-records.js";
+import type { ErasureTarget } from "./execution-erasure.js";
 import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import type { DataMap } from "./data-map.js";
 import { inMemoryTurnStoreOf } from "./in-memory-answer-guard.js";
@@ -34,10 +34,11 @@ import { countingUnleasedRoots } from "./in-memory-demand.js";
 import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 import { NO_GUARD, type TreeEndGuard } from "./finishing-lease.js";
 import { inMemoryEndGuardOf } from "./in-memory-tree-fence.js";
+import type { StoreDescriptor } from "./execution-lease-contract.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
-import { Clock, IdGenerator, lazyLoad } from "./clock.js";
+import { Clock, IdGenerator, StoreClock, lazyLoad } from "./clock.js";
 
 export type { NewThread } from "../turns/index.js";
 
@@ -189,8 +190,10 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
  * The built-in default: the records in an in-memory database of this application instance — lost
  * on restart, never written to disk; a new thread's id from the application's `IdGenerator`.
  */
-@Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
+@Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE, StoreClock] })
 export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository {
+  static override readonly store: StoreDescriptor = { backend: "in-memory" };
+
   readonly #database: InMemoryDatabase;
   readonly #unleasedRoots: (query?: DemandQuery) => Promise<UnleasedRootCounts>;
 
@@ -198,9 +201,10 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
     clock: Clock,
     idGenerator: IdGenerator,
     database: InMemoryDatabase = new InMemoryDatabase(),
+    storeClock: Pick<Clock, "now"> = clock,
   ) {
     super(
-      inMemoryTurnStoreOf(database, clock, idGenerator),
+      inMemoryTurnStoreOf(database, clock, idGenerator, storeClock),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryEndGuardOf(database),
       (scope) => scopeKeysOf(database, scope),

@@ -21,14 +21,14 @@ export function onceChildShard() {
     mutate: [
       "src/flow/runtime/child.ts",
       "src/flow/runtime/{child-value,answered-interrupts}.ts",
-      "src/flow/runtime/{given-up,remote/remote-child,remote/remote-state,remote/remote-claim,remote/children-settling,remote/child-tree}.ts",
+      "src/flow/runtime/{given-up,remote/remote-child,remote/remote-state,remote/remote-claim,remote/remote-wait,remote/remote-child-parked,remote/children-settling,remote/child-tree}.ts",
       // #1861: a stop read back from a record, and what a child that failed in a stopped tree ends with
       "src/flow/runtime/{recorded-end,child-stopped}.ts",
       // #1882: whether anyone runs a claimed child, and a lost worker told of
       "src/application/child-idle.ts",
       "src/app/remote/{child-end-event,queued-child-run,queued-child-failure,queued-child-stream-config}.ts",
       // #1850: an end waits for the children other instances run, and what a lost one had under way is kept
-      "src/app/remote/{settled-children,children-ahead,child-losses,child-take,effects-under-way,child-effects-kept,owed-report}.ts",
+      "src/app/remote/{settled-children,children-ahead,child-losses,child-take,child-returns,effects-under-way,child-effects-kept,owed-report}.ts",
       "src/infrastructure/{execution-history-owed,in-memory-history-rows}.ts",
       "src/application/{child-settling,instance-step-slots}.ts",
     ],

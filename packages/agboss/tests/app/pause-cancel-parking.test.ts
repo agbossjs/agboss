@@ -208,9 +208,9 @@ describe("#1694: a fence the pass's undo cannot read is none (fail open)", () =>
   test("#1694 a business failure while the fence cannot be read: the caller gets its own error, undone once, the record failed", async ({
     app,
   }) => {
-    vi.spyOn(InMemoryExecutionLeaseRepository.prototype, "pauseOf").mockRejectedValue(
-      new Error("store down"),
-    );
+    vi.spyOn(InMemoryExecutionLeaseRepository.prototype, "pauseOf")
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new Error("store down"));
     const declined = new Error("declined");
     behaviour.failWith = declined;
 
@@ -231,9 +231,9 @@ describe("#1694: a fence the pass's undo cannot read is none (fail open)", () =>
   test("#1694 a caller's abort while the fence cannot be read: the call ends cancelled, undone once, nothing charged after it", async ({
     app,
   }) => {
-    vi.spyOn(InMemoryExecutionLeaseRepository.prototype, "pauseOf").mockRejectedValue(
-      new Error("store down"),
-    );
+    vi.spyOn(InMemoryExecutionLeaseRepository.prototype, "pauseOf")
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new Error("store down"));
     const controller = new AbortController();
     const call = execute(
       app,

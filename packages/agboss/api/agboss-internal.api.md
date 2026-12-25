@@ -2514,6 +2514,7 @@ export interface GraphDeps<TName extends string> {
     readonly memories?: AssembledMemories;
     // (undocumented)
     readonly observer?: ExecutionObserverManager;
+    readonly passWait?: PassWait | undefined;
     readonly pause?: PauseSeam | undefined;
     readonly pii?: PiiRuntime;
     readonly prompts: AgentPrompts<TName>;
@@ -3553,6 +3554,7 @@ export const METRICS: {
     readonly unknownCostsUnrecorded: MetricSpec;
     readonly storeCallsTimedOut: MetricSpec;
     readonly resumeSkippedNewerFormat: MetricSpec;
+    readonly resumeSkippedAnswer: MetricSpec;
     readonly compensations: MetricSpec;
     readonly pausesOpened: MetricSpec;
     readonly pausesClosed: MetricSpec;

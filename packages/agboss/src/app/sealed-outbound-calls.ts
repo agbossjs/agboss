@@ -2,6 +2,12 @@ import { StoreError } from "../core/error-families/store-errors.js";
 import type { OutboundCallLeaseState } from "../infrastructure/execution-audit-log.repository.js";
 import type { EffectKey } from "../infrastructure/fenced-effect.repository.js";
 import {
+  Reliance,
+  type RelianceRequest,
+  type UndoMarkAnswer,
+  type UndoMarkRequest,
+} from "../infrastructure/effect-undo.js";
+import {
   OutboundCallRepository,
   OutboundCallStatus,
   type OutboundCallClaim,
@@ -10,6 +16,7 @@ import {
   type OutboundCallIntent,
   type OutboundCallLease,
   type OutboundCallRecord,
+  type OutboundCallReliance,
   type OutboundCallSettling,
   type OutboundCallState,
   type OutboundCallStatusQuery,
@@ -17,7 +24,7 @@ import {
 } from "../infrastructure/outbound-call.repository.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
 import {
-  openedText,
+  openedCallOf,
   plainOf,
   sealedText,
   unreadableCallOf,
@@ -133,6 +140,17 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     return readable(this.calls.markFailed(key, attemptOwner, { ...failure, message }, expiresAt));
   }
 
+  markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer> {
+    return readable(this.calls.markUndoBegun(key, request));
+  }
+
+  async relyOn(key: EffectKey, request: RelianceRequest): Promise<OutboundCallReliance> {
+    const answer = await readable(this.calls.relyOn(key, request));
+    return answer.reliance === Reliance.Relied
+      ? { ...answer, record: this.#opened(answer.record) }
+      : answer;
+  }
+
   /** What an operator reads: a row no key opens is marked, as in a listing, for its outcome can be told all the same. */
   async findByTenantIdAndIdempotencyKey(
     tenantId: string,
@@ -222,25 +240,6 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
   }
 
   #opened(record: OutboundCallRecord): OutboundCallRecord {
-    const { request, result, failure } = record;
-    return {
-      ...record,
-      request: this.#open({ ...record, part: "request" }, request),
-      ...(result === undefined
-        ? {}
-        : { result: this.#open({ ...record, part: "result" }, result) }),
-      ...(failure === undefined
-        ? {}
-        : {
-            failure: {
-              ...failure,
-              message: this.#open({ ...record, part: "failure" }, failure.message),
-            },
-          }),
-    };
-  }
-
-  #open(site: SealSite, stored: string): string {
-    return openedText(this.#keys, site, stored);
+    return openedCallOf(this.#keys, record);
   }
 }

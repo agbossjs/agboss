@@ -16,6 +16,7 @@ import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { ExpectedThread, FinishingLease, PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
+import type { StoreDescriptor } from "./execution-lease-contract.js";
 import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 
 /**
@@ -26,6 +27,13 @@ import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
  * the built-in default is in memory. Your own `extends ExecutionRecordRepository`.
  */
 export abstract class ExecutionRecordRepository {
+  /**
+   * Where the store's rows live (#1614), as a lease store declares it: with the `backend` of the application's lease store, a
+   * build is recorded on an execution only at a lease token its `builds.stampExecution` finds held in the same transaction.
+   * Undeclared, or another one: the instance checks its lease in its own process only.
+   */
+  static readonly store: StoreDescriptor = { backend: undefined };
+
   /**
    * Whether the store answers (#300): resolves when it is reachable, rejects with why not. One fast
    * round trip (`SELECT 1`, a `PING`), never a scan — `app.checkReadiness()` calls it under a

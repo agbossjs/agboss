@@ -400,31 +400,29 @@ describe("#508: a business key never leaves in an error", () => {
     await first.catch(() => undefined);
     gateway.lookup = LookupMode.Unknown;
 
-    const error = await execute(app, SendChargeStart, { orderId: "42", amountUsd: 10 }).catch(
-      (thrown: unknown) => thrown,
-    );
+    // nobody knows what became of it (#1843): the execution is held, the call named by its hash
+    const output = await execute(app, SendChargeStart, { orderId: "42", amountUsd: 10 });
 
-    expect(error).toBeInstanceOf(Error);
-    await expect(Promise.reject(error as Error)).rejects.toFailWith(
-      OutboundCallError.Unreconciled,
-      {
-        idempotencyKey: "kozeA6UXkFQOmJlRz1_iDumLcer6Ops_OXo1PjSvjAw",
-      },
-    );
-    expect(chainTextOf(error)).not.toContain("order:42");
+    const { items } = await app.listHeld({ tenantId: "default" });
+    expect(output).toMatchObject({ isHeld: true, holdReason: "effect-outcome-unknown" });
+    expect(items.flatMap((held) => held.unknownEffects ?? [])).toMatchObject([
+      { callId: "kozeA6UXkFQOmJlRz1_iDumLcer6Ops_OXo1PjSvjAw" },
+    ]);
+    expect(JSON.stringify([output, items])).not.toContain("order:42");
     expect(gateway.calls).toEqual([]);
   });
 });
 
 describe("#508: two instances racing on one business key", () => {
   two(
-    "two executions on two instances racing on one Failed business-key intent → exactly one send",
+    "two executions on two instances racing on the business-key intent a failed send left → exactly one send",
     async ({ apps }) => {
       const [a, b] = [instance(apps, 0), instance(apps, 1)];
       gateway.failNext = 1;
-      await expect(execute(a, SendChargeStart, { orderId: "42", amountUsd: 10 })).rejects.toThrow(
-        "card declined",
-      );
+      // the gateway's error is no proof that nothing was charged (#1843): held, its intent open
+      expect(await execute(a, SendChargeStart, { orderId: "42", amountUsd: 10 })).toMatchObject({
+        isHeld: true,
+      });
 
       const outcomes = await Promise.allSettled([
         execute(a, SendChargeStart, { orderId: "42", amountUsd: 10 }),

@@ -24,6 +24,41 @@ describe("#633: the registry's trees and reads", () => {
   });
 });
 
+describe("the undos that run now", () => {
+  it("settled only once none of the tree's runs, one begun meanwhile too; a rejected one counts as over", async () => {
+    const registry = new CompensationRegistry();
+    const fails: (() => void)[] = [];
+    const undo = () =>
+      new Promise<never>((_resolve, reject) => {
+        fails.push(() => {
+          reject(new Error("held"));
+        });
+      });
+    const first = registry
+      .undoOnce(TREE, "a", undo)
+      .catch(() => registry.undoOnce(TREE, "b", undo));
+    const other = registry.undoOnce(OTHER_TREE, "a", undo);
+    const isSettled = vi.fn((awaited: ReadonlySet<string>) => [...awaited]);
+    const settled = registry.undosSettled(TREE).then(isSettled);
+    const flushed = () => new Promise((resolve) => setImmediate(resolve));
+
+    fails[0]?.();
+    await flushed();
+    expect(isSettled).not.toHaveBeenCalled();
+    fails[2]?.();
+
+    await expect(first).rejects.toThrow("held");
+    // told by entry: the ones of this tree, the later one too
+    await expect(settled).resolves.toEqual(["a", "b"]);
+    fails[1]?.();
+    await expect(other).rejects.toThrow("held");
+  });
+
+  it("none runs: settled at once", async () => {
+    await expect(new CompensationRegistry().undosSettled(TREE)).resolves.toEqual(new Set());
+  });
+});
+
 describe("#633: seals", () => {
   it("a sealed tree hands a new open entry it covers to the seal, keeps a closed one", () => {
     const registry = new CompensationRegistry();

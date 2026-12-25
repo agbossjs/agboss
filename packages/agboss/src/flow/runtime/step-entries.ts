@@ -1,4 +1,4 @@
-import { StepLocal } from "../../core/step-local.js";
+import { currentSteps } from "../context/current-steps.js";
 import { currentFrame, rootFactsOf, type FrameSpec } from "../context/frame.js";
 import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
 
@@ -27,6 +27,8 @@ export interface StepEntry {
   readonly scopeKey?: string | undefined;
   /** Whether it is the visit of an action that declares an undo (#1850); told of `visits` only. */
   readonly isUndoable?: boolean;
+  /** The frame's signal; told of `cleanups` only (#1341b): aborted, its step is interrupted. */
+  readonly signal?: AbortSignal;
 }
 
 /** An open entry and how its close is awaited. */
@@ -69,6 +71,16 @@ const abortOf = (signal: AbortSignal): Promise<void> =>
 export class StepEntries {
   readonly #trees = new Map<string, Set<OpenEntry>>();
   #visits: StepEntries | undefined;
+  #cleanups: StepEntries | undefined;
+
+  /**
+   * The frames that registered an `onInterrupted` cleanup, each from its first one until it closed
+   * (#1341b): the cleanups of an interrupted step may run after its body returned or was given up,
+   * so whoever must not go on while they run awaits these (`interrupt-wait.ts`).
+   */
+  get cleanups(): StepEntries {
+    return (this.#cleanups ??= new StepEntries());
+  }
 
   /**
    * The nodes' visits, each from before its body to after what it leaves to undo is written (#1850). A body closes a little
@@ -85,7 +97,7 @@ export class StepEntries {
   track<TResult>(
     frame: FrameSpec,
     work: () => Promise<TResult>,
-    known?: Pick<StepEntry, "isUndoable">,
+    known?: Pick<StepEntry, "isUndoable" | "signal">,
   ): Promise<TResult> {
     const entry = { ...entryOf(frame), ...known };
     const key = keyOf(entry);
@@ -108,7 +120,7 @@ export class StepEntries {
   }
 
   /** Opens an entry of the step in `frame` by hand; the function closes it. */
-  enter(frame: FrameSpec, known?: Pick<StepEntry, "isUndoable">): () => void {
+  enter(frame: FrameSpec, known?: Pick<StepEntry, "isUndoable" | "signal">): () => void {
     let leave = (): void => undefined;
     const left = new Promise<void>((resolve) => {
       leave = resolve;
@@ -120,6 +132,20 @@ export class StepEntries {
   /** The tree's running bodies now. */
   openOf(tree: ExecutionTree): readonly StepEntry[] {
     return [...(this.#trees.get(keyOf(tree)) ?? [])].map((open) => open.entry);
+  }
+
+  /** Whether any running body of the tree matches `matches` (zero allocation, #1852). */
+  hasWhere(tree: ExecutionTree, matches: (entry: StepEntry) => boolean): boolean {
+    const entries = this.#trees.get(keyOf(tree));
+    if (entries === undefined || entries.size === 0) return false;
+    for (const open of entries) if (matches(open.entry)) return true;
+    return false;
+  }
+
+  /** Whether the tree has any running body now (zero allocation, #1852). */
+  hasAny(tree: ExecutionTree): boolean {
+    const entries = this.#trees.get(keyOf(tree));
+    return entries !== undefined && entries.size > 0;
   }
 
   /** Every running body of the instance now. */
@@ -182,9 +208,6 @@ export async function inVisit<TResult>(
   }
 }
 
-/** The registry of the step whose body runs now: a tool call inside it opens its entry there. */
-const current = new StepLocal<StepEntries>();
-
 /**
  * Runs a step's body — the step in `frame` — as an entry of `steps`, and inside it every tool call
  * as one of its own; without a registry (outside an application), as it is.
@@ -194,13 +217,13 @@ export function inStepEntry<TResult>(
   frame: FrameSpec,
   work: () => Promise<TResult>,
 ): Promise<TResult> {
-  return steps === undefined ? work() : steps.track(frame, () => current.run(steps, work));
+  return steps === undefined ? work() : steps.track(frame, () => currentSteps.run(steps, work));
 }
 
 /** Runs a body of the current frame (a tool call's) as an entry of its step's registry, if any. */
 export function inCurrentStepEntry<TResult>(work: () => Promise<TResult>): Promise<TResult> {
   const frame = currentFrame();
-  const steps = current.getStore();
+  const steps = currentSteps.getStore();
   return frame === undefined || frame.isClosed() || steps === undefined
     ? work()
     : steps.track(frame, work);

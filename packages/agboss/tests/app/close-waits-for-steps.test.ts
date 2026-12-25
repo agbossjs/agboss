@@ -167,12 +167,8 @@ describe("#367 S3: the executions are interrupted a grace before the shutdown ti
     await closed;
 
     await expect(call).rejects.toBeInstanceOf(ApplicationStoppingError);
-    expect(order).toEqual([
-      "action 1 started",
-      "action 1 sees the abort",
-      "lease released by instance-1",
-      "onDestroy",
-    ]);
+    // #1852: the lease is NOT released while the step body still runs; it expires for recovery.
+    expect(order).toEqual(["action 1 started", "action 1 sees the abort", "onDestroy"]);
     expect(stillRunning()).toHaveLength(1);
     bodies.letGo?.();
     await settle();
@@ -208,12 +204,8 @@ describe("#367 AC2: a body that never returns", () => {
     );
     expect(warning?.executionId).toEqual(expect.any(String));
     await expect(interrupted.call).rejects.toBeInstanceOf(ApplicationStoppingError);
-    expect(order).toEqual([
-      "action 1 started",
-      "action 1 sees the abort",
-      "lease released by instance-1",
-      "onDestroy",
-    ]);
+    // #1852: the lease is NOT released while the step body still runs; it expires for recovery.
+    expect(order).toEqual(["action 1 started", "action 1 sees the abort", "onDestroy"]);
   });
 });
 
@@ -235,14 +227,13 @@ describe("#367 AC3: another instance does not rerun a step whose body still runs
       const [recovered] = await ends(1);
 
       expect(recovered?.output).toEqual({ text: "done: the job" });
+      // #1852: action 1's late write was stored during the grace, so instance-2 does not rerun it.
       expect(order).toEqual([
         "action 1 started",
         "action 1 sees the abort",
         "action 1 returned",
         "lease released by instance-1",
         "onDestroy",
-        "action 2 started",
-        "action 2 returned",
         "lease released by instance-2",
       ]);
     },

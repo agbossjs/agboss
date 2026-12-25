@@ -120,7 +120,7 @@ export const FENCED_EFFECT_DATA_MAP: DataMap = {
       {
         [Payload]: "result, facts",
         [None]:
-          "tenant_id, name, business_key, token, stored_at, expires_at, root_execution_id, owner_id, thread_id, erased",
+          "tenant_id, name, business_key, token, stored_at, expires_at, root_execution_id, owner_id, thread_id, erased, undo_state, undo_begun_by, relied_by",
       },
     ),
   },
@@ -151,7 +151,7 @@ export const OUTBOUND_CALL_DATA_MAP: DataMap = {
       {
         [Payload]: "record",
         [None]:
-          "scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, business_key, seq, owner_id, thread_id, erased",
+          "scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, business_key, seq, owner_id, thread_id, erased, undo_state, undo_begun_by, relied_by",
       },
       // #1843: the operator who settled a call
       ["record"],

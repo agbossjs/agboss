@@ -13,6 +13,7 @@ import { Application } from "../../../../src/application/application.js";
 import { seconds, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { onStart, toFinish } from "../../../helpers/flow.js";
+import { sqliteTestStorage } from "../../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 import { ItemDto, ItemResultDto } from "./fan-out.workflow.js";
 
 /**
@@ -105,3 +106,14 @@ export class OtherWorkerRootWorkflow {}
   budgets: TEST_BUDGETS,
 })
 export class OtherWorkerApplication {}
+
+/** The same on the test's SQLite file. */
+@Application({
+  name: "other-worker-application",
+  version: "1.0.0",
+  workflows: [OtherWorkerRootWorkflow],
+  executionLimits: { childClaimTimeout: seconds(5) },
+  budgets: TEST_BUDGETS,
+  storage: sqliteTestStorage(),
+})
+export class OtherWorkerSqliteApplication {}

@@ -55,9 +55,12 @@ export function budgetFlowShard() {
     mutate: [
       "src/flow/runtime/visit-write.ts",
       "src/flow/runtime/visit.ts",
+      "src/flow/runtime/visit-execute.ts",
+      "src/flow/runtime/build-loops.ts",
       "src/flow/runtime/visit-reported.ts",
       "src/flow/runtime/visit-spent.ts",
       "src/flow/runtime/launch/branch-view.ts",
+      "src/flow/runtime/launch/branch-signal.ts",
       "src/flow/runtime/launch/arbiters.ts",
       "src/flow/runtime/launch/arbiter-call.ts",
       "src/flow/runtime/launch/arbiter-live.ts",

@@ -265,7 +265,7 @@ describe("a body still running when the execution ends (Q-A, Q-B)", () => {
   );
 
   test(
-    "one that returns after the undo ended is undone at once, in process",
+    "the cancel waits until the running body returns, then releases each once",
     NOT_HUNG,
     async ({ app, mockService, clock }) => {
       const desk = mockService(UndoDesk);
@@ -279,21 +279,22 @@ describe("a body still running when the execution ends (Q-A, Q-B)", () => {
             })
           : Promise.resolve("seat-1"),
       );
-      const run = execute(app, UnwindWorkflowStart, GUEST, THREAD);
+      let settled = false;
+      const run = execute(app, UnwindWorkflowStart, GUEST, THREAD).finally(() => {
+        settled = true;
+      });
       run.catch(() => undefined);
       await vi.waitFor(() => {
         expect(desk.reserve.mock.calls).toHaveLength(2);
       });
       await app.cancel("t-1");
       await clock.advance(seconds(5));
-      await expect(run).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
-      expect(releasedIds(desk)).toEqual(["seat-1"]);
+      expect(settled).toBe(false);
 
       roomReserved();
 
-      await vi.waitFor(() => {
-        expect(releasedIds(desk)).toEqual(["seat-1", "room-1"]);
-      });
+      await expect(run).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
+      expect([...releasedIds(desk)].sort()).toEqual(["room-1", "seat-1"]);
     },
   );
 });

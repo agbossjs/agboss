@@ -1,9 +1,14 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import type { CompensationEntry, CompensationRecord } from "../flow/compensation.js";
+import type { SharedCleanupBound } from "../flow/runtime/interrupt-wait.js";
 import type { AppDeps } from "./app-deps.js";
 import type { TreeState } from "./tree-move-types.js";
+import { isCancelEnd } from "./cancel-cut.js";
+import { keptForNext } from "./kept-for-next.js";
+import { heldStopStatusOf } from "./held-stop-check.js";
 import { isStop, withReasonAsked } from "./interrupt-requests.js";
+import { treeOf } from "./tree-ends.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { pausedErrorOf } from "./paused-tree.js";
 import { deferredPause } from "./deferred-end.js";
@@ -23,6 +28,12 @@ import type { UndoTakeover } from "./undo-takeover.js";
  */
 export interface EndedTreeUndo {
   compensations?: readonly CompensationRecord[];
+  /** Set when a pass could not store a late step's write (H1, #1852): keep registry entries. */
+  hasUnstoredWrites?: boolean;
+  /** Set when held-stop state could not be verified so `ended-tree.ts` keeps the missing message. */
+  isHeldStopMissing?: boolean;
+  /** Shared `onInterrupted` cleanup start timestamp across `PassWait` and `passEnded` (#1341b, #1852). */
+  cleanupBound?: SharedCleanupBound;
 }
 
 /**
@@ -44,16 +55,38 @@ export async function undoneTreeEnd<TError>(
   },
   undo: EndedTreeUndo,
 ): Promise<TError | ExecutionError.CompensationFailed> {
-  // a stop undoes nothing (#1341b): what the tree had done stays, its undoable actions open
+  // a stop undoes nothing (#1341b): what the tree had done stays, its undoable actions open.
+  // #1852: ask held-stop first in every case — after an app.stop of a held tree, never undo.
   if (isStop(failure.error)) {
     undo.compensations = [];
     return failure.error;
   }
+  const heldStop = await heldStopStatusOf(deps, {
+    tenantId: state.tenantId,
+    rootExecutionId: state.runId,
+  });
+  if (heldStop !== "clear") {
+    const why =
+      heldStop === "stopped"
+        ? "the execution was stopped while its undo was held"
+        : "held-stop state could not be verified (row or store missing); not undoing";
+    const { leftUndone } = await lazyLoad(import("./compensation/left-undone.js"));
+    if (heldStop === "missing") undo.isHeldStopMissing = true;
+    undo.compensations = await leftUndone(deps, state, why);
+    return failure.error;
+  }
   const { unwoundTree } = await lazyLoad(import("./compensation/root-unwind.js"));
   const { error: cause, ...under } = failure;
-  const call = { cause, ...under };
-  const done = await unwoundTree(deps, state, call);
+  const call = { cause, ...under, cleanupBound: undo.cleanupBound };
+  const unwind = () => unwoundTree(deps, state, call);
+  const done = isCancelEnd(cause)
+    ? await keptForNext({ ...state, log: deps.log }, "the end", unwind)
+    : await unwind();
   undo.compensations = done.compensations;
+  if (isCancelEnd(cause)) {
+    const { toldCallsLeft } = await lazyLoad(import("./compensation/calls-left.js"));
+    await toldCallsLeft(deps, treeOf(state), failure.lease);
+  }
   return done.error;
 }
 

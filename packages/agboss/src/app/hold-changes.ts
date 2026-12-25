@@ -4,7 +4,7 @@ import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { operatorCallerOf } from "./operator-caller.js";
 import { AGBossError } from "../core/errors.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
-import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
+import { HoldReason, type FrameworkHold, type HeldTree } from "../infrastructure/execution-hold.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import {
   askLiftedKeyOf,
@@ -67,23 +67,19 @@ async function markSpentAsks(
 }
 
 /**
- * One tree's lift, crash-safe: `lift_at` latched (the first call's instant, kept by every retry), every open
- * pause shifted once for the hold's epoch by `liftAt - heldAt`, an operator's lift — never the hold policy's own —
- * marked on the pauses that had closed unanswered, then the hold cleared. `false` when the tree is not held any more.
+ * Completes a lift whose `lift_at` is already latched: shifts every open pause once for the epoch, marks spent asks for
+ * an operator's lift, runs `beforeClear` (when given) and clears the hold only if it agrees.
  */
-export async function liftedTree(
+export async function finishLatchedLift(
   surface: HoldSurface,
   tree: HeldTree,
+  latched: FrameworkHold & { readonly liftAt: number },
   command: HeldCommand = {},
+  beforeClear?: () => Promise<boolean>,
 ): Promise<boolean> {
   const tenantOfTree = { tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId };
-  await assertLiftingBuildRanksAbove(surface, tree);
-  const latched = await surface.leases.latchHoldLift(tenantOfTree);
-  if (latched === undefined) return false;
-  const { liftAt } = latched;
-  if (liftAt === null) return false;
   const shift = {
-    delta: liftAt - latched.heldAt,
+    delta: latched.liftAt - latched.heldAt,
     heldAt: new Date(latched.heldAt),
     holdEpoch: latched.holdEpoch,
   };
@@ -96,6 +92,7 @@ export async function liftedTree(
       await surface.pauses.shiftForHoldByTenantIdAndPauseId(tree.tenantId, pause.pauseId, shift);
   if (auditOf(command) !== HOLD_POLICY_ACTOR)
     await markSpentAsks(surface, tenantOfTree, pauses, latched.holdEpoch);
+  if (beforeClear !== undefined && !(await beforeClear())) return false;
   const record = await surface.records.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
   // before the hold is cleared (#1616): a holder may take the tree at once
   await forgottenTakeovers(surface.trees, tenantOfTree, latched.holdEpoch);
@@ -104,8 +101,26 @@ export async function liftedTree(
     record === undefined
       ? undefined
       : liftTransitionOf({ tenantId: tree.tenantId, threadId: record.threadId }, command),
+    latched.holdEpoch,
   );
   return true;
+}
+
+/**
+ * One tree's lift, crash-safe: `lift_at` latched (the first call's instant, kept by every retry), every open
+ * pause shifted once for the hold's epoch by `liftAt - heldAt`, an operator's lift — never the hold policy's own —
+ * marked on the pauses that had closed unanswered, then the hold cleared. Only the hold `tree` was read with, by its epoch: `false` when it is gone, held anew or not.
+ */
+export async function liftedTree(
+  surface: HoldSurface,
+  tree: HeldTree,
+  command: HeldCommand = {},
+): Promise<boolean> {
+  const tenantOfTree = { tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId };
+  await assertLiftingBuildRanksAbove(surface, tree);
+  const latched = await surface.leases.latchHoldLift(tenantOfTree, tree.hold.holdEpoch);
+  if (latched === undefined || latched.liftAt === null) return false;
+  return finishLatchedLift(surface, tree, { ...latched, liftAt: latched.liftAt }, command);
 }
 
 /**

@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { scopeKeyOf } from "../app/lease-lost.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
 import type { HoldEscalationNoticeDto, HoldEscalationStage } from "../channels/hold-targets.js";
-import { namedEffects, type UnknownEffect } from "../flow/runtime/compensation/unknown-effects.js";
+import type { UnknownEffect } from "../flow/runtime/compensation/unknown-effects.js";
+import {
+  unknownEffectsText,
+  type OnHoldLift,
+} from "../flow/runtime/compensation/unknown-effects-text.js";
 import type { EffectKey } from "../infrastructure/effect-key.js";
 import type { HeldTree } from "../infrastructure/execution-hold.js";
 import { issuedKey } from "../infrastructure/issued-keys.js";
@@ -51,6 +55,8 @@ export interface NoticeSources {
   readonly isStillHeld: (tree: HeldTree) => Promise<boolean>;
   /** The effects a tree is held for because their outcome is unknown (#1850): the notice names them. */
   readonly effectsOf: (tree: HeldTree) => Promise<readonly UnknownEffect[]>;
+  /** What a lift of the tree does (`HeldExecution.onLift`). */
+  readonly onLiftOf: (tree: HeldTree) => Promise<OnHoldLift>;
 }
 
 /** One notice to send. */
@@ -105,6 +111,7 @@ export function noticeInputOf(
   notice: HoldNotice,
   now: Date,
   effects: readonly UnknownEffect[] = [],
+  onLift: OnHoldLift = "continues",
 ): HoldEscalationNoticeDto {
   const { tree, record, stage } = notice;
   const { hold } = tree;
@@ -120,8 +127,7 @@ export function noticeInputOf(
     holdAge: Math.max(0, now.getTime() - hold.heldAt),
     holdEpoch: hold.holdEpoch,
     stage,
-    recommendedAction:
-      effects.length === 0 ? remedy.action : `${remedy.action} (${namedEffects(effects)})`,
+    recommendedAction: effects.length === 0 ? remedy.action : unknownEffectsText(effects, onLift),
     recommendedCommand: `${remedy.command} --tenant ${tree.tenantId} --execution ${tree.rootExecutionId}`,
     assignees: [...notice.assignees],
   };
@@ -213,7 +219,10 @@ export async function sentNotice(
   try {
     if (!(await sources.isStillHeld(notice.tree))) return NoticeOutcome.Gone;
     const key = effectKeyOf(notice.tree, notice.stage, lease.token);
-    const input = noticeInputOf(notice, sources.now(), await sources.effectsOf(notice.tree));
+    const effects = await sources.effectsOf(notice.tree);
+    // said only beside the effects of unknown outcome: any other hold goes on from where it stopped
+    const onLift = effects.length === 0 ? "continues" : await sources.onLiftOf(notice.tree);
+    const input = noticeInputOf(notice, sources.now(), effects, onLift);
     const claimed = await claimedAttempt(sources, key, notice, input);
     if (typeof claimed === "string") return claimed;
     const { owner } = claimed;

@@ -8,6 +8,7 @@ import { newThreadOf } from "./new-thread.js";
 import { threadBoundTo } from "./bound-thread.js";
 import { rememberedWorkflowOf } from "./app-workflow.js";
 import { checkThreadOwner, isNewThread, type ThreadAccess } from "../run/thread.js";
+import { parkInitialRun } from "../run/append-on-thread.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
 import { currentVersionsOf } from "./current-versions.js";
@@ -37,6 +38,8 @@ import { rootMovesOf, type RootMoves } from "./root-moves.js";
 import { intakeCallsOf, scheduledCallOf } from "./intake-calls.js";
 import type { ScheduleStarts } from "./scheduled-root.js";
 import { answerPartsOf } from "./answer-parts.js";
+import { answerFitOf } from "./answer-fit.js";
+import { rootAdmissionOf } from "./root-admission.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
 import { reassignPauseOf, replacementSendsOf } from "./pause-reassignment.js";
 import { timerLooksOf, type TimerLooks } from "./workflow-poll.js";
@@ -46,6 +49,9 @@ import { checkedCallerId } from "../flow/context/context-values.js";
 /** Why an execution or a resume is refused once `app.close()` has begun. */
 const STOPPING = "the app is stopping: app.close() was called, no new execution is accepted";
 
+/** `interruption` is aborted by `interrupt`. */
+type RunsOfApp = Pick<LiveRuns, "settled" | "interrupt" | "interruption">;
+
 /**
  * One workflow of an application instance, built, with the parts it was built from (the testing
  * toolkit's slices read them): `refuse(deadline)` stops it taking new executions — its leases then
@@ -53,7 +59,7 @@ const STOPPING = "the app is stopping: app.close() was called, no new execution 
  * the running ones, `interrupt(reason)` stops what still runs (the application's graceful stop),
  * `recover` continues one of its interrupted roots (the recovery sweep, #265 S30).
  */
-export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves {
+export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves, RunsOfApp {
   readonly app: WorkflowApp;
   readonly deps: AppDeps;
   readonly bundle: AssembledWorkflow;
@@ -102,6 +108,8 @@ export async function buildApp(
   const asked = treeAnswersOf(deps);
   const pins = parts.experiments;
   const { missingInputs } = asked;
+  const admissionOf = rootAdmissionOf(judged);
+  const answerFit = answerFitOf(deps, parts.ownBuild?.sources.onAnswerLeft);
   const gate = { ...judged, rootWorkflow: deps.config.name, missingInputs, pins };
   const answers = { pauses, paused, owned, ...asked, ...gate, ...marks };
   const replies = answerPartsOf(deps, business, log);
@@ -120,7 +128,7 @@ export async function buildApp(
     parts,
   );
   // a caller's wait ends when the stop gives the run up (#954)
-  const told = { auditLog, onPassEnded: parts.onPassEnded, pins };
+  const told = { auditLog, onPassEnded: parts.onPassEnded, pins, admissionOf, answerFit };
   const moves = live.abandonable(
     tenantMovesOf(gatedMovesOf({ ...cancelParts, ...told }, judged, admit)),
   );
@@ -133,10 +141,8 @@ export async function buildApp(
   };
   const resuming = { ...answers, ...replies, admit, accepting, moves, ownerOf, inline, leases };
   const resends = replacementSendsOf(resuming, { pauses, clock: business, deps });
-  const intake = {
-    ...{ deps, bundle, contexts, parts, inline, admit, accepting, byId },
-    cancel: cancelParts,
-  };
+  const cancel = cancelParts;
+  const intake = { deps, bundle, contexts, parts, inline, admit, accepting, byId, cancel };
   const app: WorkflowApp = {
     name: deps.config.name,
     version: deps.config.version,
@@ -167,39 +173,28 @@ export async function buildApp(
         const isNew = call.threadId === undefined || (await fresh(thread));
         return { ...valid, contexts: values, isNew };
       });
-      const { tenantId } = checked.contexts.tenant;
-      // one id for the whole run: its observer events, `executionContext.executionId`, its Turn and
-      // its result — kept before anything of it is written, never another tree's (#591); a
-      // transport's reserved id (#807: an A2A task's) is kept instead of a minted one
-      const runId = await runIdOf(call, tenantId, deps.executionIds, byId.reservedIds);
       const { contexts: values } = checked;
-      // before the first step (#261): each budget's `maxSpend()` once; one exhausted rejects it —
-      // before anything is written: no thread, no record, no checkpoint
+      const { tenantId } = values.tenant;
+      const runId = await runIdOf(call, tenantId, deps.executionIds, byId.reservedIds);
+      const { ownerId, signal, threadId: asked, configurable } = call;
+      const site = { executionId: runId, threadId: asked, start: checked.name, ownerId, signal };
       const budgets = await admit({ ...requested, tenantId }, () =>
-        openExecutionBudgets(deps, {
-          ...{ executionId: runId, threadId: call.threadId, start: checked.name },
-          ownerId: call.ownerId,
-          signal: call.signal,
-          contexts: values,
-        }),
+        openExecutionBudgets(deps, { ...site, contexts: values }),
       );
-      // the thread is known before the run starts, so `cancel(threadId)` reaches a new one too
       const threadId = checked.isNew
-        ? await newThread({ tenantId, threadId: call.threadId, ownerId: call.ownerId }, runId)
-        : (call.threadId ?? "");
+        ? await newThread({ tenantId, threadId: asked, ownerId }, runId)
+        : (asked ?? "");
       await inline.offloadNew(checked.input, { tenantId, ownerId: runId });
       const origin = values.mesh?.trusted?.origin;
       const tree = { ...{ runId, threadId, tenantId, startedVersion, origin }, contexts: values };
       await deps.observer.onExecutionStart(executionEventAt(tree, deps));
       const begun = { start: checked.name, input: checked.input, threadId };
-      const result = await moves.first(tree, call, (moving, signal) =>
-        runOpenedAgent(
-          begun,
-          moving,
-          { ...runOptionsOf(call, signal), executionId: runId, contexts: values },
-          budgets,
-        ),
-      );
+      const opts = { executionId: runId, contexts: values };
+      const pass: Parameters<typeof moves.first>[2] = (m, s) =>
+        runOpenedAgent(begun, m, { ...runOptionsOf(call, s), ...opts }, budgets);
+      const park: NonNullable<Parameters<typeof moves.first>[4]> = (m) =>
+        parkInitialRun(begun, m, { ...opts, ownerId, configurable }, budgets);
+      const result = await moves.first(tree, call, pass, undefined, park);
       // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
       return result as ExecutionOutput<never>;
     },
@@ -227,7 +222,7 @@ export async function buildApp(
     },
     ...stopsOf(live),
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
-    ...rootMovesOf({ ...gate, moves, cancel: cancelParts }),
+    ...rootMovesOf({ ...gate, answerFit, moves, cancel: cancelParts }),
     ...timerLooksOf(resends, leasing.repository),
     ...byId,
     scheduled: scheduledCallOf(intake, cancelParts),

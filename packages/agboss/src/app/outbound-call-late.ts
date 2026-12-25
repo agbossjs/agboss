@@ -6,6 +6,7 @@ import {
 } from "../infrastructure/outbound-call.repository.js";
 import { stateOf } from "./outbound-call-business.js";
 import { fencedEnd, superseded } from "./outbound-call-endings.js";
+import { isHeldFor } from "./outbound-call-unknown.js";
 import { endExpiryOf, subjectOf, told, type CallRun } from "./outbound-call-parts.js";
 
 /**
@@ -25,12 +26,19 @@ async function settledBy<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   { attempt, owner }: EndedAttempt,
 ): Promise<OutboundCallRecord | undefined> {
-  const found = await run.parts.repository.findByTenantIdAndIdempotencyKey(
-    run.key.tenantId,
-    run.idempotencyKey,
-  );
-  const isIts = found?.attempt === attempt && found.attemptOwner === owner;
-  return isIts && found.settlement !== undefined ? found : undefined;
+  const { repository } = run.parts;
+  const { tenantId } = run.key;
+  const isIts = (row: OutboundCallRecord): boolean =>
+    row.attempt === attempt && row.attemptOwner === owner;
+  const sent = await repository.findByTenantIdAndIdempotencyKey(tenantId, run.idempotencyKey);
+  if (sent === undefined) return undefined;
+  // a file of a version up to 0.1.3 may hold a row under each of two leases, sent with one key: this attempt's is meant
+  const found = isIts(sent)
+    ? sent
+    : (await repository.findAllByTenantIdAndRootExecutionId(tenantId, sent.rootExecutionId)).find(
+        isIts,
+      );
+  return found?.settlement === undefined ? undefined : found;
 }
 
 /** Tells and logs what the other system said after an operator had settled the call. */
@@ -75,6 +83,27 @@ async function replacesSettlement<TRequest, TResult>(
 }
 
 /**
+ * An answer to the very call its step is held for (#1843): the hold fenced the lease the call was sent under, but the
+ * answer is what the held execution waits for. Kept while the attempt is still the pending one, by compare-and-set.
+ */
+async function answersHold<TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+  { attempt, owner }: EndedAttempt,
+  stored: string,
+): Promise<boolean> {
+  if (!isHeldFor(run)) return false;
+  const isKept = await run.parts.repository.settle({
+    tenantId: run.key.tenantId,
+    idempotencyKey: run.idempotencyKey,
+    expected: { status: OutboundCallStatus.Pending, attempt, attemptOwner: owner },
+    ending: { status: OutboundCallStatus.Completed, result: stored },
+    expiresAt: endExpiryOf(run),
+  });
+  if (isKept) told(run, OutboundCallEventOutcome.Sent, [OutboundCallStatus.Completed, attempt]);
+  return isKept;
+}
+
+/**
  * Records that attempt `ended` was answered with `stored`: `true` once it is kept, as the attempt's own end or
  * in place of an operator's word; `false` when a newer attempt has the call. A lease handed over meanwhile is
  * thrown as ever, an operator's word on this attempt corrected first.
@@ -85,6 +114,7 @@ export async function answerKept<TRequest, TResult>(
   stored: string,
 ): Promise<boolean> {
   const { attempt, owner } = ended;
+  if (await answersHold(run, ended, stored)) return true;
   const isCompleted = () =>
     run.parts.repository.markCompleted(run.key, owner, stored, endExpiryOf(run));
   try {

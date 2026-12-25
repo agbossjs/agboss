@@ -15,7 +15,10 @@ import {
   type ToolAnswerWithheldRecord,
 } from "../../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../../infrastructure/outbound-call.repository.js";
-import type { OutboundCallSettledRecord } from "../../infrastructure/outbound-call-record.js";
+import type {
+  OutboundCallLeftRecord,
+  OutboundCallSettledRecord,
+} from "../../infrastructure/outbound-call-record.js";
 import type { ContractCase, ContractGroup } from "./define.js";
 
 /**
@@ -145,11 +148,24 @@ const settledRow = (actor?: OutboundCallSettledRecord["actor"]): OutboundCallSet
   ...(actor === undefined ? {} : { actor }),
 });
 
+/** A call a cancelled execution left of unknown outcome (#1843). */
+const LEFT: OutboundCallLeftRecord = {
+  ...base(2),
+  kind: ExecutionAuditEventKind.OutboundCallLeft,
+  name: "charge",
+  target: "payments",
+  operation: "charge",
+  idempotencyKey: "wire-key-1",
+  attempt: 2,
+  step: { nodeId: "pay-action", visitNumber: 1 },
+};
+
 const CALLS: readonly ExecutionAuditEventRecord[] = [
   ...Object.values(OutboundCallEventOutcome).map(callRow),
   settledRow(),
   settledRow({ id: "anon:1" }),
   settledRow({ id: "anon:1", orgId: "anon-org:2" }),
+  LEFT,
 ];
 
 /** Saves `rows` on `writer`, then reads the tree on `reader`: what came back. */
@@ -162,6 +178,16 @@ async function roundTrip(
   return reader.findAllByTenantIdAndRootExecutionIdOrderByOccurredAt("default", "root-1");
 }
 
+const roundTripCase = (
+  name: string,
+  rows: readonly ExecutionAuditEventRecord[],
+): ContractCase<ExecutionAuditLogRepository> => ({
+  name,
+  run: async ({ first, second }) => {
+    expect(await roundTrip(first, second, rows)).toEqual(rows);
+  },
+});
+
 const KIND_CASES: readonly ContractCase<ExecutionAuditLogRepository>[] = [
   {
     name: "#526 AC6: every row kind, reason, site, outcome and status the core writes is read back as it was, in the order saved",
@@ -171,39 +197,23 @@ const KIND_CASES: readonly ContractCase<ExecutionAuditLogRepository>[] = [
       expect(await roundTrip(first, second, rows)).toEqual(rows);
     },
   },
-  {
-    name: "#508: a lease-closed row keeps the lease it closed (closedLease)",
-    run: async ({ first, second }) => {
-      const row = callRow(OutboundCallEventOutcome.LeaseClosed);
-
-      expect(await roundTrip(first, second, [row])).toEqual([row]);
-    },
-  },
-  {
-    name: "#508: a superseded row keeps the attempt that took the intent over (supersededBy)",
-    run: async ({ first, second }) => {
-      const row = callRow(OutboundCallEventOutcome.AttemptSuperseded);
-
-      expect(await roundTrip(first, second, [row])).toEqual([row]);
-    },
-  },
-  {
-    name: "#508: a business key's replay keeps the step it replayed (replayedFrom), on a fenced-effect row and an outbound-call row",
-    run: async ({ first, second }) => {
-      const rows = [
-        effectRow(IdempotencyRunEventOutcome.Replayed),
-        callRow(OutboundCallEventOutcome.Replayed),
-      ];
-
-      expect(await roundTrip(first, second, rows)).toEqual(rows);
-    },
-  },
+  roundTripCase("#508: a lease-closed row keeps the lease it closed (closedLease)", [
+    callRow(OutboundCallEventOutcome.LeaseClosed),
+  ]),
+  roundTripCase(
+    "#508: a superseded row keeps the attempt that took the intent over (supersededBy)",
+    [callRow(OutboundCallEventOutcome.AttemptSuperseded)],
+  ),
+  roundTripCase(
+    "#508: a business key's replay keeps the step it replayed (replayedFrom), on a fenced-effect row and an outbound-call row",
+    [effectRow(IdempotencyRunEventOutcome.Replayed), callRow(OutboundCallEventOutcome.Replayed)],
+  ),
   {
     name: "#501: a refused fenced-effect row keeps the token it observed; a row without an optional field comes back without it — absent, never null",
     run: async ({ first, second }) => {
       const rows = [
-        { ...effectRow(IdempotencyRunEventOutcome.Ran) },
-        { ...effectRow(IdempotencyRunEventOutcome.Refused) },
+        effectRow(IdempotencyRunEventOutcome.Ran),
+        effectRow(IdempotencyRunEventOutcome.Refused),
         ...TAKEOVERS.slice(1, 2),
       ];
 

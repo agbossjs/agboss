@@ -52,8 +52,8 @@ export async function restingRunOf(
     point: () => Promise.resolve({ workflow: pause.workflow, node: pause.nodeId }),
   };
   // one pinned to another build or profile (#1665) is judged by its own build when that moves it;
-  // one that may still be moved by a holder is only asked about: the build is written on the tree under the lease
+  // only checked (#1614): the answer may still be refused, and another build may hold the tree, so this one is written on it under the lease
   const isHere = (await parts.pins?.movesHere({ tenantId, rootExecutionId: runId })) ?? true;
-  if (isHere) await decideResume(parts.ownBuild, request, { stamps: resting !== undefined });
+  if (isHere) await decideResume(parts.ownBuild, request, { stamps: false });
   return resting?.run;
 }

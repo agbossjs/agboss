@@ -93,8 +93,8 @@ describe("#1286a: the claim timeout withdraws the queued child", () => {
       queue.deleteAllByTenantIdAndRootExecutionId = () => Promise.resolve();
       const withdrawn: boolean[] = [];
       const withdraw = queue.withdrawByTenantIdAndExecutionIdIfQueued.bind(queue);
-      queue.withdrawByTenantIdAndExecutionIdIfQueued = async (tenantId, executionId) => {
-        const isWithdrawn = await withdraw(tenantId, executionId);
+      queue.withdrawByTenantIdAndExecutionIdIfQueued = async (tenantId, executionId, lease) => {
+        const isWithdrawn = await withdraw(tenantId, executionId, lease);
         withdrawn.push(isWithdrawn);
         return isWithdrawn;
       };
@@ -127,7 +127,7 @@ describe("#1286a: the claim timeout withdraws the queued child", () => {
       const queue = a.resolve(ChildExecutionQueueRepository);
       const withdraw = queue.withdrawByTenantIdAndExecutionIdIfQueued.bind(queue);
       const attempts: boolean[] = [];
-      queue.withdrawByTenantIdAndExecutionIdIfQueued = async (tenantId, executionId) => {
+      queue.withdrawByTenantIdAndExecutionIdIfQueued = async (tenantId, executionId, lease) => {
         // the worker claims the row just before the parent's withdrawal reaches the queue
         held.release();
         remoteChildSignals.queued();
@@ -136,7 +136,7 @@ describe("#1286a: the claim timeout withdraws the queued child", () => {
           if (row?.status !== ExecutionRecordStatus.Queued) break;
           await settle();
         }
-        const isWithdrawn = await withdraw(tenantId, executionId);
+        const isWithdrawn = await withdraw(tenantId, executionId, lease);
         attempts.push(isWithdrawn);
         return isWithdrawn;
       };

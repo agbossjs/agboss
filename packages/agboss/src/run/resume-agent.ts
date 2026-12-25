@@ -6,6 +6,7 @@ import type { ExecutionBudgetRecord } from "../budgets/execution-budgets.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { continueRun, type ContinueOptions } from "./continue-run.js";
 import { drainRun } from "./execute.js";
+import { settledAfterGraph } from "./pass-wait.js";
 import { isWaiting, pausedLoopsOf, pausedUsageOf, runConfig } from "./paused.js";
 import { openPausesOf } from "./waiting-pauses.js";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
@@ -86,11 +87,13 @@ export async function resumeAgent<TName extends string>(
   const takenPauseIds = new Set(resume.taken.map((pause) => pause.pauseId));
   const run = { ...paused, budgets, spent, takenPauseIds, deadline, contexts };
   return continueRun(run, deps, options, async (moving, streaming, record) =>
-    drainRun(
-      await moving.stream(new Command({ resume: resume.values }), streaming),
-      record,
-      spent,
-      paused.runId,
+    settledAfterGraph(streaming, async () =>
+      drainRun(
+        await moving.stream(new Command({ resume: resume.values }), streaming),
+        record,
+        spent,
+        paused.runId,
+      ),
     ),
   );
 }

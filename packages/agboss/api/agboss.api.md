@@ -932,6 +932,7 @@ export interface AssignContext<TTarget> {
 export interface AuditEventStep {
     // (undocumented)
     readonly idempotencyKey: string;
+    readonly isForUndo?: true;
     // (undocumented)
     readonly nodeId: string;
     // (undocumented)
@@ -1294,6 +1295,7 @@ export interface BuildStamp {
     readonly application: string;
     // (undocumented)
     readonly build: BuildRef;
+    readonly leaseToken?: number | undefined;
     // (undocumented)
     readonly rootExecutionId: string;
     // (undocumented)
@@ -1906,7 +1908,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date, queuedAt: Date): Promise<boolean>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
-    abstract withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
+    abstract withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string, lease?: WithdrawalLease): Promise<boolean>;
 }
 
 // @public
@@ -2297,10 +2299,14 @@ export interface CompensationEntry {
     // (undocumented)
     readonly compensated: StepRecord;
     readonly compensator: string;
+    readonly effects?: StepEffects | undefined;
     // (undocumented)
     readonly executionId: string;
+    readonly foreign?: MixedEffects | undefined;
     readonly heldBy?: string;
     readonly input: ScopeRecords;
+    readonly isFailedStep?: true;
+    readonly isUndoSettled?: true;
     readonly key: string;
     readonly launchedBy?: readonly {
         readonly executionId: string;
@@ -2313,6 +2319,7 @@ export interface CompensationEntry {
     // (undocumented)
     readonly status: CompensationEntryStatus;
     readonly undo?: CompensationRecord;
+    readonly undoSkipped?: MixedEffects;
 }
 
 // @public
@@ -2332,6 +2339,7 @@ export interface CompensationRecord {
     readonly endedAt: string;
     readonly error?: ErrorRecord;
     readonly reason: CompensationReason;
+    readonly skipped?: SkippedUndo;
     readonly startedAt: string;
     readonly status: CompensationStatus;
 }
@@ -2345,7 +2353,8 @@ export interface CompensationStartEvent extends NodeEvent {
 // @public
 export enum CompensationStatus {
     Compensated = "compensated",
-    Failed = "failed"
+    Failed = "failed",
+    Skipped = "skipped"
 }
 
 // @public
@@ -3300,6 +3309,30 @@ export class EffectErasedError extends AGBossError {
 export function effectiveCapabilitiesOf(roles: ReadonlySet<ControlPlaneRole>): ReadonlySet<ControlPlaneCapability>;
 
 // @public
+export interface EffectOfOtherStep {
+    // (undocumented)
+    readonly itemIndex?: number | undefined;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly step?: string | undefined;
+    readonly undo?: string | undefined;
+    // (undocumented)
+    readonly visitNumber?: number | undefined;
+}
+
+// @public
+export interface EffectReliedOn {
+    // (undocumented)
+    readonly executionIds: readonly string[];
+    // (undocumented)
+    readonly name: string;
+    readonly unlisted?: number | undefined;
+    readonly unlistedVisits?: number | undefined;
+    readonly visits?: readonly VisitOfStep[] | undefined;
+}
+
+// @public
 export interface EmbeddedBatch {
     readonly costUsd: Usd;
     readonly tokens: number;
@@ -3854,13 +3887,14 @@ export enum ExecutionAuditEventKind {
     HandedOver = "handed-over",
     IdempotencyRun = "idempotency-run",
     OutboundCall = "outbound-call",
+    OutboundCallLeft = "outbound-call-left",
     OutboundCallSettled = "outbound-call-settled",
     Takeover = "takeover",
     ToolAnswerWithheld = "pii.tool-answer-withheld"
 }
 
 // @public
-export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord | ToolAnswerWithheldRecord;
+export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord | OutboundCallLeftRecord | ToolAnswerWithheldRecord;
 
 // @public (undocumented)
 export abstract class ExecutionAuditLogRepository {
@@ -4299,7 +4333,7 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
-    abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition, holdEpoch?: number): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
     closeUnusedExecutionId?(execution: ClaimedExecution): Promise<void>;
     deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
@@ -4309,7 +4343,7 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     isLeaseRemoved?(tree: ExecutionTree): Promise<boolean>;
     readonly keepsFenceRows: string | undefined;
-    abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
+    abstract latchHoldLift(tree: ExecutionTree, epoch?: number): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     abstract markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
@@ -4573,6 +4607,7 @@ export abstract class ExecutionRecordRepository {
     abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[], isPinned?: PinnedRun): Promise<number>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
+    static readonly store: StoreDescriptor;
     // (undocumented)
     abstract summaryCount(tenantId: string, threadId: string, memory: string): Promise<number>;
     abstract threadOwner(workflow: string, tenantId: string, threadId: string): Promise<{
@@ -4730,6 +4765,7 @@ export interface ExecutionStepRecord {
     readonly spend: CostReport;
     readonly startedAt: string;
     readonly step: StepRecord;
+    readonly undoSkipped?: UndoSkippedRecord;
 }
 
 // @public
@@ -5183,7 +5219,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "limits.max-takeovers-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | ReflectionRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "limits.max-takeovers-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "application.records-backend-undeclared" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | ReflectionRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5325,6 +5361,7 @@ export interface FeatureSetOptions<F extends DecisionQuestions> {
 export interface FencedEffectOrigin {
     // (undocumented)
     readonly executionId: string;
+    readonly itemIndex?: number;
     // (undocumented)
     readonly nodeId: string;
     // (undocumented)
@@ -5334,7 +5371,9 @@ export interface FencedEffectOrigin {
 // @public
 export abstract class FencedEffectRepository {
     abstract deleteExpired(now: Date): Promise<number>;
+    abstract markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
     abstract ping(): Promise<void>;
+    abstract relyOn(key: EffectKey, request: RelianceRequest): Promise<EffectReliance<IdempotencyRunOutcome<unknown>>>;
     protected abstract runInTransaction<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
     runOnce<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
     static readonly store: StoreDescriptor;
@@ -5787,6 +5826,14 @@ export interface ForEachItemStep {
     readonly maxConcurrency?: number;
     readonly maxItems?: number;
     readonly takeFirst?: number;
+}
+
+// @public
+export interface ForeignEffect {
+    // (undocumented)
+    readonly executionId?: string | undefined;
+    // (undocumented)
+    readonly name: string;
 }
 
 // @public
@@ -6352,6 +6399,7 @@ export interface HeldExecution {
     readonly heldByBuildId?: string | undefined;
     readonly holdEpoch: number;
     readonly liftAt?: Date | undefined;
+    readonly onLift?: OnHoldLift | undefined;
     // (undocumented)
     readonly reason: HoldReason;
     readonly recordedReason?: string | undefined;
@@ -6834,10 +6882,14 @@ export class Idempotency {
 }
 
 // @public
-export type IdempotencyError = IdempotencyError.KeyConflict | IdempotencyError.InvalidKey | IdempotencyError.InvalidName | IdempotencyError.FingerprintRequired | IdempotencyError.FingerprintNotJson | IdempotencyError.SecretKeyMissing | IdempotencyError.ResultTooLarge | IdempotencyError.StoreMismatch | IdempotencyError.OutsideTransaction | IdempotencyError.NestedRunOnce | IdempotencyError.NestedTransaction | IdempotencyError.TransactionPoisoned | IdempotencyError.HoldTooLong | IdempotencyError.ExternalCallInTransaction | IdempotencyError.UnprotectedWrite | IdempotencyError.NestedEffect;
+export type IdempotencyError = IdempotencyError.KeyConflict | IdempotencyError.InvalidKey | IdempotencyError.InvalidName | IdempotencyError.FingerprintRequired | IdempotencyError.FingerprintNotJson | IdempotencyError.SecretKeyMissing | IdempotencyError.ResultTooLarge | IdempotencyError.StoreMismatch | IdempotencyError.OutsideTransaction | IdempotencyError.NestedRunOnce | IdempotencyError.NestedTransaction | IdempotencyError.TransactionPoisoned | IdempotencyError.HoldTooLong | IdempotencyError.ExternalCallInTransaction | IdempotencyError.UnprotectedWrite | IdempotencyError.NestedEffect | IdempotencyError.EffectUndone;
 
 // @public
 export namespace IdempotencyError {
+    export type EffectUndone = ErrorVariant<IdempotencyErrorKind.EffectUndone, "idempotency.effect-undone"> & {
+        readonly effect: string;
+        readonly businessKeyHash?: string | undefined;
+    };
     export type ExternalCallInTransaction = ErrorVariant<IdempotencyErrorKind.ExternalCallInTransaction, "idempotency.external-call-in-transaction">;
     export type FingerprintNotJson = ErrorVariant<IdempotencyErrorKind.FingerprintNotJson, "idempotency.fingerprint-not-json"> & {
         readonly effect: string;
@@ -6903,10 +6955,13 @@ export const IdempotencyError: FamilyConstructor<IdempotencyError, {
     ExternalCallInTransaction: IdempotencyError.ExternalCallInTransaction;
     UnprotectedWrite: IdempotencyError.UnprotectedWrite;
     NestedEffect: IdempotencyError.NestedEffect;
+    EffectUndone: IdempotencyError.EffectUndone;
 }>;
 
 // @public
 export enum IdempotencyErrorKind {
+    // (undocumented)
+    EffectUndone = "effect-undone",
     // (undocumented)
     ExternalCallInTransaction = "external-call-in-transaction",
     // (undocumented)
@@ -6992,6 +7047,7 @@ export type IdempotencyRunOptions<TResult, TFingerprint = never> = IdempotencyKe
 
 // @public
 export interface IdempotencyRunOutcome<TResult> {
+    readonly isWriterUnknown?: true;
     readonly replayedFrom?: FencedEffectOrigin;
     // (undocumented)
     readonly result: TResult;
@@ -7027,6 +7083,7 @@ export interface IdempotencySendOptions<TRequest, TResult> {
     readonly key?: string;
     readonly maxPayloadSize?: Bytes;
     readonly name: string;
+    readonly onUnknown?: OnUnknownOutcome;
     readonly operation?: string;
     readonly recovery: OutboundRecovery<NoInfer<TResult>>;
     readonly request: TRequest & JsonValue<TRequest>;
@@ -7138,7 +7195,11 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
+    markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
+    // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    relyOn(key: EffectKey, request: RelianceRequest): Promise<EffectReliance<IdempotencyRunOutcome<unknown>>>;
     // (undocumented)
     protected runInTransaction<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
     // (undocumented)
@@ -7176,9 +7237,13 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     // (undocumented)
     markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim): Promise<boolean>;
     // (undocumented)
+    markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
+    // (undocumented)
     pendingSince(before: Date): Promise<StalePendingCalls>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    relyOn(key: EffectKey, request: RelianceRequest): Promise<OutboundCallReliance>;
     // (undocumented)
     saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
     // (undocumented)
@@ -7242,6 +7307,7 @@ export enum InterruptMode {
 // @public
 export enum InterruptReason {
     Cancelled = "cancelled",
+    Dropped = "dropped",
     HandedOver = "handed-over",
     Paused = "paused",
     Stopped = "stopped",
@@ -7555,6 +7621,30 @@ export interface KeptReport {
     readonly store: string;
     // (undocumented)
     readonly why: string;
+}
+
+// @public (undocumented)
+export interface KeyedEffect {
+    readonly businessKey: string;
+    // (undocumented)
+    readonly businessKeyHash?: string | undefined;
+    readonly expiresAt: string | null;
+    readonly isDeclined?: true | undefined;
+    readonly keptBy?: EffectOfOtherStep | undefined;
+    // (undocumented)
+    readonly kind: KeyedEffectKind;
+    readonly madeBy?: VisitOfStep | undefined;
+    readonly maker?: string | undefined;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly previousBusinessKey?: string | undefined;
+}
+
+// @public
+export enum KeyedEffectKind {
+    Call = "call",
+    Write = "write"
 }
 
 // @public
@@ -8302,6 +8392,16 @@ export interface MissingGeneratedTypes {
 }
 
 // @public
+export interface MixedEffects {
+    readonly expired?: readonly string[] | undefined;
+    readonly others: readonly ForeignEffect[];
+    readonly otherSteps?: readonly EffectOfOtherStep[] | undefined;
+    readonly own: readonly string[];
+    readonly pending?: readonly string[] | undefined;
+    readonly reliedOn?: readonly EffectReliedOn[] | undefined;
+}
+
+// @public
 export interface ModelArbiterOptions {
     readonly criteria: readonly [ArbiterCriterion, ...ArbiterCriterion[]];
     // (undocumented)
@@ -8854,6 +8954,9 @@ interface OnGroup<TNext> {
 }
 
 // @public
+export type OnHoldLift = "continues" | "ends";
+
+// @public
 export interface OnInit {
     onInit(): Promise<void> | void;
 }
@@ -8879,6 +8982,9 @@ export function onStart<const TClass extends Class>(source: TClass & KindCheck<T
 export interface OnStop {
     onStop(): Promise<void> | void;
 }
+
+// @public
+export type OnUnknownOutcome = "hold" | "fail";
 
 // @public
 export type OnWatchLost = (error: unknown) => void;
@@ -9061,7 +9167,7 @@ export namespace OutboundCallError {
         readonly operation: string;
     } & {
         readonly idempotencyKey: string;
-        readonly reason: "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed" | "earlier-attempt.unknown";
+        readonly reason: "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed" | "earlier-attempt.unknown" | "attempt.unknown";
         readonly detail: string;
     };
 }
@@ -9192,6 +9298,23 @@ export interface OutboundCallIntent {
 }
 
 // @public
+export interface OutboundCallLeftRecord extends ExecutionAuditEventBase {
+    // (undocumented)
+    readonly attempt: number;
+    // (undocumented)
+    readonly idempotencyKey: string;
+    // (undocumented)
+    readonly kind: ExecutionAuditEventKind.OutboundCallLeft;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly operation: string;
+    readonly step: OutboundCallStep;
+    // (undocumented)
+    readonly target: string;
+}
+
+// @public
 export interface OutboundCallLookup {
     readonly attempt: number;
     readonly attemptStartedAt: Date | undefined;
@@ -9230,7 +9353,7 @@ export interface OutboundCallPage {
 export type OutboundCallPart = "request" | "result";
 
 // @public
-export interface OutboundCallRecord extends OutboundCallIntent {
+export interface OutboundCallRecord extends OutboundCallIntent, EffectUndoFacts {
     readonly attemptStartedAt?: string;
     readonly businessKey?: string;
     readonly businessKeyHash?: string;
@@ -9254,6 +9377,9 @@ export interface OutboundCallRecord extends OutboundCallIntent {
 }
 
 // @public
+export type OutboundCallReliance = EffectReliance<OutboundCallRecord>;
+
+// @public
 export abstract class OutboundCallRepository {
     abstract deleteExpired(now: Date): Promise<number>;
     abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
@@ -9265,8 +9391,10 @@ export abstract class OutboundCallRepository {
     abstract markCompleted(key: EffectKey, attemptOwner: string, result: string, expiresAt: Date | null): Promise<boolean>;
     abstract markFailed(key: EffectKey, attemptOwner: string, failure: OutboundCallFailure, expiresAt: Date | null): Promise<boolean>;
     abstract markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim): Promise<boolean>;
+    abstract markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
     abstract pendingSince(before: Date): Promise<StalePendingCalls>;
     abstract ping(): Promise<void>;
+    abstract relyOn(key: EffectKey, request: RelianceRequest): Promise<OutboundCallReliance>;
     abstract saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
     abstract settle(settling: OutboundCallSettling): Promise<boolean>;
     static readonly store: StoreDescriptor;
@@ -12396,6 +12524,12 @@ interface SkipHandling<TInstance, THead extends PathHead> {
 type SkipOf<TInstance, THead extends PathHead> = THead extends SideHead ? SkipHandling<TInstance, THead> : unknown;
 
 // @public
+export interface SkippedUndo {
+    readonly others: readonly ForeignEffect[];
+    readonly otherSteps: readonly EffectOfOtherStep[];
+}
+
+// @public
 export const SLOT_COUNT = 1000;
 
 // @public
@@ -12522,7 +12656,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
-    withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
+    withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string, lease?: WithdrawalLease): Promise<boolean>;
 }
 
 // @public
@@ -12658,7 +12792,8 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
 
 // @public
 export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
-    constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext, idGenerator: IdGenerator);
+    constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext, idGenerator: IdGenerator,
+    storeClock?: Pick<StoreClock, "now">);
     // (undocumented)
     addSummary(summary: NewSummary): Promise<Summary>;
     readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
@@ -12719,6 +12854,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     }) => Promise<StorageScrub>;
     // (undocumented)
     statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
     // (undocumented)
     summaryCount(tenantId: string, threadId: string, compaction: string): Promise<number>;
     // (undocumented)
@@ -12806,7 +12943,11 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
+    markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
+    // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    relyOn(key: EffectKey, request: RelianceRequest): Promise<EffectReliance<IdempotencyRunOutcome<unknown>>>;
     // (undocumented)
     protected runInTransaction<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
     readonly scrubStorage: (asked?: {
@@ -12870,9 +13011,13 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     // (undocumented)
     markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim): Promise<boolean>;
     // (undocumented)
+    markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
+    // (undocumented)
     pendingSince(before: Date): Promise<StalePendingCalls>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    relyOn(key: EffectKey, request: RelianceRequest): Promise<OutboundCallReliance>;
     // (undocumented)
     saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
     readonly scrubStorage: (asked?: {
@@ -13377,6 +13522,13 @@ export type StepEffectOptions = {
 };
 
 // @public
+export interface StepEffects {
+    readonly besides: readonly string[];
+    // (undocumented)
+    readonly keyed: readonly KeyedEffect[];
+}
+
+// @public
 export type StepError = StepError.Agent | StepError.AgentAnswerInvalid | StepError.QualityGate | StepError.Action | StepError.ActionOutcomeUnknown | StepError.CodeTimeout | StepError.Router | StepError.RouterDecision | StepError.ExternalTask | StepError.PauseExpired | StepError.Arbiter | StepError.QuorumNotReached | StepError.Child | StepError.ChildWorkerUnavailable | StepError.Guardrail | StepError.ToolBlocked | StepError.RerankFailed | StepError.Memory | StepError.ModelFileLimit | StepError.FileMaskingFailed | StepError.TranscriptionIncomplete;
 
 // @public
@@ -13596,6 +13748,7 @@ export interface StepRecord {
     readonly component: ComponentRecord;
     readonly copyNumber: number;
     readonly idempotencyKey: string;
+    readonly isForUndo?: true;
     readonly itemIndex: number | undefined;
     readonly nodeId: string;
     readonly toolLoopIteration: number | undefined;
@@ -14603,14 +14756,22 @@ export interface UnderstoodChannelInterpretation<out TOutput> {
 }
 
 // @public
+export interface UndoSkippedRecord extends MixedEffects {
+    readonly compensated: StepRecord;
+}
+
+// @public
 export type UnionToIntersection<TUnion> = (TUnion extends unknown ? (value: TUnion) => void : never) extends (value: infer TIntersection) => void ? TIntersection : never;
 
 // @public
 export interface UnknownEffect {
     readonly callId?: string | undefined;
     readonly executionId?: string | undefined;
+    readonly mixed?: MixedEffects | undefined;
     readonly name: string;
+    readonly needsUndoByHand?: true | undefined;
     readonly step?: string | undefined;
+    readonly timesAsked?: number | undefined;
 }
 
 // @public
@@ -14814,6 +14975,15 @@ type VariantOptions<TVariant extends AGBossError> = VariantFacts<TVariant> & Pai
 export type VariantStatus = "active" | "ready-to-promote" | "promoted" | "aborted-by-guardrail" | "aborted-by-operator";
 
 // @public
+export interface VisitOfStep {
+    readonly itemIndex?: number | undefined;
+    // (undocumented)
+    readonly nodeId: string;
+    // (undocumented)
+    readonly visitNumber: number;
+}
+
+// @public
 export interface W3CTraceContext {
     readonly traceparent: string;
     readonly tracestate?: string | undefined;
@@ -14855,6 +15025,13 @@ export enum Weekday {
     Tuesday = 2,
     // (undocumented)
     Wednesday = 3
+}
+
+// @public
+export interface WithdrawalLease {
+    readonly leaseExecutionId: string;
+    // (undocumented)
+    readonly token: number;
 }
 
 // @public
@@ -15653,22 +15830,23 @@ export interface ZlibCodecOptions {
 // src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "CredentialsUnavailable".
 // src/core/error-families/decision-errors.ts - (ae-undocumented) Missing documentation for "InvalidRequest".
 // src/core/error-families/decision-errors.ts - (ae-undocumented) Missing documentation for "InvalidResponse".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "KeyConflict".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "InvalidKey".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "InvalidName".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "FingerprintRequired".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "FingerprintNotJson".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "SecretKeyMissing".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "ResultTooLarge".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "StoreMismatch".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "OutsideTransaction".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "NestedRunOnce".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "NestedTransaction".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "TransactionPoisoned".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "HoldTooLong".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "ExternalCallInTransaction".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "UnprotectedWrite".
-// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "NestedEffect".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "KeyConflict".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "InvalidKey".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "InvalidName".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "FingerprintRequired".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "FingerprintNotJson".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "SecretKeyMissing".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "ResultTooLarge".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "StoreMismatch".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "OutsideTransaction".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "NestedRunOnce".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "NestedTransaction".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "TransactionPoisoned".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "HoldTooLong".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "ExternalCallInTransaction".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "UnprotectedWrite".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "NestedEffect".
+// src/core/error-families/effect-error-kind.ts - (ae-undocumented) Missing documentation for "EffectUndone".
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "UnprotectedWrite".
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "NestedEffect".
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "DtoInvalid".
@@ -16114,6 +16292,7 @@ export interface ZlibCodecOptions {
 // src/flow/compensation.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/flow/compensation.ts - (ae-undocumented) Missing documentation for "compensated".
 // src/flow/compensation.ts - (ae-undocumented) Missing documentation for "status".
+// src/flow/compensation.ts - (ae-undocumented) Missing documentation for "keyed".
 // src/flow/context/application-context.ts - (ae-undocumented) Missing documentation for "hostname".
 // src/flow/context/application-context.ts - (ae-undocumented) Missing documentation for "pid".
 // src/flow/context/application-context.ts - (ae-undocumented) Missing documentation for "host".
@@ -16128,6 +16307,11 @@ export interface ZlibCodecOptions {
 // src/flow/context/execution-context.ts - (ae-undocumented) Missing documentation for "component".
 // src/flow/context/execution-context.ts - (ae-undocumented) Missing documentation for "workflow".
 // src/flow/context/execution-context.ts - (ae-undocumented) Missing documentation for "step".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "KeyedEffect".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "kind".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "name".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "previousBusinessKey".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "businessKeyHash".
 // src/flow/decorators/action.ts - (ae-undocumented) Missing documentation for "description".
 // src/flow/decorators/action.ts - (ae-undocumented) Missing documentation for "input".
 // src/flow/decorators/action.ts - (ae-undocumented) Missing documentation for "execute".
@@ -16306,6 +16490,14 @@ export interface ZlibCodecOptions {
 // src/flow/runtime/action-calls.ts - (ae-undocumented) Missing documentation for "endedAt".
 // src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "outdatedValues".
 // src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "a2aCalls".
+// src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "name".
+// src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "name".
+// src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "step".
+// src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "visitNumber".
+// src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "itemIndex".
+// src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "name".
+// src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "executionIds".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "path".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "scope".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "outdatedValues".
@@ -16400,6 +16592,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "source".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "spent".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "maxSpend".
@@ -16412,6 +16605,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "nodeId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "visitNumber".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "nodeId".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "nodeId".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "idempotencyKey".
@@ -16562,6 +16757,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/in-memory-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/in-memory-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/in-memory-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "runInTransaction".
+// src/infrastructure/in-memory-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "markUndoBegun".
+// src/infrastructure/in-memory-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "relyOn".
 // src/infrastructure/in-memory-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "ping".
@@ -16571,6 +16768,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markPending".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markCompleted".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markFailed".
+// src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markUndoBegun".
+// src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "relyOn".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndIdempotencyKey".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "settle".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "pendingSince".
@@ -16606,6 +16805,12 @@ export interface ZlibCodecOptions {
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "idempotencyKey".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "settledAs".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "name".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "target".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "operation".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "idempotencyKey".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/infrastructure/pause-poll-transitions.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/pause-poll-transitions.ts - (ae-undocumented) Missing documentation for "until".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "HandlerFailed".
@@ -16739,6 +16944,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "pauseOf".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "isCancelRequested".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "reclaim".
+// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "createThread".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "hasThread".
@@ -16786,6 +16992,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "runInTransaction".
 // src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
+// src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "markUndoBegun".
+// src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "relyOn".
 // src/infrastructure/sqlite/sqlite-mesh-request.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-mesh-request.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/sqlite/sqlite-mesh-request.repository.ts - (ae-undocumented) Missing documentation for "findByKey".
@@ -16801,6 +17009,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markPending".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markCompleted".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markFailed".
+// src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markUndoBegun".
+// src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "relyOn".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndIdempotencyKey".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "settle".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "pendingSince".

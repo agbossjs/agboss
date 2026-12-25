@@ -449,6 +449,11 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   - _A proxy removes the `X-AGBoss-Mesh` header_ from one of the two: the agent then takes that send for an unsigned caller's. Let
     the header through; an agent with `inboundMode: MeshInboundMode.Strict` refuses such a send instead of running it.
 
+  `OutboundCallError.Unreconciled` holds the execution until the call is settled
+  ([an unknown outcome](Several-instances#calls-that-leave-the-system-505), #1843), unless the workflow routes exactly that
+  error. An agent whose `@A2AAgent` declares `effect: "pure"`, `"reads"` or `"writes-idempotent"` holds nothing: the call fails
+  as any other, since a repeat does no harm.
+
   The peer's trust is recorded with the intent: a card that changed since (a foreign peer now
   declaring a retention) is unknown, never a resend. A foreign peer's reply counts as arrived only
   when `GetTask`'s history holds its `messageId`.

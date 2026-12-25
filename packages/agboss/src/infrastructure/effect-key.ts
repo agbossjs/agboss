@@ -123,6 +123,8 @@ export interface FencedEffectOrigin {
   readonly executionId: string;
   readonly nodeId: string;
   readonly visitNumber: number;
+  /** Which item, for a step launched once per item of a list (#1621); absent on a record of a version up to 0.1.3. */
+  readonly itemIndex?: number;
 }
 
 /** The marks, as types only (#825): no value exists, so none is made or checked against at run time. */

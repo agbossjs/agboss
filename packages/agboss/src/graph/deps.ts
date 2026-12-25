@@ -34,6 +34,7 @@ import type { CompensationParts } from "../flow/runtime/compensation/registry.js
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { ExecutionLimitsOf } from "../flow/decorators/workflow.js";
 import type { ExecutionBuildStamp } from "../run/build-stamp.js";
+import type { PassWait } from "../run/pass-wait.js";
 
 /** What the workflow's graph is built from: its analysed paths, its agents and their parts. */
 export interface GraphDeps<TName extends string> {
@@ -155,6 +156,8 @@ export interface GraphDeps<TName extends string> {
    * absent outside a pass (a workflow run on its own, a slice).
    */
   readonly lease?: FrameLease | undefined;
+  /** The active pass's post-graph wait (#1852): blocks new steps and stores late writes. */
+  readonly passWait?: PassWait | undefined;
   /** A component instance from the app's container: actions and finishes with a handler. */
   readonly container: { readonly get: <T>(token: Class<T>) => T };
 }

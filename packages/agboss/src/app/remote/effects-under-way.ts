@@ -33,7 +33,7 @@ const THROWN = "__error__";
  * The errors a step ends with because it was told to stop, by their names: LangGraph writes them for a step like any failure.
  * They say nothing of what it did: one whose action succeeded after the abort is written so too, its entry with its instance.
  */
-const TOLD_TO_STOP: ReadonlySet<unknown> = new Set([
+export const TOLD_TO_STOP: ReadonlySet<unknown> = new Set([
   "AbortError",
   "ApplicationStoppingError",
   "ExecutionCancelledError",
@@ -49,12 +49,14 @@ const TOLD_TO_STOP: ReadonlySet<unknown> = new Set([
  * the holder that runs it then may be lost in it as well. What it left says nothing of that run.
  */
 export const HELD_AT_STEP: ReadonlySet<unknown> = new Set([
+  "CallOutcomeUnknownError",
   "CheckpointUnsealError",
   "EffectOutcomeUnknownError",
   "HeldStepError",
   "ModelSnapshotMismatchError",
   "RequiredInputMissingError",
   "RestoredValueInvalidError",
+  "SkippedUndoOutputNeededError",
   "TakeoverLimitError",
   "VariantUnavailableError",
 ]);

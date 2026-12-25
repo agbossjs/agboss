@@ -124,21 +124,18 @@ export interface RecordedAnswer {
 export { actorOf, pauseOf } from "./pause-respondent.js";
 
 /**
- * The decision the answer gives, validated: a typed decision as it is (validated before the
- * versions, as always); a reply read once the versions passed — no model is called for a resume
- * that is refused anyway.
+ * The decision the answer gives, validated once the versions passed: a pause this build has no task for is
+ * `ExecutionError.IncompatibleResume` (#1614), never an unknown task, and no model reads a reply for a resume that is refused anyway.
  */
 async function decisionOf(
   parts: AnswerParts,
   pause: PauseRecord,
   given: GivenAnswer,
 ): Promise<{ readonly read: ReadReply; readonly run: AgentExecutionOutput | undefined }> {
-  const validate = answerValidatorOf(pause, parts);
-  if (given.kind === "decision") {
-    const decision = validate(given.decision);
-    return { read: { decision, usage: [] }, run: await restingRunOf(parts, pause) };
-  }
   const run = await restingRunOf(parts, pause);
+  const validate = answerValidatorOf(pause, parts);
+  if (given.kind === "decision")
+    return { read: { decision: validate(given.decision), usage: [] }, run };
   return { read: await parts.replies(pause, given.reply, run, validate), run };
 }
 

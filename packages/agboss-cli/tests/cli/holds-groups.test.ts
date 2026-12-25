@@ -78,6 +78,23 @@ describe("#1552 groupHeld", () => {
     ).toContain("  takeover-limit: execution a lost its process 3 times in pay-action  build b  ");
   });
 
+  it("#1843: the line of an effect asked again shows the count and omits it otherwise", () => {
+    const one = held("a", HoldReason.EffectOutcomeUnknown, "b", "2026-12-13T10:00:00.000Z");
+
+    expect(
+      heldLine({
+        ...one,
+        unknownEffects: [{ name: "charge", callId: "call-1", executionId: "a", timesAsked: 2 }],
+      }),
+    ).toContain("charge (call call-1) of a (asked again: 2)");
+    expect(
+      heldLine({
+        ...one,
+        unknownEffects: [{ name: "charge", callId: "call-1", executionId: "a" }],
+      }),
+    ).not.toContain("asked again");
+  });
+
   it("ageText names the largest whole unit", () => {
     expect([0, 59_000, 60_000, 3_600_000, 90_000_000].map(ageText)).toEqual([
       "0s",
@@ -86,5 +103,56 @@ describe("#1552 groupHeld", () => {
       "1h",
       "1d",
     ]);
+  });
+});
+
+describe("#1621 heldLine: a step that was not undone", () => {
+  const line = (mixed: object): string =>
+    heldLine({
+      ...held("a", HoldReason.EffectOutcomeUnknown, "b1", "2026-12-13T10:00:00.000Z"),
+      unknownEffects: [{ name: "pay-action", mixed: { own: ["charge"], others: [], ...mixed } }],
+    }).split("  not undone: ")[1] ?? "";
+
+  it("who relies on its payment is named, and how many more there may be", () => {
+    expect(line({ reliedOn: [{ name: "charge", executionIds: ["e-2", "e-3"] }] })).toBe(
+      "pay-action (own: charge; charge relied on by e-2, e-3)",
+    );
+    expect(line({ reliedOn: [{ name: "charge", executionIds: ["e-2"], unlisted: 4 }] })).toBe(
+      "pay-action (own: charge; charge relied on by e-2, up to 4 more executions)",
+    );
+  });
+
+  it("a later step of its own execution that has the payment is named with its visit", () => {
+    const visits = [{ nodeId: "ship-action", visitNumber: 2 }];
+    const reliedOn = [{ name: "charge", executionIds: [], visits, unlistedVisits: 3 }];
+    expect(line({ reliedOn })).toBe(
+      "pay-action (own: charge; charge relied on by ship-action (visit 2), up to 3 more visits)",
+    );
+  });
+
+  it("an effect another step's undo has taken is named with both; without a name it says so", () => {
+    const step = { undo: "refund-action", step: "charge-action", visitNumber: 1 };
+    expect(line({ otherSteps: [{ name: "charge", ...step }] })).toBe(
+      "pay-action (own: charge; not its own: charge of charge-action, undone by its refund-action)",
+    );
+    expect(line({ otherSteps: [{ name: "charge", step: "charge-action" }] })).toBe(
+      "pay-action (own: charge; not its own: charge of charge-action)",
+    );
+    expect(line({ otherSteps: [{ name: "charge" }] })).toBe(
+      "pay-action (own: charge; not its own: charge, undone for another step)",
+    );
+  });
+
+  it("an effect whose record expired, and one that is still pending, say so", () => {
+    expect(line({ expired: ["charge"], pending: ["ship"] })).toBe(
+      "pay-action (own: charge; record expired: charge; still pending: ship)",
+    );
+  });
+
+  it("another execution's effect, and one nobody knows the maker of", () => {
+    const others = [{ name: "fee", executionId: "e-9" }, { name: "tax" }];
+    expect(line({ own: [], others })).toBe(
+      "pay-action (own: none known; not its own: fee by e-9, tax by an execution not known)",
+    );
   });
 });

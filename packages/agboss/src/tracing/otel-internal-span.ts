@@ -7,7 +7,7 @@ import {
   type Span,
   type Tracer,
 } from "@opentelemetry/api";
-import { runInFrame, type FrameSpec } from "../flow/context/frame.js";
+import { runInSpanFrame, type FrameSpec } from "../flow/context/frame.js";
 import type { FrameTrace } from "../flow/context/frame-trace.js";
 import type { AppTrace, OpenSpan } from "./app-trace.js";
 import {
@@ -137,7 +137,7 @@ export async function runInternalSpan<T>(
   const told: Told = {};
   try {
     return await context.with(trace.setSpan(parent, open.span), () =>
-      runInFrame({ ...frame, trace: inner }, () => work(handleOf(inner, told))),
+      runInSpanFrame({ ...frame, trace: inner }, () => work(handleOf(inner, told))),
     );
   } catch (error) {
     told.error = error;

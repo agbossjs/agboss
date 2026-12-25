@@ -1,3 +1,4 @@
+import { CallOutcomeUnknownError } from "../../src/flow/runtime/hold-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { OutboundCallError } from "../../src/core/error-families/effect-errors.js";
 import { SilentLogger } from "../../src/infrastructure/logger.js";
@@ -91,6 +92,13 @@ describe("#505: the provider answers with an error, then a retry", () => {
   });
 });
 
+/** Why the call a step ended held for (#1843) is of unknown outcome: the call's own error. */
+async function heldFor(ended: Promise<unknown>): Promise<unknown> {
+  const held = await ended.catch((error: unknown) => error);
+  expect(held).toBeInstanceOf(CallOutcomeUnknownError);
+  return held instanceof Error ? held.cause : undefined;
+}
+
 describe("#505: an intent left pending, reconciled", () => {
   it("a send aborted before the answer is not a failure: the intent stays pending and is reconciled", async () => {
     const run = await leftPending("before");
@@ -116,8 +124,8 @@ describe("#505: an intent left pending, reconciled", () => {
     const run = await leftPending("after");
     gateway.lookup = LookupMode.Unknown;
 
-    const failure = await run(order).catch((error: unknown) => error);
-    const again = await run(order).catch((error: unknown) => error);
+    const failure = await heldFor(run(order));
+    const again = await heldFor(run(order));
 
     expect(failure).toBeInstanceOf(OutboundCallError.Unreconciled);
     expect(failure).toMatchObject({
@@ -141,7 +149,7 @@ describe("#505: an intent left pending, reconciled", () => {
     const run = await leftPending("after");
     gateway.lookup = LookupMode.Throws;
 
-    const failure = await run(order).catch((error: unknown) => error);
+    const failure = await heldFor(run(order));
 
     expect(failure).toBeInstanceOf(OutboundCallError.Unreconciled);
     expect(failure).toMatchObject({
@@ -155,7 +163,7 @@ describe("#505: an intent left pending, reconciled", () => {
     const run = await leftPending("after");
     gateway.lookup = LookupMode.NoVerdict;
 
-    await expect(run(order)).rejects.toMatchObject({
+    expect(await heldFor(run(order))).toMatchObject({
       reason: "reconcile.no-verdict",
       detail: "the lookup gave no Reconciliation verdict",
     });
@@ -236,7 +244,10 @@ describe("#505: what the protocol refuses", () => {
     const run = testUnit(TwiceAtOnceAction);
     gateway.failNext = 1;
 
-    await expect(run(order)).rejects.toBeInstanceOf(PaymentDeclinedError);
+    expect(await heldFor(run(order))).toMatchObject({
+      reason: "attempt.unknown",
+      cause: expect.any(PaymentDeclinedError) as unknown,
+    });
     expect(gateway.calls).toHaveLength(1);
   });
 

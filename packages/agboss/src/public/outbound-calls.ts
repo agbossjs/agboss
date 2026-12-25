@@ -14,7 +14,11 @@ export {
   type OutboundCallSettlement,
   type OutboundCallStep,
 } from "../infrastructure/outbound-call.repository.js";
-export type { OutboundCallSettledRecord } from "../infrastructure/outbound-call-record.js";
+export type {
+  OutboundCallLeftRecord,
+  OutboundCallReliance,
+  OutboundCallSettledRecord,
+} from "../infrastructure/outbound-call-record.js";
 export { InMemoryOutboundCallRepository } from "../infrastructure/in-memory-outbound-call.repository.js";
 export {
   OutboundCallSendStatus,
@@ -34,3 +38,4 @@ export {
   type ReplayRecovery,
   type UnknownReconciliation,
 } from "../app/outbound-recovery.js";
+export type { OnUnknownOutcome } from "../app/outbound-call-types.js";

@@ -67,6 +67,10 @@ export const inMemoryStores = (): StoreSet => ({
     ({ clock, application, database }) =>
       new InMemoryChildExecutionQueueRepository(clock, application, database),
   ),
+  childWithdrawal: inMemoryTarget(({ clock, storeClock, application, database }) => ({
+    childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
+    leases: new InMemoryExecutionLeaseRepository(storeClock, application, database),
+  })),
   rootExecutionQueue: {
     ...inMemoryTarget(
       ({ storeClock, application, database }) =>
@@ -95,6 +99,14 @@ export const inMemoryStores = (): StoreSet => ({
       () => new InMemoryExecutionRecordRepository(seam.clock, randomIdGenerator, seam.database),
     ),
   ),
+  executionRecordLease: inMemoryTarget((seam) => ({
+    records: sharedInMemory(
+      seam,
+      "records",
+      () => new InMemoryExecutionRecordRepository(seam.clock, randomIdGenerator, seam.database),
+    ),
+    leases: new InMemoryExecutionLeaseRepository(seam.storeClock, seam.application, seam.database),
+  })),
   executionStream: inMemoryTarget(
     ({ database }) => new InMemoryExecutionStreamRepository(database),
   ),
@@ -137,6 +149,13 @@ export const sqliteStores = (): StoreSet => ({
     ),
     capabilities: [StoreCapability.WatchQueued],
   },
+  childWithdrawal: sqliteTarget(({ clock, storeClock, application, connection }) => {
+    const shared = connection();
+    return {
+      childQueue: new SqliteChildExecutionQueueRepository(shared, clock, application),
+      leases: new SqliteExecutionLeaseRepository(shared, storeClock, application),
+    };
+  }),
   // the file's other connections wake it (a poll of `data_version`), so its watch cases run
   rootExecutionQueue: {
     ...sqliteTarget(
@@ -161,6 +180,13 @@ export const sqliteStores = (): StoreSet => ({
     ({ clock, connection, application }) =>
       new SqliteExecutionRecordRepository(connection(), clock, application, randomIdGenerator),
   ),
+  executionRecordLease: sqliteTarget(({ clock, storeClock, connection, application }) => {
+    const shared = connection();
+    return {
+      records: new SqliteExecutionRecordRepository(shared, clock, application, randomIdGenerator),
+      leases: new SqliteExecutionLeaseRepository(shared, storeClock, application),
+    };
+  }),
   executionStream: sqliteTarget(
     ({ connection }) => new SqliteExecutionStreamRepository(connection()),
   ),

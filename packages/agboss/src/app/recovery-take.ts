@@ -13,13 +13,16 @@ import { oweDeath } from "./takeover-owed.js";
  * turn's record has ended.
  */
 export function recoveryTakeOf(
-  parts: Pick<TreeMoveParts, "deps">,
+  parts: Pick<TreeMoveParts, "deps" | "answerFit">,
   interrupted: InterruptedRun,
   state: TreeState,
 ): LeaseTake {
+  const isEnded = recordEndedOf(parts.deps.turns, interrupted.turnId);
+  // an answer recorded since the look's own check that this build cannot use (#1614): let go before this build is written on the execution
+  const isLeft = async () => (await parts.answerFit?.isLeft(state)) === true;
   return {
     ...rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Recovered, true),
-    isOver: recordEndedOf(parts.deps.turns, interrupted.turnId),
+    isOver: async () => (await isEnded()) || (await isLeft()),
     isReading: true,
   };
 }
@@ -73,14 +76,14 @@ interface AdmittedTree {
  */
 export async function admittedUnder(
   { deps, trees }: Pick<TreeMoveParts, "deps" | "trees">,
-  lease: Pick<HeldExecutionLease, "release" | "taken">,
+  lease: HeldExecutionLease,
   found: AdmittedTree,
   admit: AdmitRecovery | undefined,
 ): Promise<AdmittedTree> {
   if (admit === undefined) return found;
   const { interrupted, call, state } = found;
   try {
-    const { origin, contexts, ownerId } = await admit();
+    const { origin, contexts, ownerId } = await admit(lease);
     const own = {
       ...(origin === undefined ? {} : { origin }),
       ...(contexts === undefined ? {} : { contexts }),

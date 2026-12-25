@@ -9,6 +9,10 @@ import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { ExecutionLeases } from "./execution-leases.js";
+import { NotPausedError } from "../run/resume-agent.js";
+import { runConfig } from "../run/paused.js";
+import { parkedOutputOf } from "./parked-output.js";
+import { pausedErrorOf } from "./paused-tree.js";
 
 /**
  * The tree is paused from outside (#1341c, `app.pause`) while a business pause (`@ExternalTask`,
@@ -82,51 +86,155 @@ export async function assertNotExternallyPaused(
  * paused from outside, then cancelled or stopped, before a late resume had the lease): `false`, the lease
  * held, and the take goes on to the refusal of an ended tree (`refusedIfFailed`).
  */
+export interface FrozenOptions {
+  /** Pre-pass check inside `drain-passes.ts`: assert lease before writing/releasing, read output before release, preserve pause/hold metadata, and fall back to checkpoint output when no business pause is stored. */
+  readonly isBeforePass?: boolean | undefined;
+  /** Writes an unstarted first pass's Turn record and initial checkpoint before parking so `app.unpause` can continue it. */
+  readonly parkFirst?: ((lease: HeldExecutionLease) => Promise<void>) | undefined;
+  /** Already-fetched pause/hold marks so `pauseOf` is not read a second time. */
+  readonly prefetchedMarks?: FreezeMarks | undefined;
+}
+
+export type FreezeMarks = Awaited<ReturnType<ExecutionLeases["pauseOf"]>>;
+
+async function recordFrozen(
+  parts: Pick<TreeMoveParts, "deps">,
+  record: Awaited<ReturnType<TreeMoveParts["deps"]["turns"]["findByTenantIdAndRunId"]>>,
+  marks: FreezeMarks,
+): Promise<void> {
+  if (record === undefined) return;
+  const paused = { ...record, status: ExecutionRecordStatus.Paused };
+  if (marks.hold === undefined)
+    await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Running, paused);
+  else
+    await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Running, paused, {
+      toStatus: ThreadStatus.Held,
+      trigger: StatusTrigger.Hold,
+    });
+}
+
+async function parkedOrCurrent(
+  parts: Pick<TreeMoveParts, "deps" | "leases" | "paused">,
+  state: TreeState,
+  lease: HeldExecutionLease,
+  marks: FreezeMarks,
+  options?: FrozenOptions,
+): Promise<ExecutionOutput | undefined> {
+  if (options?.isBeforePass !== true) return undefined;
+  const output = await currentOrParkedOf(parts, state, marks);
+  lease.assertHeld();
+  return output;
+}
+
+async function hasInitialCheckpoint(
+  deps: Pick<TreeMoveParts["deps"], "pause">,
+  state: TreeState,
+): Promise<boolean> {
+  const saver = deps.pause?.checkpointer;
+  if (saver === undefined) return true;
+  return (await saver.getTuple(runConfig(state.runId, state.tenantId))) !== undefined;
+}
+
+async function ensuredRecord(
+  parts: Pick<TreeMoveParts, "deps">,
+  state: TreeState,
+  lease: HeldExecutionLease,
+  record: Awaited<ReturnType<TreeMoveParts["deps"]["turns"]["findByTenantIdAndRunId"]>>,
+  parkFirst?: FrozenOptions["parkFirst"],
+) {
+  if (parkFirst === undefined) return record;
+  if (
+    record !== undefined &&
+    (await orReleased(lease, () => hasInitialCheckpoint(parts.deps, state)))
+  )
+    return record;
+  await parkFirst(lease);
+  return orReleased(lease, () =>
+    parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId),
+  );
+}
+
+async function frozenMarksWhileHeld(
+  parts: Pick<TreeMoveParts, "deps" | "leases" | "paused">,
+  state: TreeState,
+  lease: HeldExecutionLease,
+  options?: FrozenOptions,
+): Promise<{ readonly marks: FreezeMarks; readonly output?: ExecutionOutput } | undefined> {
+  const marks =
+    options?.prefetchedMarks ??
+    (await orReleased(lease, () => parts.leases.pauseOf(treeOf(state))));
+  if (marks.pause === undefined && marks.hold === undefined) return undefined;
+  const found = await orReleased(lease, () =>
+    parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId),
+  );
+  if (isEndedWithoutFinish(found, state)) return undefined;
+  let output: ExecutionOutput | undefined;
+  try {
+    if (options?.isBeforePass === true) lease.assertHeld();
+    const record = await ensuredRecord(parts, state, lease, found, options?.parkFirst);
+    await recordFrozen(parts, record, marks);
+    output = await parkedOrCurrent(parts, state, lease, marks, options);
+  } finally {
+    await lease.release();
+  }
+  return output === undefined ? { marks } : { marks, output };
+}
+
+function withFreezeMarks(output: ExecutionOutput, marks: FreezeMarks): ExecutionOutput {
+  if (output.status !== ExecutionStatus.Paused) return output;
+  const reason = marks.pause?.reason;
+  const base = {
+    ...output,
+    isExternallyPaused: marks.pause !== undefined,
+    ...(reason === undefined ? {} : { reason }),
+  };
+  return marks.hold === undefined ? base : { ...base, isHeld: true, holdReason: marks.hold.reason };
+}
+
 export async function heldWhileFrozen(
   parts: Pick<TreeMoveParts, "deps" | "leases">,
   state: TreeState,
   lease: HeldExecutionLease,
 ): Promise<boolean> {
-  const marks = await orReleased(lease, () => parts.leases.pauseOf(treeOf(state)));
-  if (marks.pause === undefined && marks.hold === undefined) return false;
-  const record = await orReleased(lease, () =>
-    parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId),
+  return (
+    (await frozenMarksWhileHeld(
+      parts as Pick<TreeMoveParts, "deps" | "leases" | "paused">,
+      state,
+      lease,
+    )) !== undefined
   );
-  if (isEndedWithoutFinish(record, state)) return false;
-  try {
-    // the framework's hold (#1458): the thread's status stays `Held`, not the `Paused` a business rest makes
-    const context =
-      marks.hold === undefined
-        ? undefined
-        : { toStatus: ThreadStatus.Held, trigger: StatusTrigger.Hold };
-    if (record !== undefined) {
-      const paused = { ...record, status: ExecutionRecordStatus.Paused };
-      if (context === undefined)
-        await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Running, paused);
-      else
-        await parts.deps.turns.completeIfStatus(
-          record.id,
-          ExecutionRecordStatus.Running,
-          paused,
-          context,
-        );
-    }
-  } finally {
-    await lease.release();
-  }
-  return true;
 }
 
-/** `heldWhileFrozen` for a resume: the output the tree rests with (still paused), or `undefined` when it is not frozen. */
+/** `heldWhileFrozen` for a resume or pre-pass check: the output the tree rests with (still paused), or `undefined` when it is not frozen. */
 export async function frozenOutputOf(
   parts: Pick<TreeMoveParts, "deps" | "leases" | "paused">,
   state: TreeState,
   lease: HeldExecutionLease,
+  options?: FrozenOptions,
 ): Promise<ExecutionOutput | undefined> {
-  if (!(await heldWhileFrozen(parts, state, lease))) return undefined;
-  const output = await currentOutputOf(parts.deps, parts.paused, state);
-  const { hold } = await parts.leases.pauseOf(treeOf(state));
-  return hold !== undefined && output.status === ExecutionStatus.Paused
-    ? { ...output, isHeld: true, holdReason: hold.reason }
-    : output;
+  const frozen = await frozenMarksWhileHeld(parts, state, lease, options);
+  if (frozen === undefined) return undefined;
+  const { marks } = frozen;
+  if (options?.isBeforePass !== true) {
+    const output = await currentOutputOf(parts.deps, parts.paused, state);
+    const { hold } = await parts.leases.pauseOf(treeOf(state));
+    return hold !== undefined && output.status === ExecutionStatus.Paused
+      ? { ...output, isHeld: true, holdReason: hold.reason }
+      : output;
+  }
+  const output = frozen.output ?? (await currentOrParkedOf(parts, state, marks));
+  return withFreezeMarks(output, marks);
+}
+
+async function currentOrParkedOf(
+  parts: Pick<TreeMoveParts, "deps" | "paused">,
+  state: TreeState,
+  marks: FreezeMarks,
+): Promise<ExecutionOutput> {
+  try {
+    return await currentOutputOf(parts.deps, parts.paused, state);
+  } catch (error) {
+    if (!(error instanceof NotPausedError)) throw error;
+    return parkedOutputOf(parts.deps, state, pausedErrorOf(state.threadId, marks.pause?.reason));
+  }
 }

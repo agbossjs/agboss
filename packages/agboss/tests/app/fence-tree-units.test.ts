@@ -32,8 +32,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../src/flow/runtime/child-reentry.js", () => ({
   isFailureClaimed: mocks.isFailureClaimed,
 }));
-vi.mock("../../src/flow/compensation.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/flow/compensation.js")>()),
+vi.mock("../../src/flow/runtime/compensation/entry-status.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/flow/runtime/compensation/entry-status.js")>()),
   hasUndoableActions: mocks.hasUndoableActions,
 }));
 vi.mock("../../src/flow/runtime/compensation/child-unwind.js", () => ({

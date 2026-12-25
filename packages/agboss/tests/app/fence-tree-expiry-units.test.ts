@@ -23,7 +23,8 @@ vi.mock("../../src/app/pause-expiry.js", () => ({
   duePausesOf: mocks.duePausesOf,
   expirePauses: mocks.expirePauses,
 }));
-vi.mock("../../src/app/recovery-pass.js", () => ({
+vi.mock("../../src/app/recovery-pass.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/recovery-pass.js")>()),
   answeredPassOf: mocks.answeredPassOf,
   recoveryPassOf: mocks.recoveryPassOf,
 }));

@@ -2,6 +2,7 @@ import { createSqliteTurnStore, memoryStatusLog, type TurnStore } from "../turns
 import { queuedSnapshotsIn } from "./queued-snapshots.js";
 import { type Clock, type IdGenerator, mintedThreadIdsOf } from "./clock.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
+import { inMemoryStampFence } from "./stamp-fence.js";
 import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 
 /**
@@ -29,6 +30,7 @@ export const inMemoryTurnStoreOf = (
   database: InMemoryDatabase,
   clock: Clock,
   idGenerator: IdGenerator,
+  storeClock: Pick<Clock, "now"> = clock,
 ): TurnStore => {
   const store = createSqliteTurnStore(
     ":memory:",
@@ -39,6 +41,8 @@ export const inMemoryTurnStoreOf = (
       refusedIfGoneInMemory(database, tree, writer);
     },
     () => queuedSnapshotsIn(database),
+    // the lease row, read in the stamp's synchronous step on the leases' own clock (#1614)
+    inMemoryStampFence(database, () => storeClock.now()),
   );
   return refusingAnswersOfGoneTrees(store, database);
 };

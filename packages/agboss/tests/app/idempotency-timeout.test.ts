@@ -142,7 +142,7 @@ describe("#1317a sendOnce: a timeout is not 'not sent'", () => {
     expect(sends).toBe(1);
   });
 
-  it("the same with a takeover: the late answer is not a success, the new holder reconciles it — no second send", async () => {
+  it("the same with a takeover, the call opted out of the hold: the late answer is not a success, the new holder reconciles it — no second send", async () => {
     const frame = outboundFrame();
     const book = gateway();
     const hung = gate<{ paymentId: string }>();
@@ -153,6 +153,7 @@ describe("#1317a sendOnce: a timeout is not 'not sent'", () => {
       operation: "charge",
       request: { amount: 10 },
       timeout: seconds(5),
+      onUnknown: "fail" as const,
       send: async (call: { readonly idempotencyKey: string }) => {
         idempotent.sends();
         book.record(call.idempotencyKey);
@@ -190,6 +191,53 @@ describe("#1317a sendOnce: a timeout is not 'not sent'", () => {
     expect(frame.logger.entries).toContainEqual(
       expect.objectContaining({ code: "outbound-call.answered-after-hand-over" }),
     );
+  });
+
+  it("the same with a takeover of the held step (#1843): the late answer is what it waits for, kept while its attempt is the pending one", async () => {
+    const frame = outboundFrame();
+    const book = gateway();
+    const hung = gate<{ paymentId: string }>();
+    let sends = 0;
+    const first = await frame.keyIn("execution-1");
+    const options = (idempotent: { sends: () => void }) => ({
+      target: "gateway",
+      operation: "charge",
+      request: { amount: 10 },
+      timeout: seconds(5),
+      send: async (call: { readonly idempotencyKey: string }) => {
+        idempotent.sends();
+        book.record(call.idempotencyKey);
+        return hung.promise;
+      },
+      recovery: OutboundRecovery.permanentLookup(byBook(book)),
+    });
+    const failed = rejectionOf(frame.send(first.key, options({ sends: () => (sends += 1) })));
+    await frame.clock.advance(seconds(6));
+    await failed;
+
+    // another instance takes the lease over; the hung call answers only now
+    await frame.leases.release(first.lease);
+    const second = await frame.keyIn("execution-1");
+    hung.resolve({ paymentId: "p-1" });
+    await flush();
+
+    // the answer to the very attempt the step is held for: the new holder reads it, nobody asks or sends
+    expect((await frame.store.findByKey(lookupKeyOf(second.key)))?.status).toBe(
+      OutboundCallStatus.Completed,
+    );
+    const other = frame.otherInstance();
+    const settled = await frame.inFrame(second.key, () =>
+      other.sendOnce({
+        ...options({ sends: () => (sends += 1) }),
+        name: second.key.name,
+        key: frame.textOf(second.key),
+        timeout: seconds(5),
+        ttl: hours(48),
+      } as never),
+    );
+
+    expect(settled.status).toBe(OutboundCallSendStatus.Replayed);
+    expect(sends).toBe(1);
   });
 
   it("a call retried after a timeout is sent under the same idempotency key", async () => {

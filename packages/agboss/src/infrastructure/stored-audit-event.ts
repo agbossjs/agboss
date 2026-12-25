@@ -29,8 +29,18 @@ const traceparent = z
   .unknown()
   .optional()
   .transform((value) => parseTraceparent(value)?.traceparent);
-const auditStep = z.object({ nodeId: text, visitNumber: count, idempotencyKey: text });
-const origin = z.object({ executionId: text, nodeId: text, visitNumber: count });
+const auditStep = z.object({
+  nodeId: text,
+  visitNumber: count,
+  idempotencyKey: text,
+  isForUndo: z.literal(true).optional(),
+});
+const origin = z.object({
+  executionId: text,
+  nodeId: text,
+  visitNumber: count,
+  itemIndex: count.optional(),
+});
 
 /** A row of the audit log (#501): who took a lease over, what was handed over, the effects. */
 export const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discriminatedUnion("kind", [
@@ -96,6 +106,16 @@ export const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discrimi
     callHash: text,
     reason: z.enum(ToolAnswerWithheldReason),
     step: auditStep,
+  }),
+  z.object({
+    ...eventBase,
+    kind: z.literal(ExecutionAuditEventKind.OutboundCallLeft),
+    name: text,
+    target: text,
+    operation: text,
+    idempotencyKey: text,
+    attempt: count,
+    step: z.object({ nodeId: text, visitNumber: count }),
   }),
 ]);
 

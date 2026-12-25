@@ -44,6 +44,26 @@ export interface StepErrorSite {
   readonly cause: unknown;
 }
 
+/** Builds the `UndoSite` base for a failed step's held child entries. */
+const heldUndoBaseOf = (site: StepErrorSite) => {
+  const { state, frame, deps, clock } = site;
+  return {
+    graph: deps.graph,
+    container: deps.container,
+    components: deps.components,
+    observer: deps.observer,
+    execution: frame.execution,
+    clock,
+    timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
+    interruptTimeout: deps.compensation?.interruptTimeout,
+    stepEntries: deps.stepEntries,
+    reason: CompensationReason.StepFailed,
+    // #1713: an undo's DecisionModel / Embeddings read through the workflow's policies
+    pii: deps.pii,
+    run: { contexts: state.contexts, piiKey: state.piiKey, piiTokens: state.piiTokens },
+  };
+};
+
 /**
  * Undoes the held child entries before the side path: the entries closed and the undo's spend for the
  * visit's update, or `ExecutionError.CompensationFailed` (never taken by a side path) when an undo failed.
@@ -59,20 +79,7 @@ export async function undoneHeldEntries(site: StepErrorSite): Promise<HeldEntrie
   };
   const marks: UndoneMarks = { trees: deps.compensation?.trees, tree };
   const known = await withUndoneMarks(marks, state.compensations.filter(covers));
-  const undo = {
-    graph: deps.graph,
-    container: deps.container,
-    components: deps.components,
-    observer: deps.observer,
-    execution,
-    clock: site.clock,
-    timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
-    stepEntries: deps.stepEntries,
-    reason: CompensationReason.StepFailed,
-    // #1713: an undo's DecisionModel / Embeddings read through the workflow's policies
-    pii: deps.pii,
-    run: { contexts: state.contexts, piiKey: state.piiKey, piiTokens: state.piiTokens },
-  };
+  const undo = heldUndoBaseOf(site);
   const record = (usage: readonly UsageRecord[]): Promise<void> =>
     deps.limits.budgets.record(usage);
   const { closed, usage, failures } = await unwound({
@@ -80,12 +87,15 @@ export async function undoneHeldEntries(site: StepErrorSite): Promise<HeldEntrie
     covers,
     runs: () => false,
     known,
+    others: state.compensations,
+    goesOn: execution.executionId,
     undoSiteOf: (entry) => heldUndoSiteOf(undo, deps, entry),
     parts: deps.compensation,
     stepEntries: deps.stepEntries,
     clock: site.clock,
     timeout: undo.timeout,
     isSealing: false,
+    budgets: deps.limits.budgets,
     record,
     onUndone: (entry) => markUndone(marks, entry),
   });

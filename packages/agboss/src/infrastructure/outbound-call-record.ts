@@ -3,6 +3,7 @@ import type {
   ExecutionAuditEventKind,
 } from "./execution-audit-log.repository.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
+import type { EffectReliance, EffectUndoFacts } from "./effect-undo.js";
 
 /**
  * The records of calls that leave the system (#505): what an intent keeps, as types only — the
@@ -42,8 +43,9 @@ export interface OutboundCallIntent {
   /** The attempt about to be sent, from 1. */
   readonly attempt: number;
   /**
-   * Who owns that attempt: a random id the caller minted when it claimed it (recorded it, or moved
-   * it on with `markPending`). A new attempt is claimed only from the owner the claimer read.
+   * Who owns that attempt: an id the caller minted when it claimed it (recorded it, or moved it on with
+   * `markPending`) — a random part, then the step that makes the attempt (`mintedOwner`, #1621): at most 255 characters, kept
+   * and compared as they are. A new attempt is claimed only from the owner the claimer read.
    */
   readonly attemptOwner: string;
   readonly step: OutboundCallStep;
@@ -77,7 +79,7 @@ export interface OutboundCallSettlement {
 }
 
 /** One call that left the system, as the store keeps it. */
-export interface OutboundCallRecord extends OutboundCallIntent {
+export interface OutboundCallRecord extends OutboundCallIntent, EffectUndoFacts {
   readonly tenantId: string;
   /** The call's name (`effectKeyOf(executionContext, name)`). */
   readonly name: string;
@@ -88,7 +90,8 @@ export interface OutboundCallRecord extends OutboundCallIntent {
   readonly failure?: OutboundCallFailure;
   /**
    * Set by a listing on a call whose sealed texts no key of the application opens (#1763): its `request`, `result` and
-   * failure text are a placeholder, everything else is the row's. Never stored; a read by key throws instead.
+   * failure text are a placeholder, everything else is the row's. And on one whose stored record is damaged (#1843): only its
+   * tenant, tree, name and status are the row's. Never stored; a read by key throws instead.
    */
   readonly unreadable?: true;
   /** The lease token of its last write. */
@@ -168,6 +171,9 @@ export type OutboundCallEnding =
   | { readonly status: OutboundCallStatus.Completed; readonly result: string }
   | { readonly status: OutboundCallStatus.Failed; readonly failure: OutboundCallFailure };
 
+/** What `relyOn` answers (#1621): the record as the same transaction saw it, or why there is none to rely on. */
+export type OutboundCallReliance = EffectReliance<OutboundCallRecord>;
+
 /** An end of a call made outside its lease, as `OutboundCallRepository.settle` takes it. */
 export interface OutboundCallSettling {
   readonly tenantId: string;
@@ -206,4 +212,20 @@ export interface OutboundCallSettledRecord extends ExecutionAuditEventBase {
   readonly settledAs: OutboundCallSettledAs;
   /** The operator's pseudonym, and their organisation's; none without a key to make them. */
   readonly actor?: OutboundCallActor;
+}
+
+/**
+ * A call of unknown outcome its execution was cancelled over (`ExecutionAuditEventKind.OutboundCallLeft`, #1843): no undo
+ * depends on it, so the execution ended; the call stays listed until somebody settles it. An instance lost at that very
+ * moment writes the row again.
+ */
+export interface OutboundCallLeftRecord extends ExecutionAuditEventBase {
+  readonly kind: ExecutionAuditEventKind.OutboundCallLeft;
+  readonly name: string;
+  readonly target: string;
+  readonly operation: string;
+  readonly idempotencyKey: string;
+  readonly attempt: number;
+  /** The step that made it: an action, or the agent whose tool did. */
+  readonly step: OutboundCallStep;
 }

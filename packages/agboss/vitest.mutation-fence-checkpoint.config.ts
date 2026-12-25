@@ -22,7 +22,7 @@ export default defineConfig({
       "tests/app/{step-hold-units,unsealed-call-hold}.test.ts",
       "tests/graph/agent-loop/approval-sealed.test.ts",
       "tests/flow/runtime/{required-input-hold,restored-values,restored-values-shapes,hold-errors}.test.ts",
-      "tests/app/{lift-hold,hold-commands}.test.ts",
+      "tests/app/{lift-hold,hold-commands,hold-of-calls,unknown-call-hold,unknown-call-kept-units}.test.ts",
       // #1571: an operator's lift marks the pauses that had closed unanswered
       "tests/flow/runtime/missing-input-epoch-lift.test.ts",
       "tests/pii/held-input.test.ts",

@@ -19,6 +19,8 @@ export interface LookedOutcome {
   readonly ttl: TtlOutcome;
   /** A notice was due and is not told: the tree's lease was another's, or its channel failed and is tried again. */
   readonly isNoticeOwed: boolean;
+  /** When the calls the tree is held for are asked about next (#1843). */
+  readonly askAt?: number | undefined;
 }
 
 /** The next attempt at what was just tried: a live worker tries at every tick, so the instant kept is not written anew each time. */
@@ -51,6 +53,7 @@ export function nextHoldActionAt(looked: Looked, outcome: LookedOutcome): number
     isLiftTried ? heldAt + autoLift.minHoldAge : undefined,
     isSecondLeft ? heldAt + escalation.escalateAfter : undefined,
     cancelAt(looked),
+    outcome.askAt,
     outcome.isNoticeOwed ? retryAt(looked, NOTICE_RETRY_AFTER) : undefined,
   ].flatMap((at) => (at !== undefined && at > now ? [at] : []));
   return instants.length === 0 ? null : Math.min(...instants);

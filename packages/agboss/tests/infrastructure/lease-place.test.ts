@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { ClusterFenceRows } from "../../src/infrastructure/cluster-fence-rows.js";
 import type { Infrastructure } from "../../src/infrastructure/contracts.js";
-import { leasesElsewhere } from "../../src/infrastructure/lease-place.js";
+import { leasesBesideChildren, leasesElsewhere } from "../../src/infrastructure/lease-place.js";
 import {
   countsRowsAtWork,
   type QueueClaimFairness,
@@ -126,5 +126,18 @@ describe("#1616: who marks its waits, and what the claims are told of the leases
     expect(told(capped, true)).toEqual({ ...asked, areLeasesElsewhere: true });
     expect(told(capped, false)).toEqual(asked);
     expect(told({ balancing: TenantRoundRobin }, true)).toEqual({ strategy: TenantRoundRobin });
+  });
+});
+
+describe("#1897: whether the child queue can check a lease in its own transaction", () => {
+  it.each([
+    ["the core's SQLite stores", sqliteLeases, sqliteChild, true],
+    ["a cluster's leases mirrored into its database", clusterOver(sqliteLeases), sqliteChild, true],
+    ["leases of another backend", of(InMemoryExecutionLeaseRepository), sqliteChild, false],
+    ["a child queue that declares none", sqliteLeases, new Undeclared(), false],
+    ["two stores that declare none", new Undeclared(), new Undeclared(), false],
+  ])("%s", (_name, leases, child, isBeside) => {
+    // the root queue's place does not matter
+    expect(leasesBesideChildren(setOf(leases, new Undeclared(), child))).toBe(isBeside);
   });
 });

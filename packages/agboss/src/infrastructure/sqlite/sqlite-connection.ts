@@ -67,6 +67,8 @@ const ColumnRow = z.looseObject({ name: z.string() });
 export class SqliteConnection implements OnDestroy {
   /** The file (`SqliteDriver`'s `path`); `:memory:` keeps the database in this connection only. */
   readonly path: string;
+  /** @internal The leases' clock the connection was opened with. */
+  readonly storeClock: Pick<StoreClock, "now">;
   /** @internal The rewrite the file owes after an erasure. */
   readonly rewrite: FileRewrite;
   readonly #prepared = new Set<string>();
@@ -94,6 +96,7 @@ export class SqliteConnection implements OnDestroy {
     // the wait for another process's lock fits the lease, or the instance does not start
     assertLockWaitBudget({ lease: EXECUTION_LEASE, holdCap: SQLITE_HOLD_CAP });
     this.path = parsed.data.sqlitePath;
+    this.storeClock = storeClock;
     this.rewrite = new FileRewrite(this, parsed.data.maxErasureRewrite);
     this.#isReadOnly = settings.isReadOnly === true;
     const { database, mutex } = openedSqliteOf(settings, this.path, storeClock.now());

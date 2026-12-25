@@ -28,6 +28,8 @@ import {
   told,
   type CallRun,
 } from "./outbound-call-parts.js";
+import { attemptOf, declinedBy, madeAsFound, makerOf } from "./outbound-call-maker.js";
+import { relianceFor, reliedUpon } from "./outbound-call-reliance.js";
 import {
   OutboundCallSendStatus,
   type OutboundCallOutcome,
@@ -194,6 +196,8 @@ export function refuseSettled<TRequest, TResult>(
   found: OutboundCallRecord,
 ): void {
   if (found.settlement === undefined || replayedFromOf(run.key, found) !== undefined) return;
+  // no effect, but this execution tried under the key: its undo marks it (#1621)
+  if (makerOf(run, found) === run.frame.execution.executionId) declinedBy(run, found.attemptOwner);
   const { target, operation } = run.options;
   throw notExecutedError({
     call: run.key.name,
@@ -205,12 +209,18 @@ export function refuseSettled<TRequest, TResult>(
 
 /**
  * A completed intent's stored result — masked by the PII policies — and who made it (#508); one
- * whose result was not stored is `OutboundCallError.ResultNotStored`, nothing sent again.
+ * whose result was not stored is `OutboundCallError.ResultNotStored`, nothing sent again. Another execution's is given only
+ * once the record names this one (#1621); `undefined`: it is not there any more, read again.
  */
-export function replayed<TRequest, TResult>(
+export async function replayed<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
-  found: OutboundCallRecord,
-): OutboundCallOutcome<TResult> {
+  read: OutboundCallRecord,
+): Promise<OutboundCallOutcome<TResult> | undefined> {
+  // whose effect it is, whether or not its result can be given (#1621)
+  madeAsFound(run, read);
+  const reliance = relianceFor(run, attemptOf(run, read));
+  const found = reliance === undefined ? read : await reliedUpon(run, read.attemptOwner, reliance);
+  if (found === undefined) return undefined;
   const stored = storedResult(run.key.name, found);
   // answered, its result not stored (#508): no result to give, never the marker as one
   const notStored = notStoredOf(stored);
