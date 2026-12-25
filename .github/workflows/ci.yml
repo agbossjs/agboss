@@ -26,8 +26,8 @@ concurrency:
 
 # Mutation testing (Stryker, #533, #626) is not a job here: a pull request's CI would run every shard its change touches
 # (the 7 h run of a change that touched all 79). It runs in two other places: locally before the merge, the shards the
-# change touches (`npm run mutation:touched`, QUALITY.md), and every night, every shard cold (mutation-nightly.yml, which
-# calls mutation-shards.yml). A red night is an issue that is fixed, not waited out.
+# change touches (`npm run mutation:touched`, QUALITY.md), and on demand, cold (mutation-nightly.yml, which calls
+# mutation-shards.yml): in batches after merged work, and every shard on the release head.
 jobs:
   # #1020: `check` took 30–42 min as one job, against a 45 min timeout. It is now the aggregator of
   # the jobs below, which run side by side: the static gates, the core suite in shards (merged

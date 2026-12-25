@@ -306,7 +306,10 @@ cd "$WORKSPACE_ROOT/agboss" && git switch main && git pull --ff-only origin main
   (#791: `--audit-level=high` fails the step on one; the moderate `@hono/node-server` 1.x under
   `@langchain/langgraph-api`'s `@hono/node-ws` has no fixed 1.x release), a non-zero count of `src/` files, and main's `CI` run for
   `$RELEASE_SHA` is `completed success` (or in progress — the release job waits for it).
-- **The nightly mutation run (`mutation-nightly.yml`) is green on `$RELEASE_SHA`** (#1356): `gh run list -R agbossjs/agboss --workflow mutation-nightly.yml --commit "$RELEASE_SHA"` shows `completed success` (else dispatch it on `main` and wait). **Stop** on a red or missing run; an open issue "Nightly mutation run is red" means it is not. Before the release, the repository variable `MUTATION_BLOCKING` is set to `true` (`gh variable set MUTATION_BLOCKING --body true -R agbossjs/agboss`), so that a pull request's `check` fails on a red mutation shard; until then the PR's shards are informational.
+- **A cold mutation run of every shard is green on `$RELEASE_SHA`** (#1356): dispatch it on the release head
+  (`gh workflow run mutation-nightly.yml -R agbossjs/agboss --ref main -f shards=all`) and wait for
+  `gh run list -R agbossjs/agboss --workflow mutation-nightly.yml --commit "$RELEASE_SHA"` to show `completed success`.
+  **Stop** on a red or missing run.
 - **The fault-suite gate (every car, #1666): no tag while any fault suite is red or unexplained.**
   0.1.3 shipped a bug that the mongodb fault suite's scenario 17b had caught, but only intermittently
   (agbossjs/agboss#1666: an ended history record with no input was unreadable on JSON stores), and a
