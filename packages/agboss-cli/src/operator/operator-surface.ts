@@ -8,6 +8,8 @@ import type {
   ExecutionOutput,
   ExecutionsQuery,
   ExecutionTreeQuery,
+  ForkExecutionOutput,
+  ForkExecutionRequest,
   HealthReport,
   HotspotReport,
   OutboundCallPage,
@@ -144,4 +146,11 @@ export interface OperatorSurface {
    */
   readonly fenceGcBlockers?: (() => readonly string[]) | undefined;
   close(): Promise<void>;
+}
+
+/** The surface of this process's own application: a fork (#1621) runs where the command does, never at a remote control plane. */
+export interface LocalOperatorSurface extends OperatorSurface {
+  forkExecution(
+    request: ForkExecutionRequest & { readonly tenantId?: string },
+  ): Promise<ForkExecutionOutput>;
 }

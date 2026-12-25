@@ -3,6 +3,8 @@ import { fileRuntimeOf, type AnswerFileReading } from "../../files/file-runtime.
 import type { AgentDefinition, AgentLoopDeps } from "../../graph/agent-loop/deps.js";
 import { toolInlineFilesOf } from "../../files/inline-offload.js";
 import { snapshotGuardOf } from "../../run/snapshot-guard.js";
+import { currentFrame } from "../context/frame.js";
+import { OutboundCallStatus } from "../../infrastructure/outbound-call-status.js";
 import type { GraphDeps } from "../../graph/deps.js";
 
 /**
@@ -24,9 +26,25 @@ export const loopPoliciesOf = (
   | "snapshotGuard"
   | "reminderTokens"
   | "steering"
+  | "isCallNotExecuted"
 > => ({
   reminderTokens: deps.reminderTokens,
   ...(deps.steering === undefined ? {} : { steering: deps.steering }),
+  ...(deps.compensation?.outboundCalls === undefined
+    ? {}
+    : {
+        isCallNotExecuted: async (callId: string) => {
+          const tenantId = currentFrame()?.execution.tenant.tenantId;
+          const calls = deps.compensation?.outboundCalls;
+          if (tenantId === undefined || calls === undefined) return false;
+          try {
+            const found = await calls.findByTenantIdAndIdempotencyKey(tenantId, callId);
+            return found?.status === OutboundCallStatus.Failed;
+          } catch {
+            return false;
+          }
+        },
+      }),
   snapshotGuard: snapshotGuardOf(deps.build, `${deps.config.name}/agent:${agent}`),
   fileRuntime: fileRuntimeOf(deps, definition),
   inlineFiles: toolInlineFilesOf(deps),

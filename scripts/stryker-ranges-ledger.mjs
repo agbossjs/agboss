@@ -74,6 +74,7 @@ export function ledgerA2aClientShard() {
     configFile: "vitest.mutation-ledger-a2a-client.config.ts",
     mutate: [
       "src/a2a/client/a2a-client.ts",
+      "src/a2a/client/a2a-client-settle.ts",
       // an endpoint's ttl: a limit above the lease
       "src/a2a/a2a-endpoint-ttl.ts",
       // the assembly's rules of a contract: the price is the one that is money, and the choice of the agents whose price is checked (the providers' list) is mutated with it; what is left out is names, descriptions and finish names

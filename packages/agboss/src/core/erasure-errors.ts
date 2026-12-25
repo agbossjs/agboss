@@ -16,6 +16,23 @@ export class ErasureInProgressError extends AGBossError {
 }
 
 /**
+ * A live fork names a source the lease store has no row for any more (#1621): never claimed in this tenant, no root, or over
+ * for so long that its last trace was collected. An erasure of the source would not find the fork, so nothing was started.
+ */
+export class ForkSourceGoneError extends AGBossError {
+  static override readonly code = "execution.fork-source-gone" as const;
+  declare readonly code: typeof ForkSourceGoneError.code;
+  override name = "ForkSourceGoneError";
+
+  constructor(options: AGBossErrorOptions = {}) {
+    super(
+      "the source of this fork is no longer known here, so an erasure of it could not reach the fork: nothing was started",
+      options,
+    );
+  }
+}
+
+/**
  * The stored result of an effect or an outbound call was erased (#1471): its key and mark stay, so it is
  * never run a second time, but its payload is gone and cannot be replayed. Raised before the fingerprint of a
  * replay is compared, which would read the payload.

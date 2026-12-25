@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ledgerMarkOf, writtenLedgerIdOf, writtenLedgerIdsOf } from "../finops/ledger-mark.js";
+import type { PassSpend } from "../finops/pass-spend.js";
 import { unrecordedOf } from "../finops/record-stream.js";
 import { totalCost, totalTokens, type UsageRecord } from "../finops/usage.js";
 import type {
@@ -12,6 +13,7 @@ import { asShadowSpend } from "../experiments/shadow-run.js";
 import type { Class } from "../components/injection.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { CostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
+import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import { budgetOf, BudgetScope, type BudgetHandler, type BudgetMeta } from "./budget.js";
 import type { BudgetPeriod } from "./budget.js";
 import { periodStartOf } from "./budget-period.js";
@@ -44,6 +46,8 @@ export interface BudgetCheck {
     records: readonly UsageRecord[],
     path?: readonly string[],
   ) => readonly UsageRecord[];
+  /** All the pass spent (#1872): what a stopped step's spend is read from. */
+  readonly made?: PassSpend;
   /** Aborted, with its `LimitError.Budget` as the reason, when a tally exhausts a budget. */
   readonly exhausted: AbortSignal;
   /**
@@ -60,6 +64,19 @@ export interface BudgetCheck {
    * batch's worst case is checked before it is sent); none when every budget has room for it.
    */
   readonly breachIf?: (extra: Spend) => LimitError.Budget | undefined;
+  /** The counters of the execution's budgets at `now` (#1843). */
+  readonly countersNow?: (now?: Date) => readonly CostCounter[];
+  /**
+   * Checks room for `costUsd` and reserves it locally in this pass under `idempotencyKey` until stored or released (#1843).
+   * Throws `LimitError.Budget` when no room remains.
+   */
+  readonly reserve?: (
+    idempotencyKey: string,
+    costUsd: number,
+    counters: readonly CostCounter[],
+  ) => void;
+  /** Drops a local or cached reservation for `idempotencyKey` once settled or aborted before storage (#1843). */
+  readonly releaseReservation?: (idempotencyKey: string) => void;
 }
 
 /** Spend kept as it is: nothing writes it. */
@@ -149,6 +166,13 @@ export interface ApplicationBudgets extends OverlaidBudgets {
   /** The budget instance (the container's, or a test's mock). */
   readonly resolve: (budget: Class) => BudgetHandler;
   readonly ledger: CostLedgerRepository;
+  /** Outbound calls store (#1843): pending calls' declared prices stay reserved against the budgets. */
+  readonly outboundCalls?:
+    | Pick<
+        OutboundCallRepository,
+        "findAllByTenantIdAndRootExecutionId" | "findAllByTenantIdAndStatus"
+      >
+    | undefined;
   /** The application's `Clock` (#262): the period a call is counted in. */
   readonly clock: Clock;
 }

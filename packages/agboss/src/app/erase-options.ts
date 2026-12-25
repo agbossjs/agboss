@@ -68,11 +68,14 @@ export const calledOptionsOf = (job: ErasureJob, called: EraseOptions): EraseOpt
 /** How long adding an option may hold the job. */
 const ADDING: Milliseconds = seconds(10);
 
-/** Whether a call adds `abandonUndo` to the open request it found. A request past phase 1 has no undo left to abandon. */
+/** Whether an undo may still be left to abandon: the request's own, in phase 1, or one of a fork it waits for (#1621). */
+const hasUndoLeft = (job: ErasureJob): boolean =>
+  job.status === ErasureStatus.Blocked ||
+  (progressOf(job.state).forks ?? []).some((fork) => !fork.isErased);
+
+/** Whether a call adds `abandonUndo` to the open request it found. */
 export const isAbandonAdded = (opened: ErasureJob, called: EraseOptions): boolean =>
-  called.abandonUndo === true &&
-  opened.status === ErasureStatus.Blocked &&
-  keptOptionsOf(opened).abandonUndo !== true;
+  called.abandonUndo === true && hasUndoLeft(opened) && keptOptionsOf(opened).abandonUndo !== true;
 
 /**
  * The added `abandonUndo` kept with the request, so whoever runs it next goes by it: this instance may run no jobs at all

@@ -30,6 +30,7 @@ import { heldAtTakeoverLimit, heldUnread } from "./takeover-hold.js";
 import { owedDeathSettled } from "./takeover-owed.js";
 import { leftOutputOf } from "./left-tree.js";
 import { keepRunningHeader } from "./execution-history.js";
+import { bookDepsTreePrices } from "./settle-price-booking.js";
 
 /** Cancel requests (#360), loaded with the first pass. */
 const cancelRequests = () => lazyLoad(import("./cancel-requests.js"));
@@ -118,6 +119,7 @@ class TreeMover implements Tmt.TreeMoves {
     if ((await endedAtTakeOf(this.parts, found, lease)) !== undefined) return undefined;
     const unread = await heldUnread(this.parts, found, lease);
     if (unread !== undefined) return unread;
+    await bookDepsTreePrices(this.parts.deps, treeOf(found));
     const own = await admittedUnder(this.parts, lease, { interrupted, call, state: found }, admit);
     const { state } = own;
     const stuck = await heldAtTakeoverLimit(this.parts, state, lease);

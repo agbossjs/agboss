@@ -25,6 +25,7 @@ export type RecordedState = Pick<
   | "stepRecords"
   | "launches"
   | "handledErrors"
+  | "forkEntry"
 >;
 
 /**
@@ -60,4 +61,5 @@ export const EMPTY_STATE: RecordedState = {
   stepRecords: [],
   launches: [],
   handledErrors: [],
+  forkEntry: "",
 };

@@ -6,7 +6,7 @@ import type { HeldExecutionLease } from "./execution-leases.js";
 import { frozenOutputOf, type FreezeMarks } from "./external-pause.js";
 import { isHandedOver } from "./handed-over.js";
 import { holdReasonOf } from "./hold-reason.js";
-import { heldUndoOutputOf, isUndoHeld } from "./held-undo.js";
+import { heldUndoOutputOf, isUndoHeld, undoHeld } from "./held-undo.js";
 import { CANCEL_REQUEST_KEY } from "./interrupt-requests.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
 import { treeOf } from "./tree-ends.js";
@@ -62,7 +62,11 @@ export async function endedAtTakeOf(
 type PrePassReads = readonly [
   unknown,
   unknown,
-  { readonly isCancelRequested: boolean; readonly stop?: unknown },
+  {
+    readonly isCancelRequested: boolean;
+    readonly stop?: unknown;
+    readonly undos?: readonly unknown[];
+  },
   FreezeMarks,
 ];
 
@@ -112,6 +116,24 @@ const hasRowMark = (found: PrePassReads): boolean =>
  * any store error on these reads releases the lease and hands over as `ExecutionLeaseLostError`,
  * leaving checkpoints, keys, answers, children and the Turn intact for recovery.
  */
+async function prePassFrozenOrParts(
+  parts: TreeMoveParts,
+  state: TreeState,
+  lease: HeldExecutionLease,
+  options: TakeEndOptions,
+  found: PrePassReads,
+): Promise<ExecutionOutput | Error | undefined> {
+  const [, , rowMarks, marks] = found;
+  if (marks.pause === undefined && marks.hold === undefined) {
+    return (rowMarks.undos?.length ?? 0) > 0 ? begunPartsEnded(parts, state, lease) : undefined;
+  }
+  try {
+    return await frozenOutputOf(parts, state, lease, { ...options, prefetchedMarks: marks });
+  } catch (error) {
+    throw asHandOverOf(state, error);
+  }
+}
+
 async function prePassEndedOf(
   parts: TreeMoveParts,
   state: TreeState,
@@ -124,7 +146,7 @@ async function prePassEndedOf(
   } catch (error) {
     return releasedWith(lease, asHandOverOf(state, error));
   }
-  const [, unwinding, , marks] = found;
+  const [, unwinding] = found;
   const isFirst = options.isFirstPass === true;
   if (hasStopOrCancel(found)) return endIfMarked(parts, state, lease, isFirst);
   if (hasRowMark(found)) {
@@ -141,12 +163,7 @@ async function prePassEndedOf(
       throw asHandOverOf(state, error);
     }
   }
-  if (marks.pause === undefined && marks.hold === undefined) return undefined;
-  try {
-    return await frozenOutputOf(parts, state, lease, { ...options, prefetchedMarks: marks });
-  } catch (error) {
-    throw asHandOverOf(state, error);
-  }
+  return prePassFrozenOrParts(parts, state, lease, options, found);
 }
 
 async function endedOrFrozen(
@@ -162,5 +179,47 @@ async function endedOrFrozen(
     const { endedUnwindingAtTake } = await lazyLoad(import("./unwinding-takeover.js"));
     return await endedUnwindingAtTake(parts, state, lease);
   }
-  return options.isUnpausing === true ? undefined : frozenOutputOf(parts, state, lease, options);
+  const frozen =
+    options.isUnpausing === true ? undefined : await frozenOutputOf(parts, state, lease, options);
+  if (frozen !== undefined) return frozen;
+  return begunPartsEnded(parts, state, lease);
+}
+
+/** The undos of parts an earlier holder began, ended before any step of the tree runs; a failure ends the tree, a hold holds it. */
+async function begunPartsEnded(
+  parts: TreeMoveParts,
+  state: TreeState,
+  lease: HeldExecutionLease,
+): Promise<ExecutionOutput | Error | undefined> {
+  const { deps, leases, trees, isLook } = parts;
+  const undos = (await lease.undoMarksOf?.(treeOf(state)))?.undos ?? [];
+  if (undos.length === 0) return undefined;
+  const { partsEndedAtTake } = await lazyLoad(import("./compensation/begun-parts.js"));
+  const { readableParts, undoTakeoverOf } = await lazyLoad(import("./undo-takeover.js"));
+  let failed;
+  try {
+    const read = await readableParts(parts, state, lease);
+    const takeover = undoTakeoverOf(read, state, lease);
+    const call = { cause: undefined, signal: lease.signal, lease, isLook, takeover };
+    failed = await partsEndedAtTake(read.deps, state, call);
+  } catch (error) {
+    try {
+      await undoHeld({ deps, leases, trees }, state, lease, error);
+    } finally {
+      await lease.release();
+    }
+  }
+  if (failed === undefined) return undefined;
+  const { endedWithoutPass } = await lazyLoad(import("./ended-tree.js"));
+  try {
+    const ended = await endedWithoutPass(parts, state, {
+      cause: failed.error,
+      signal: lease.signal,
+      lease,
+      alreadyFailed: { keys: failed.keys, records: failed.records },
+    });
+    return ended.output ?? ended.error;
+  } finally {
+    await lease.release();
+  }
 }

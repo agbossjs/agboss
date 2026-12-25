@@ -22,12 +22,21 @@ const own = entryOf("own", { sequence: 3 });
 const reported = entryOf("reported", { sequence: 2 });
 const held = entryOf("held", { sequence: 1 });
 
+const frame = {
+  tag: "frame",
+  execution: { tenant: { tenantId: "t" }, executionId: "e" },
+};
+const deps = {
+  tag: "deps",
+  limits: { budgets: { record: () => Promise.resolve() } },
+};
+
 const siteOf = (over: Record<string, unknown> = {}) =>
   ({
     state: { compensations: [] },
-    deps: { tag: "deps" },
+    deps,
     clock: { tag: "clock" },
-    frame: { tag: "frame" },
+    frame,
     isHeldBack: false,
     reported: { compensations: [reported] },
     failure: new Error("failed"),
@@ -60,9 +69,10 @@ describe("handledFailure", () => {
     expect(compensationsOfHeldVisit).not.toHaveBeenCalled();
     expect(heldEntriesUndone).toHaveBeenCalledExactlyOnceWith({
       state: { compensations: [] },
-      frame: { tag: "frame" },
-      deps: { tag: "deps" },
+      frame,
+      deps,
       clock: { tag: "clock" },
+      isHeldBack: false,
       cause: (site as { failure: unknown }).failure,
     });
   });
@@ -104,7 +114,7 @@ describe("handledFailure", () => {
     expect(compensationsOfHeldVisit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         clock: { tag: "clock" },
-        deps: { tag: "deps" },
+        deps,
         run: { contexts, piiKey: "run-key", piiTokens },
       }),
     );
@@ -119,7 +129,7 @@ describe("stoppedAtDispatch", () => {
     vi.mocked(heldEntriesUndone).mockResolvedValue({ compensations: [closed], usage: [u("h")] });
     const taken = entryOf("taken", { sequence: 5 });
     const before = entryOf("before", { sequence: 4 });
-    const site = { state: { compensations: [before] }, tag: "site" } as never;
+    const site = { state: { compensations: [before] }, frame, deps, tag: "site" } as never;
 
     const update = await stoppedAtDispatch({ compensations: [taken], usage: [u("v")] }, site);
 
@@ -133,7 +143,7 @@ describe("stoppedAtDispatch", () => {
   it("an update that opened no entries leaves the state's as they are", async () => {
     vi.mocked(heldEntriesUndone).mockResolvedValue(undefined);
     const before = entryOf("before");
-    const site = { state: { compensations: [before] } } as never;
+    const site = { state: { compensations: [before] }, frame, deps } as never;
 
     const visited = { next: "x" } as never;
     const update = await stoppedAtDispatch(visited, site);

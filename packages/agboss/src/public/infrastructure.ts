@@ -12,6 +12,9 @@ export {
   LeaseTakeoverReason,
   type ExecutionAuditEventBase,
   type ExecutionAuditEventRecord,
+  type LeaseAuditEventBase,
+  type ExecutionForkedRecord,
+  type UnrecognisedAuditEventRecord,
   type IdempotencyRunRecord,
   OutboundCallEventOutcome,
   type OutboundCallEventRecord,
@@ -53,6 +56,7 @@ export {
   type ErasureOpen,
   type ErasureReach,
   type ErasureScope,
+  type ForkOrigin,
   type ErasureSelector,
   type ErasureTarget,
   type ReachedRun,
@@ -94,6 +98,15 @@ export type {
   StopMark,
   TreeMarks,
 } from "../infrastructure/execution-lease.repository.js";
+// the undos of a tree on its fence row, beside its stop
+export {
+  BeginUndoAnswer,
+  UndoScope,
+  UndoState,
+  type UndoLease,
+  type TreeUndoMark,
+  type UndoRequest,
+} from "../infrastructure/execution-undo.js";
 export type { ExecutionRecordStatusQuery } from "../infrastructure/execution-record.repository.js";
 export {
   ChildExecutionQueueRepository,

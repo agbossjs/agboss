@@ -61,7 +61,7 @@ function partsOf(options: Options = {}) {
   const leases = {
     requestPause: vi.fn(() => Promise.resolve()),
     requestCancel: vi.fn(() => Promise.resolve(true)),
-    requestStop: vi.fn(() => Promise.resolve()),
+    requestStop: vi.fn(() => Promise.resolve(true)),
     markedOf: vi.fn(() => Promise.resolve(options.marked ?? { isCancelRequested: false })),
     pauseOf: vi.fn(() => Promise.resolve({ pause: options.pauseMark })),
   };
@@ -545,7 +545,7 @@ describe("#1356: `app.unpause` of a thread", () => {
     expect(made.turns.threadOwner).not.toHaveBeenCalled();
   });
 
-  it("review-014 A1: an operator's anyOwner unpause moves the tree as the thread's owner, the operator the history's", async () => {
+  it("an operator's anyOwner unpause moves the tree as the thread's owner, the operator the history's", async () => {
     const actor = { id: "sre" };
     const owned = partsOf({
       records: [record({ status: "paused" })],

@@ -1,3 +1,4 @@
+import { keepingIn } from "../../../finops/open-calls.js";
 import { ComponentKind } from "../records.js";
 import { boundedCode, codeSite, type CodeBound } from "../../../infrastructure/code-timeout.js";
 import { StepError } from "../../../core/error-families/step-errors.js";
@@ -183,7 +184,7 @@ async function byModel(
     { ...question, instructions: model.instructions },
     deps.reading,
   );
-  spent.push(...verdict.usage);
+  keepingIn(spent)(verdict.usage);
   if (verdict.kind === "failed")
     throw new StepError.Arbiter({
       arbiter: options.name,

@@ -45,6 +45,25 @@ export function operatorShard() {
   };
 }
 
+/**
+ * The `executions-fork` shard (#1621): what `agboss executions fork` asks for (a dry run unless told and confirmed), whose
+ * thread it says it is, the records it reads, and what it prints of the source and of a refusal. A mutant here is a live
+ * fork nobody confirmed, or an effect it does not name.
+ */
+export function executionsForkShard() {
+  return {
+    configFile: "vitest.mutation-executions-fork.config.ts",
+    mutate: [
+      "src/cli/thread-caller.ts",
+      "src/executions/fork.ts",
+      "src/executions/fork-records.ts",
+      "src/executions/fork-refusals.ts",
+      "src/executions/fork-report.ts",
+      "src/executions/fork-request.ts",
+    ],
+  };
+}
+
 /** The `executions-watch` shard (#1613): `agboss executions watch` and the live timeline inspector, as `stryker-shards.mjs` names it. */
 export function executionsWatchShard() {
   return {

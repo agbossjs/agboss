@@ -10,6 +10,7 @@ import { settledAfterGraph } from "./pass-wait.js";
 import { isWaiting, pausedLoopsOf, pausedUsageOf, runConfig } from "./paused.js";
 import { openPausesOf } from "./waiting-pauses.js";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
+import { spendNotIn } from "../finops/pass-spend.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { readingGraphOf } from "./run-budgets.js";
 import type { TreeResume } from "./resume-map.js";
@@ -29,6 +30,8 @@ export class NotPausedError extends AGBossError {
 /** What a paused run is: what it spent so far (every paused loop's), and the budgets it keeps. */
 interface PausedRunState {
   readonly spent: readonly UsageRecord[];
+  /** What of it the run's own state does not hold yet (#1872). */
+  readonly waiting: readonly UsageRecord[];
   readonly budgets: readonly ExecutionBudgetRecord[] | undefined;
   /** Its deadline (#398 PR 2): a resume after it fails. */
   readonly deadline: ExecutionDeadline | undefined;
@@ -69,7 +72,8 @@ async function pausedRun<TName extends string>(
   // reading a free-text reply (#267 PR 3) is in the ledger already: its step adds it to the spend
   const replies = resume.taken.flatMap((pause) => pause.answer?.usage ?? []);
   const spent = [...pausedUsageOf(usage ?? [], loops), ...replies];
-  return { spent, budgets, deadline: contexts?.deadline, contexts };
+  const waiting = spendNotIn(spent, usage ?? []);
+  return { spent, waiting, budgets, deadline: contexts?.deadline, contexts };
 }
 
 /**
@@ -82,10 +86,10 @@ export async function resumeAgent<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   options: ContinueOptions = {},
 ): Promise<AgentExecutionOutput> {
-  const { spent, budgets, deadline, contexts } = await pausedRun(paused, resume, deps);
+  const { spent, waiting, budgets, deadline, contexts } = await pausedRun(paused, resume, deps);
   // the same budgets — the amounts read at its start — their counters read anew
   const takenPauseIds = new Set(resume.taken.map((pause) => pause.pauseId));
-  const run = { ...paused, budgets, spent, takenPauseIds, deadline, contexts };
+  const run = { ...paused, budgets, spent, waiting, takenPauseIds, deadline, contexts };
   return continueRun(run, deps, options, async (moving, streaming, record) =>
     settledAfterGraph(streaming, async () =>
       drainRun(

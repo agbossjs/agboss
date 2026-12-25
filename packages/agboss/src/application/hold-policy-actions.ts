@@ -115,6 +115,8 @@ export const surfaceOf = (sources: HoldPolicySources): HoldSurface => ({
   pauses: sources.infrastructure.pausedExecutions,
   trees: sources.infrastructure.executionTrees,
   calls: sources.infrastructure.outboundCalls,
+  costLedger: sources.infrastructure.costLedger,
+  log: sources.log,
   records: sources.infrastructure.records,
   clock: sources.infrastructure.clock,
 });

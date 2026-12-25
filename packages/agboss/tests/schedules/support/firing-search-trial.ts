@@ -1,7 +1,11 @@
-import { ExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
-import { RootExecutionQueueRepository } from "../../../src/infrastructure/root-execution-queue.repository.js";
+import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
+import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
+import { InMemoryScheduleRepository } from "../../../src/infrastructure/in-memory-schedule.repository.js";
 import { SWEEP_EVERY } from "../../../src/infrastructure/recovery.js";
 import { ScheduleRepository } from "../../../src/infrastructure/schedule.repository.js";
+import { SqliteExecutionLeaseRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
+import { SqliteScheduleRepository } from "../../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
 import {
   ScheduleMisfirePolicy,
   ScheduleOverlapPolicy,
@@ -68,20 +72,24 @@ export interface FiringTrial {
   readonly calmFrom: number;
 }
 
-const CALLS: readonly (readonly [Parameters<TestApp["resolve"]>[0], readonly string[]])[] = [
-  [
-    ScheduleRepository,
-    [
-      "claimDue",
-      "reserveFire",
-      "commitEvaluation",
-      "holdReservation",
-      "giveUpReservation",
-      "declare",
-    ],
-  ],
-  [RootExecutionQueueRepository, ["enqueue", "withdrawQueuedByExecutionId"]],
-  [ExecutionLeaseRepository, ["requestCancel"]],
+const SCHEDULE_CALLS = [
+  "claimDue",
+  "reserveFire",
+  "commitEvaluation",
+  "holdReservation",
+  "giveUpReservation",
+  "declare",
+] as const;
+const QUEUE_CALLS = ["enqueue", "withdrawQueuedByExecutionId"] as const;
+const LEASE_CALLS = ["requestCancel"] as const;
+
+const CALLS: readonly (readonly [object, readonly string[]])[] = [
+  [InMemoryScheduleRepository.prototype, SCHEDULE_CALLS],
+  [SqliteScheduleRepository.prototype, SCHEDULE_CALLS],
+  [InMemoryRootExecutionQueueRepository.prototype, QUEUE_CALLS],
+  [SqliteRootExecutionQueueRepository.prototype, QUEUE_CALLS],
+  [InMemoryExecutionLeaseRepository.prototype, LEASE_CALLS],
+  [SqliteExecutionLeaseRepository.prototype, LEASE_CALLS],
 ];
 
 class Operator {
@@ -179,10 +187,9 @@ export async function firingTrialOf(draws: Draws, setup: TrialSetup): Promise<Fi
   if (app === undefined) throw new Error("a trial runs three instances");
   const stores = new FaultyStores(draws, clock);
   runs.clock = clock;
-  for (const one of apps) {
-    await one.ready();
-    for (const [token, ops] of CALLS) stores.wrap(one.resolve(token) as object, ops);
-  }
+  // Wrap prototypes before ready(): the scheduler starts and calls declare() before ready() returns.
+  for (const [proto, ops] of CALLS) stores.wrap(proto, ops);
+  for (const one of apps) await one.ready();
   await pass(clock, seconds(10), signal);
   const operator = new Operator(app.resolve(ScheduleRepository), clock, stores);
   const hasOperator = draws.chance(0.4);

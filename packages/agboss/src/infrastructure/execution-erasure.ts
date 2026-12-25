@@ -1,3 +1,6 @@
+import type { ForkOrigin } from "./fork-origin.js";
+
+export type { ForkOrigin };
 import type { ActorKeyring } from "./actor-keys.js";
 
 /**
@@ -236,11 +239,11 @@ export interface ErasableStore {
   eraseData(target: ErasureTarget): Promise<StoreErasure>;
 }
 
+const hasMethod = (value: unknown, name: string): boolean =>
+  typeof value === "object" && value !== null && typeof Reflect.get(value, name) === "function";
+
 /** Whether `store` executes erasure. */
-export const isErasable = (store: unknown): store is ErasableStore =>
-  typeof store === "object" &&
-  store !== null &&
-  typeof Reflect.get(store, "eraseData") === "function";
+export const isErasable = (store: unknown): store is ErasableStore => hasMethod(store, "eraseData");
 
 /**
  * What an anonymisation asks of a store (#1471, #1453 decisions 118 and 122): the actor's id replaced by its
@@ -263,9 +266,7 @@ export interface AnonymisableStore {
 
 /** Whether `store` anonymises an actor. */
 export const isAnonymisable = (store: unknown): store is AnonymisableStore =>
-  typeof store === "object" &&
-  store !== null &&
-  typeof Reflect.get(store, "anonymiseActor") === "function";
+  hasMethod(store, "anonymiseActor");
 
 /** An open pause that names an actor: its id, and whether the actor is the one assignee (nobody else may answer it). */
 export interface ActorOpenPause {
@@ -280,9 +281,7 @@ export interface ActorPauseSource {
 
 /** Whether `store` tells the open pauses an actor is assigned to. */
 export const isActorPauseSource = (store: unknown): store is ActorPauseSource =>
-  typeof store === "object" &&
-  store !== null &&
-  typeof Reflect.get(store, "openPausesOf") === "function";
+  hasMethod(store, "openPausesOf");
 
 /** What a try to clear a file of erased bytes found: the file, and whether it is now clean. */
 export interface StorageScrub {
@@ -304,9 +303,7 @@ export interface ScrubbableStore {
 
 /** Whether `store` scrubs its file. */
 export const isScrubbable = (store: unknown): store is ScrubbableStore =>
-  typeof store === "object" &&
-  store !== null &&
-  typeof Reflect.get(store, "scrubStorage") === "function";
+  hasMethod(store, "scrubStorage");
 
 /** A store whose write guard works under the application's key ring, bound when the application starts. */
 export interface ActorKeyBound {
@@ -315,9 +312,7 @@ export interface ActorKeyBound {
 
 /** Whether `store` takes a key ring. */
 export const isActorKeyBound = (store: unknown): store is ActorKeyBound =>
-  typeof store === "object" &&
-  store !== null &&
-  typeof Reflect.get(store, "bindActorKeyring") === "function";
+  hasMethod(store, "bindActorKeyring");
 
 /** A run the record store ties to a scope: its root execution id and the thread and owner its records name. */
 export interface ReachedRun {
@@ -340,13 +335,13 @@ export interface ErasureReach {
 
 /** Whether `store` tells which runs a scope reaches. */
 export const isReaching = (store: unknown): store is ErasureReach =>
-  typeof store === "object" &&
-  store !== null &&
-  typeof Reflect.get(store, "reachOfScope") === "function";
+  hasMethod(store, "reachOfScope");
 
 /** The keys an execution id is claimed with (#1471): the tree's owner, thread and (a child's) root. */
 export interface TreeKeys {
   readonly ownerId?: string | undefined;
   readonly threadId?: string | undefined;
   readonly rootExecutionId?: string | undefined;
+  /** What a live fork was made from (#1621): claimed with it, or refused with it. */
+  readonly forkedFrom?: ForkOrigin | undefined;
 }

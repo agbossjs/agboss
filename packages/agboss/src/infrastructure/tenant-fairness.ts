@@ -47,6 +47,11 @@ export interface QueueClaimFairness {
    * claim is a dead worker's and takes no place.
    */
   readonly areLeasesElsewhere?: boolean | undefined;
+  /**
+   * Active non-waiting row counts per tenant from the other queue when root and child queues are on different backends (#1616).
+   * Added to this store's own count inside the atomic claim, `hasQueuedUnderCap`, and `TenantLeastInFlight` ordering.
+   */
+  readonly externalActiveByTenant?: ReadonlyMap<string, number> | undefined;
 }
 
 /**

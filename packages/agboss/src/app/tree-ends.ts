@@ -14,6 +14,7 @@ import type { HeldExecutionLease } from "./execution-leases.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
 import { LeasedCheckpointSaver } from "./leased-checkpointer.js";
 import { closeTreePauses } from "./tree-end-pauses.js";
+import { bookDepsTreePrices } from "./settle-price-booking.js";
 import type { TreeMoveParts, TreeState } from "./tree-moves.js";
 
 /** The tree's key in the stores: its tenant and its root execution. */
@@ -91,6 +92,8 @@ export async function forgetTree(
   state: TreeState,
   cause: unknown = TREE_FINISHED,
 ): Promise<void> {
+  // #1843: book any completed call price (logged on failure so drainTree never overwrites a finished record).
+  await bookDepsTreePrices(parts.deps, treeOf(state)).catch(() => undefined);
   // an operator's directive no agent read (#1529): cleared and told missed, never delivered elsewhere
   await (await lazyLoad(import("./steer-end.js"))).missedSteerCleared(parts.deps, state);
   // its files age from now (#1316): never before, a running or a paused tree keeps them

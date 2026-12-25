@@ -22,6 +22,7 @@ import type { ModelArbiterUse } from "./flow/runtime/launch/runtime-launch.js";
 import type { LoadedRouter } from "./flow/runtime/routers.js";
 import type { DecisionService, DecisionTargetOf } from "./components/decision-model.js";
 import type { EmbeddingService } from "./components/embeddings.js";
+import type { ProviderOverlay } from "./models/model-cascade.js";
 import type { ModelProviderType } from "./models/model-provider.decorator.js";
 import type { ContainerOptions } from "./components/container/container.js";
 import type { Clock } from "./infrastructure/clock.js";
@@ -105,6 +106,8 @@ export interface AssembledWorkflow<TName extends string = string> {
    * `@ModelProvider` classes, else the built-in OpenRouter and Decisions providers.
    */
   readonly modelProviders: readonly ModelProviderType[];
+  /** What the profile it was assembled under changes of the providers' model names, by provider name. */
+  readonly providerOverlays?: Readonly<Record<string, ProviderOverlay>> | undefined;
   /** From the workflow's `settings()`: resumes of runs paused under another config; absent = reject. */
   readonly onIncompatibleResume?: IncompatibleResumePolicy | undefined;
   /** Every router of the flow with its texts loaded. */
@@ -119,6 +122,8 @@ export interface AssembledWorkflow<TName extends string = string> {
   readonly replyInterpreters?: readonly AssembledReplyInterpreter[];
   readonly prompts: AgentPrompts<TName>;
   readonly tools: WorkflowTools;
+  /** The `@Tool` classes of its agents: what each says of its effect (#1621). */
+  readonly toolClasses?: readonly Class[] | undefined;
   readonly mcpServers: readonly McpServerHandle<string>[];
   /** The connection of each `@McpServer` the workflow reaches through its `deps`, by server name. */
   readonly mcpServerConfigs?: Readonly<Record<string, McpServerConfig>>;

@@ -1,5 +1,5 @@
 import type { UsageRecord } from "../../../finops/usage.js";
-import type { HeldUndo, HeldVisitSite } from "../../compensation.js";
+import type { CompensationEntry, HeldUndo, HeldVisitSite } from "../../compensation.js";
 import {
   COMPENSATION_TIMEOUT,
   CompensationEntryStatus,
@@ -13,6 +13,7 @@ import {
   undoChoiceOf,
   type UndoChoice,
 } from "./undo-choice.js";
+import { undoOf, UndoKind } from "./undo-names.js";
 import { heldForPerson } from "./undo-person.js";
 import { unwound } from "./unwind.js";
 import { markUndone, withUndoneMarks, type UndoneMarks } from "./unwinding-marks.js";
@@ -30,6 +31,16 @@ import { markUndone, withUndoneMarks, type UndoneMarks } from "./unwinding-marks
  * after a takeover finds it undone and closes the entry by its mark, without undoing again.
  */
 
+/** The entry the visit's undo action undoes when it runs (#1621); `undefined` when it undoes none. */
+export function owedEntryOf(
+  site: Pick<HeldVisitSite, "entries" | "node" | "scope">,
+): CompensationEntry | undefined {
+  const choice = undoChoiceOf(site.entries, site.node.id, site.scope);
+  return choice?.notOwn === undefined && choice?.about.status === CompensationEntryStatus.Open
+    ? choice.about
+    : undefined;
+}
+
 /**
  * What the visit owes: the entry its action would have undone now, the one its values name (#1621). Nothing when that one is not the
  * execution's to undo, or a failed step's, which nothing undoes on its own: an older one is never undone in its place.
@@ -44,7 +55,7 @@ async function owedOf(site: HeldVisitSite): Promise<UndoChoice | HeldUndo> {
   const tree = treeOfFrame(frame);
   await heldForPerson(choice, { frame, tree, parts, all });
   const compensations = [...skippedEntries(entries, notOwn)];
-  parts?.registry.write(tree, compensations);
+  parts?.registry.write(tree, compensations, frame.execution.lease?.scopeKey);
   return { compensations };
 }
 
@@ -70,8 +81,15 @@ export async function heldUndoOf(site: HeldVisitSite): Promise<HeldUndo> {
     pii: deps.pii,
     run: site.run,
   };
-  const { closed, usage } = await unwound({
+  const { closed, usage, finish } = await unwound({
     tree,
+    beginning: {
+      undo: undoOf(UndoKind.SidePath, owed.about.key),
+      lease: execution.lease,
+      cause: site.failure,
+      reason: undoSite.reason,
+      isHeldBack: true,
+    },
     covers: fallsWith(owed, site.entries),
     runs: () => false,
     known,
@@ -85,8 +103,10 @@ export async function heldUndoOf(site: HeldVisitSite): Promise<HeldUndo> {
     isSealing: false,
     budgets: deps.limits.budgets,
     record: (spent: readonly UsageRecord[]) => deps.limits.budgets.record(spent),
+    tally: (spent: readonly UsageRecord[]) => deps.limits.budgets.tally(spent),
     onUndone: (entry) => markUndone(marks, entry),
   });
+  await finish();
   // undone by an earlier pass of this visit (#607): its mark closes it, nothing runs again
   const earlier = known.filter((entry) => entry.status === CompensationEntryStatus.Closed);
   return { compensations: [...earlier, ...closed], usage: [...usage] };

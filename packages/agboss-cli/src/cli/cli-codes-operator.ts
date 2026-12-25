@@ -1,4 +1,5 @@
 import { DATABASE_CODES } from "./cli-codes-db.js";
+import { FORK_CODES } from "./cli-codes-fork.js";
 import type { CliCode } from "./cli-codes.js";
 import { OUTBOUND_CALL_CODES } from "./cli-codes-outbound-calls.js";
 import { codesOf, REMOTE_CODES } from "./cli-codes-remote.js";
@@ -8,6 +9,7 @@ import { SCHEDULE_CODES } from "./cli-codes-schedules.js";
 export const OPERATOR_CODES: readonly CliCode[] = [
   ...OUTBOUND_CALL_CODES,
   ...SCHEDULE_CODES,
+  ...FORK_CODES,
   ...codesOf("usage", [
     ["thread.unknown", "the tenant has no thread of this id", "check the thread id and --tenant"],
     [

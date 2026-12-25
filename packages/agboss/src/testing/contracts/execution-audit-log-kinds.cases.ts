@@ -1,25 +1,22 @@
 import { expect } from "vitest";
 import {
-  ExecutionAuditEventKind,
   IdempotencyRunEventOutcome,
-  HandOverReason,
-  HandOverSite,
-  LeaseTakeoverReason,
   OutboundCallEventOutcome,
-  type ExecutionAuditEventBase,
   type ExecutionAuditEventRecord,
   type ExecutionAuditLogRepository,
-  type IdempotencyRunRecord,
-  type OutboundCallEventRecord,
-  ToolAnswerWithheldReason,
-  type ToolAnswerWithheldRecord,
 } from "../../infrastructure/execution-audit-log.repository.js";
-import { OutboundCallStatus } from "../../infrastructure/outbound-call.repository.js";
-import type {
-  OutboundCallLeftRecord,
-  OutboundCallSettledRecord,
-} from "../../infrastructure/outbound-call-record.js";
 import type { ContractCase, ContractGroup } from "./define.js";
+import {
+  CALLS,
+  callRow,
+  EFFECTS,
+  effectRow,
+  FORKS,
+  HAND_OVERS,
+  NINE,
+  TAKEOVERS,
+  WITHHELD,
+} from "./execution-audit-log-rows.js";
 
 /**
  * The audit log's rows, every kind the core writes (#526 AC6, found by agbossjs/postgres#8): each
@@ -28,145 +25,6 @@ import type { ContractCase, ContractGroup } from "./define.js";
  * `superseded`, `closedLease`, `supersededBy`, `replayedFrom`). A store on a row schema of
  * before them rejects or loses them; it passes the cases above, and fails these.
  */
-
-const NINE = "2026-01-05T09:00:00.000Z";
-/** The hex `traceparent` a takeover or hand-over row may carry (#1611): never a `tracestate`. */
-const TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
-
-const base = (token: number): Omit<ExecutionAuditEventBase, "kind"> => ({
-  occurredAt: NINE,
-  tenantId: "default",
-  rootExecutionId: "root-1",
-  executionId: "root-1",
-  scopeKey: "default:root-1",
-  token,
-  holderInstanceId: "instance-2",
-});
-
-const STEP = { nodeId: "charge-action", visitNumber: 2, idempotencyKey: "root-1:charge-action:2" };
-const OTHER_STEP = { executionId: "root-0", nodeId: "charge-action", visitNumber: 1 };
-
-/** Every takeover reason; the first with each optional field, the others with none. */
-const TAKEOVERS: readonly ExecutionAuditEventRecord[] = Object.values(LeaseTakeoverReason).map(
-  (reason, index) => ({
-    ...base(index + 2),
-    kind: ExecutionAuditEventKind.Takeover,
-    reason,
-    ...(index === 0
-      ? {
-          previousHolderInstanceId: "instance-1",
-          previousToken: 1,
-          checkpointId: "checkpoint-7",
-          traceparent: TRACEPARENT,
-        }
-      : {}),
-  }),
-);
-
-/** Every hand-over reason at every site, the odd ones with the token the system saw. */
-const HAND_OVERS: readonly ExecutionAuditEventRecord[] = Object.values(HandOverReason).flatMap(
-  (reason) =>
-    Object.values(HandOverSite).map((site, index) => ({
-      ...base(1),
-      kind: ExecutionAuditEventKind.HandedOver,
-      reason,
-      site,
-      step: STEP,
-      ...(index % 2 === 1 ? { observedToken: 2, traceparent: TRACEPARENT } : {}),
-    })),
-);
-
-/** A fenced-effect row of `outcome`, with the fields that outcome carries. */
-const effectRow = (outcome: IdempotencyRunEventOutcome): IdempotencyRunRecord => ({
-  ...base(2),
-  kind: ExecutionAuditEventKind.IdempotencyRun,
-  name: "charge",
-  outcome,
-  step: STEP,
-  ...(outcome === IdempotencyRunEventOutcome.Replayed
-    ? { writtenToken: 1, replayedFrom: OTHER_STEP }
-    : {}),
-  ...(outcome === IdempotencyRunEventOutcome.Refused ? { observedToken: 3 } : {}),
-});
-
-const STATUS_OF: Readonly<Record<OutboundCallEventOutcome, OutboundCallStatus>> = {
-  [OutboundCallEventOutcome.Recorded]: OutboundCallStatus.Pending,
-  [OutboundCallEventOutcome.Sent]: OutboundCallStatus.Completed,
-  [OutboundCallEventOutcome.Replayed]: OutboundCallStatus.Completed,
-  [OutboundCallEventOutcome.Reconciled]: OutboundCallStatus.Completed,
-  [OutboundCallEventOutcome.NotSent]: OutboundCallStatus.Pending,
-  [OutboundCallEventOutcome.Unknown]: OutboundCallStatus.Pending,
-  [OutboundCallEventOutcome.Failed]: OutboundCallStatus.Failed,
-  [OutboundCallEventOutcome.Ambiguous]: OutboundCallStatus.Pending,
-  [OutboundCallEventOutcome.AttemptSuperseded]: OutboundCallStatus.Pending,
-  [OutboundCallEventOutcome.Joined]: OutboundCallStatus.Completed,
-  [OutboundCallEventOutcome.LeaseClosed]: OutboundCallStatus.Completed,
-  [OutboundCallEventOutcome.Cancelled]: OutboundCallStatus.Pending,
-  [OutboundCallEventOutcome.AnsweredAfterSettlement]: OutboundCallStatus.Completed,
-};
-
-/** An outbound-call row of `outcome`, with the fields that outcome carries (#508). */
-const callRow = (outcome: OutboundCallEventOutcome): OutboundCallEventRecord => ({
-  ...base(2),
-  kind: ExecutionAuditEventKind.OutboundCall,
-  name: "charge",
-  target: "payments",
-  operation: "charge",
-  status: STATUS_OF[outcome],
-  attempt: 2,
-  outcome,
-  step: STEP,
-  ...(outcome === OutboundCallEventOutcome.Replayed ? { replayedFrom: OTHER_STEP } : {}),
-  ...(outcome === OutboundCallEventOutcome.AttemptSuperseded ? { supersededBy: 3 } : {}),
-  ...(outcome === OutboundCallEventOutcome.LeaseClosed
-    ? { closedLease: { rootExecutionId: "root-0", leaseExecutionId: "root-0", token: 4 } }
-    : {}),
-});
-
-/** A withheld tool answer (#1763): the tool, the call and why. */
-const withheldRow = (reason: ToolAnswerWithheldReason): ToolAnswerWithheldRecord => ({
-  ...base(2),
-  kind: ExecutionAuditEventKind.ToolAnswerWithheld,
-  tool: "pay-tool",
-  callHash: "5f".repeat(32),
-  reason,
-  step: STEP,
-});
-
-const WITHHELD = Object.values(ToolAnswerWithheldReason).map(withheldRow);
-const EFFECTS = Object.values(IdempotencyRunEventOutcome).map(effectRow);
-/** An operator's word on a call (#1843), with who said so and without. */
-const settledRow = (actor?: OutboundCallSettledRecord["actor"]): OutboundCallSettledRecord => ({
-  ...base(2),
-  kind: ExecutionAuditEventKind.OutboundCallSettled,
-  name: "charge",
-  target: "payments",
-  operation: "charge",
-  idempotencyKey: "wire-key-1",
-  attempt: 1,
-  settledAs: actor === undefined ? "executed" : "not-executed",
-  ...(actor === undefined ? {} : { actor }),
-});
-
-/** A call a cancelled execution left of unknown outcome (#1843). */
-const LEFT: OutboundCallLeftRecord = {
-  ...base(2),
-  kind: ExecutionAuditEventKind.OutboundCallLeft,
-  name: "charge",
-  target: "payments",
-  operation: "charge",
-  idempotencyKey: "wire-key-1",
-  attempt: 2,
-  step: { nodeId: "pay-action", visitNumber: 1 },
-};
-
-const CALLS: readonly ExecutionAuditEventRecord[] = [
-  ...Object.values(OutboundCallEventOutcome).map(callRow),
-  settledRow(),
-  settledRow({ id: "anon:1" }),
-  settledRow({ id: "anon:1", orgId: "anon-org:2" }),
-  LEFT,
-];
 
 /** Saves `rows` on `writer`, then reads the tree on `reader`: what came back. */
 async function roundTrip(
@@ -190,9 +48,24 @@ const roundTripCase = (
 
 const KIND_CASES: readonly ContractCase<ExecutionAuditLogRepository>[] = [
   {
+    name: "#1621: a row of a kind the store does not know neither fails the read of its tree nor is left out of it",
+    run: async ({ first, second }) => {
+      const [before, after] = CALLS;
+      // what a later version of the core writes: more kinds than this one has
+      const later = { ...FORKS[0], kind: "of-a-later-version" } as unknown;
+      const rows = [before, later, after] as readonly ExecutionAuditEventRecord[];
+
+      const found = await roundTrip(first, second, rows);
+
+      expect(found).toHaveLength(3);
+      expect([found[0], found[2]]).toEqual([before, after]);
+      expect(found[1]).toMatchObject({ occurredAt: NINE, executionId: "root-1" });
+    },
+  },
+  {
     name: "#526 AC6: every row kind, reason, site, outcome and status the core writes is read back as it was, in the order saved",
     run: async ({ first, second }) => {
-      const rows = [...TAKEOVERS, ...HAND_OVERS, ...EFFECTS, ...CALLS, ...WITHHELD];
+      const rows = [...TAKEOVERS, ...HAND_OVERS, ...EFFECTS, ...CALLS, ...WITHHELD, ...FORKS];
 
       expect(await roundTrip(first, second, rows)).toEqual(rows);
     },

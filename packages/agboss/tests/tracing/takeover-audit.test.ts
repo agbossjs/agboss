@@ -15,9 +15,9 @@ import type { ExecutionLeaseTakeoverEvent } from "../../src/flow/observers/audit
 import {
   ExecutionAuditEventKind,
   HandOverSite,
-  InMemoryExecutionAuditLogRepository,
   LeaseTakeoverReason,
 } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import type { ExecutionLease } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { auditEventRecordOfJson } from "../../src/infrastructure/stored-history.js";

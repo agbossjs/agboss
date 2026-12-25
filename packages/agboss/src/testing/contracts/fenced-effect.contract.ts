@@ -4,6 +4,7 @@ import { optOutOf, type FencingContractOptions, type OptOut } from "./fencing-ga
 import { cancelCases } from "./fenced-effect-cancel.cases.js";
 import { pauseCases } from "./fenced-effect-pause.cases.js";
 import { stopCases } from "./fenced-effect-stop.cases.js";
+import { undoStopCases } from "./fenced-effect-begun-undo.cases.js";
 import { cancelEdgeCases } from "./fenced-effect-cancel-edges.cases.js";
 import { cancelPermanentCases } from "./fenced-effect-cancel-permanent.cases.js";
 import { cancelRaceCases } from "./fenced-effect-cancel-race.cases.js";
@@ -71,6 +72,7 @@ export function registerFencedEffectContract(
       effectTwoLeasesCases(),
       cancelCases(),
       stopCases(),
+      undoStopCases(),
       pauseCases(),
       cancelEdgeCases(),
       cancelPermanentCases(),

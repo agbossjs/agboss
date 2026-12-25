@@ -1699,7 +1699,8 @@ Quorum rules:
   never complete, is `[flow.quorum-impossible]`.
 - At run time each answer is `BranchVerdict.Counted`, `Rejected` or `Surplus`; once the quorum is
   decided the rest is cancelled (`BranchStatus.Cancelled`). A quorum not reached is
-  `StepError.QuorumNotReached` into `.onError(…)`; an arbiter that throws is `StepError.Arbiter`. The time
+  `StepError.QuorumNotReached` into `.onError(…)`; an arbiter that throws is `StepError.Arbiter`, one that
+  runs past its `timeout` is `StepError.CodeTimeout`, and both fail the launch. The time
   a branch waits for a tree slot does not count against the `deadline`.
 
 ## 6. Child workflows

@@ -4,8 +4,8 @@ import { ExecutionLeaseLostError } from "./lease-lost.js";
 import type { TreeState } from "./tree-move-types.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
 import { withTreeOrigin } from "./tree-origin.js";
-import { isStop } from "./interrupt-requests.js";
-import { interruptCauseOf, type CancelParts } from "./cancel-requests.js";
+import { interruptCauseOf, isStop } from "./interrupt-requests.js";
+import type { CancelParts } from "./cancel-requests.js";
 import { treeOf } from "./tree-ends.js";
 
 /**

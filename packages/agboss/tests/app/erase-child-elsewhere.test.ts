@@ -217,6 +217,7 @@ async function childElsewhere(apps: readonly TestApp[], clock: VirtualClock, nex
 /** The root ended and its child is still at work: it has not looked at its tree since. */
 async function childOfEndedRoot(apps: readonly TestApp[], clock: VirtualClock, next: Next) {
   const { near, far, run } = await childElsewhere(apps, clock, next);
+  const isUnheard = unheardOn(far);
   // the end of the root forgets its keys, and its child's row stays
   for (const app of [near, far])
     vi.spyOn(
@@ -227,16 +228,24 @@ async function childOfEndedRoot(apps: readonly TestApp[], clock: VirtualClock, n
   void run.then(() => {
     root.isOver = true;
   });
-  await near.cancel(ANN.threadId, { ownerId: ANN.ownerId });
-  // less than the 10 s after which the child looks at its tree
+  expect(await near.cancel(ANN.threadId, { ownerId: ANN.ownerId })).toEqual({
+    cancelled: true,
+    isUndoPending: true,
+  });
+  // #1872 Option A: even without undoable actions, the cancel waits up to one lease (30 s) for a remote child
   for (let second = 0; second < 5 && !root.isOver; second += 1) {
     await settle();
     await clock.advance(seconds(1));
   }
-  expect([root.isOver, child.signal?.aborted], "the root is over, its child at work").toEqual([
-    true,
-    false,
-  ]);
+  expect(root.isOver, "still waiting for the remote child before the one-lease bound").toBe(false);
+  for (let second = 5; second < 32 && !root.isOver; second += 1) {
+    await settle();
+    await clock.advance(seconds(1));
+  }
+  isUnheard.is = false;
+  // LookTrust (#1892) aborts the unheard child at 29 s, before Option A's 30 s bound finishes the root
+  expect(root.isOver, "the root is over after the one-lease bound").toBe(true);
+  expect(child.did, "the child has done nothing yet").toEqual([]);
   return { near, far };
 }
 
@@ -290,6 +299,11 @@ describe.each(["memory", "sqlite"] as const)("a child on another instance (%s)",
         const { near, far, run } = await childElsewhere(apps, clock, next);
         const isUnheard = unheardOn(far);
 
+        // #1872 Option A: while the remote child cannot hear the cancel, the root waits one lease (30 s = default drain);
+        // the first erase answers BlockedByUndo as documented, and the retry completes once the root ends at the bound.
+        const first = await erasedOn(near, { ownerId: ANN.ownerId });
+        expect(first.status).toBe(EraseStatus.BlockedByUndo);
+        expect(first.unfinishedUndo).toHaveLength(1);
         const report = await erasedOn(near, { ownerId: ANN.ownerId });
         isUnheard.is = false;
         child.goOn();
@@ -304,15 +318,29 @@ describe.each(["memory", "sqlite"] as const)("a child on another instance (%s)",
     caseOn(store)(
       `an answer its store gave before the request: no ${next} on it afterwards`,
       async ({ apps, clock }) => {
-        const { near, far } = await childOfEndedRoot(apps, clock, next);
+        const { near, far, run } = await childElsewhere(apps, clock, next);
         const leases = far.resolve(ExecutionLeaseRepository);
         const answers =
           next === "next action"
             ? [answeredLate(far.resolve(BaseCheckpointSaver), "put")]
             : [answeredLate(leases, "renew"), answeredLate(leases, "treeGoneOf")];
+        const root = { isOver: false };
+        void run.then(() => {
+          root.isOver = true;
+        });
+        expect(await near.cancel(ANN.threadId, { ownerId: ANN.ownerId })).toEqual({
+          cancelled: true,
+          isUndoPending: true,
+        });
         child.goOn();
         await until(() => answers.every(({ isDone }) => isDone), "the store's part done");
         expect(child.did, "it waits for the answer").toEqual([]);
+        // wait past the one-lease Option A bound so the root is over while the store's answer is still held
+        for (let second = 0; second < 32 && !root.isOver; second += 1) {
+          await settle();
+          await clock.advance(seconds(1));
+        }
+        expect(root.isOver, "the root ended at the one-lease bound").toBe(true);
 
         const report = await erasedOn(near, { ownerId: ANN.ownerId });
         for (const { answer } of answers) answer();

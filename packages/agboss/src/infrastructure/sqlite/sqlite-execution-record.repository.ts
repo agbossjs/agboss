@@ -14,30 +14,25 @@ import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import type { PauseAnswerRecord } from "../../flow/runtime/execution-record.js";
 import {
-  sharedTurnStore,
+  type BuildStore,
   type NewSummary,
   type NewThread,
-  type NewTurn,
   type Summary,
   type Turn,
-  type TurnOutcome,
 } from "../../turns/index.js";
-import { Clock, IdGenerator, StoreClock, mintedThreadIdsOf } from "../clock.js";
+import { Clock, IdGenerator, StoreClock } from "../clock.js";
 import {
   ExecutionRecordRepository,
   TurnStoreRecordRepository,
   type ExecutionRecordStatusQuery,
 } from "../execution-record.repository.js";
 import type { StoreDescriptor } from "../execution-lease-contract.js";
-import type { EndedTree } from "../execution-audit-log.repository.js";
-import type { BuildStore, StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import { queuedSnapshotsOn } from "./sqlite-queued-snapshots.js";
 import { answeredUnlessGone } from "./sqlite-erasure-late.js";
-import { servedBuildStore, stampGuardsOn } from "./sqlite-served-builds.js";
-import { sqliteEndGuardOf } from "./sqlite-stop.js";
-import { unleasedRootsRead } from "./sqlite-wake-demand.js";
-import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
+import { sqliteTurnRecordsOf } from "./sqlite-record-turn-store.js";
+import { servedBuildStore } from "./sqlite-served-builds.js";
+import { childDemandRootsOf, unleasedRootsRead } from "./sqlite-wake-demand.js";
+import type { ChildDemandRootState, DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
 
 /**
  * `ExecutionRecordRepository` on the application's SQLite file (#265, S32): threads, records,
@@ -55,11 +50,9 @@ import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
 export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
-
   static override readonly store: StoreDescriptor = { backend: "sqlite" };
 
   readonly #records: TurnStoreRecordRepository;
-  /** The build store, each call an operation of the connection: it waits for another process's lock (#1465). */
   readonly #builds: BuildStore;
 
   constructor(
@@ -71,19 +64,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     storeClock: Pick<StoreClock, "now"> = connection.storeClock,
   ) {
     super();
-    this.#records = new TurnStoreRecordRepository(
-      // the idle-thread sweep awaits between its statements: each group is served again (#1317)
-      // the migration is synchronous startup work: it waits for another process's lock (#1317)
-      connection.startupWork(() =>
-        sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
-          served: (work) => connection.serve(work),
-          queuedSnapshots: () => queuedSnapshotsOn(connection.database),
-          ...stampGuardsOn(connection.database, storeClock),
-        }),
-      ),
-      // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
-      sqliteEndGuardOf(connection.database),
-    );
+    this.#records = sqliteTurnRecordsOf(connection, clock, idGenerator, storeClock);
     this.#builds = servedBuildStore(this.#records.builds, connection);
   }
 
@@ -91,22 +72,26 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   override countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts> {
     return unleasedRootsRead(this.connection, this.clock, query);
   }
-
+  override filterChildDemandRoots(
+    ...args: Parameters<NonNullable<ExecutionRecordRepository["filterChildDemandRoots"]>>
+  ): Promise<readonly ChildDemandRootState[]> {
+    return Promise.resolve(
+      childDemandRootsOf(this.connection.database, this.clock.now().getTime(), ...args),
+    );
+  }
   ping(): Promise<void> {
     return this.connection.ping();
   }
-
-  createThread(thread: NewThread): Promise<string> {
-    return this.#records.createThread(thread);
+  createThread(t: NewThread): Promise<string> {
+    return this.#records.createThread(t);
   }
-
-  hasThread(workflow: string, tenantId: string, threadId: string): Promise<boolean> {
-    return this.#records.hasThread(workflow, tenantId, threadId);
+  hasThread(w: string, t: string, th: string): Promise<boolean> {
+    return this.#records.hasThread(w, t, th);
   }
 
   threadOwner(
     ...args: Parameters<ExecutionRecordRepository["threadOwner"]>
-  ): Promise<{ readonly owner: string | undefined; readonly isSwept?: true } | undefined> {
+  ): ReturnType<ExecutionRecordRepository["threadOwner"]> {
     return this.#records.threadOwner(...args);
   }
 
@@ -114,20 +99,18 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     return this.#records.append(...call);
   }
   appendIfRunAbsent(
-    turn: NewTurn,
-    context?: StatusContext,
-  ): Promise<{ readonly turn: Turn; readonly isNew: boolean }> {
-    return this.#records.appendIfRunAbsent(turn, context);
+    ...args: Parameters<ExecutionRecordRepository["appendIfRunAbsent"]>
+  ): ReturnType<ExecutionRecordRepository["appendIfRunAbsent"]> {
+    return this.#records.appendIfRunAbsent(...args);
   }
-
-  complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
-    return this.#records.complete(turnId, outcome, context);
+  complete(...args: Parameters<ExecutionRecordRepository["complete"]>): Promise<void> {
+    return this.#records.complete(...args);
   }
-
-  statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]> {
-    return this.#records.statusHistory(tenantId, threadId);
+  statusHistory(
+    ...args: Parameters<ExecutionRecordRepository["statusHistory"]>
+  ): ReturnType<ExecutionRecordRepository["statusHistory"]> {
+    return this.#records.statusHistory(...args);
   }
-
   forgetStatusHistory(tenantId: string, threadId: string): Promise<void> {
     return this.#records.forgetStatusHistory(tenantId, threadId);
   }
@@ -192,9 +175,10 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     return this.#records.latestSummaries(...args);
   }
 
-  /** The idle threads of each workflow removed (#1303); the Turn store decides, in one transaction each. */
-  deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
-    return this.#records.deleteIdleThreads(cutoffs, isEnded);
+  deleteIdleThreads(
+    ...args: Parameters<ExecutionRecordRepository["deleteIdleThreads"]>
+  ): Promise<number> {
+    return this.#records.deleteIdleThreads(...args);
   }
 
   pruneThreadTurns(

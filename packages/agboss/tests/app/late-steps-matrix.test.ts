@@ -464,6 +464,13 @@ describe("#1852 matrix: ways out with a late undoable step", () => {
     g.open();
     const out = await run;
     expect((out as { isHeld?: boolean }).isHeld).toBe(true);
+    // Decided rule (#1341): held-stop state lives on the fence row (isHeldStop), set by requestStop while held.
+    await app
+      .resolve(ExecutionLeaseRepository)
+      .requestStop(
+        { tenantId: "default", rootExecutionId: out.executionId },
+        InterruptMode.AfterStep,
+      );
     await app
       .resolve(ExecutionTreeRepository)
       .saveIfAbsentInTree(

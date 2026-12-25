@@ -12,6 +12,7 @@ import type {
 } from "../flow/generated-types.js";
 import type { Class } from "../components/injection.js";
 import type { Clock } from "../infrastructure/clock.js";
+import { forkRunOf } from "../run/fork-run.js";
 import type { DryRunHost } from "./dry-run-host.js";
 
 /**
@@ -29,9 +30,9 @@ async function executedDry<TOutput>(
   if (host === undefined)
     throw new TypeError("a dry run needs an application instance: this app was not built with one");
   const { dryRun, ...call } = options;
-  const scope = new DryRunScope(host.owner, resolvedDryRun(dryRun), host.overlays, () =>
-    clock.now(),
-  );
+  const now = () => clock.now();
+  const replay = forkRunOf(call.configurable)?.replay;
+  const scope = new DryRunScope(host.owner, resolvedDryRun(dryRun), host.overlays, now, replay);
   const result = await inDryRun(scope, () => run(call));
   return { ...result, simulation: await scope.report() };
 }

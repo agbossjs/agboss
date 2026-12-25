@@ -47,8 +47,10 @@ async function asked(argv: readonly string[]): Promise<Asked> {
 
 describe("#1626: with --remote no option is dropped", () => {
   const table = { ...HOLDS, ...SCHEDULES, ...PAUSES, ...THREADS, ...EXECUTIONS, ...ERASE, ...REST };
+  // `executions fork` is local-only and calls `refuseRemote` (#1621, #1626, 016ea9ee3)
+  const remoteCommands = Object.entries(table).filter(([command]) => command !== "executions fork");
 
-  it.each(Object.entries(table))("agboss %s", async (command, { base, reaches }) => {
+  it.each(remoteCommands)("agboss %s", async (command, { base, reaches }) => {
     const words = command.split(" ");
     const before = await asked([...words, ...base]);
     for (const [option, { given, instead }] of Object.entries(reaches)) {

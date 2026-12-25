@@ -14,6 +14,11 @@ export const ERASE_CONFLICTS: readonly (readonly [string, string, string?])[] = 
     "an erasure waits: an execution has not drained its undo, nothing was erased and the block stays",
   ],
   [
+    "erase.waiting-for-forks",
+    "an erasure erased its own data and waits for the live forks of it: one still runs, or could not be erased yet",
+    "check it with agboss erase status <job-id>: the recovery sweep of a running application ends it",
+  ],
+  [
     "erase.trees-failed",
     "some executions of an erasure could not be cancelled, read or marked (details.jobId, details.executionIds): the request is not finished and its block stays",
     "cure what they fail on and run the same command again; --abandon-undo goes past a cancel or a read that fails, never past a mark",

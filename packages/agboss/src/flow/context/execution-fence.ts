@@ -51,6 +51,8 @@ export interface ExecutionFence {
    * `ExecutionLeaseLostError`: a hand-over, the tree goes on elsewhere once the lease expires.
    */
   renewNow(): Promise<void>;
+  /** The automatic undo the step belongs to, by its name on the tree's fence row; none for a forward step. */
+  readonly undoId?: string | undefined;
   /** The error a step throws when the external system refused its write (it saw `observedToken`). */
   fencedError(observedToken?: number): ExecutionError.Fenced;
 }
@@ -95,10 +97,16 @@ function heldLeaseOf(frameOf: FrameOf, consumer: string, member: string): FrameL
  * another frame's lease.
  */
 export const liveFenceOf = (frameOf: FrameOf, consumer: string): ExecutionFence =>
-  fenceOver((member) => heldLeaseOf(frameOf, consumer, member));
+  fenceOver(
+    (member) => heldLeaseOf(frameOf, consumer, member),
+    () => frameOf(`${FIELD}.undoId`).execution.undoId,
+  );
 
 /** A fence whose every member reads the lease `leaseOf` gives at that moment. */
-export function fenceOver(leaseOf: (member: string) => FrameLease): ExecutionFence {
+export function fenceOver(
+  leaseOf: (member: string) => FrameLease,
+  undoIdOf: () => string | undefined = () => undefined,
+): ExecutionFence {
   const tokenOf = (held: FrameLease): number => held.token ?? 0;
   return Object.freeze({
     get scopeKey(): string {
@@ -118,6 +126,9 @@ export function fenceOver(leaseOf: (member: string) => FrameLease): ExecutionFen
     },
     get trustedUntil(): Date {
       return new Date(leaseOf("trustedUntil").trustedUntil);
+    },
+    get undoId(): string | undefined {
+      return undoIdOf();
     },
     assertHeld(): void {
       leaseOf("assertHeld").assertHeld();

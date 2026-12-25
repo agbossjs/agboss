@@ -1,5 +1,5 @@
 /**
- * review-014 B2, #1763 — an A2A call's data is masked by the names of the `sensitive` fields of every contract: two
+ * #1763 — an A2A call's data is masked by the names of the `sensitive` fields of every contract: two
  * peers, or two sides of one, whose DTOs have one shape and mark different fields hide both, since what a value looks
  * like never decides whether a field is hidden; a call of an agent no contract names is hidden whole (fail closed).
  */

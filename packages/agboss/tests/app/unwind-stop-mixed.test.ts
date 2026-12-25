@@ -7,7 +7,9 @@ import { beforeEach, describe, expect } from "vitest";
 import {
   Action,
   Application,
+  ExecutionLeaseRepository,
   ExecutionTreeRepository,
+  HoldReason,
   Idempotency,
   Observer,
   OutboundCallRepository,
@@ -20,6 +22,7 @@ import {
 } from "../../src/index.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { HELD_STOP_KEY } from "../../src/app/interrupt-requests.js";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { TestConcurrency, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
@@ -283,16 +286,17 @@ for (const isSqlite of [false, true]) {
           const answer = await origMark(key, req);
           if (key.name === "ms-own-pay" && !stopped) {
             stopped = true;
-            await trees.saveIfAbsentInTree(
-              { tenantId: "default", rootExecutionId: "execution-2" },
-              HELD_STOP_KEY,
-              {
-                kind: "stop",
-                mode: "immediate",
-                requestedAt: new Date().toISOString(),
-                ownerId: null,
-              },
-            );
+            const tree = { tenantId: "default", rootExecutionId: "execution-2" };
+            const leases = a.resolve(ExecutionLeaseRepository);
+            // Decided rule (#1341): held-stop state lives on the fence row (isHeldStop).
+            await leases.raiseFrameworkHold(tree, { reason: HoldReason.EffectOutcomeUnknown });
+            await leases.requestStop(tree, InterruptMode.Immediate);
+            await trees.saveIfAbsentInTree(tree, HELD_STOP_KEY, {
+              kind: "stop",
+              mode: "immediate",
+              requestedAt: new Date().toISOString(),
+              ownerId: null,
+            });
           }
           return answer;
         };

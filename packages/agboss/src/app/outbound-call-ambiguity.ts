@@ -9,6 +9,7 @@ import type { OutboundCallError } from "../core/error-families/effect-errors.js"
 import { unreconciledError } from "./outbound-call-errors.js";
 import { fencedEnd, supersededErrorOf } from "./outbound-call-endings.js";
 import { failedAfterSettlement } from "./outbound-call-late.js";
+import { releaseCallCost } from "./outbound-call-cost.js";
 import { NotSentTrust } from "./outbound-call-contract.js";
 import {
   endExpiryOf,
@@ -191,6 +192,7 @@ export async function failedOrPending<TRequest, TResult>(
       ? undefined
       : supersededErrorOf(run, attempt, error);
   declinedBy(run, owner);
+  releaseCallCost(run);
   told(run, OutboundCallEventOutcome.Failed, [OutboundCallStatus.Failed, attempt]);
   run.answer.isFailed = true;
   return undefined;

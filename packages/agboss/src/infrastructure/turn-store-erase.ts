@@ -41,6 +41,17 @@ export function ownedThreadsOf(
   );
 }
 
+/** Erases the turn store's rows and then the status history, reading owned threads before `thread_owners` is deleted. */
+export async function eraseWithHistory(
+  store: Pick<TurnStore, "onDatabase">,
+  database: InMemoryDatabase,
+  target: ErasureTarget,
+  eraseRows: () => Promise<StoreErasure>,
+): Promise<StoreErasure> {
+  const owned = ownedThreadsOf(store, target.scope);
+  return withErasedHistory(database, target, await eraseRows(), owned);
+}
+
 /** `done` with the thread status history of the scope's threads (and the `owned` ones) erased from the in-memory log. */
 export function withErasedHistory(
   database: InMemoryDatabase,

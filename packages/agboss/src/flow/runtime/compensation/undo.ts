@@ -69,6 +69,8 @@ export interface UndoSite {
    */
   readonly pii?: PiiRuntime | undefined;
   readonly run: ActionRun;
+  /** The undo this one belongs to, by its name on the tree's fence row (`unwound` sets it). */
+  readonly undoId?: string | undefined;
 }
 
 /** An undo that ran: its entry, closed, and what its services cost. */
@@ -78,6 +80,9 @@ export interface Undone {
   readonly record: CompensationRecord;
   readonly usage: readonly UsageRecord[];
 }
+
+/** Takes what an undo spent that a hold or a hand-over cut off (#1872): it returns nothing, and runs again later. */
+export type CutUndoSpend = (usage: readonly UsageRecord[]) => void | Promise<void>;
 
 /** The undo's frame: the execution's facts on the clean-up signal, the undo action's step. */
 function frameOf(site: UndoSite, entry: CompensationEntry, signal: AbortSignal): FrameSpec {
@@ -97,7 +102,8 @@ function frameOf(site: UndoSite, entry: CompensationEntry, signal: AbortSignal):
   };
   // what the undo stores of its calls is masked by the policies of the workflow the undo belongs to, as its step's was (#505)
   const observability = site.pii?.observability ?? site.execution.observability;
-  const execution = Object.freeze({ ...site.execution, signal, observability });
+  const { undoId } = site;
+  const execution = Object.freeze({ ...site.execution, signal, observability, undoId });
   return { execution, step: Object.freeze(step) };
 }
 
@@ -186,12 +192,13 @@ async function recordedUndo(
 /**
  * Undoes one open entry: its undo action run, its entry closed with the record of it — or not run, when what it would undo is
  * not the step's own (#1621). A lost lease or the app's stop meanwhile is no outcome of the undo: it is thrown as it is (another
- * instance goes on).
+ * instance goes on), what the undo spent by then given to `cut`.
  */
 export async function undone(
   entry: CompensationEntry,
   site: UndoSite,
   asks: UndoAsks,
+  cut: CutUndoSpend = () => undefined,
 ): Promise<Undone | LeftUndone> {
   const usage: UsageRecord[] = [];
   const [, declaration] = undoActionOf(site.graph, entry);
@@ -227,6 +234,9 @@ export async function undone(
       record,
       usage,
     };
+  } catch (error) {
+    await cut(usage);
+    throw error;
   } finally {
     leave?.();
     cleanUp.release();

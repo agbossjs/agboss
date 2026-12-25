@@ -45,9 +45,9 @@ export interface RagCallRecord {
   /** The fusion of a hybrid retrieval (#1551). */
   readonly fusion?: "rrf" | "weighted";
   /**
-   * What it asked besides the query: `topK`, scope and filter, masked in a kept record as the query is. Absent in a
-   * record of 0.1.3, and for a filter with no comparable form: a replay (`agboss eval shadow-replay`) answers from no
-   * such record.
+   * What it asked besides the query: `topK`, scope, and its filter and custom scope id as keyed digests, never in clear
+   * text. Absent in a record of 0.1.3, `"not-comparable"` where no digest can stand for it: a replay (`agboss eval
+   * shadow-replay`, a fork) answers from no such record.
    */
   readonly search?: RagSearchIdentity;
 }

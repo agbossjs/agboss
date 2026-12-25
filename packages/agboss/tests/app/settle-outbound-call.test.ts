@@ -17,10 +17,8 @@ import {
   Ttl,
 } from "../../src/index.js";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
-import {
-  ExecutionAuditEventKind,
-  InMemoryExecutionAuditLogRepository,
-} from "../../src/infrastructure/execution-audit-log.repository.js";
+import { ExecutionAuditEventKind } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryOutboundCallRepository } from "../../src/infrastructure/in-memory-outbound-call.repository.js";
 import type { OutboundCallSettling } from "../../src/infrastructure/outbound-call-record.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";

@@ -15,7 +15,8 @@ import { unpreparedCalls } from "./boundary.js";
 import { callSignalOf } from "./call-signal.js";
 import { toolNamed, type AgentLoopDeps, type ToolCallRequest } from "./deps.js";
 import { toolMeshCallOf } from "./mesh-call.js";
-import { argsDigestOf, unknownToolPrepared, withoutOverride } from "./move-entries.js";
+import { callIdentityOf, repeatGuardChecked } from "./repeat-guard.js";
+import { unknownToolPrepared, withoutOverride } from "./move-entries.js";
 import { askOf } from "./question-ask.js";
 import {
   PreparedFrom,
@@ -71,11 +72,13 @@ export function makePrepareNode(
           return preparedCallOf({ state, deps, config, runCtx }, { call, tool, known });
         },
       );
+      // repeat guard (#1843): refuse retrying a tool with an unsettled unknown or withheld call on the same arguments
+      const unrepeated = await repeatGuardChecked(state, deps, prepared.call, tool);
       // a declared loop policy (#1525): before any approval, on the arguments the hooks settled
       const guarded = deps.agent.loopPolicy?.identicalCalls !== undefined;
       const spin = guarded ? await lazyLoad(import("./loop-policy.js")) : undefined;
       const site = { state, deps, ended, call, spent: [...usage, ...prepared.usage] };
-      ended[call.callId] = spin?.preparedSpinChecked(site, prepared.call) ?? prepared.call;
+      ended[call.callId] = spin?.preparedSpinChecked(site, unrepeated) ?? unrepeated;
       const kept = withoutOverride(state.decisions[call.callId]);
       if (kept !== undefined) decisions[call.callId] = kept;
       usage.push(...prepared.usage);
@@ -85,12 +88,6 @@ export function makePrepareNode(
     return { prepared: ended, decisions, questionAnswers: asked, usage, piiTokens: tokens };
   };
 }
-
-/** What a prepared call is of: its tool and the arguments the model gave (#1295c). */
-const identityOf = (call: ToolCallRequest): Pick<PreparedCall, "tool" | "argsDigest"> => ({
-  tool: call.tool,
-  argsDigest: argsDigestOf(call.args),
-});
 
 /** Where the preparing runs. */
 interface PrepareSite {
@@ -132,6 +129,10 @@ type Started =
   | { readonly end: PreparedResult }
   | { readonly checked: Record<string, unknown>; readonly screened: ScreenedArguments };
 
+/** Tallies newly produced spend at once (#338, #727), skipping empty lists. */
+const tallied = (site: PrepareSite, records: readonly UsageRecord[]): readonly UsageRecord[] =>
+  records.length === 0 ? records : site.deps.budgets.tally(records, site.state.flowPath);
+
 /** The input check, then the PII search, of one call (#1295c). */
 async function startedOf(site: PrepareSite, target: PrepareTarget, own: Own): Promise<Started> {
   const { state, deps } = site;
@@ -143,8 +144,9 @@ async function startedOf(site: PrepareSite, target: PrepareTarget, own: Own): Pr
   const checked = tool.question === undefined || isInvalid ? args : { ...parsed.value };
   const set = loopPoliciesOf(state, deps);
   // an invalid call is searched too: the model is sent it back like any other (#1774)
-  const screened = await screenedArguments(set, checked, known, tool);
-  const { usage } = screened;
+  const found = await screenedArguments(set, checked, known, tool);
+  const usage = tallied(site, found.usage);
+  const screened = { ...found, usage };
   const refused = await refusedBy(set, screened);
   if (refused !== undefined) return { end: own.end(refused, { usage }) };
   if (!isInvalid) return { checked, screened };
@@ -166,7 +168,7 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
   const own: Own = {
     args,
     end: (end, spent = {}) => ({
-      call: { ...identityOf(target.call), args, from, ...end },
+      call: { ...callIdentityOf(target.call), args, from, ...end },
       usage: [],
       tokens: {},
       ...spent,
@@ -182,13 +184,16 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
   const remote = hooked.remote === undefined ? {} : { remote: hooked.remote };
   const { end } = hooked;
   const spent = [...screened.usage, ...hooked.usage];
-  if (end.kind !== "proceed")
-    return withRemote(own.end(end, { usage: spent, tokens: searched.tokens }), remote);
+  if (end.kind !== "proceed") {
+    const failed = own.end(end, { usage: spent, tokens: searched.tokens });
+    return { ...failed, call: { ...failed.call, ...remote } };
+  }
   // what an `allow({ input })` gave is searched again: it is what an approver sees and the tool gets
   const input = end.input as Record<string, unknown>;
   const again = async () => {
     const set = loopPoliciesOf(state, deps);
-    const final = await screenedArguments(set, input, target.known, target.tool);
+    const found = await screenedArguments(set, input, target.known, target.tool);
+    const final = { ...found, usage: tallied(site, found.usage) };
     return { final, refusedFinal: await refusedBy(set, final) };
   };
   const { final, refusedFinal } =
@@ -199,13 +204,8 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
   const ready: PreparedCallEnd = refusedFinal ?? { kind: "ready", shown: final.masked, ...guides };
   const usage = input === checked ? spent : [...spent, ...final.usage];
   const result = own.end(ready, { usage, tokens: { ...screened.tokens, ...final.tokens } });
-  return withRemote({ ...result, call: { ...result.call, args: input } }, remote);
+  return { ...result, call: { ...result.call, args: input, ...remote } };
 }
-
-const withRemote = (
-  result: PreparedResult,
-  remote: { readonly remote?: ToolCallRemote },
-): PreparedResult => ({ ...result, call: { ...result.call, ...remote } });
 
 type HookEnd = Awaited<ReturnType<typeof beforeCall>>;
 

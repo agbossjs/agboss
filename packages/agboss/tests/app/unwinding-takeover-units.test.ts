@@ -102,7 +102,7 @@ function partsOf(lease?: HeldExecutionLease) {
     hold: () => Promise.reject(new Error("not held here")),
     requestCancel: () => Promise.resolve(true),
     isCancelRequested: () => Promise.resolve(false),
-    requestStop: () => Promise.resolve(),
+    requestStop: () => Promise.resolve(true),
     stopOf: () => Promise.resolve(undefined),
     markedOf: () => Promise.resolve({ isCancelRequested: false }),
     requestPause: () => Promise.resolve(),
@@ -248,6 +248,7 @@ describe("#633: a pass's root unwind", () => {
       compensation: {
         timeout: 1,
         trees: { findByIdInTree: vi.fn(() => Promise.resolve(undefined)) },
+        registry: { enterRoot: () => () => undefined },
       },
     } as never;
     const undo = {};

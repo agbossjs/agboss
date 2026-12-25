@@ -4,6 +4,7 @@ import { Message, Part, Role, type SendMessageRequest, type Task } from "@a2a-js
 import type { Client } from "@a2a-js/sdk/client";
 import type { Clock } from "../../infrastructure/clock.js";
 import type { MeshSignature } from "../../mesh/outbound-http.js";
+import type { Usd } from "../../units/index.js";
 import { A2A_SKILLS_EXTENSION } from "../a2a-extension-uris.js";
 import { A2APeerKind, type A2ARemotePeer } from "./a2a-card.js";
 import { meshRefusalOf } from "./a2a-outcome.js";
@@ -43,6 +44,10 @@ export interface AcceptCall {
   readonly key: string | undefined;
   /** What a send of unknown outcome does to the execution (#1843): by what the agent declares; absent: it is held. */
   readonly onUnknown?: "hold" | "fail" | undefined;
+  /** Declared price of one call (`@A2AAgent({ costPerCall })`, #1843): reserved while pending. */
+  readonly costPerCall?: Usd | undefined;
+  /** Declared peer application name, when known: used for the price charge service name. */
+  readonly application?: string | undefined;
   /** What rides each attempt's message: the mesh's envelope and headers. */
   readonly sign: (message: Message) => A2AMeshSigned;
   /**

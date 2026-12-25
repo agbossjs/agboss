@@ -138,19 +138,30 @@ export class ShadowCassette implements ShadowAnswers {
     return this.#served;
   }
 
+  /** The kept answer of this call, taken; `undefined` when none is left. */
+  find(
+    boundary: ShadowBoundary,
+    name: string,
+    input: unknown,
+    { shape, options }: ShadowReading = {},
+  ): ShadowAnswer | undefined {
+    const key = keyOf(boundary, name);
+    const answer =
+      this.#indexOf(key, shape).get(this.#keyOfInput({ input, options }, shape))?.shift() ??
+      this.#any.get(key)?.shift();
+    if (answer !== undefined) this.#served += 1;
+    return answer;
+  }
+
   /** The kept answer of this call; a miss throws (after the tripwire heard it). */
   take(
     boundary: ShadowBoundary,
     name: string,
     input: unknown,
-    { shape, options }: ShadowReading = {},
+    reading?: ShadowReading,
   ): ShadowAnswer {
-    const key = keyOf(boundary, name);
-    const answer =
-      this.#indexOf(key, shape).get(this.#keyOfInput({ input, options }, shape))?.shift() ??
-      this.#any.get(key)?.shift();
+    const answer = this.find(boundary, name, input, reading);
     if (answer === undefined) throw this.tripwire.trip({ boundary, name });
-    this.#served += 1;
     return answer;
   }
 }

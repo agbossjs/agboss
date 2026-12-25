@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Injectable } from "../components/decorators.js";
 import { secret } from "../environments/secret.js";
+import { StoreClock } from "../infrastructure/clock.js";
 import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import { SqliteConnection } from "../infrastructure/sqlite/sqlite-connection.js";
 import { openSqliteDatabase } from "../infrastructure/sqlite/sqlite-open.js";
@@ -49,10 +50,10 @@ function settingsOf(run: InMemoryDatabase): ResolvedSettings {
 }
 
 /** The connection a proof gives whoever injects `SqliteConnection`. */
-@Injectable({ deps: [IN_MEMORY_DATABASE] })
+@Injectable({ deps: [IN_MEMORY_DATABASE, StoreClock] })
 export class ProofSqliteConnection extends SqliteConnection {
-  constructor(run: InMemoryDatabase) {
-    super(settingsOf(run));
+  constructor(run: InMemoryDatabase, storeClock: StoreClock) {
+    super(settingsOf(run), storeClock);
   }
 }
 

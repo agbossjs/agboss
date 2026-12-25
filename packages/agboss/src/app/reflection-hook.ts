@@ -1,4 +1,5 @@
 import { errorRecordOf } from "../core/error-record.js";
+import { joinedSpend } from "../finops/pass-spend.js";
 import { CostReport } from "../finops/usage.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import {
@@ -54,7 +55,7 @@ const workOf = (
   { failedVisit, lostUsage = [] }: HistoryEnd,
 ): { readonly steps: readonly ReflectedStep[]; readonly spend: CostReport } => ({
   steps: [...values.stepRecords, ...(failedVisit?.steps ?? [])].map(reflectedStepOf),
-  spend: CostReport.fromUsage([...values.usage, ...lostUsage]),
+  spend: CostReport.fromUsage(joinedSpend(values.usage, lostUsage)),
 });
 
 /** The thread's owner, or that it could not be read: then the run leaves no sample an erasure by owner would miss. */

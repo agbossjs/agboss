@@ -73,24 +73,33 @@ function queryOf(context: CommandContext): HistoryExportQuery {
   };
 }
 
-/** Writes every record of the query to `file`, one line each; how many. */
+/** What an export wrote: its records, and how many of them carry the application's seal (#1621). */
+interface Written {
+  readonly records: number;
+  readonly sealed: number;
+}
+
+/** Writes every record of the query to `file`, one line each, sealed when the application has a secret to do it with. */
 async function writeRecords(
   opened: OpenedExecutionHistory,
   query: HistoryExportQuery,
   file: string,
-): Promise<number> {
+): Promise<Written> {
   mkdirSync(dirname(file), { recursive: true });
   const handle = openSync(file, "w");
-  let count = 0;
+  let records = 0;
+  let sealed = 0;
   try {
     for await (const record of historyRecordsOf(opened.history, query)) {
-      writeSync(handle, `${exportedRecordLine(record)}\n`);
-      count += 1;
+      const seal = await opened.sealOf?.(record);
+      writeSync(handle, `${exportedRecordLine(record, seal)}\n`);
+      records += 1;
+      if (seal !== undefined) sealed += 1;
     }
   } finally {
     closeSync(handle);
   }
-  return count;
+  return { records, sealed };
 }
 
 /** What the export says: how many records of whom are where. */
@@ -125,18 +134,30 @@ async function remoteExport(
   return exported(context, query, out, records);
 }
 
+/** What a fork may do with the file: a live one takes sealed records alone. */
+const sealedText = ({ sealOf }: OpenedExecutionHistory, { records, sealed }: Written): string =>
+  sealOf === undefined
+    ? "not sealed: the application has no piiSecret here, so a fork from this file runs dry only"
+    : `sealed: ${String(sealed)} of ${String(records)}, a live fork may start from them`;
+
 export const handle: CommandHandler = async (context) => {
   // list, get, audit, outbound, pending-outbound, feedback: the operator surface's reads (#1624)
   if (isRead(context.positionals[0])) return executionsRead(context);
   if (context.positionals[0] === "watch")
     return (await import("./executions/watch.js")).executionWatch(context);
+  if (context.positionals[0] === "fork")
+    return (await import("./executions/fork.js")).executionFork(context);
+  return exportOrStats(context);
+};
+
+const exportOrStats: CommandHandler = async (context) => {
   if (context.positionals[0] === "stats" && context.positionals.length === 1)
     return executionStats(context, tenantOf(context));
   if (context.positionals[0] !== "export" || context.positionals.length > 1)
     throw usageError(
       "executions",
       "usage.missing-argument",
-      'expected "agboss executions <list|get|audit|outbound|pending-outbound|feedback|watch|export|stats> …"',
+      'expected "agboss executions <list|get|audit|outbound|pending-outbound|feedback|fork|watch|export|stats> …"',
     );
   const query = queryOf(context);
   const out = requiredText(context.values, "out");
@@ -154,7 +175,11 @@ export const handle: CommandHandler = async (context) => {
         `${opened.application} keeps no execution records: set @Application({ retention: { executionRecords } }) to keep them`,
       );
     const file = resolve(context.io.cwd, out);
-    return exported(context, query, out, await writeRecords(opened, query, file));
+    const written = await writeRecords(opened, query, file);
+    const whose = query.tenantId ?? "every tenant";
+    context.say(`records: ${String(written.records)} executions (${whose}) → ${out}`);
+    context.say(sealedText(opened, written));
+    return { result: { ...written, tenantId: query.tenantId ?? null, file: out }, created: [out] };
   } finally {
     await opened.close();
   }

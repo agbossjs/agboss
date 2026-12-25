@@ -36,6 +36,7 @@ const unwoundSite = (): UnwindSite => {
   return call[0];
 };
 
+const finish = vi.fn(() => Promise.resolve());
 const record = vi.fn((_usage: unknown) => Promise.resolve());
 const trees = { tag: "trees" };
 
@@ -44,6 +45,7 @@ const siteOf = (compensation: unknown = { trees, timeout: 77 }) =>
     state: { compensations: [own, held, foreign, done] },
     frame: {
       execution: { executionId: "root-1", tenant: { tenantId: "acme" } },
+      step: { idempotencyKey: "root-1:charge:1" },
     },
     deps: {
       graph: { tag: "graph" },
@@ -51,7 +53,7 @@ const siteOf = (compensation: unknown = { trees, timeout: 77 }) =>
       components: { tag: "components" },
       observer: { tag: "observer" },
       stepEntries: { tag: "stepEntries" },
-      limits: { budgets: { record } },
+      limits: { budgets: { record, tally: (usage: readonly unknown[]) => usage } },
       compensation,
     },
     clock: { tag: "clock" },
@@ -60,6 +62,7 @@ const siteOf = (compensation: unknown = { trees, timeout: 77 }) =>
 
 beforeEach(() => {
   record.mockClear();
+  finish.mockClear();
   vi.mocked(unwound).mockReset();
   vi.mocked(markUndone).mockReset();
   vi.mocked(withUndoneMarks)
@@ -71,7 +74,7 @@ beforeEach(() => {
 describe("undoneHeldEntries: what the unwind is given", () => {
   it("the marks of the tree, the held entries only, the undo's own settings", async () => {
     const closed = entryOf("closed", { status: CompensationEntryStatus.Closed });
-    vi.mocked(unwound).mockResolvedValue({ closed: [closed], usage: [], failures: [] });
+    vi.mocked(unwound).mockResolvedValue({ closed: [closed], usage: [], failures: [], finish });
 
     await undoneHeldEntries(siteOf());
 
@@ -95,7 +98,7 @@ describe("undoneHeldEntries: what the unwind is given", () => {
   });
 
   it("each entry undoes in the workflow of the execution that opened it, as a step's failure", async () => {
-    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [] });
+    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [], finish });
     const site = siteOf();
 
     await undoneHeldEntries(site);
@@ -119,7 +122,7 @@ describe("undoneHeldEntries: what the unwind is given", () => {
   });
 
   it("an undo's spend is recorded in the budgets, each success is marked in the tree", async () => {
-    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [] });
+    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [], finish });
 
     await undoneHeldEntries(siteOf());
 
@@ -134,7 +137,7 @@ describe("undoneHeldEntries: what the unwind is given", () => {
   });
 
   it("with no compensation parts: the default timeout, and no store for the marks", async () => {
-    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [] });
+    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [], finish });
 
     await undoneHeldEntries(siteOf(null));
 
@@ -146,7 +149,7 @@ describe("undoneHeldEntries: what the unwind is given", () => {
   });
 
   it("parts without a timeout of their own: the default timeout", async () => {
-    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [] });
+    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [], finish });
 
     await undoneHeldEntries(siteOf({ trees }));
 
@@ -161,6 +164,7 @@ describe("undoneHeldEntries: what it gives back", () => {
       closed: [closed],
       usage: [{ id: "u" } as never],
       failures: [],
+      finish,
     });
 
     const result = await undoneHeldEntries(siteOf());
@@ -180,6 +184,7 @@ describe("undoneHeldEntries: what it gives back", () => {
       closed: [],
       usage: [{ id: "u" } as never],
       failures: [failure],
+      finish,
     });
     const site = siteOf();
 

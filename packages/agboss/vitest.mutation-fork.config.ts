@@ -2,7 +2,8 @@ import { defineConfig } from "vitest/config";
 
 /**
  * The tests Stryker runs on a fork (#1621, shard `fork` of `stryker.config.mjs`): the visits a kept execution can be
- * forked from, the state right before one and the refusals. One process, no sockets.
+ * forked from, the state right before one, whose it is, the overrides, the kept answers, what is told of the source's
+ * effects, its cap and the refusals. One process, no sockets.
  */
 export default defineConfig({
   test: {
@@ -11,13 +12,6 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: [
-      "tests/app/fork/fork-rehydrate.test.ts",
-      "tests/app/fork/fork-checkpoints.test.ts",
-      "tests/app/fork/fork-app.test.ts",
-      "tests/app/fork/fork-tenant.test.ts",
-      "tests/app/fork/fork-safety.test.ts",
-      "tests/app/fork/fork-surrogates.test.ts",
-    ],
+    include: ["tests/app/fork/*.test.ts"],
   },
 });

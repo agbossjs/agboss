@@ -142,6 +142,16 @@ export interface ExecutionFailedStep {
   readonly visitNumber: number;
 }
 
+/** What a node of a workflow was, as digests (#1621). */
+export interface ExecutionNodeProof {
+  /** Its declaration, and the texts and policies its models read. */
+  readonly component: string;
+  /** Where it leads, and on what. */
+  readonly exits: string;
+}
+
+/** Every node of the workflow that ran, by node id. */
+export type ExecutionGraphProof = Readonly<Record<string, ExecutionNodeProof>>;
 /** One root execution as the history keeps it: its record and its identity. */
 export interface ExecutionHistoryRecord extends ExecutionRecord {
   readonly executionId: string;
@@ -227,4 +237,8 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
    * by a payload compaction.
    */
   readonly treeSummary?: ExecutionTreeSummary;
+  /** For a fork (#1621): the execution it was made from, whose steps up to its own are in `steps` as replayed. Absent for any other. */
+  readonly replayOf?: string;
+  /** What the nodes of its workflow were when it was saved (#1621): what a live fork of it compares. None in a record saved before. */
+  readonly graph?: ExecutionGraphProof;
 }

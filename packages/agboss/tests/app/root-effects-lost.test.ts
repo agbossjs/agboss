@@ -156,6 +156,27 @@ describe("#1850: a root's own payment whose instance was lost", () => {
     end();
   });
 
+  test("stopped before it could run again: held with the payment named, and only a second stop ends the tree", async ({
+    apps,
+    clock,
+    leases,
+  }) => {
+    const { second, end } = await lostIn({ apps, clock, leases }, PayingWorkflowStart);
+    const stopping = second.stop(THREAD).catch(() => undefined);
+
+    const { unknownEffects } = await heldTreeOf(second, clock);
+    expect(unknownEffects).toMatchObject([{ name: "pay-action", step: "pay-action:1" }]);
+    expect(await statusesOf(second)).not.toContain(ExecutionStatus.Stopped);
+    expect(remoteEffects.payments).toHaveLength(1);
+    expect(remoteEffects.refunds).toEqual([]);
+    await stopping;
+
+    await second.stop(THREAD);
+    await statusReached(second, clock, ExecutionStatus.Stopped);
+    expect(remoteEffects.refunds).toEqual([]);
+    end();
+  });
+
   test("run again and paid: no hold, the tree finishes", async ({ apps, clock, leases }) => {
     const world = { apps, clock, leases };
     const { second, end } = await lostIn(world, PayingWorkflowStart);

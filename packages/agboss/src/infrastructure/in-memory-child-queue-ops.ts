@@ -6,7 +6,8 @@ import {
   generalClaimable,
   isolatedClaimable,
 } from "./child-queue-order.js";
-import type { ChildExecutionEnd, WithdrawalLease } from "./child-queue-results.js";
+import { byBytes } from "./text-order.js";
+import type { ChildExecutionEnd, OpenChildPage, WithdrawalLease } from "./child-queue-results.js";
 import { refusedUnlessHeld } from "./child-withdrawal.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
@@ -158,6 +159,29 @@ export function hasChildUnderCap(
     (child) => child.status === ExecutionRecordStatus.Queued,
   );
   return anyUnderCap(database, queued, claim);
+}
+
+/** `ChildExecutionQueueRepository.findOpen`: `queued` and `running` children, ordered by `(tenantId, executionId)` bytes. */
+export function openChildrenPageIn(
+  database: InMemoryDatabase,
+  limit: number,
+  after = "",
+): OpenChildPage {
+  const { Queued, Running } = ExecutionRecordStatus;
+  const open = [...database.childQueue]
+    .filter(([, { status }]) => status === Queued || status === Running)
+    .filter(([key]) => byBytes(key, after) > 0)
+    .sort(([first], [second]) => byBytes(first, second));
+  const page = open.slice(0, limit);
+  const last = page.at(-1)?.[0];
+  return {
+    items: page.map(([, { tenantId, executionId, rootExecutionId }]) => ({
+      tenantId,
+      executionId,
+      rootExecutionId,
+    })),
+    ...(open.length > limit && last !== undefined ? { nextCursor: last } : {}),
+  };
 }
 
 /** `withdrawByTenantIdAndExecutionIdIfQueued`: the queued child's row removed, whether it was; the parent's lease first, when it is given (#1897). */

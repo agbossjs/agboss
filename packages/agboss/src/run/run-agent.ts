@@ -4,10 +4,11 @@ import type { UsageRecord } from "../finops/usage.js";
 import { turnTaskOf } from "./stateless-task.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import { RunInputSchema } from "../input.js";
-import { failedOutcome, outcomeError, recordFailure, type TurnBase } from "./execute.js";
+import { failedOutcome, outcomeError, type TurnBase } from "./execute.js";
 import { openExecutionBudgets, type PassBudgets } from "./run-budgets.js";
 import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import { streamConfig } from "./stream-config.js";
+import { endedPass } from "./lost-spend.js";
 import { failedOnThread, type RunWriter } from "./append-on-thread.js";
 import { openThread } from "./thread.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
@@ -104,16 +105,17 @@ async function runOnce<TName extends string>(
     options.executionId ?? (await newRunId(deps, tenantId, { ...options, threadId: requested }));
   const known = await knownThreadOf(deps, { tenantId, runId, requested });
   const site = { executionId: runId, threadId: requested, start: startName, contexts };
-  const budgets = opened ?? (await openExecutionBudgets(deps, { ...options, ...site }));
+  const budgets = opened ?? (await openExecutionBudgets(deps, { ...options, ...site, fork }));
   const { threadId } = known ?? (await openThread(deps, tenantId, undefined, runId));
   const spent: UsageRecord[] = [...earlierSpendOf(options)];
+  const task = await turnTaskOf(deps, startName, input);
   const base = turnBaseOf(
     deps,
-    { runId, threadId, tenantId, task: await turnTaskOf(deps, startName, input) },
-    fork === undefined ? options : { ...options, replayOf: fork.sourceExecutionId },
+    { runId, threadId, tenantId, task },
+    { ...options, ...fork?.origin },
   );
   const isNewThread = known === undefined;
-  const writer: RunWriter = { ...options, runId, isNewThread };
+  const writer: RunWriter = { ...options, runId, isNewThread, start: fork?.startContext() };
   let turnId = options.queuedTurn?.id;
   let config: ReturnType<typeof streamConfig> | undefined;
   try {
@@ -126,33 +128,24 @@ async function runOnce<TName extends string>(
     return await streamNewRun(deps, { ...run, ...start });
   } catch (error) {
     const cause = outcomeError(error, options.signal, failureBeforePauseOf(config, runId, error));
-    throw await failureRecorded(deps, base, cause, { runId, turnId, spent, writer });
+    const pass = { runId, tenantId, meter: budgets.meter, spent, thrown: error, cause };
+    const write = failureWriter(deps, { ...base, turnId }, { runId, spent, writer });
+    throw await endedPass(deps, pass, write, turnId !== undefined);
   }
 }
 
-/**
- * Records a failed run — appended, or its `running` record completed — and returns the error to
- * throw; a tree's record is failed once its undo ended (#340 S7 3), none before its record existed.
- */
-function failureRecorded<TName extends string>(
-  deps: AgentExecutionDeps<TName>,
-  base: TurnBase,
-  cause: unknown,
-  run: {
-    readonly runId: string;
-    readonly turnId: string | undefined;
-    readonly spent: readonly UsageRecord[];
-    readonly writer: RunWriter;
-  },
-): Promise<unknown> {
-  const { runId, turnId, spent, writer } = run;
-  const unwind = turnId === undefined ? undefined : deps.compensation?.rootUnwind;
-  return recordFailure(
-    cause,
-    (ended) =>
-      turnId === undefined
-        ? failedOnThread(deps, { ...base, ...failedOutcome(ended, spent) }, writer)
-        : recordEnd(deps, { runId, turnId }, { error: ended, spent }),
-    unwind,
-  );
-}
+/** Writes a failed run's record: appended, or its `running` one completed (once its undo ended, #340 S7 3). */
+const failureWriter =
+  <TName extends string>(
+    deps: AgentExecutionDeps<TName>,
+    { turnId, ...base }: TurnBase & { readonly turnId: string | undefined },
+    run: {
+      readonly runId: string;
+      readonly spent: readonly UsageRecord[];
+      readonly writer: RunWriter;
+    },
+  ) =>
+  (ended: unknown): Promise<unknown> =>
+    turnId === undefined
+      ? failedOnThread(deps, { ...base, ...failedOutcome(ended, run.spent) }, run.writer)
+      : recordEnd(deps, { runId: run.runId, turnId }, { error: ended, spent: run.spent });

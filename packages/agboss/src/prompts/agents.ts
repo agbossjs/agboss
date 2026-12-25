@@ -118,6 +118,14 @@ export const spinErrorsReminder = (tool: string, count: number, failAt: number):
 export const operatorDirectiveText = (instruction: string): string =>
   `Operator directive: ${instruction}`;
 
+/** What the model reads when a repeat call is refused because an earlier identical call has an unknown outcome (#1843). */
+export const repeatUnknownOutcomeMessage = (tool: string, callId?: string): string =>
+  `Refused (tool.repeat-unknown-outcome): ${tool} already has an unsettled call with these exact arguments in this execution whose outcome is unknown${callId === undefined ? "" : ` (call id: ${callId})`}. Do not retry it until that call is settled; calls with different arguments are allowed.`;
+
+/** What the model reads when a repeat call is refused because an earlier identical call ran with its answer withheld (#1843). */
+export const repeatWithheldMessage = (tool: string): string =>
+  `Refused (tool.repeat-withheld): ${tool} already ran with these exact arguments in this execution and its answer was withheld. Do not repeat this call; calls with different arguments are allowed.`;
+
 /** Texts the agent's loop shows the model — part of the prompt version. */
 export const agentLoopPromptTexts: readonly string[] = [
   rejectionMessage("", ""),
@@ -139,4 +147,7 @@ export const agentLoopPromptTexts: readonly string[] = [
   spinErrorsReminder("", 0, 0),
   // an operator's directive (#1529)
   operatorDirectiveText(""),
+  // repeat guard refusals (#1843)
+  repeatUnknownOutcomeMessage(""),
+  repeatWithheldMessage(""),
 ];

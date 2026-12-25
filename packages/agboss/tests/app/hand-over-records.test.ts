@@ -28,8 +28,8 @@ import {
   IdempotencyRunEventOutcome,
   HandOverReason,
   HandOverSite,
-  InMemoryExecutionAuditLogRepository,
 } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { testFrame } from "../helpers/frame.js";
@@ -281,7 +281,7 @@ describe("#501: a held lease's hand-overs", () => {
     reports.handOver(events, reportOf(lost()), "default:execution-1");
     await reports.settled();
 
-    expect(rows.map((row) => row.token)).toEqual([3]);
+    expect(rows).toEqual([expect.objectContaining({ token: 3 })]);
   });
 
   it("nothing without a audit log, or before any lease is held", async () => {

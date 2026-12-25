@@ -92,7 +92,12 @@ interface ChildSiteRead {
   };
   readonly config: RunnableConfig;
   readonly checkpointer: object | undefined;
-  readonly budgets: { readonly record: (usage: readonly unknown[]) => Promise<void> } | undefined;
+  readonly budgets:
+    | {
+        readonly record: (usage: readonly unknown[]) => Promise<void>;
+        readonly tallyForLedger: (usage: readonly unknown[]) => readonly unknown[];
+      }
+    | undefined;
   readonly last: readonly CompensationEntry[];
   readonly error: unknown;
 }
@@ -125,7 +130,10 @@ function siteOf(options: SiteOptions = {}) {
     },
     config: {},
     checkpointer: options.checkpointer === false ? undefined : {},
-    budgets: options.budgets === false ? undefined : { record },
+    budgets:
+      options.budgets === false
+        ? undefined
+        : { record, tallyForLedger: (usage: readonly unknown[]) => usage },
     last: options.last ?? [],
     error: new Error("child's own"),
   };
@@ -143,6 +151,7 @@ beforeEach(() => {
       closed: site.known.map((entry) => closedOf(entry)),
       usage: [USAGE],
       failures: [],
+      finish: () => Promise.resolve(),
     }),
   );
 });
@@ -313,7 +322,12 @@ describe("#633: the child's undo's end", () => {
   it("an undo that failed: ExecutionError.CompensationFailed caused by the child's error", async () => {
     const { site } = siteOf();
     const failure = closedOf(ofChild("x"), CompensationStatus.Failed).undo;
-    mocks.unwound.mockResolvedValue({ closed: [], usage: [], failures: [failure] });
+    mocks.unwound.mockResolvedValue({
+      closed: [],
+      usage: [],
+      failures: [failure],
+      finish: () => Promise.resolve(),
+    });
 
     const ended = await unwoundChild(site, site.error);
 

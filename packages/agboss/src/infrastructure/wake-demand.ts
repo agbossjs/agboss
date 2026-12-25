@@ -56,6 +56,46 @@ export interface ChildDemandCounts {
   readonly clusterLeased: readonly ExecutionTree[];
 }
 
+/** One root's open child demand, as a child queue off the database reports it (#786). */
+export interface RootChildDemandSummary {
+  readonly tenantId: string;
+  readonly rootExecutionId: string;
+  readonly queued: number;
+  /**
+   * Running children's execution IDs. A queue that sees the leases omits those known to be live
+   * (non-mirrored); one that does not returns all running children's IDs.
+   */
+  readonly runningExecutionIds: readonly string[];
+  readonly oldestQueuedAt?: Date | undefined;
+}
+
+/** One page of `ChildExecutionQueueRepository.listDemandByRoot` (#786). */
+export interface ChildDemandByRootPage {
+  /** May be empty before the last page: a store looks at a bounded number of roots per call, and may pass over them all. */
+  readonly items: readonly RootChildDemandSummary[];
+  /** Omitted on the final page, and only there. */
+  readonly nextCursor?: string | undefined;
+  /** Set when `runningExecutionIds` on this page hit `maxRunningIds` (e.g. a mass crash under one root). */
+  readonly isTruncated?: true | undefined;
+}
+
+/** What the database says about a root whose child demand was listed off-database (#786). */
+export interface ChildDemandRootState {
+  readonly tenantId: string;
+  readonly rootExecutionId: string;
+  /** True iff not erased, not frozen (unless cancel/stop requested), and matches `query.workflows` when given. Wake refusals do not hide queued children (#786). */
+  readonly acceptsQueuedChildren: boolean;
+  /** True iff record is `running`, not erased, not frozen (unless cancel/stop requested), not wake-refused for `query`, and matches `query.workflows` when given. The root's lease plays no part. */
+  readonly isRunning: boolean;
+}
+
+/** One page of `listActiveTenants` on a durable queue (#1616). */
+export interface ActiveTenantsPage {
+  readonly items: readonly string[];
+  /** Omitted on the final page. */
+  readonly nextCursor?: string | undefined;
+}
+
 /** `app.readClusterDemand()`: the work of the whole application that needs a live worker, by source, read from its stores. */
 export interface ClusterWakeDemand {
   /** Running roots with no live lease (`agboss.cluster.roots.unleased`). */
@@ -76,6 +116,8 @@ export interface ClusterWakeDemand {
   readonly dueHoldActions: number;
   /** Erasures nobody runs (#1471). */
   readonly unfinishedErasures: number;
-  /** The sum: above 0 a worker is needed, at 0 the pool may rest. */
+  /** The sum: above 0 a worker is needed, at 0 the pool may rest. When `isTruncated` is true, fail-closed to `Math.max(1, sum)`. */
   readonly totalWakeDemand: number;
+  /** Set when a paged off-database child demand scan hit `childDemandMaxRoots`; omitted when all pages finished. */
+  readonly isTruncated?: true | undefined;
 }

@@ -1,5 +1,5 @@
 /**
- * #1763 (review-014 L4) — an A2A peer's sensitive contract fields never rest in clear in the outbound calls: with a
+ * #1763 — an A2A peer's sensitive contract fields never rest in clear in the outbound calls: with a
  * `piiSecret` the stored row's request and result are sealed, the history and an operator's reads show the
  * placeholder, and what the framework itself reads (a replay, a reconcile) is the value as it was recorded.
  */

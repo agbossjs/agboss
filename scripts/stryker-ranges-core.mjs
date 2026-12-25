@@ -17,6 +17,9 @@ export function fencingShard() {
       "src/infrastructure/sqlite/{sqlite-stop,sqlite-pause}.ts",
       // #1341c: the pause mark and its fence on the in-memory tree-fence row
       "src/infrastructure/in-memory-pause-mark.ts",
+      // the undos of a tree on its fence row, in one order with its stop
+      "src/infrastructure/{execution-undo,in-memory-undo}.ts",
+      "src/infrastructure/sqlite/sqlite-undo.ts",
       // #1458: the framework's hold on both tree-fence rows, its cursor and its reasons
       "src/infrastructure/{in-memory-hold-mark,in-memory-hold-leases,execution-hold}.ts",
       "src/infrastructure/sqlite/{sqlite-framework-hold,sqlite-held-trees,sqlite-hold-leases}.ts",
@@ -162,8 +165,9 @@ export function keysAndCallsShard() {
       "src/app/outbound-call-join.ts",
       "src/app/outbound-call-business.ts",
       "src/app/outbound-call-endings.ts",
+      "src/app/outbound-call-cost.ts",
       // #1843: an operator settles a call of unknown outcome, the late answer after it, and the warning before it
-      "src/app/{settle-request,settle-outbound-call,outbound-call-late}.ts",
+      "src/app/{settle-request,settle-outbound-call,settle-price-booking,outbound-call-late}.ts",
       "src/application/pending-call-look.ts",
       "src/infrastructure/outbound-call-record.ts",
       // #1295c: a tool call's id is its idempotency key: unique within the run
@@ -203,6 +207,7 @@ export function recoveryShard() {
       "src/app/ended-outcome.ts",
       "src/app/ended-tree.ts",
       "src/app/ended-tree-readable.ts",
+      "src/app/ended-tree-record.ts",
       "src/app/cancel-request-anew.ts",
       "src/app/tree-ends.ts",
       "src/app/{tree-moves,tree-resume-take,recovery-take,tree-drain,lost-attempt,unstarted-run}.ts",
@@ -244,17 +249,19 @@ export function unwindShard() {
       "src/flow/runtime/failed-undo.ts",
       // #1281 (10): a failed step an `.onError` takes undoes what its children held, before the side path
       "src/flow/runtime/compensation/step-error-undo.ts",
-      "src/flow/runtime/visit-handled.ts",
+      "src/flow/runtime/{visit-handled,bound-visit}.ts",
       // #1281 (10): a failed join, or a launch stopped at dispatch, does the same
       "src/flow/runtime/compensation/held-on-error.ts",
       "src/flow/runtime/launch/{branch-skip,branch-loss}.ts",
       "src/flow/runtime/launch/items-limit.ts",
-      "src/app/compensation/root-unwind.ts",
-      "src/app/compensation/root-unwind-site.ts",
-      "src/app/compensation/after-undo-look.ts",
-      "src/app/compensation/left-undone.ts",
+      "src/flow/runtime/launch/join-held-site.ts",
+      "src/app/compensation/{root-unwind,root-unwind-site,tree-unwind-state,after-undo-look,left-undone}.ts",
       // #1852: held-stop check isolated behind one fail-closed function
       "src/app/held-stop-check.ts",
+      // an undo begins on the tree's fence row, whoever holds the tree next ends it, and the failure that began it binds
+      "src/app/compensation/begun-parts.ts",
+      "src/app/lease-undos.ts",
+      "src/flow/runtime/compensation/{begun-undo,bound-failure,failed-at,undo-names,undone-entry,stopped-tree}.ts",
       // #1850: the last look before a finish, and what the lost instance of a root had under way
       "src/app/compensation/{calls-told,finish-check,finish-reversed,root-losses,step-loss}.ts",
       // #1843: a cancel over calls of unknown outcome: what holds the tree, what is left, and the undo of a call carried out after all
@@ -285,7 +292,10 @@ export function moneyShard() {
     configFile: "vitest.mutation-money.config.ts",
     mutate: [
       "src/budgets/execution-budgets.ts",
+      "src/budgets/budget-ledger-queue.ts",
+      "src/budgets/budget-meter-factory.ts",
       "src/budgets/budget-check.ts",
+      "src/budgets/budget-reservations.ts",
       "src/budgets/application-spend.ts",
       // #817: a usage record's one ledger state, and a record kept before it read as the same
       "src/finops/ledger-mark.ts",

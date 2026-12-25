@@ -2,6 +2,7 @@ import { Action, Application, Workflow, Ttl } from "../../../src/index.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { replyWith, TestModelProvider, type AnswerTurn } from "../../../src/testing/index.js";
 import { days, hours, seconds } from "../../../src/units/index.js";
+import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import {
   ChangesRequestedDto,
@@ -90,6 +91,18 @@ export class ForkHandledWorkflow {}
   budgets: TEST_BUDGETS,
 })
 export class ForkLoopApplication {}
+
+/** The same on SQLite. */
+@Application({
+  name: "fork-loop-application",
+  modelProvider: TestModelProvider,
+  retention: { executionRecords: hours(24) },
+  version: "1.0.0",
+  storage: sqliteTestStorage(),
+  workflows: [ForkLoopWorkflow, ForkHandledWorkflow],
+  budgets: TEST_BUDGETS,
+})
+export class ForkLoopSqliteApplication {}
 
 export const SHORTLIST = { candidates: "ann, bob" };
 export const draftReply = (text: string): AnswerTurn<OfferDraftDto, false> =>

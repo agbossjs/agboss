@@ -25,6 +25,8 @@ import { isFailedUndo } from "../failed-undo.js";
 import { heldUndoSiteOf, isChildsEntry, takenFromChild } from "./held-entries.js";
 import type { UndoSite } from "./undo.js";
 import { owedAtEnd } from "./unknown-effects.js";
+import { UndoStoppedError } from "./stopped-tree.js";
+import { undoOf, UndoKind } from "./undo-names.js";
 import { unwound, type UnwindSite } from "./unwind.js";
 import {
   childUnwindingKeyOf,
@@ -170,17 +172,19 @@ const childRunOf = ({ state, run }: ChildUnwindSite): ActionRun =>
 const isCancelledIn = ({ error, config }: ChildUnwindSite): boolean =>
   isCancelEnd(error) || isCutByCancel(config.signal);
 
-/** Undoes the child's open entries; the error its parent gets. */
+/** Undoes the child's open entries; the error its parent gets: the stop, when one was accepted before the undo began. */
 export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Promise<ChildUnwound> {
+  try {
+    return await undoneChild(site, thrown);
+  } catch (error) {
+    if (error instanceof UndoStoppedError) return { thrown: error, closed: [] };
+    throw error;
+  }
+}
+
+function childUndoBaseOf(site: ChildUnwindSite, thrown: unknown, isLeft: boolean): UndoSite {
   const { deps, executionId } = site;
-  const rootId = rootFactsOf(site.parent.execution).executionId;
-  const where = { tenantId: site.parent.execution.tenant.tenantId, rootExecutionId: rootId };
-  const trees = deps.compensation?.trees;
-  const marks: UnwindMarks = { trees, tree: where, key: childUnwindingKeyOf(executionId) };
-  const isLeft = wasGivenUp(site.error, site.config.signal);
-  await markUnwinding(marks, unwindingMarkOf(isLeft ? givenUpEnd(executionId) : site.error));
-  const unknown = await settledBelow(site, where);
-  const undo: UndoSite = {
+  return {
     ...{ graph: deps.graph, container: deps.container },
     components: joinKeysOf(deps).components,
     observer: deps.observer,
@@ -195,6 +199,23 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
     pii: deps.pii,
     run: childRunOf(site),
   };
+}
+
+async function undoneChild(site: ChildUnwindSite, thrown: unknown): Promise<ChildUnwound> {
+  const { deps, executionId } = site;
+  const rootId = rootFactsOf(site.parent.execution).executionId;
+  const where = { tenantId: site.parent.execution.tenant.tenantId, rootExecutionId: rootId };
+  const marks: UnwindMarks = {
+    trees: deps.compensation?.trees,
+    tree: where,
+    key: childUnwindingKeyOf(executionId),
+  };
+  const isLeft = wasGivenUp(site.error, site.config.signal);
+  const named = undoOf(UndoKind.Child, executionId);
+  const mark = unwindingMarkOf(isLeft ? givenUpEnd(executionId) : site.error);
+  await markUnwinding(marks, { ...mark, undoId: named.undoId });
+  const unknown = await settledBelow(site, where);
+  const undo = childUndoBaseOf(site, thrown, isLeft);
   const below = await coveredBy(site, rootId);
   const { covers } = below;
   const record = async (usage: readonly UsageRecord[]): Promise<void> => {
@@ -202,6 +223,7 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
   };
   const unwind: UnwindSite = {
     tree: where,
+    beginning: { undo: named, lease: site.run.lease, cause: site.error, reason: undo.reason },
     covers,
     runs: (entry) => below.has(entry.executionId),
     lost: site.run.lease?.signal,
@@ -218,11 +240,13 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
     isWholeRoot: async () => (await deps.compensation?.isCancelled?.(where)) === true,
     isStopped: thrown instanceof ExecutionStoppedError,
     record,
+    tally: (usage) => site.budgets?.tallyForLedger(usage) ?? usage,
     onUndone: (entry) => markUndone(marks, entry),
   };
-  const { closed, usage, failures } = await unwound(unwind);
+  const { closed, usage, failures, finish } = await unwound(unwind);
   await record(usage);
   assertNoneUnknown(owedAtEnd(unknown, !isLeft && isCancelledIn(site)));
+  await finish();
   if (failures.length === 0) return { thrown, closed };
   return { thrown: new ExecutionError.CompensationFailed({ failures, cause: thrown }), closed };
 }

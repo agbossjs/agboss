@@ -199,6 +199,7 @@ describe("#1626 AC5: agboss erase --remote", () => {
     stores: {},
     kept: [],
     unfinishedUndo: [],
+    forks: [],
     notices: [],
   };
 

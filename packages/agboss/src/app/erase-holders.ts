@@ -18,7 +18,7 @@ export const withMarkedAt = (progress: Progress, now: number, hasNewMark: boolea
   progress.markedAt === undefined || hasNewMark ? { ...progress, markedAt: now } : progress;
 
 /** Whether the time is over by the clock of any instance: a lease after the marks, and what two instances' clocks may differ by. */
-const isOver = ({ markedAt }: Progress, now: number): boolean =>
+const isOver = (markedAt: number | undefined, now: number): boolean =>
   markedAt === undefined || now - markedAt >= EXECUTION_LEASE + TREE_CLOCK_SKEW_MARGIN;
 
 /**
@@ -29,11 +29,17 @@ const isOver = ({ markedAt }: Progress, now: number): boolean =>
 export async function holdersStopped(
   surface: EraseSurface,
   job: ErasureJob,
-  at: { readonly progress: Progress; readonly marked: number; readonly isLook: boolean },
+  at: {
+    readonly progress: Progress;
+    readonly marked: number;
+    readonly isLook: boolean;
+    /** The latest mark across this request and any still-erasing fork (#1621). */
+    readonly waitMarkedAt?: number | undefined;
+  },
 ): Promise<boolean> {
-  const { progress, marked, isLook } = at;
+  const { progress, marked, isLook, waitMarkedAt = progress.markedAt } = at;
   const { clock } = surface;
-  if (isOver(progress, clock.now().getTime())) return true;
+  if (isOver(waitMarkedAt, clock.now().getTime())) return true;
   if (isLook) {
     await save(surface, job, ErasureStatus.Erasing, progress, RELEASED);
     return false;

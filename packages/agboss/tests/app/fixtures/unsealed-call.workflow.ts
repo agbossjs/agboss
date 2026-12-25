@@ -10,6 +10,7 @@ import {
   Idempotency,
   OutboundRecovery,
   Reconciliation,
+  StepError,
   Tool,
   Ttl,
   Workflow,
@@ -219,9 +220,11 @@ class SeedFinish {}
 @Workflow({
   ...settings,
   name: "seed-workflow",
-  flow: [onStart(SeedStart)
-    .toAction(PrimaryPay)
-    .toFinish(SeedFinish)],
+  flow: [
+    onStart(SeedStart)
+      .toAction(PrimaryPay)
+      .toFinish(SeedFinish),
+  ],
 })
 class SeedWorkflow {}
 
@@ -235,8 +238,11 @@ class SideFinish {}
   flow: [
     onStart(SideStart)
       .toAction(PrimaryPay)
-      .onError(Error, toAction(BackupPay)
-        .toFinish(SideFinish))
+      .onError(
+        Error,
+        toAction(BackupPay)
+          .toFinish(SideFinish),
+      )
       .toFinish(SideFinish),
   ],
 })
@@ -257,8 +263,11 @@ function stepWorkflow(
     flow: [
       onStart(Start)
         .toAction(action)
-        .onError(Error, toAction(BackupPay)
-          .toFinish(Finish))
+        .onError(
+          Error,
+          toAction(BackupPay)
+            .toFinish(Finish),
+        )
         .toAction(NextAction)
         .toFinish(Finish),
     ],
@@ -277,9 +286,11 @@ class AgentFinish {}
 @Workflow({
   ...settings,
   name: "agent-workflow",
-  flow: [onStart(AgentStart)
-    .toAgent(PayerAgent)
-    .toFinish(AgentFinish)],
+  flow: [
+    onStart(AgentStart)
+      .toAgent(PayerAgent)
+      .toFinish(AgentFinish),
+  ],
 })
 class AgentWorkflow {}
 
@@ -290,12 +301,146 @@ class UndoFinish {}
 @Workflow({
   ...settings,
   name: "undo-workflow",
-  flow: [onStart(UndoStart)
-    .toAction(BookAction)
-    .toAction(RefusingAction)
-    .toFinish(UndoFinish)],
+  flow: [
+    onStart(UndoStart)
+      .toAction(BookAction)
+      .toAction(RefusingAction)
+      .toFinish(UndoFinish),
+  ],
 })
 class UndoWorkflow {}
+
+/** The undo of the deposit: it needs no stored call, so nothing holds it. */
+@Action({
+  timeout: seconds(30),
+  effect: "idempotent",
+  input: { message: WorkflowStartTextDto },
+  name: "return-deposit-action",
+  description: "Undoes the deposit",
+})
+class ReturnDepositAction {
+  execute(): void {
+    ran.push("deposit returned");
+  }
+}
+
+@Action({
+  ...base,
+  name: "deposit-action",
+  description: "Takes a deposit before the parallel part",
+  compensateWith: ReturnDepositAction,
+})
+class DepositAction {
+  execute(): void {
+    ran.push("deposit");
+  }
+}
+
+/** A finished deposit in a child workflow: still open in the parent, outside the failing join's undo. */
+@startOf("deposit")
+class DepositStart {}
+@finishOf("deposit")
+class DepositFinish {}
+@Workflow({
+  ...settings,
+  name: "deposit-workflow",
+  flow: [
+    onStart(DepositStart)
+      .toAction(DepositAction)
+      .toFinish(DepositFinish),
+  ],
+})
+class DepositWorkflow {}
+
+/** A child whose failing join holds its undo: its own side path ends it cleanly. */
+@startOf("child-part")
+class ChildPartStart {}
+@finishOf("child-part")
+class ChildPartFinish {}
+@Workflow({
+  ...settings,
+  name: "child-part-workflow",
+  flow: [
+    onStart(ChildPartStart)
+      .inParallel([toAction(BookAction), toAction(RefusingAction)])
+      .join()
+      .onError(StepError, toFinish(ChildPartFinish))
+      .toAction(NextAction)
+      .toFinish(ChildPartFinish),
+  ],
+})
+class ChildPartWorkflow {}
+
+/** A parent with its own deposit before a child whose partial undo is held: truly outside the part. */
+@startOf("parent-part")
+export class ParentPartStart {}
+@finishOf("parent-part")
+class ParentPartFinish {}
+@Workflow({
+  ...settings,
+  name: "parent-part-workflow",
+  flow: [
+    onStart(ParentPartStart)
+      .toAction(DepositAction)
+      .toWorkflow(ChildPartWorkflow)
+      .toAction(NextAction)
+      .toFinish(ParentPartFinish),
+  ],
+})
+class ParentPartWorkflow {}
+
+/** A finished deposit, then a part of the tree that fails and whose undo is held: the join's, not the tree's. */
+@startOf("part")
+export class PartStart {}
+@finishOf("part")
+class PartFinish {}
+@Workflow({
+  ...settings,
+  name: "part-workflow",
+  flow: [
+    onStart(PartStart)
+      .toWorkflow(DepositWorkflow)
+      .inParallel([toAction(BookAction), toAction(RefusingAction)])
+      .join()
+      .onError(StepError, toFinish(PartFinish))
+      .toAction(NextAction)
+      .toFinish(PartFinish),
+  ],
+})
+class PartWorkflow {}
+
+/** What a test does while the transfer runs, deaf to its signal. */
+export const transfer: { during: (() => Promise<unknown>) | undefined } = { during: undefined };
+
+@Action({
+  ...base,
+  name: "transfer-action",
+  description: "Transfers money, deaf to its signal",
+  compensateWith: ReturnDepositAction,
+})
+class TransferAction {
+  async execute(): Promise<void> {
+    await transfer.during?.();
+    ran.push("transferred");
+  }
+}
+
+/** A branch fails, the undo of the booking beside it is held, and a third branch returns only after that. */
+@startOf("late")
+export class LateStart {}
+@finishOf("late")
+class LateFinish {}
+@Workflow({
+  ...settings,
+  name: "late-workflow",
+  flow: [
+    onStart(LateStart)
+      .inParallel([toAction(BookAction), toAction(RefusingAction), toAction(TransferAction)])
+      .join()
+      .toFinish(LateFinish),
+  ],
+})
+class LateWorkflow {}
 
 @startOf("child")
 class ChildStart {}
@@ -304,9 +449,11 @@ class ChildFinish {}
 @Workflow({
   ...settings,
   name: "child-workflow",
-  flow: [onStart(ChildStart)
-    .toAction(PrimaryPay)
-    .toFinish(ChildFinish)],
+  flow: [
+    onStart(ChildStart)
+      .toAction(PrimaryPay)
+      .toFinish(ChildFinish),
+  ],
 })
 class ChildWorkflow {}
 
@@ -320,8 +467,11 @@ class ParentFinish {}
   flow: [
     onStart(ParentStart)
       .toWorkflow(ChildWorkflow)
-      .onError(Error, toAction(BackupPay)
-        .toFinish(ParentFinish))
+      .onError(
+        Error,
+        toAction(BackupPay)
+          .toFinish(ParentFinish),
+      )
       .toFinish(ParentFinish),
   ],
 })
@@ -354,8 +504,11 @@ class SkippedFinish {}
   name: "skipped-workflow",
   flow: [
     onStart(SkippedStart)
-      .inParallel([toAction(PrimaryPay)
-        .onError(Error, skip()), toAction(NextAction)])
+      .inParallel([
+        toAction(PrimaryPay)
+          .onError(Error, skip()),
+        toAction(NextAction),
+      ])
       .join()
       .toAction(BackupPay)
       .toFinish(SkippedFinish),
@@ -376,6 +529,11 @@ class SkippedWorkflow {}
     silent.workflow,
     AgentWorkflow,
     UndoWorkflow,
+    DepositWorkflow,
+    ChildPartWorkflow,
+    ParentPartWorkflow,
+    PartWorkflow,
+    LateWorkflow,
     ParentWorkflow,
     BranchWorkflow,
     SkippedWorkflow,

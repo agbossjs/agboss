@@ -9,6 +9,8 @@ import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.
 import type { AppDeps } from "./app-deps.js";
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
+type Sources = Omit<ExecutionHistoryKeeper, "repository">;
+
 /** A call with the `sensitive` values the record's execution holds hidden in its texts. */
 function quoting(record: ExecutionHistoryRecord): (call: OutboundCallRecord) => OutboundCallRecord {
   const hide = quotedValuesHidden(record);
@@ -41,7 +43,7 @@ async function readCallsOf(
  */
 async function openedCallsOf(
   root: AppDeps,
-  keeper: ExecutionHistoryKeeper,
+  keeper: Sources,
   record: ExecutionHistoryRecord,
 ): Promise<Pick<ExecutionHistoryRecord, "outboundCalls" | "outboundCallsUnreadable">> {
   const { tenantId, executionId } = record;
@@ -54,10 +56,10 @@ async function openedCallsOf(
   return { outboundCallsUnreadable: true };
 }
 
-/** The tree's record with the pauses its tree resolved, masked like its traces. */
-export async function maskedRecordOf(
+/** The record with what its state does not hold: the pauses its tree resolved, and its calls that left the system (#505). */
+export async function answeredRecordOf(
   deps: AppDeps,
-  keeper: ExecutionHistoryKeeper,
+  keeper: Sources,
   record: ExecutionHistoryRecord,
 ): Promise<ExecutionHistoryRecord> {
   const answers = await keeper.answers.findPauseAnswersByTenantIdAndRootExecutionId(
@@ -65,14 +67,22 @@ export async function maskedRecordOf(
     record.executionId,
   );
   const calls = await openedCallsOf(deps, keeper, record);
-  const answered = {
+  return {
     ...record,
     pauses: answers,
     children: withChildPauses(record.children, answers),
-    // its calls that left the system (#505), their sensitive fields hidden (#1763), masked with the record: results and
-    // failure texts too
+    // its calls that left the system (#505), their sensitive fields hidden (#1763)
     ...calls,
   };
+}
+
+/** The tree's record with the pauses its tree resolved and its calls, results and failure texts too, masked like its traces. */
+export async function maskedRecordOf(
+  deps: AppDeps,
+  keeper: Sources,
+  record: ExecutionHistoryRecord,
+): Promise<ExecutionHistoryRecord> {
+  const answered = await answeredRecordOf(deps, keeper, record);
   // the mask keeps the shape: every string masked, the contexts' sensitive fields hidden — the
   // root's own by its mask, each child's part by its chain's (#1150)
   const masks = treeMasksFor(deps, record.executionId, record.children);

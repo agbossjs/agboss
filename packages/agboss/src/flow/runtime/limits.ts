@@ -207,8 +207,14 @@ export function countedServiceSpend(
   node: RuntimeNode,
   path: readonly string[],
   record: UsageRecord,
+  isLate = false,
 ): UsageRecord {
-  const named = { ...record, caller: callerOfSpend(record, `${node.kind}:${node.id}`) };
-  const [kept = named] = limits.budgets.tally([named], [...path, node.id]);
+  const copy = { ...record, caller: callerOfSpend(record, `${node.kind}:${node.id}`) };
+  // a child's, reported to its parent's step: still one call of the pass
+  const named = limits.budgets.made.renamed(record, copy);
+  const at = [...path, node.id];
+  const [kept = named] = isLate
+    ? limits.budgets.tallyForLedger([named], at)
+    : limits.budgets.tally([named], at);
   return kept;
 }

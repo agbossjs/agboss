@@ -29,6 +29,7 @@ import {
   type CallRun,
 } from "./outbound-call-parts.js";
 import { attemptOf, declinedBy, madeAsFound, makerOf } from "./outbound-call-maker.js";
+import { bookCallCost, releaseCallCost } from "./outbound-call-cost.js";
 import { relianceFor, reliedUpon } from "./outbound-call-reliance.js";
 import {
   OutboundCallSendStatus,
@@ -196,6 +197,7 @@ export function refuseSettled<TRequest, TResult>(
   found: OutboundCallRecord,
 ): void {
   if (found.settlement === undefined || replayedFromOf(run.key, found) !== undefined) return;
+  releaseCallCost(run);
   // no effect, but this execution tried under the key: its undo marks it (#1621)
   if (makerOf(run, found) === run.frame.execution.executionId) declinedBy(run, found.attemptOwner);
   const { target, operation } = run.options;
@@ -235,6 +237,8 @@ export async function replayed<TRequest, TResult>(
   const moved = [OutboundCallStatus.Completed, found.attempt] as const;
   told(run, OutboundCallEventOutcome.Replayed, moved, { replayedFrom });
   const outcome = outcomeOf(run, OutboundCallSendStatus.Replayed, stored, found.attempt);
+  const endedAt = found.endedAt === undefined ? run.parts.clock.now() : new Date(found.endedAt);
+  bookCallCost(run, found.cost, outcome.result, endedAt);
   return replayedFrom === undefined ? outcome : { ...outcome, replayedFrom };
 }
 

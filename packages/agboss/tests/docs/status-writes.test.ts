@@ -24,13 +24,15 @@ const NO_RECORD = "the run has no record yet: nothing of it can be found, taken 
 const REASONED: Readonly<Record<string, string>> = {
   "agboss/src/app/cancel-queued-record.ts › deps.turns.appendIfRunAbsent(ended, contextOf(command))":
     "written only when the run has no record; a worker finds it ended, and its move from `queued` is refused",
-  "agboss/src/app/ended-tree.ts › deps.turns.appendIfRunAbsent(recordEnd)":
+  "agboss/src/app/ended-tree-record.ts › deps.turns.appendIfRunAbsent(recordEnd)":
     "written only on a brand-new `first` pass when no record exists yet (`appendIfRunAbsent` refuses to overwrite a record begun meanwhile)",
   "agboss/src/app/enqueue-recorded.ts › turns.appendIfRunAbsent(record)":
     "the root's `queued` record, built by `queuedTurnOf` in its caller",
+  "agboss/src/app/fork-thread.ts › to.turns.append(turn)":
+    "a fork's private in-memory copy of the source's past turns (#1621): never written to the application's store",
   "agboss/src/eval/run/case-history.ts › deps.turns.append(await turnOf(deps, thread, past))":
     "a past turn of an evaluation's own thread: no run",
-  "agboss/src/run/append-on-thread.ts › turns.append(turn, undefined, {ownerId})": NO_RECORD,
+  "agboss/src/run/append-on-thread.ts › turns.append(turn, site.start, {ownerId})": NO_RECORD,
   "agboss/src/run/append-on-thread.ts › deps.turns.append(turn, undefined, {ownerId: expectedOwnerOf(writer)})":
     NO_RECORD,
   "agboss/src/run/written-turn.ts › ctx.deps.turns.append({...ctx.base, ...outcome})": NO_RECORD,

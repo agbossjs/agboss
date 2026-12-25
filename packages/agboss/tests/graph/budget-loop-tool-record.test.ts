@@ -42,7 +42,8 @@ vi.mock("../../src/graph/agent-loop/tool-stops.js", async (original) => ({
   ...(await original<typeof import("../../src/graph/agent-loop/tool-stops.js")>()),
   keepStopCause: vi.fn(),
 }));
-vi.mock("../../src/graph/agent-loop/stored-call.js", () => ({
+vi.mock("../../src/graph/agent-loop/stored-call.js", async (original) => ({
+  ...(await original<typeof import("../../src/graph/agent-loop/stored-call.js")>()),
   storedCallOf: vi.fn(() => "stored"),
 }));
 vi.mock("../../src/files/tool-files.js", () => ({

@@ -4,11 +4,15 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ state: vi.fn() }));
+const mocks = vi.hoisted(() => ({ state: vi.fn(), spent: vi.fn() }));
 
 vi.mock("../../src/app/execution-history.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/app/execution-history.js")>()),
   checkpointStateOf: mocks.state,
+}));
+vi.mock("../../src/app/lost-attempt.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/lost-attempt.js")>()),
+  spentStateOf: mocks.spent,
 }));
 
 import { isCheckpointUnreadable, keptValuesOf } from "../../src/app/checkpoint-readable.js";
@@ -19,7 +23,10 @@ const deps = { id: "deps" } as never;
 const state = { runId: "run-1" } as never;
 const unseal = () => new CheckpointUnsealError({ reason: UnsealReason.KeyLost });
 
-beforeEach(() => mocks.state.mockReset());
+beforeEach(() => {
+  mocks.state.mockReset();
+  mocks.spent.mockReset();
+});
 
 describe("#1458: isCheckpointUnreadable", () => {
   it("is false for a checkpoint that reads, true for one no key opens, also wrapped, false for any other failure", async () => {
@@ -52,10 +59,12 @@ describe("#1458: keptValuesOf", () => {
   it("a readable checkpoint keeps its values and no flag", async () => {
     const values = { ...EMPTY_STATE, path: ["a"] };
     mocks.state.mockResolvedValue(values);
+    mocks.spent.mockResolvedValue(values);
 
     const kept = await keptValuesOf(deps, state);
 
     expect(kept.values).toBe(values);
+    expect(mocks.spent).toHaveBeenCalledWith(deps, state);
     expect(kept.flag).toEqual({});
     expect(Object.keys(kept.flag)).toEqual([]);
   });

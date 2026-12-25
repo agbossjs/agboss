@@ -825,6 +825,29 @@ and passes every contract of `storeConformance`. One that honours it says so wit
   an expired lease and of a held tree are skipped, with the reason;
 - `tenantQueueStateErasureContract(erasureTarget, { collection?, claimedTotal? })`: the names are those `rawRows` gives.
 
+#### Split-backend queues (#786, #1616)
+
+When the root queue and child queue may be on different backends (`static store = { backend }`; fail-closed when either omits it — for example PostgreSQL roots/records and Redis children), stores implement these optional methods and pass `splitQueuesContract` from `@agboss/core/testing/contracts`:
+
+- **Child queue (`ChildExecutionQueueRepository`)**:
+  - `listDemandByRoot(query, page)`: `query: Pick<DemandQuery, "buildId" | "primaryBuildId">`, `page: { limit, after?, maxRunningIds? }`. Return only roots with `queued > 0` or non-empty `runningExecutionIds`, omitting queued children wake-refused for `query`, in stable cursor order by `(tenantId, rootExecutionId)` backed by an index (no `KEYS`/`SCAN`), omitting `nextCursor` on the final page. A queue that sees leases omits running children known to be live (non-mirrored); one that does not returns all running children's IDs. Cap total `runningExecutionIds` per page at `maxRunningIds` and set `isTruncated: true` when hit.
+  - `activeCountsByTenant(options?)`: return a `ReadonlyMap<string, number>` with non-zero counts of currently-at-work, non-waiting rows in this queue only (no `KEYS`/`SCAN`). When `options.areLeasesElsewhere` is `true`, running rows with no local lease row count until they end.
+  - `listActiveTenants(page)`: return distinct tenants with a `Queued` or `Running` row in this queue, sorted by `tenantId` backed by an index (no `KEYS`/`SCAN`), omitting `nextCursor` on the final page.
+  - Honor `QueueClaimFairness.externalActiveByTenant` inside atomic claims, `findQueuedIsolatedWorkerChildren`, `claimIsolatedWorkerByTenantIdAndExecutionId`, `hasQueuedUnderCap`, and `TenantLeastInFlight`.
+- **Root queue (`RootExecutionQueueRepository`)**:
+  - `activeCountsByTenant(options?)` and `listActiveTenants(page)` with the same contracts as above (for the root queue only).
+  - Honor `QueueClaimFairness.externalActiveByTenant` inside `claimNextQueued`, `hasQueuedUnderCap`, and `TenantLeastInFlight`.
+- **Records store (`ExecutionRecordRepository`)**:
+  - `filterChildDemandRoots(trees, query)`: `query: DemandQuery`. Evaluate DB-owned eligibility in a batch — `acceptsQueuedChildren` is `true` iff not erased, not frozen (unless cancel/stop requested), and matches `query.workflows` when given (root wake refusals never hide queued children); `isRunning` is `acceptsQueuedChildren`, record status is `running`, and not wake-refused for `query` (including build-scoped marks; the root's lease plays no part).
+- **Lease store (`ExecutionLeaseRepository`)**:
+  - `filterLiveLeases(trees)`: return the set of `${tenantId}\u0000${rootExecutionId}` keys with live non-mirrored leases (`ClusterExecutionLeaseRepository` delegates to its coordinator). Used by the core in batches of `childDemandPageSize` for `runningExecutionIds` of `isRunning` roots.
+  - `filterRetiredLeases(trees)`: return the set of `${tenantId}\u0000${rootExecutionId}` keys whose lease is retired (`released = 3`) in one batched read (`ClusterExecutionLeaseRepository` delegates to its database). Called once per batch only for children not returned by `filterLiveLeases` so retired children never count as dead work even when the child queue cannot see leases.
+- **Fail-closed & privacy rules**:
+  - Missing `filterChildDemandRoots` or `filterLiveLeases` rejects wake demand with `StoreError.DeploymentUnsupported`; missing `activeCountsByTenant` on either split queue rejects startup with `StoreError.DeploymentUnsupported` when `maxConcurrentPerTenant` or `TenantLeastInFlight` is enabled.
+  - `maxConcurrentPerTenant` is a throttle: simultaneous claims on two backends may pass the cap momentarily and self-correct on the next claim; hard cost limits belong to `@Budget`.
+  - Never emit tenant IDs in any metric label or warning log (`metrics.wake-demand-truncated`, `metrics.active-tenants-truncated`).
+  - Single-backend deployments (`rootQueue` and `childQueue` declaring the same `static store.backend`) never call any of the split-backend methods (unless `countDemand` is absent and `listDemandByRoot` is present).
+
 **Levels.** The root queue is one level, `("root", 1)`, and each depth of the child queue is one, `("child", depth)`. A claim serves one level, and
 only that level's virtual times move. One `V` for all of them is wrong: the claims of one level lift it past a tenant another level just charged,
 which is then level again and older, and that level is first come, first served.
@@ -1355,6 +1378,22 @@ Every case comes back with its describe path, its state, its errors and a skip's
 that does not load, or one that registers no case, rejects: never an empty run that reads as
 "nothing failed".
 
+## The source of a live fork: `forkedFrom` and `forksOf` (#1621)
+
+A live fork holds a copy of its source's data, so an erasure of the source has to find it. A lease store keeps that link on the
+fork's fence row (the core's SQLite: `agboss_tree_fences.forked_from`, with a partial index on tenant and source):
+
+- **`claimExecutionId` with `forkedFrom`** looks at the source in the transaction that claims the id. A source that is no
+  known root of the tenant, or whose fence row the GC removed, is `ForkSourceGoneError`; an erased one is
+  `ExecutionError.Erased`; one whose own keys, or the keys given with it, an unfinished erasure blocks is
+  `ErasureInProgressError`. Nothing is written then. An id that is taken answers `false` and makes no fork. The source's row
+  gets the owner and the thread given where it has none.
+- **`forksOf(source, page)`** lists the forks of a tree, one step, erased ones included, in pages as `treesOfScope` does.
+- **The GC** never removes a fence row that a fork which is not erased names, checked in the transaction that removes it.
+
+A coordinator of a cluster (`@ClusterStorage`) keeps none of it: its lease store hands all three to the database. The cases are in
+`executionLeaseContract` and, for the GC, `endedTreeMetadataContract`.
+
 ## Ended trees' fence rows: `holdsDataOf` (#1689)
 
 A tree's fence row (`agboss_tree_fences`) is the locator an erasure by owner or thread finds the tree's rows by — and, for
@@ -1565,6 +1604,8 @@ write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/
       which counts a pruned entry saved again twice (#798).
 - [ ] Every text and JSON value comes back as it was handed over, a NUL character included.
 - [ ] `ping()` is one fast round trip.
+- [ ] The lease store claims a live fork with its source, lists it in `forksOf` and keeps the source's fence row while a fork
+      that is not erased names it (#1621).
 - [ ] Every store an erasure reaches answers `holdsDataOf(tree)` (#1689) — `true` while it keeps a row an erasure would act
       on of the tree's root, its executions or the thread asked; without it the application's fence rows are never
       collected. A lease store that collects them (`deleteCollectableFencesBefore`) never removes an erased or held row,

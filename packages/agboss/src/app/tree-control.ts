@@ -1,4 +1,5 @@
 import { keyTextRuleOf } from "../core/errors.js";
+import { forkRunOf } from "../run/fork-run.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import {
   definedOf,
@@ -116,10 +117,14 @@ export function runIdOf(
   reserved: ReservedExecutionIds,
 ): Promise<string> {
   const executionId = reservedExecutionIdOf(call);
-  const { ownerId, threadId } = call as { ownerId?: string; threadId?: string };
+  const { ownerId, threadId, configurable } = call as {
+    readonly ownerId?: string;
+    readonly threadId?: string;
+    readonly configurable?: Readonly<Record<string, unknown>>;
+  };
   // a thread minted after this claim is claimed again once it exists (`threadBoundTo`): the fence row is born
   // only by a claim that carries a key, and a tenant erasure finds a tree with none through `execution_ids`
-  const keys = { ownerId, threadId };
+  const keys = { ownerId, threadId, forkedFrom: forkRunOf(configurable)?.forkedFrom };
   return executionId === undefined
     ? (minted ?? unkeptExecutionIds).newExecutionId(tenantId, keys)
     : reserved.keep({ executionId, tenantId, ...keys });

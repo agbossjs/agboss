@@ -11,6 +11,8 @@ export const holdSurfaceOf = (surface: InstanceSurface): HoldSurface => ({
   pauses: surface.pausedExecutions,
   trees: surface.executionTrees,
   calls: surface.outboundCalls,
+  costLedger: surface.costLedger,
+  log: surface.log,
   records: surface.records,
   clock: surface.clock,
   build:

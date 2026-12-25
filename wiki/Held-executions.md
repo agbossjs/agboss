@@ -55,6 +55,16 @@ The waits and lease checks assume synced clocks across instances: an instance wh
 as elapsed early, and on stores whose `leaseStateOf` checks expiry against the polling instance's clock (in-memory and
 SQLite) it can close a live sender's lease early and lift the hold.
 
+**Declared price reservation and repeat guard** (#1843):
+- A call that declares `costPerCall` (`Idempotency.sendOnce` or `@A2AAgent`) stores that price on its pending intent,
+  reserves it against the execution's budgets across restarts, takeovers, pauses, holds, cancels, and child executions
+  (against the root's budget), books it once under a deterministic ledger id when executed or settled as `"executed"`,
+  and releases the reservation when not executed.
+- In an agent loop, once a tool leaves an unsettled unknown outbound call or runs with its answer withheld, repeating
+  the same tool with canonical-equal arguments is refused deterministically (`tool.repeat-unknown-outcome` /
+  `tool.repeat-withheld`). Different arguments still pass, and an outbound call settled as not executed may be called
+  again.
+
 **Cancelled over a call of unknown outcome** (#1843): what happens depends on whether the step that made the call has an undo.
 
 | The step                                        | `app.cancel`                                                                                                                                                                                                                                              | Once the call is settled                                                                                 |

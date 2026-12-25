@@ -128,6 +128,8 @@ export const TIMEOUTS_MS = {
   // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
   "cli-stream": 120_000,
   "cli-executions-watch": 120_000,
+  // #1621: the floor; the first run of the shard sets it from its overhead
+  "cli-executions-fork": 120_000,
   "cli-observability": 120_000,
   "cli-supply-chain": 120_000,
   "cli-source-digest": 120_000,

@@ -3,6 +3,7 @@ import { ExecutionHistoryStatus } from "@agboss/core";
 import type { CommandSpec, LeafCommandSpec } from "./command-spec.js";
 import { APPLICATION, flag, PROFILE, text } from "./options.js";
 import { ALL_TENANTS, OPERATOR_REMOTE, REMOTE_OPTIONS, TENANT } from "./operator-options.js";
+import { EXECUTIONS_FORK_COMMAND } from "./executions-fork-command.js";
 import { EXECUTIONS_WRITE_COMMANDS, READ_EXITS } from "./executions-write-commands.js";
 
 const STATUSES: readonly string[] = Object.values(ExecutionHistoryStatus);
@@ -26,13 +27,13 @@ const reads = (
 export const EXECUTIONS_COMMAND: CommandSpec = {
   category: "Runtime & Operations",
   description:
-    "The root executions the application kept (its @Application({ retention: { executionRecords } }) history): listed a page at a time (list, compact headers unless --full), read whole (get, or to a file with --output), their audit log of lease take-overs (audit), the calls that left the system (outbound, pending-outbound), an operator's word on one of unknown outcome (settle-outbound), a person's feedback appended (feedback), and exported as masked JSON Lines (export) or summarised as expected cost and latency (stats). Reads the stores agboss run wrote (.agboss/cli.sqlite unless --ephemeral).",
+    "The root executions the application kept (its @Application({ retention: { executionRecords } }) history): listed a page at a time (list, compact headers unless --full), read whole (get, or to a file with --output), their audit log of lease take-overs (audit), the calls that left the system (outbound, pending-outbound), an operator's word on one of unknown outcome (settle-outbound), a person's feedback appended (feedback), run again from one of their steps (fork), and exported as masked JSON Lines (export) or summarised as expected cost and latency (stats). Reads the stores agboss run wrote (.agboss/cli.sqlite unless --ephemeral).",
   summary:
-    "the kept executions: list (list), read (get), their audit log (audit) and outbound calls (outbound, pending-outbound, settle-outbound), feedback (feedback), export (export) and expected cost and latency (stats)",
+    "the kept executions: list (list), read (get), their audit log (audit) and outbound calls (outbound, pending-outbound, settle-outbound), feedback (feedback), a fork from a step (fork), export (export) and expected cost and latency (stats)",
   usage:
-    "agboss executions <list|get|audit|outbound|pending-outbound|settle-outbound|feedback|export|stats> [options]",
+    "agboss executions <list|get|audit|outbound|pending-outbound|settle-outbound|feedback|fork|export|stats> [options]",
   positionals:
-    "list | get <executionId> | audit <executionId> | outbound <executionId> | pending-outbound | settle-outbound <id> | feedback <executionId> | export | stats",
+    "list | get <executionId> | audit <executionId> | outbound <executionId> | pending-outbound | settle-outbound <id> | feedback <executionId> | fork <executionId> | export | stats",
   options: [],
   subcommands: {
     list: reads({
@@ -165,6 +166,7 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
       examples: [{ command: "agboss executions pending-outbound --tenant acme --json" }],
       seeAlso: ["agboss executions outbound"],
     }),
+    fork: EXECUTIONS_FORK_COMMAND,
     ...EXECUTIONS_WRITE_COMMANDS,
   },
 };

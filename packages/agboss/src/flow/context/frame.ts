@@ -69,6 +69,8 @@ export interface ExecutionFacts {
    * held (a reply interpreter, a budget's `maxSpend()`, an ancestor rebuilt on another instance).
    */
   readonly lease?: FrameLease | undefined;
+  /** The automatic undo this frame runs, by its name on the tree's fence row: its effect keys carry it. */
+  readonly undoId?: string | undefined;
   /**
    * What the workflow's observability policies show of a value (#120 AC7): how an outbound call's
    * request is stored (#505); `undefined` where the frame has no workflow (a unit runner).
@@ -155,6 +157,8 @@ export interface Frame extends FrameSpec {
   readonly whole: AbortSignal;
   /** The calls this frame's work sent and has no end of yet (#1843). */
   readonly underWay: CallsUnderWay;
+  /** Outbound calls whose outcome became unknown in this frame, including `onUnknown: "fail"` (#1843). */
+  readonly unknownOutbound: Map<string, string>;
   /** Shared `shutdownTimeout` cleanup budget across nested frames unwinding together (#1341). */
   readonly cleanupBudget: CleanupBudget;
 }
@@ -202,11 +206,12 @@ async function framed<TResult>(
   const active = same ? outer : undefined;
   const whole = spec.whole ?? active?.whole ?? signal;
   const underWay = new Map() as CallsUnderWay;
+  const unknownOutbound = new Map<string, string>();
   const activeAtOpen = otelSeam.activeTrace?.();
   const frame: Frame = {
     ...spec,
     ...{ services, isClosed: () => closed, interrupts: cleanups.interrupts, hold, cleanupBudget },
-    ...{ whole, underWay, activeAtOpen },
+    ...{ whole, underWay, unknownOutbound, activeAtOpen },
   };
   return storage.run(frame, async () => {
     try {

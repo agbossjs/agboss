@@ -2,7 +2,7 @@ import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { RecordEnd } from "../../src/turns/index.js";
-import { usd } from "../../src/units/index.js";
+import { usd, type Usd } from "../../src/units/index.js";
 /**
  * #633 (recovery shard) — a tree ended without a pass (`ended-tree.ts`) on its own: the call that
  * fails its record observes `onExecutionError` once, with what the undo ran — an empty list when it
@@ -22,13 +22,19 @@ import {
 } from "../../src/app/ended-tree.js";
 import { InterruptKind } from "../../src/app/interrupt-requests.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { recordToolCost } from "../../src/finops/usage.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
+const markTreeUnwindingStub = () => {
+  kept.unwound += 1;
+  return Promise.resolve();
+};
 vi.mock("../../src/app/compensation/root-unwind.js", () => ({
-  markTreeUnwinding: () => {
-    kept.unwound += 1;
-    return Promise.resolve();
-  },
+  markTreeUnwinding: markTreeUnwindingStub,
+}));
+vi.mock("../../src/app/compensation/tree-unwind-state.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/compensation/tree-unwind-state.js")>()),
+  markTreeUnwinding: markTreeUnwindingStub,
 }));
 vi.mock("../../src/app/tree-unwind.js", () => ({
   undoneTreeEnd: (_deps: unknown, _state: unknown, failure: { error: Error }) => {
@@ -54,6 +60,7 @@ const kept = vi.hoisted(() => ({
   ends: [] as unknown[][],
   tallied: [] as unknown[][],
   lost: [] as unknown[],
+  usage: [] as unknown[],
 }));
 vi.mock("../../src/app/execution-history.js", () => ({
   keepExecutionRecord: () => Promise.resolve(),
@@ -74,17 +81,21 @@ vi.mock("../../src/app/lost-attempt.js", () => ({
 const shown = vi.hoisted((): { output: unknown } => ({ output: undefined }));
 vi.mock("../../src/app/cancelled-output.js", () => ({
   cancelledOutputOf: () => Promise.resolve(shown.output),
+  checkpointOf: () => Promise.resolve({ usage: kept.usage }),
 }));
 vi.mock("../../src/app/run-events.js", () => ({
   executionEventAt: () => ({ executionId: "root-1" }),
 }));
 
+const MADE_AT = new Date("2026-01-05T09:00:00.000Z");
 const STATE = { runId: "root-1", threadId: "thread-1", tenantId: "acme", startedVersion: "1" };
 
 function partsOf(
   isFailedHere: boolean,
   recordThread = "thread-1",
-  over: { readonly status: string; readonly stopReason?: string } = { status: "running" },
+  over: { readonly status: string; readonly stopReason?: string; readonly costUsd?: Usd } = {
+    status: "running",
+  },
 ) {
   const onExecutionError = vi.fn(() => Promise.resolve());
   const record = {
@@ -201,6 +212,67 @@ describe("#633: endedWithoutPass", () => {
     expect(kept.ends.map(([, , usage]) => usage)).toEqual([lost]);
     expect(kept.tallied.map(([, state, usage]) => [state, usage])).toEqual([[STATE, lost]]);
     kept.lost.length = 0;
+  });
+
+  it.each([
+    ["more than its record's last rest", usd(0), 3],
+    ["less than its record's last rest", usd(5), 5],
+  ])(
+    "#1872: what its checkpoint and its tree's keys say it spent, %s: the record's cost, the keys' part kept in its history",
+    async (_case, costUsd, expected) => {
+      const inKeys = { ...recordToolCost("pay-api", 2), ledgerKey: { id: "k-1", madeAt: MADE_AT } };
+      kept.usage.push(recordToolCost("pay-api", 1));
+      kept.ends.length = 0;
+      kept.tallied.length = 0;
+      const { parts, completeUnderLease } = partsOf(true, "thread-1", {
+        status: "running",
+        costUsd,
+      });
+      const trees = {
+        findByIdInTree: (_tree: unknown, key: string) =>
+          Promise.resolve(
+            key.endsWith("/0")
+              ? JSON.stringify({ executionId: "root-1", usage: [inKeys] })
+              : undefined,
+          ),
+      };
+
+      await endedWithoutPass(asFixture<EndedTreeParts>({ ...parts, trees }), STATE, end());
+
+      expect(completeUnderLease).toHaveBeenCalledWith(
+        "tern-1",
+        expect.objectContaining({ costUsd: expected }),
+        expect.anything(),
+        undefined,
+      );
+      expect(kept.ends.map(([, , usage]) => usage)).toEqual([[inKeys]]);
+      // a lost run's calls alone are tallied: these are in the ledger
+      expect(kept.tallied.map(([, , usage]) => usage)).toEqual([[]]);
+      kept.usage.length = 0;
+    },
+  );
+
+  it("#1872: keys that do not answer refuse the end before anything of it: tried again, it undoes and is told once", async () => {
+    const { parts, onExecutionError, completeIfStatus } = partsOf(true);
+    // the look for a lost pass is mocked: the first read is the kept spend's
+    const reads = vi
+      .fn(() => Promise.resolve(undefined))
+      .mockRejectedValueOnce(new Error("the store is away"));
+    const readable = asFixture<EndedTreeParts>({ ...parts, trees: { findByIdInTree: reads } });
+    const before = { unwound: kept.unwound, undone: kept.undone, forgotten: kept.forgotten };
+
+    await expect(endedWithoutPass(readable, STATE, end())).rejects.toThrow("the store is away");
+    expect(kept).toMatchObject(before);
+    expect(completeIfStatus).not.toHaveBeenCalled();
+    expect(onExecutionError).not.toHaveBeenCalled();
+
+    expect((await endedWithoutPass(readable, STATE, end())).isEnded).toBe(true);
+    expect(kept).toMatchObject({
+      unwound: before.unwound + 1,
+      undone: before.undone + 1,
+      forgotten: before.forgotten + 1,
+    });
+    expect(onExecutionError).toHaveBeenCalledTimes(1);
   });
 
   it("a tree that ended by a cancel is observed as cancelled, with its undo, spend and reason — by no other observer", async () => {

@@ -33,7 +33,7 @@ export const TREE_FENCES_HELD_INDEX = `CREATE INDEX IF NOT EXISTS agboss_tree_fe
  * laid here so the schema changes once; `pending_steer` (#1529) is an operator's directive as JSON, no actor,
  * cleared by an erasure of the tree (added to a 0.1.2 file by the baseline's shape-keyed step).
  * `hold_action_at` (#786) is when the hold's policy acts next, NULL when it never does, added to an older file the same way.
- * `lease_ended_at` (#1689) is when the tree's lease ended, stamped by the sweep that removed its lease row: the fence row goes once no store holds data it locates (`sqlite-fence-gc.ts`), never an erased or held one (added to an older file by the same step, under the stamp `111` every older build refuses). A tree marked before its first acquire has this row and no
+ * `lease_ended_at` (#1689) is when the tree's lease ended, stamped by the sweep that removed its lease row: the fence row goes once no store holds data it locates (`sqlite-fence-gc.ts`), never an erased or held one (added to an older file by the same step, under the stamp `111` every older build refuses). `forked_from` (#1621) is the root a live fork was made from: an erasure of the source follows it (added by the same step). `undos` are the tree's undos as JSON and `is_held_stop` the stop of a held tree, never cleared (`beginUndo`, `requestStop`). A tree marked before its first acquire has this row and no
  * lease row.
  */
 export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences (
@@ -43,7 +43,8 @@ export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences
   external_pause_mode TEXT, fenced_through_token INTEGER, erased_at INTEGER,
   held_at INTEGER, lift_at INTEGER, hold_epoch INTEGER NOT NULL DEFAULT 0,
   hold_reason TEXT, hold_build TEXT, owner_id TEXT, thread_id TEXT, pending_steer TEXT, lease_ended_at INTEGER,
-  hold_action_at INTEGER,
+  hold_action_at INTEGER, forked_from TEXT,
+  undos TEXT, is_held_stop INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, root_execution_id));
 CREATE INDEX IF NOT EXISTS agboss_tree_fences_owner
   ON agboss_tree_fences (tenant_id, owner_id, root_execution_id) WHERE owner_id IS NOT NULL;

@@ -170,9 +170,11 @@ describe("the channel and the registry", () => {
     expect(keys()).toEqual([]);
     expect(registry.nextSequence(tree, 0)).toBe(1);
 
+    const leaveRoot = registry.enterRoot(tree);
     registry.write(tree, [entry("queued", 2)], "child");
     registry.enterChild(tree, "child")();
     expect(keys()).toEqual(["queued"]);
+    leaveRoot();
   });
 
   it("ExecutionError.CompensationFailed names each failed undo and keeps the cause", () => {

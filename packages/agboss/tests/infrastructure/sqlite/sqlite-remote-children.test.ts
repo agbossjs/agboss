@@ -125,8 +125,8 @@ describe("#333 PR 2 AC5: a cancel reaches the children on every instance", () =>
     });
 
     const cancelled = await first(apps).cancel("t-cancel");
-    await expect(call).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     await clock.advance(seconds(10));
+    await expect(call).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
 
     expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     await vi.waitFor(() => {

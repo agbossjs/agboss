@@ -41,6 +41,7 @@ describe("#1286: the wait for a remote child's row", () => {
         yieldWhile: undefined,
         claimTimeout: 5000,
       },
+      lostSpend: {},
       tenantId: "acme",
       executionId: "child-1",
       placement: ChildPlacement.OtherWorker,

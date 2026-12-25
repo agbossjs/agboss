@@ -17,7 +17,12 @@ import type {
 } from "../../infrastructure/execution-tree.repository.js";
 import { type Milliseconds } from "../../units/index.js";
 import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
-import { InterruptKind, interruptStrictOf, type InterruptRequest } from "../interrupt-requests.js";
+import {
+  InterruptKind,
+  interruptOfMarks,
+  interruptStrictOf,
+  type InterruptRequest,
+} from "../interrupt-requests.js";
 import { InterruptMode } from "../interrupt-types.js";
 import { ExecutionLeaseLostError } from "../lease-lost.js";
 import { ExecutionPausedError, ExecutionStoppedError } from "../lease-stopped.js";
@@ -106,20 +111,33 @@ const isEndedRoot = (root: Answer<{ readonly status: string } | undefined>): boo
 async function lookAt(parts: ChildWatchParts, row: QueuedChildExecution): Promise<TreeLook> {
   const { tenantId, executionId, rootExecutionId } = row;
   const tree: ExecutionTree = { tenantId, rootExecutionId };
-  const [found, root, request, unwinding, marks] = await Promise.all([
+  const { leases } = parts;
+  const cancelReads =
+    leases?.isCancelRequested === undefined
+      ? undefined
+      : {
+          isCancelRequested: (target: ExecutionTree) =>
+            leases.isCancelRequested?.(target) ?? Promise.resolve(false),
+        };
+  const [found, root, request, unwinding, marks, marked] = await Promise.all([
     answerOf(() => parts.queue.findByTenantIdAndExecutionId(tenantId, executionId)),
     answerOf(() => parts.records.findByTenantIdAndRunId(tenantId, rootExecutionId)),
-    answerOf(() => interruptStrictOf(parts.trees, tree)),
+    answerOf(() => interruptStrictOf(parts.trees, tree, cancelReads)),
     answerOf(() => unwindingAbove(parts.trees, tree, executionId)),
-    answerOf(async () => parts.leases?.pauseOf(tree)),
+    answerOf(async () => leases?.pauseOf(tree)),
+    answerOf(async () => leases?.markedOf?.(tree)),
   ]);
+  const effectiveRequest =
+    request?.value ?? (marked?.value === undefined ? undefined : interruptOfMarks(marked.value));
   return {
     isGone: found !== undefined && found.value === undefined,
     isRootEnded: isEndedRoot(root),
-    request: request?.value,
+    request: effectiveRequest,
     unwinding: unwinding?.value,
     marks: marks?.value,
-    isWhole: [found, root, request, unwinding, marks].every((answer) => answer !== undefined),
+    isWhole: [found, root, request, unwinding, marks, marked].every(
+      (answer) => answer !== undefined,
+    ),
   };
 }
 

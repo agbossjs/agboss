@@ -106,6 +106,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         stores: report.stores,
         kept: keptOf(backend.surface()),
         unfinishedUndo: [],
+        forks: [],
         notices: [
           NOTICE_ACTOR,
           "1 open pause keeps the external reference a channel gave until it closes (p-1): the actor is or was one of the assignees, and the reference may name them",

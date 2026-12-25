@@ -25,7 +25,7 @@ vi.mock("../../../src/flow/runtime/launch/withdrawn-pauses.js", () => ({
 }));
 // #1281: a failed join first undoes what the launching step held, at the launcher's frame
 vi.mock("../../../src/flow/runtime/step-frame.js", () => ({
-  stepFrameAt: vi.fn(() => ({ execution: { executionId: "e1" } })),
+  stepFrameAt: vi.fn(() => ({ execution: { executionId: "e1", tenant: { tenantId: "t1" } } })),
 }));
 vi.mock("../../../src/flow/runtime/launch/join-write.js", () => ({
   joinedValues: mocks.joinedValues,

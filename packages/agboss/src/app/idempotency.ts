@@ -27,6 +27,7 @@ import { assertNotNested, assertOutsideRunOnce, inRunOnce } from "./idempotency-
 import { checkedRecovery } from "./outbound-call-contract.js";
 import { refused, sendDefaultsOf } from "./outbound-call-defaults.js";
 import { expiryOf, type LiveCall } from "./outbound-call-parts.js";
+import { assertValidSendOptions, priceRunFieldsOf } from "./outbound-call-cost.js";
 import type {
   IdempotencySendOptions,
   OutboundCallOutcome,
@@ -179,13 +180,7 @@ export class Idempotency {
     assertNoEffectScope(`Idempotency.sendOnce "${name}"`);
     assertStepMayCall();
     const { operation, maxPayloadSize, onUnknown } = sendDefaultsOf(options);
-    const timeoutProblem = timeoutProblemOf(timeout);
-    if (timeoutProblem !== undefined) throw refused("sendOnce", timeoutProblem);
-    const ttlProblem = ttl === Ttl.Forever ? undefined : ttlProblemOf(ttl, true);
-    if (ttlProblem !== undefined) throw refused("sendOnce", `ttl ${ttlProblem}`);
-    if (typeof send !== "function") throw refused("sendOnce", "send is not a function");
-    if (typeof target !== "string" || target.length === 0)
-      throw refused("sendOnce", "target is not a name");
+    assertValidSendOptions(options, timeoutProblemOf(timeout), ttl, send, target);
     const checked = checkedRecovery(name, recovery, { timeout, ttl });
     const context = liveExecutionContextOf(undefined, "Idempotency");
     // #1620: a dry run answers the call itself — `send` never runs, no intent reaches a store
@@ -196,13 +191,7 @@ export class Idempotency {
     // Stryker disable next-line StringLiteral: equivalent: the method names the call in the refusal of a fingerprint with no key, and this call passes no fingerprint
     const stepKey = callKeyIn(context, name, { key, expiresAt }, "sendOnce");
     const run: OutboundCallRun<TRequest, TResult> = {
-      name,
-      target,
-      operation,
-      request,
-      timeout,
-      ttl,
-      maxPayloadSize,
+      ...{ name, target, operation, request, timeout, ttl, maxPayloadSize, onUnknown },
       // each callback runs in the scope the effect guard knows it by (#1459, ADR-0041)
       send: (call) => inEffectScope("send", name, () => send(call)),
       isDefiniteFailure:
@@ -211,7 +200,7 @@ export class Idempotency {
           : (error) => inEffectScope("is-definite-failure", name, () => isDefiniteFailure(error)),
       reconcile: (lookup) => inEffectScope("reconcile", name, () => checked.reconcile(lookup)),
       ...{ notSent: checked.notSent, isLookup: checked.isLookup },
-      onUnknown,
+      ...priceRunFieldsOf(options, options.costPerCall),
     };
     const { sendOutboundCall } = await lazyLoad(import("./outbound-call-protocol.js"));
     const parts = {

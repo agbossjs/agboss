@@ -1,24 +1,35 @@
+import type { UsageRecord } from "../../finops/usage.js";
 import {
   COMPENSATION_TIMEOUT,
+  CompensationReason,
   compensationRecordsOf,
   type CompensationEntry,
   type CompensationRecord,
 } from "../../flow/compensation.js";
-import { bodiesSettled, type UnwindSite } from "../../flow/runtime/compensation/unwind.js";
+import { bodiesSettled, unwound, type UnwindSite } from "../../flow/runtime/compensation/unwind.js";
+import type { UndoBeginning } from "../../flow/runtime/compensation/begun-undo.js";
 import type { SharedCleanupBound } from "../../flow/runtime/interrupt-wait.js";
-import type { UsageRecord } from "../../finops/usage.js";
+import type { FrameLease } from "../../flow/context/frame.js";
 import {
   markUndone,
-  type reasonOfCause,
+  reasonOfCause,
   type UnwindMarks,
 } from "../../flow/runtime/compensation/unwinding-marks.js";
+import { UndoScope } from "../../infrastructure/execution-undo.js";
 import { systemClock } from "../../infrastructure/clock.js";
 import type { AppDeps } from "../app-deps.js";
 import { heldStopStatusOf } from "../held-stop-check.js";
-import type { treeOf } from "../tree-ends.js";
+import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
-import { cutOffRecordOf } from "./left-undone.js";
 import { undoSiteOf, type TreeUndoSites } from "./tree-undo-sites.js";
+import {
+  cutOffRecordOf,
+  markTreeUndo,
+  treeHasUndoableActions,
+  type StoredEntries,
+} from "./tree-unwind-state.js";
+
+export { markTreeUndo, treeHasUndoableActions, type StoredEntries };
 
 /**
  * Unwind-site construction, held-stop reason wording, and record formatting for a root tree's
@@ -40,8 +51,9 @@ export function recordsOf(
 export const heldStopReasonOf = async (
   deps: AppDeps,
   tree: ReturnType<typeof treeOf>,
+  lease?: FrameLease,
 ): Promise<string | undefined> => {
-  const status = await heldStopStatusOf(deps, tree);
+  const status = await heldStopStatusOf(deps, tree, lease);
   if (status === "stopped") return "the execution was stopped while its undo was held";
   if (status === "missing")
     return "held-stop state could not be verified (row or store missing); not undoing";
@@ -50,6 +62,7 @@ export const heldStopReasonOf = async (
 
 export interface RootUnwindContext {
   readonly tree: ReturnType<typeof treeOf>;
+  readonly beginning: UndoBeginning;
   readonly lost?: AbortSignal | undefined;
   readonly cleanupBound?: SharedCleanupBound | undefined;
   readonly marks: UnwindMarks;
@@ -57,6 +70,7 @@ export interface RootUnwindContext {
   readonly sites: TreeUndoSites;
   readonly reason: ReturnType<typeof reasonOfCause>;
   readonly record: (usage: readonly UsageRecord[]) => Promise<void>;
+  readonly tally: (usage: readonly UsageRecord[]) => readonly UsageRecord[];
   readonly afterLoop: () => Promise<readonly CompensationEntry[]>;
   readonly skipBodiesWait?: boolean | undefined;
 }
@@ -65,6 +79,7 @@ export function buildUnwindSite(deps: AppDeps, ctx: RootUnwindContext): UnwindSi
   const clock = deps.clock ?? systemClock;
   return {
     tree: ctx.tree,
+    beginning: ctx.beginning,
     lost: ctx.lost,
     cleanupBound: ctx.cleanupBound,
     skipBodiesWait: ctx.skipBodiesWait,
@@ -80,19 +95,26 @@ export function buildUnwindSite(deps: AppDeps, ctx: RootUnwindContext): UnwindSi
     isSealing: false,
     isWholeRoot: () => Promise.resolve(true),
     isWholeTree: true,
-    stopReasonBeforeUndo: () => heldStopReasonOf(deps, ctx.tree),
+    stopReasonBeforeUndo: () => heldStopReasonOf(deps, ctx.tree, ctx.beginning.lease),
     skippedRecordOf: (entry: CompensationEntry, why: string) =>
       cutOffRecordOf(entry, ctx.reason, clock.now().toISOString(), why),
     afterLoop: ctx.afterLoop,
     record: ctx.record,
+    tally: ctx.tally,
     onUndone: (entry: CompensationEntry) => markUndone(ctx.marks, entry),
   };
 }
 
-/**
- * Waits for running steps, branches, and `onInterrupted` cleanups under the one shared bound
- * (#1852) before reading the checkpoint or owed outbound calls (#1843).
- */
+/** Runs one unwind pass over `ctx.known` and records its spend immediately. */
+export async function runRootUnwind(
+  deps: AppDeps,
+  ctx: RootUnwindContext,
+): Promise<Awaited<ReturnType<typeof unwound>>> {
+  const undone = await unwound(buildUnwindSite(deps, ctx));
+  await ctx.record(undone.usage);
+  return undone;
+}
+
 export function settleTreeBodies(
   deps: AppDeps,
   tree: ReturnType<typeof treeOf>,
@@ -103,6 +125,12 @@ export function settleTreeBodies(
 ): Promise<void> {
   return bodiesSettled({
     tree,
+    beginning: {
+      undo: { undoId: "", scope: UndoScope.Tree },
+      lease: undefined,
+      cause: undefined,
+      reason: CompensationReason.ExecutionFailed,
+    },
     lost: bound.lost,
     cleanupBound: bound.cleanupBound,
     covers: () => true,
@@ -117,5 +145,6 @@ export function settleTreeBodies(
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
     isSealing: false,
     record: () => Promise.resolve(),
+    tally: (usage) => usage,
   });
 }

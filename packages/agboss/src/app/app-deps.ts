@@ -35,6 +35,7 @@ import type { EnvOverrides, SecretStoreOptions } from "../environments/overrides
 import type { EnvContract } from "../environments/env-ref.js";
 import { startedModels } from "./started-models.js";
 import { appModelsFor } from "./models.js";
+import { overlaidWithOf, type OverlaidWith } from "./overlaid-deps.js";
 import type { McpConnections, McpIdentity, TransportFactory } from "../tools/index.js";
 import {
   evaluationFor,
@@ -101,6 +102,8 @@ export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers, 
   readonly replies: ReplyReaderParts;
   /** After how many takeovers without progress a tree is held (#1878); absent = no limit. */
   readonly takeoverLimit?: TakeoverLimit | undefined;
+  /** These deps with the prompts and models of another reading of the workflow (#1621, a fork's overrides). */
+  readonly overlaidWith: OverlaidWith;
   /**
    * Runs `onStop` of the components, waits for `executionsDone` (the running executions), runs
    * `onDestroy`, then closes MCP connections, tracing and the stores it opened.
@@ -260,19 +263,17 @@ export async function createWorkflowDeps(
     pause: pauseFor(checkpointer, parts.infrastructure, turns, own.notices),
     ...(bundle.memories === undefined ? {} : { memories: bundle.memories }),
     ...components,
-    pii,
-    budgets,
     ...buildDepsOf(parts),
     ...optionalPartsOf(parts),
-    turns,
+    ...{ pii, budgets, turns, contexts },
     evaluation: evaluationFor(bundle, { turns, budgets }, evalGateway ?? gateway, pricing),
     ...told,
-    contexts,
     ...runPartsOf(parts.infrastructure),
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
     ...observedBy(parts.observer, parts.infrastructure, pii),
     ...treeDepsOf(parts.infrastructure, chained),
     ...historyPartsOf(parts, bundle, { clock, contexts, pii, answers: turns }),
+    overlaidWith: overlaidWithOf({ options, parts, services, lifecycle, own: own.deps }),
     close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, told.tracing),
   };
   // with an application its stores start later: its build registers then (#747, #1465)

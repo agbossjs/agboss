@@ -37,6 +37,7 @@ export function outcomeKnown<TRequest, TResult>(run: CallRun<TRequest, TResult>)
   Reflect.deleteProperty(run.answer, "sentAs");
   run.frame.underWay.delete(identity);
   run.frame.hold.unknown?.delete(identity);
+  run.frame.unknownOutbound.delete(identity);
 }
 
 /** Whether the call holds its step now: nobody knew what became of it when its step ended. */
@@ -107,13 +108,17 @@ export function outcomeAfter<TRequest, TResult>(
     outcomeKnown(run);
     return;
   }
-  run.frame.underWay.delete(stepIdentityOf(run.key));
-  if (run.options.onUnknown === "fail" || isExecutionOver(run, error)) return;
+  const identity = stepIdentityOf(run.key);
+  run.frame.underWay.delete(identity);
   const unknown = unknownBy(run, error);
+  // record unknown outbound call id even for `onUnknown: "fail"` so the tool repeat guard refuses retries (#1843)
+  if (unknown !== undefined && !isExecutionOver(run, error))
+    run.frame.unknownOutbound.set(identity, unknown.idempotencyKey);
+  if (run.options.onUnknown === "fail" || isExecutionOver(run, error)) return;
   // nothing left: an error before the request went out is the step's own
   if (unknown === undefined) return;
   const { hold } = run.frame;
-  (hold.unknown ??= new Map()).set(stepIdentityOf(run.key), unknownCallOf(run, unknown));
+  (hold.unknown ??= new Map()).set(identity, unknownCallOf(run, unknown));
 }
 
 /** Why nobody knows what became of the call; `undefined` when it never left. */

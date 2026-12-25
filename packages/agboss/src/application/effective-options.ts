@@ -113,11 +113,13 @@ export const withAppliedProfiles = (
   {
     budgetOverlays,
     componentOptions,
-  }: Pick<AppliedProfiles, "budgetOverlays" | "componentOptions">,
+    folded,
+  }: Pick<AppliedProfiles, "budgetOverlays" | "componentOptions" | "folded">,
 ): AssembledWorkflow => ({
   ...bundle,
   ...(budgetOverlays === undefined ? {} : { budgetOverlays }),
   componentOptions,
+  providerOverlays: folded.modelProviders,
 });
 
 /** What an assembled application records of its profiles: their names and their `configureEnv` values. */

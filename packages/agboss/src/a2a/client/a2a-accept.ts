@@ -7,6 +7,7 @@ import {
   type OutboundCallOutcome,
   type IdempotencySendOptions,
 } from "../../app/outbound-call-types.js";
+import { withPricePolicy } from "../../app/outbound-call-cost.js";
 import { currentFrame } from "../../flow/context/frame.js";
 import { liveExecutionContextOf } from "../../flow/context/live-context.js";
 import { stableJson } from "../../turns/index.js";
@@ -158,7 +159,7 @@ export async function acceptedThrough(call: AcceptCall, runtime: AcceptRuntime):
   return withRetries(call, attemptsOf(call.peer), async () => {
     // a key per attempt: the fence's token as it is now
     const { timeout, ttl } = boundsOf(call.peer);
-    const outcome = await runtime.outboundCalls.sendOnce({
+    const options: IdempotencySendOptions<AcceptRequest, AcceptResult> = {
       name,
       target: call.agent,
       operation: call.taskId === undefined ? "SendMessage" : "SendMessage (reply)",
@@ -169,7 +170,20 @@ export async function acceptedThrough(call: AcceptCall, runtime: AcceptRuntime):
       recovery: recoveryOf(call, messageIdFor),
       isDefiniteFailure: isDefiniteSendFailure,
       onUnknown: call.onUnknown ?? "hold",
-    });
+      ...(call.costPerCall === undefined ? {} : { costPerCall: call.costPerCall }),
+    };
+    if (call.costPerCall !== undefined) {
+      withPricePolicy(options, {
+        ledgerId: (key) => `a2a:${messageIdFor(key)}:price`,
+        service: `a2a:${call.application ?? call.agent}`,
+        isUncharged: (result) =>
+          typeof result === "object" &&
+          result !== null &&
+          "refused" in result &&
+          result.refused === true,
+      });
+    }
+    const outcome = await runtime.outboundCalls.sendOnce(options);
     const isNew =
       outcome.status === OutboundCallSendStatus.Sent ||
       outcome.status === OutboundCallSendStatus.Reconciled;

@@ -44,7 +44,9 @@ export function startTargetWorker(
             tenantId,
             executionId,
             await parts.eligibility?.(),
-            parts.fairness?.claim(),
+            parts.fairness?.isSplitCounted === true
+              ? await parts.fairness.claimFor("child")
+              : parts.fairness?.claim(),
           ),
         )
         .catch((error: unknown) => {

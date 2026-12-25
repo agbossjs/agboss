@@ -2,13 +2,39 @@ import { ResumeReason } from "../core/observability.js";
 import { continueAgent } from "../run/continue-agent.js";
 import { runningOutcome } from "../run/execute.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
-import { ThreadStatus } from "../turns/index.js";
+import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
+import { leftOutputOf } from "./left-tree.js";
 import { runOptionsOf } from "./live-runs.js";
 import { treeOf } from "./tree-ends.js";
 import type { PlannedPass, TreeCall, TreeMoveParts, TreeState } from "./tree-move-types.js";
 import type { ExecutionOutput } from "./types.js";
 import type { rootRecordOf } from "./ended-tree.js";
-import { leftUnpaused, liftOf, type UnpauseCommand, type UnpauseHooks } from "./unpause-move.js";
+import type { HeldExecutionLease } from "./execution-leases.js";
+import type { UnpauseCommand, UnpauseHooks } from "./unpause-move.js";
+
+/** The history row of the lift (#1341d): the thread is `Running` again, or `Paused` at its business pause. */
+export const liftOf = (
+  state: TreeState,
+  toStatus: ThreadStatus,
+  command: UnpauseCommand,
+): NewStatusTransition => ({
+  tenantId: state.tenantId,
+  threadId: state.threadId,
+  toStatus,
+  trigger: StatusTrigger.Unpause,
+  ...(command.ownerId === undefined ? {} : { actor: command.ownerId }),
+  ...(command.reason === undefined ? {} : { reason: command.reason }),
+});
+
+/** A tree whose freeze is lifted and that an instance of its own goes on with. */
+export async function leftUnpaused(
+  parts: TreeMoveParts,
+  state: TreeState,
+  lease: HeldExecutionLease,
+): Promise<ExecutionOutput> {
+  await lease.release();
+  return leftOutputOf(parts, state);
+}
 
 /** Marks a paused record running and clears its unpause mark in the safe order (#1341c). */
 async function markRunningForUnpause(

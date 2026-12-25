@@ -2,10 +2,29 @@ import type { Infrastructure } from "./contracts.js";
 import { storeDescriptorOf } from "./store-descriptor.js";
 
 /** The backend a store's class declares: `static store`. Read from its prototype's constructor, so a proxy over a store declares what the store does. */
-function backendOfStore(store: object): string | undefined {
+export function backendOfStore(store: object): string | undefined {
   const prototype: object | null = Object.getPrototypeOf(store) as object | null;
   const { backend } = storeDescriptorOf(prototype?.constructor ?? store);
   return backend === "" ? undefined : backend;
+}
+
+/**
+ * Whether two stores may be on different backends (`static store = { backend }`).
+ * Fail-closed: when either omits `static store`, or their backends differ, returns `true`.
+ */
+export function areBackendsDifferent(first: object, second: object): boolean {
+  const a = backendOfStore(first);
+  const b = backendOfStore(second);
+  return a === undefined || b === undefined || a !== b;
+}
+
+/** Whether a single queue cannot see the rows of `executionLeases` (`static store = { backend }`). */
+export function isQueueLeasesElsewhere(
+  queue: object,
+  executionLeases: Infrastructure["executionLeases"],
+): boolean {
+  const backend = leaseBackendOf(executionLeases);
+  return backend === undefined || backendOfStore(queue) !== backend;
 }
 
 /** The database that has the leases' rows: a cluster's leases (`@ClusterStorage`) are mirrored into the application's own. */

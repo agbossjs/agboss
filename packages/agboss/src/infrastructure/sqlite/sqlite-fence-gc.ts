@@ -23,6 +23,8 @@ import {
  * - it is neither erased nor held (P9: those stay for good), and no unfinished erasure blocks its keys;
  * - no store holds data of the tree (its root, any of its executions), and — when it carries an owner and a thread — either
  *   another row of the same tenant, owner and thread is left after it goes, or no store holds data of the thread.
+ * - no fork that is not erased names it as its source (#1621): an erasure of an older source reaches a younger fork through
+ *   the rows between them.
  *
  * The execution ids are never removed. A page of trees is marked, and the questions put together, in one transaction — an
  * execution claimed later is refused its payload writes by the mark. The stores are asked outside it, about the whole page (a

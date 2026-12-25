@@ -20,7 +20,9 @@ export type DryRunResolution =
   | "component-simulate"
   | "idempotency-simulate"
   | "idempotency-replayed-in-run"
-  | "schema-synthesized";
+  | "schema-synthesized"
+  /** The answer a kept execution's own call gave (#1621, a fork's `boundaryMode`). */
+  | "replayed-call";
 
 /** What a faked call would have done, as far as its server says. */
 export type SimulatedEffect = "read" | "write" | "unknown";

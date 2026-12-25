@@ -110,6 +110,17 @@ The wait relies on every instance: in a rolling deploy, finish the rollout befor
 What it costs: a lease that is held reads the tree's mark eight times a minute, beside its renewals, and each `fenced`,
 `sendOnce` and take of a lease reads it once more. The read is one row by its key.
 
+**The live forks of what is erased go with it** (#1621). A live fork (`app.fork({ dryRun: false })`) holds a copy of its source's
+data, and its later turns were made from that copy, so the whole thread of the fork is erased, over forks of forks, whoever owns
+the fork: that owner then gets `ExecutionError.Erased`. The lease store keeps the source on the fork's fence row, and the GC never
+collects a row that a fork which is not erased names, so an old source still leads to a younger fork. A fork whose source is
+blocked by an erasure, erased or no longer known is refused at its start, in the transaction that claims its id. Once the undos
+of the request itself have drained, it opens a request for each fork's thread and names them all in its report (`forks`:
+thread, job and whether it is erased). It is `completed` only after the last fork's data is gone. Until then it is
+`waiting-for-forks` (exit 4, `erase.waiting-for-forks`): its own data is erased, its block stays, and a fork that still runs or
+whose store cannot be read keeps no other from its turn. The recovery sweep ends it. A request called off in phase 1 has touched
+no fork; one fork's request called off later is opened again, for the source's `erased_at` cannot be undone.
+
 A **file** is kept by its tenant and execution, in a store of its own, so its save looks after itself (#1689): once it
 landed, the framework reads whether its tree was erased or collected meanwhile, removes the file again and throws
 `ExecutionError.Erased`. Two saves are out of its reach, and may be there beside a `completed` report of an owner or a thread
@@ -146,7 +157,7 @@ completed request are refused (`erasure.cannot-cancel`, exit 4): `erased_at` can
 
 ## The report
 
-What was erased, tombstoned and cleared by store; what was kept and why (cost-ledger amounts, lease rows with opaque
+What was erased, tombstoned and cleared by store; the threads of the live forks that went with it (`forks`); what was kept and why (cost-ledger amounts, lease rows with opaque
 ids and marks); the trees no key reaches (`trees.notSelected`: only a tenant erasure reaches them); the unfinished
 undos; and what is out of reach — the tracing backend, logs, backups, in-flight object-storage uploads and the eval
 cases in git (counted, at most 100 ids sampled). An owner's erasure says that identities recorded as actors in other

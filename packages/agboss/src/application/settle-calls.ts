@@ -46,6 +46,7 @@ export const settleCallsOf = (
       {
         outboundCalls: surface.outboundCalls,
         auditLog: surface.auditLog,
+        costLedger: surface.costLedger,
         clock: surface.clock,
         log: surface.log,
         keyring: surface.actorKeyring,

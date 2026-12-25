@@ -31,9 +31,11 @@ import {
   savedJobState,
   unfinishedJobs,
 } from "./sqlite-erasure.js";
+import { forksIn } from "./sqlite-fork-claims.js";
 import type { ClaimedExecution, TreeGone } from "../tree-gone.js";
 import { isLeaseEnded, markedErased, scopedTrees, treeGoneIn } from "./sqlite-erasure-trees.js";
 import { forgetErasureRefusals, forgetTreeRefusals } from "./sqlite-wake-refusals.js";
+import { liveLeasesOn, retiredLeasesOn } from "./sqlite-lease-filters.js";
 import { unfinishedErasuresOf } from "./sqlite-wake-demand.js";
 
 /**
@@ -105,6 +107,16 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     );
   }
 
+  override filterLiveLeases(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>> {
+    return Promise.resolve(
+      liveLeasesOn(this.connection.database, this.clock.now().getTime(), trees),
+    );
+  }
+
+  override filterRetiredLeases(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>> {
+    return Promise.resolve(retiredLeasesOn(this.connection.database, trees));
+  }
+
   unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
     return Promise.resolve(unfinishedJobs(this.connection.database, limit));
   }
@@ -156,6 +168,13 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     page: { readonly after?: string | undefined; readonly limit: number },
   ): Promise<ScopedTreePage> {
     return Promise.resolve(scopedTrees(this.connection.database, scope, page));
+  }
+
+  forksOf(
+    source: ExecutionTree,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return Promise.resolve(forksIn(this.connection.database, source, page));
   }
 
   markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {

@@ -9,15 +9,38 @@ import { undoneTreeEnd, unwindingDeps } from "../../src/app/tree-unwind.js";
 import { deferredCauseOf } from "../../src/app/deferred-end.js";
 
 const mocks = vi.hoisted(() => ({ unwoundTree: vi.fn(), markDeferredEnd: vi.fn() }));
+const marksStub = (
+  d: { readonly compensation?: { readonly trees?: unknown } },
+  s: { readonly tenantId: string; readonly runId: string },
+) => ({
+  trees: d.compensation?.trees,
+  tree: { tenantId: s.tenantId, rootExecutionId: s.runId },
+  key: "@agboss/unwinding",
+});
 vi.mock("../../src/app/compensation/root-unwind.js", () => ({
   unwoundTree: mocks.unwoundTree,
   markDeferredEnd: mocks.markDeferredEnd,
+  canUnwind: () => true,
+  marksOf: marksStub,
+}));
+vi.mock("../../src/app/compensation/tree-unwind-state.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/compensation/tree-unwind-state.js")>()),
+  canUnwind: () => true,
+  marksOf: marksStub,
 }));
 
 const clearTrees = { findByIdInTree: () => Promise.resolve(undefined) };
 const warn = vi.fn();
 const log = { warn };
-const deps = { compensation: { trees: clearTrees }, log } as never;
+const registry = {
+  undosSettled: () => Promise.resolve(new Set<string>()),
+  enterRoot: () => () => undefined,
+};
+const deps = {
+  compensation: { trees: clearTrees, registry },
+  log,
+  config: { name: "w" },
+} as never;
 const state = { tenantId: "default", runId: "exec-1" } as never;
 const signal = new AbortController().signal;
 const lease = { tag: "lease" } as never;
@@ -127,7 +150,11 @@ describe("unwindingDeps", () => {
     mocks.unwoundTree.mockResolvedValue({ compensations: [], error: failure });
     const interrupted = vi.fn();
     const undo = {};
-    const own = { compensation: { timeout: 5, trees: clearTrees }, log, other: 1 } as never;
+    const own = {
+      compensation: { timeout: 5, trees: clearTrees, registry },
+      log,
+      other: 1,
+    } as never;
 
     const wrapped: Record<string, unknown> = {
       ...unwindingDeps(own, state, { signal, lease, undo, interrupted }),
@@ -147,7 +174,11 @@ describe("unwindingDeps", () => {
 });
 
 describe("#1694: the root unwind of a holder a pause or a hold fenced", () => {
-  const own = { compensation: { timeout: 5, trees: clearTrees }, log } as never;
+  const own = {
+    compensation: { timeout: 5, trees: clearTrees, registry },
+    log,
+    config: { name: "w" },
+  } as never;
   const rootUnwindOf = (isFenced?: () => Promise<boolean>) => {
     const fenced = isFenced === undefined ? {} : { isFenced };
     const at = { signal, lease, undo: {}, ...fenced };

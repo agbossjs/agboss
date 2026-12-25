@@ -204,6 +204,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/dev.ts",
       "src/eval/extract-cases-cli.ts",
       "src/erase-edges.ts",
+      "src/erase-forks.ts",
       "src/erase-job.ts",
       "src/erase-lines.ts",
       "src/erase.ts",
@@ -259,6 +260,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/cli-codes-holdout.ts",
       "src/cli/cli-codes-inspect.ts",
       "src/cli/cli-codes-db.ts",
+      "src/cli/cli-codes-fork.ts",
       "src/cli/cli-codes-operator.ts",
       "src/cli/cli-codes-remote.ts",
       "src/cli/cli-codes-outbound-calls.ts",
@@ -402,7 +404,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/eval/spin-detector.ts", "src/eval/spin-findings.ts", "src/eval/spin-scoring.ts"],
   ),
   ...reviewed(
-    "the live inspector's page (#1613): the HTML and the script a browser runs, a template; the server that serves it behind a token is mutated by the shard `executions-watch`; and the specification of `agboss executions` (a `CommandSpec`: its words, options and examples, held against the parser by tests/cli/command-completeness.test.ts); no spend, lease, fence or cancel is decided here",
-    ["src/live/inspector-page.ts", "src/cli/executions-commands.ts"],
+    "the live inspector's page (#1613): the HTML and the script a browser runs, a template; the server that serves it behind a token is mutated by the shard `executions-watch`; and the specifications of `agboss executions` and its `fork` (a `CommandSpec`: its words, options and examples, held against the parser by tests/cli/command-completeness.test.ts); no spend, lease, fence or cancel is decided here",
+    [
+      "src/live/inspector-page.ts",
+      "src/cli/executions-commands.ts",
+      "src/cli/executions-fork-command.ts",
+    ],
   ),
 ]);

@@ -666,8 +666,9 @@ describe("#1356: the stop of a thread resting paused", () => {
 
   it("writes the stop's mark and key with its owner, reason and mode, and ends the run with the thread's stop while paused", async () => {
     const made = partsOf({ found: [pausedRun(), pausedRun()] });
-    const requestStop = vi.fn(() => Promise.resolve());
-    Object.assign(made.leases, { requestStop });
+    const requestStop = vi.fn(() => Promise.resolve(true));
+    const markedOf = vi.fn(() => Promise.resolve({ isCancelRequested: false }));
+    Object.assign(made.leases, { requestStop, markedOf });
 
     expect(await cancelledPaused(made.parts, THREAD, undefined, stopOf())).toBe(true);
 
@@ -719,7 +720,10 @@ describe("#1356: the stop of a thread resting paused", () => {
       found: [pausedRun(), undefined],
       record: { status: "stopped", threadId: "thread-1" },
     });
-    Object.assign(made.leases, { requestStop: vi.fn(() => Promise.resolve()) });
+    Object.assign(made.leases, {
+      requestStop: vi.fn(() => Promise.resolve(true)),
+      markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: false })),
+    });
     expect(await cancelledPaused(made.parts, THREAD, undefined, stopOf())).toBe(true);
     expect(made.trees.deleteAllInTree).toHaveBeenCalledWith(TREE);
   });

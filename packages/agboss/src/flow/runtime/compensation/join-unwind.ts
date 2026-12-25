@@ -15,6 +15,8 @@ import type { LaunchTicket } from "../launch/records.js";
 import type { ExecutionStateType } from "../state.js";
 import { stepFrameAt } from "../step-frame.js";
 import type { UndoSite } from "./undo.js";
+import { assertNotStopped } from "./stopped-tree.js";
+import { undoOf, UndoKind } from "./undo-names.js";
 import { unwound, type UnwindSite } from "./unwind.js";
 import { markUndone, withUndoneMarks, type UndoneMarks } from "./unwinding-marks.js";
 import { heldUndoSiteOf, holderOf } from "./held-entries.js";
@@ -100,6 +102,17 @@ async function unwindSiteOf(site: JoinUnwindSite): Promise<UnwindSite> {
   const marks: UndoneMarks = { trees: site.deps.compensation?.trees, tree: undo.tree };
   return {
     tree: undo.tree,
+    beginning: {
+      undo: undoOf(
+        excluded === undefined ? UndoKind.Join : UndoKind.Quorum,
+        executionId,
+        site.ticket.launchId,
+      ),
+      lease: undo.execution.lease,
+      cause: site.cause,
+      reason: undo.reason,
+      excluded: [...(excluded ?? [])],
+    },
     covers,
     runs: (entry) => entry.executionId === executionId && ids.has(entry.nodeId),
     lost: undo.execution.lease?.signal,
@@ -116,6 +129,7 @@ async function unwindSiteOf(site: JoinUnwindSite): Promise<UnwindSite> {
     budgets: site.deps.limits.budgets,
     isStopped: site.cause instanceof ExecutionStoppedError,
     record: (usage) => site.deps.limits.budgets.record(usage),
+    tally: (usage) => site.deps.limits.budgets.tally(usage),
     onUndone: (entry) => markUndone(marks, entry),
   };
 }
@@ -144,11 +158,13 @@ export async function unwoundJoin(site: JoinUnwindSite): Promise<FailedJoinUndo>
 
 async function undoneJoin(site: JoinUnwindSite): Promise<FailedJoinUndo> {
   const unwind = await unwindSiteOf(site);
-  const { closed, usage, failures } = await unwound(unwind);
+  const { closed, usage, failures, finish } = await unwound(unwind);
   if (failures.length > 0) {
     await unwind.record(usage);
+    await assertNotStopped(unwind.beginning.lease, unwind.tree);
     throw new ExecutionError.CompensationFailed({ failures, cause: site.cause });
   }
+  await finish();
   return { compensations: [...undoneEarlier(site, unwind), ...closed], usage: [...usage] };
 }
 

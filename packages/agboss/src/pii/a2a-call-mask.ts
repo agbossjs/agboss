@@ -88,7 +88,7 @@ export function maskedA2ACallOf(
     return field && ((shown) => summaryOf(field, shown, summary));
   };
   const sideOf = (agent: string, value: unknown): unknown =>
-    // an agent of no known contract: hidden whole (review-014 B2)
+    // an agent of no known contract: hidden whole
     contractDtosOf(deps.graph, agent, "input") === undefined
       ? HIDDEN_CALL
       : hiddenByName(names, value, mask, summarised);

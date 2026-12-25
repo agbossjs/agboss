@@ -4,6 +4,8 @@ import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
 import type { UnknownEffectsAt } from "../flow/runtime/compensation/unknown-effects.js";
 import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
+import type { CostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { heldDetailOf, isOfTakeovers } from "./takeover-streak.js";
@@ -42,7 +44,13 @@ export interface HoldSurface {
   /** The trees' keys: an operator's lift marks the pauses that had closed unanswered (#1571) and begins the counts of the takeovers anew (#1878); a tree's unknown effects are named there (#1850). */
   readonly trees: UnknownEffectsAt["trees"];
   /** The outbound calls: which of the calls a tree is held for are still of unknown outcome (#1843); none: all of them. */
-  readonly calls?: Pick<OutboundCallRepository, "findByTenantIdAndIdempotencyKey"> | undefined;
+  readonly calls?:
+    | (Pick<OutboundCallRepository, "findByTenantIdAndIdempotencyKey"> &
+        Partial<Pick<OutboundCallRepository, "findAllByTenantIdAndRootExecutionId">>)
+    | undefined;
+  /** Optional cost ledger and log: books any unbooked completed call prices before lifting a settled hold (#1843). */
+  readonly costLedger?: Pick<CostLedgerRepository, "saveAll"> | undefined;
+  readonly log?: FrameworkLog | undefined;
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId" | "lastTurns">;
   readonly clock: Pick<Clock, "now">;
 }

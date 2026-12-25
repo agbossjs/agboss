@@ -34,9 +34,9 @@ import {
   ExecutionAuditEventKind,
   ExecutionAuditLogRepository,
   HandOverSite,
-  InMemoryExecutionAuditLogRepository,
   LeaseTakeoverReason,
 } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import {
   InMemoryExecutionTreeRepository,

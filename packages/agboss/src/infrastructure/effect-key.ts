@@ -89,6 +89,11 @@ export interface EffectKeyFields {
    * have held (#1850): keys are issued (#825).
    */
   readonly isCompensation?: true;
+  /**
+   * The undo the write belongs to (`ExecutionLeaseRepository.beginUndo`), set by the core only, beside `isCompensation`: after
+   * an `Immediate` stop a store lets the write pass while its tree's row records this undo as begun.
+   */
+  readonly undoId?: string;
 }
 
 /** What makes an `EffectKey` one (#825): a private member, which no object literal and no spread has. */

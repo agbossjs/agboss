@@ -1,5 +1,5 @@
 /**
- * review-014 A1: an operator's `app.unpause` with `{ actor, anyOwner: true }` continues the tree as the thread's
+ * an operator's `app.unpause` with `{ actor, anyOwner: true }` continues the tree as the thread's
  * owner — the steps after it read the owner's `executionContext.ownerId`, never `undefined` — like resume, recovery
  * and expiry do; the actor is kept for the status history only.
  */

@@ -228,3 +228,36 @@ export function inCurrentStepEntry<TResult>(work: () => Promise<TResult>): Promi
     ? work()
     : steps.track(frame, work);
 }
+
+const unkeptByLease = new WeakMap<object, Set<string>>();
+
+/** Notes an undoable action that ran under `lease` and exited before its entry could be kept (#1850). */
+export function noteUnkeptUndoable(lease: object | undefined, nodeId: string): void {
+  if (lease === undefined) return;
+  const set = unkeptByLease.get(lease) ?? new Set<string>();
+  set.add(nodeId);
+  unkeptByLease.set(lease, set);
+}
+
+/** Reads and clears undoable actions noted as unkept under `lease`. */
+export function takeUnkeptUndoable(lease: object | undefined): readonly string[] {
+  if (lease === undefined) return [];
+  const set = unkeptByLease.get(lease);
+  if (set === undefined) return [];
+  unkeptByLease.delete(lease);
+  return [...set];
+}
+
+/** Checks `lease.assertHeld()`; if it throws for an undoable action, notes it before rethrowing. */
+export function assertActionLease(
+  lease: { readonly assertHeld: () => void } | undefined,
+  nodeId: string,
+  isUndoable: boolean,
+): void {
+  try {
+    lease?.assertHeld();
+  } catch (error) {
+    if (isUndoable) noteUnkeptUndoable(lease, nodeId);
+    throw error;
+  }
+}

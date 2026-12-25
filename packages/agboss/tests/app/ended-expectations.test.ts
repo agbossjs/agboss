@@ -44,7 +44,12 @@ const usage = (costUsd: number, outputTokens: number) => ({
   provider: "p",
 });
 const values = (startedAt = T0) =>
-  asFixture<never>({ usage: [usage(0.5, 40)], startedAt, start: "desk-workflow-start" });
+  asFixture<never>({
+    usage: [usage(0.5, 40)],
+    startedAt,
+    start: "desk-workflow-start",
+    forkEntry: "",
+  });
 const state = asFixture<never>({ tenantId: "acme", runId: "run-1" });
 
 interface Seen {

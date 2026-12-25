@@ -7,8 +7,7 @@ import type {
 import type { FrameworkLog } from "../../../infrastructure/logger.js";
 import type { Milliseconds } from "../../../units/index.js";
 import { CompensationEntryStatus, type CompensationEntry } from "../../compensation.js";
-import type { MixedEntry } from "./mixed-steps.js";
-import type { Undone } from "./undo.js";
+import type { LateUndo, Seal, UndoEnd } from "./mixed-steps.js";
 
 /**
  * The undoable actions of an application instance's trees, in process (#340 S2): every entry the
@@ -28,19 +27,7 @@ import type { Undone } from "./undo.js";
  * within one instance; across instances only the tree's lease keeps two undos of one entry apart.
  */
 
-/** How the undo of an entry ended: it ran, or it is left to a person (#1621). */
-export type UndoEnd = Undone | MixedEntry;
-
-/** Undoes an entry an unwind's seal caught: it opened after the unwind ended. */
-export type LateUndo = (entry: CompensationEntry) => void;
-
-/** An ended unwind: which entries it covers and what undoes a late one. */
-export interface Seal {
-  readonly covers: (entry: CompensationEntry) => boolean;
-  readonly undo: LateUndo;
-  /** Whether the unwind was the whole tree's: nothing is left for any other one. */
-  readonly isWholeTree: boolean;
-}
+export type { LateUndo, Seal, UndoEnd };
 
 /** A queued child whose worker runs on this instance. */
 interface ChildAtWork {
@@ -57,6 +44,8 @@ export class CompensationRegistry {
   readonly #writers = new Map<string, Map<string, string>>();
   /** The queued children at work here, by tree and by their lease. */
   readonly #atWork = new Map<string, Map<string, ChildAtWork>>();
+  /** Active root passes on this instance, by tree (#1934). */
+  readonly #roots = new Map<string, number>();
   /** The undos that run now, by tree and entry; never dropped by `forget`. */
   readonly #undos = new Map<string, Map<string, Promise<UndoEnd>>>();
 
@@ -181,6 +170,30 @@ export class CompensationRegistry {
     return this.#seals.size;
   }
 
+  /** How many trees still hold mirrored entries, writers, sequences or active children (#1934). */
+  get trackedTrees(): number {
+    return new Set([
+      ...this.#trees.keys(),
+      ...this.#writers.keys(),
+      ...this.#sequences.keys(),
+      ...this.#atWork.keys(),
+    ]).size;
+  }
+
+  /** A root pass runs on this instance for `tree`: children's entries stay until that pass ends (#1934). */
+  enterRoot(tree: ExecutionTree): () => void {
+    const key = keyOf(tree);
+    this.#roots.set(key, (this.#roots.get(key) ?? 0) + 1);
+    let isLeft = false;
+    return (): void => {
+      if (isLeft) return;
+      isLeft = true;
+      const left = (this.#roots.get(key) ?? 1) - 1;
+      if (left > 0) this.#roots.set(key, left);
+      else this.#roots.delete(key);
+    };
+  }
+
   /** The worker of a queued child has work, under the child's lease `scopeKey`; the function says that it is done with it. */
   enterChild(tree: ExecutionTree, scopeKey: string): () => void {
     const key = keyOf(tree);
@@ -188,12 +201,16 @@ export class CompensationRegistry {
     const child = children.get(scopeKey) ?? { works: 0, isForgotten: false };
     child.works += 1;
     this.#atWork.set(key, children.set(scopeKey, child));
+    let isLeft = false;
     return (): void => {
+      if (isLeft) return;
+      isLeft = true;
       child.works -= 1;
       if (child.works > 0) return;
       children.delete(scopeKey);
       if (children.size === 0 && this.#atWork.get(key) === children) this.#atWork.delete(key);
-      if (child.isForgotten) this.#drop(key, (writer) => writer === scopeKey);
+      if (child.isForgotten || !this.#roots.has(key))
+        this.#drop(key, (writer) => writer === scopeKey);
     };
   }
 
@@ -220,7 +237,7 @@ export class CompensationRegistry {
     if (known.size > 0) return;
     this.#trees.delete(key);
     this.#writers.delete(key);
-    this.#sequences.delete(key);
+    if (!this.#atWork.has(key)) this.#sequences.delete(key);
   }
 
   #sealOf(key: string, entry: CompensationEntry): Seal | undefined {
@@ -254,9 +271,13 @@ export interface CompensationParts {
   readonly isCancelled?: ((tree: ExecutionTree) => Promise<boolean>) | undefined;
   /** Whether the framework's hold stands on a tree (#1621): what it names is not acknowledged yet; absent: never held. */
   readonly isHeld?: ((tree: ExecutionTree) => Promise<boolean>) | undefined;
-  /** The calls that left the system (#1850): whether a step cut off with its instance is known to have taken no effect. */
+  /** The calls that left the system (#1850, #1843): lost-step checks and the repeat guard's settlement lookup. */
   readonly outboundCalls?:
-    Pick<OutboundCallRepository, "findAllByTenantIdAndRootExecutionId"> | undefined;
+    | Pick<
+        OutboundCallRepository,
+        "findAllByTenantIdAndRootExecutionId" | "findByTenantIdAndIdempotencyKey"
+      >
+    | undefined;
   /**
    * The root's automatic undo of one pass (#340 S7 3), set by the pass's holder: a pass that fails
    * runs it before the root's record is failed; it resolves to the error the record and the call

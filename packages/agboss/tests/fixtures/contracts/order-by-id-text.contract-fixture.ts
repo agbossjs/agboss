@@ -5,10 +5,8 @@ import {
   type Page,
 } from "../../../src/index.js";
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
-import {
-  InMemoryExecutionAuditLogRepository,
-  type ExecutionAuditEventRecord,
-} from "../../../src/infrastructure/execution-audit-log.repository.js";
+import type { ExecutionAuditEventRecord } from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import {
   InMemoryExecutionRecordRepository,
   type ExecutionRecordStatusQuery,

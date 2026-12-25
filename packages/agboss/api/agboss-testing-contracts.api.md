@@ -435,6 +435,41 @@ export interface SnapshotSweepHold {
 }
 
 // @public
+export function splitQueuesContract(target: SplitQueuesContractTarget): void;
+
+// @public
+export interface SplitQueuesContractTarget {
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    reset?(): void | Promise<void>;
+    // (undocumented)
+    world(context: StoreInstanceContext): {
+        readonly stores: SplitQueueStores;
+        readonly childLeases?: ExecutionLeaseRepository | undefined;
+        close?(): void | Promise<void>;
+    } | Promise<{
+        readonly stores: SplitQueueStores;
+        readonly childLeases?: ExecutionLeaseRepository | undefined;
+        close?(): void | Promise<void>;
+    }>;
+}
+
+// @public
+export interface SplitQueueStores {
+    // (undocumented)
+    readonly childQueue: ChildExecutionQueueRepository;
+    // (undocumented)
+    readonly leases: ExecutionLeaseRepository;
+    // (undocumented)
+    readonly pausedExecutions: PausedExecutionRepository;
+    // (undocumented)
+    readonly records: ExecutionRecordRepository;
+    // (undocumented)
+    readonly rootQueue: RootExecutionQueueRepository;
+}
+
+// @public
 export enum StoreCapability {
     LatestByStep = "latestByStep",
     WatchAnswered = "watchAnswered",
@@ -712,6 +747,14 @@ export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<Eras
 // src/testing/contracts/sabotage-run.ts - (ae-undocumented) Missing documentation for "name".
 // src/testing/contracts/sabotage-run.ts - (ae-undocumented) Missing documentation for "state".
 // src/testing/contracts/sabotage-run.ts - (ae-undocumented) Missing documentation for "cases".
+// src/testing/contracts/split-queues-helpers.ts - (ae-undocumented) Missing documentation for "leases".
+// src/testing/contracts/split-queues-helpers.ts - (ae-undocumented) Missing documentation for "records".
+// src/testing/contracts/split-queues-helpers.ts - (ae-undocumented) Missing documentation for "pausedExecutions".
+// src/testing/contracts/split-queues-helpers.ts - (ae-undocumented) Missing documentation for "rootQueue".
+// src/testing/contracts/split-queues-helpers.ts - (ae-undocumented) Missing documentation for "childQueue".
+// src/testing/contracts/split-queues-helpers.ts - (ae-undocumented) Missing documentation for "name".
+// src/testing/contracts/split-queues-helpers.ts - (ae-undocumented) Missing documentation for "reset".
+// src/testing/contracts/split-queues-helpers.ts - (ae-undocumented) Missing documentation for "world".
 // src/testing/contracts/store-conformance-check.ts - (ae-undocumented) Missing documentation for "problems".
 // src/testing/contracts/store-conformance-check.ts - (ae-undocumented) Missing documentation for "cause".
 // src/testing/contracts/store-conformance-check.ts - (ae-undocumented) Missing documentation for "code".

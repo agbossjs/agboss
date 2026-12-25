@@ -90,6 +90,7 @@ export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers, 
     readonly log: FrameworkLog;
     readonly models: readonly string[];
     readonly observer: ExecutionObserverManager;
+    readonly overlaidWith: OverlaidWith;
     readonly replies: ReplyReaderParts;
     readonly steering: SteerSeam;
     readonly takeoverLimit?: TakeoverLimit | undefined;
@@ -317,6 +318,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly pii?: AssembledPii;
     // (undocumented)
     readonly prompts: AgentPrompts<TName>;
+    readonly providerOverlays?: Readonly<Record<string, ProviderOverlay>> | undefined;
     readonly ragClasses?: readonly Class[];
     readonly replyInterpreters?: readonly AssembledReplyInterpreter[];
     readonly rerankers?: readonly (RerankerModelUse & {
@@ -325,6 +327,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly resolve: (services: WorkflowServices) => (token: Class) => unknown;
     readonly routers: readonly LoadedRouter[];
     readonly serverTools?: readonly McpFacade[];
+    readonly toolClasses?: readonly Class[] | undefined;
     readonly toolDependencies?: Readonly<Record<string, string>>;
     readonly toolInterceptors?: AssembledToolInterceptors;
     // (undocumented)
@@ -2229,7 +2232,7 @@ export function expectedReportLines(stats: StartExpectationStats, worst: WorstCa
 export const explainedRuleCodes: () => readonly string[];
 
 // @public
-export const exportedRecordLine: (record: ExecutionHistoryRecord) => string;
+export const exportedRecordLine: (record: ExecutionHistoryRecord, seal?: string) => string;
 
 // @public
 export function failedStatusOf(error: Error): A2ATaskStatus;
@@ -3908,6 +3911,7 @@ export interface OpenedExecutionHistory {
     readonly history: ExecutionHistoryRepository;
     readonly isKept: boolean;
     readonly profile: string;
+    readonly sealOf: ((record: ExecutionHistoryRecord) => Promise<string | undefined>) | undefined;
     readonly snapshotHash: string;
 }
 
@@ -5128,6 +5132,20 @@ export interface ShadowSkipped {
     readonly running: number;
     readonly unknownStart: number;
 }
+
+// @public
+export const SHORTEST_SECRET = 8;
+
+// @public
+export interface ShortSecret {
+    // (undocumented)
+    readonly field: string;
+    // (undocumented)
+    readonly variable: string;
+}
+
+// @public
+export function shortSecretsOf(assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv, resolved?: ReadonlyMap<unknown, Secret>): readonly ShortSecret[];
 
 // @public
 export const shortVersion: (version: string) => string;
@@ -6462,6 +6480,8 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "variable".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "field".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "expected".
+// src/application/short-secrets.ts - (ae-undocumented) Missing documentation for "variable".
+// src/application/short-secrets.ts - (ae-undocumented) Missing documentation for "field".
 // src/config/check-profiles.ts - (ae-undocumented) Missing documentation for "profile".
 // src/config/check-profiles.ts - (ae-undocumented) Missing documentation for "file".
 // src/config/check-profiles.ts - (ae-undocumented) Missing documentation for "message".

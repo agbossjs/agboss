@@ -4,6 +4,7 @@ import { modelReadingNow, type ModelReadingMask } from "../pii/model-boundary.js
 import { currentFrame } from "../flow/context/frame.js";
 import { originalErrorOf } from "../models/transport/failed-call.js";
 import { decisionSpendOf } from "../finops/failed-decision.js";
+import { billed } from "../finops/open-calls.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
@@ -100,17 +101,20 @@ export class LiveDecisionModel extends DecisionModel {
     const { report, signal } = live;
     // the masking reads the request as plain data: the versions of its features are put back (#1703)
     const sent = featuresKept(await readForSending(asked, reading, { report, signal }), asked);
+    const keep = (records: readonly UsageRecord[]): void => {
+      for (const record of records) report(record);
+    };
     const outcome = await this.service({
       caller: decisionCaller(this.consumer),
       options,
       request: sent,
     }).catch((error: unknown) => {
-      const billed = decisionSpendOf(error);
-      if (billed !== undefined) report(billed); // an answer it billed and could not use (#1399)
+      const spend = decisionSpendOf(error);
+      if (spend !== undefined) billed([spend], keep); // an answer it billed and could not use (#1399)
       throw originalErrorOf(error);
     });
     const decided = withFeatureAnswers(outcome, asked);
-    report(decided.usage);
+    billed([decided.usage], keep);
     // validated against these very questions by the gateway: each id answered with its own type
     return decided.answers as AnswersOfRequest<R>;
   }

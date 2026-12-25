@@ -20,7 +20,17 @@ import {
   quorumNotReachedError,
   reportQuorum,
 } from "./quorum-join.js";
-import { compensationsOfFailedJoin, type FailedJoinUndo } from "../../compensation.js";
+import {
+  CompensationEntryStatus,
+  compensationsOfFailedJoin,
+  type FailedJoinUndo,
+} from "../../compensation.js";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
+import { errorRecordOf } from "../../../core/error-record.js";
+import { lazyLoad } from "../../../infrastructure/clock.js";
+import type { BoundLaunch } from "../compensation/bound-failure.js";
+import { stepFrameAt } from "../step-frame.js";
+import type { ExecutionStateType } from "../state.js";
 import type { StepEntries } from "../step-entries.js";
 import type { Class } from "../../../components/injection.js";
 import type { GraphDeps } from "../../../graph/deps.js";
@@ -109,6 +119,7 @@ async function quorumJoined(
   ticket: LaunchTicket,
   records: readonly BranchOutcomeRecord[],
   context: JoinContext,
+  leftOut: ReadonlySet<number>,
 ): Promise<ExecutionStateUpdate> {
   const site = { launch, ticket, records, ...context };
   const decision = decideQuorum(site);
@@ -120,8 +131,10 @@ async function quorumJoined(
     const failed = await failedQuorum(launch, quorumNotReachedError(site, decision), failing);
     return { launches, ...failed };
   }
-  const { edge, counted } = decision.reached;
-  const excluded = excludedBranchesOf(ticket, decision);
+  const { edge } = decision.reached;
+  // a branch an earlier pass left out and undid is no answer any more, however the quorum is decided now
+  const counted = decision.reached.counted.filter((record) => !leftOut.has(record.index));
+  const excluded = new Set([...excludedBranchesOf(ticket, decision), ...leftOut]);
   const unwind = { state: site.state, config: site.config, ticket, deps: site.deps };
   // only the branches a quorum went on without are undone, once each, by their compensation keys (#1281)
   const undone =
@@ -130,6 +143,38 @@ async function quorumJoined(
       : await compensationsOfFailedJoin({ ...unwind, cause: undefined, excluded });
   const joined = await joinedValues(launch, edge, ticket, counted, context);
   return { launches, ...joined, ...withUndone(joined, undone) };
+}
+
+/** What an earlier pass of this join undid for (`bound-failure.ts`), read only where an entry is open. */
+async function boundLaunch({ state, config, ticket, deps }: LaunchAt): Promise<BoundLaunch> {
+  const isOpen = state.compensations.some((entry) => entry.status === CompensationEntryStatus.Open);
+  const node = deps.graph.nodes.get(ticket.launcher);
+  if (!isOpen || node === undefined || deps.compensation?.trees === undefined)
+    return { excluded: new Set() };
+  const { boundLaunchOf } = await lazyLoad(import("../compensation/bound-failure.js"));
+  const frame = stepFrameAt({ node, visitNumber: ticket.visitNumber }, state, config, deps);
+  return boundLaunchOf({ launchId: ticket.launchId, frame, parts: deps.compensation });
+}
+
+/** Where a join fails: its launch, its state and what its branches left. */
+interface LaunchAt {
+  readonly state: ExecutionStateType;
+  readonly config: RunnableConfig | undefined;
+  readonly ticket: LaunchTicket;
+  readonly deps: JoinDeps;
+  readonly records: readonly BranchOutcomeRecord[];
+}
+
+/** The join of a launch an earlier pass failed and undid for: the same failure, whatever its records would give now. */
+function failedAgain(
+  launch: RuntimeLaunch,
+  failed: BranchOutcomeRecord | undefined,
+  failure: Error,
+  site: LaunchAt,
+): Promise<ExecutionStateUpdate> {
+  if (failed === undefined) return failedQuorum(launch, failure, site);
+  const record = { ...failed, error: errorRecordOf(failure) };
+  return failedJoined(launch, { record, thrown: failure }, site);
 }
 
 /** The LangGraph node joining `launch`. */
@@ -154,13 +199,18 @@ export function joinNode(launch: RuntimeLaunch, deps: JoinDeps): GraphNode {
     const failed = failingRecordOf(launch, ticket, records);
     const thrown = failed === undefined ? undefined : thrownOf(failed.index);
     deps.branchErrors?.forgetLaunch(ticket.launchId);
+    const site = { state, config, ticket, deps, records };
+    const bound = await boundLaunch(site);
+    if (bound.failure !== undefined)
+      return { ...done, ...(await failedAgain(launch, failed, bound.failure, site)) };
     if (failed !== undefined) {
-      const site = { state, config, ticket, deps, records };
       return { ...done, ...(await failedJoined(launch, { record: failed, thrown }, site)) };
     }
     const context = config === undefined ? { state, deps } : { state, config, deps };
-    if (launch.quorum !== undefined)
-      return { ...done, ...(await quorumJoined(launch, ticket, records, queuedOf(context, live))) };
+    if (launch.quorum !== undefined) {
+      const at = queuedOf(context, live);
+      return { ...done, ...(await quorumJoined(launch, ticket, records, at, bound.excluded)) };
+    }
     const finished = finishedOf(records);
     return { ...done, ...(await joinedValues(launch, launch.join, ticket, finished, context)) };
   };

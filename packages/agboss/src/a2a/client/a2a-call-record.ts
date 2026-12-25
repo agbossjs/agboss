@@ -101,7 +101,7 @@ function dryRunExecute(client: object, operation: A2ACallOperation, args: readon
   const output = (client as { readonly contract?: { readonly output?: DtoClass } }).contract
     ?.output;
   if (output === undefined) return undefined;
-  return dryRunPeer(client, output, args[0]);
+  return dryRunPeer(client, output, args[0], namedOf(args[1]).contextId);
 }
 
 /** Makes every `execute`, `send`, `reply`, `getTask`, `cancel` and `agentCard` of `client` record its call. */

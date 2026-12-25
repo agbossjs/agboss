@@ -51,6 +51,7 @@ export const compactedRecordOf = (record: ExecutionHistoryRecord): ExecutionHist
   delete kept.actionCalls;
   delete kept.a2aCalls;
   delete kept.fileTranscripts;
+  delete kept.graph;
   return {
     ...kept,
     input: null,

@@ -7,10 +7,10 @@ import {
 } from "../../app/execution-leases.js";
 import { ExecutionObserverManager } from "../../core/observer-manager.js";
 import {
-  InMemoryExecutionAuditLogRepository,
   LeaseTakeoverReason,
   type ExecutionAuditEventRecord,
 } from "../../infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../infrastructure/in-memory-execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
 import { InMemoryDatabase } from "../../infrastructure/in-memory-database.js";

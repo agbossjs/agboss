@@ -13,10 +13,13 @@ import { assembledStorageOf } from "../../../src/storage/storage-assembly.js";
 import { inspectedDatabaseOf } from "../../../src/storage/storage-migrate.js";
 import { MigrationSafety } from "../../../src/storage/storage-driver.js";
 import {
+  EFFECT_UNDO_STAMP,
   EXPERIMENTS_STAMP,
+  LIVE_FORK_STAMP,
   MIGRATED_FROM,
   SQLITE_MIN_READER_VERSION,
   SQLITE_SCHEMA_VERSION,
+  TREE_FENCES_UNDOS_STAMP,
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { days } from "../../../src/units/index.js";
 
@@ -78,8 +81,24 @@ const SETTLEMENT_STEP = {
 
 /** #1621: an older build would not ask who relies on an effect, nor whether it was undone. */
 const UNDO_STEP = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: EFFECT_UNDO_STAMP,
   name: "effect-undo-marks",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: EFFECT_UNDO_STAMP,
+};
+
+/** #1621: an older build would collect a source's fence row and erase without its live forks. */
+const LIVE_FORK_STEP = {
+  version: LIVE_FORK_STAMP,
+  name: "live-fork-source",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: LIVE_FORK_STAMP,
+};
+
+/** #1341: an older build would ignore a tree's begun undos and held stop. */
+const TREE_UNDOS_STEP = {
+  version: TREE_FENCES_UNDOS_STAMP,
+  name: "tree-fences-undos",
   safety: MigrationSafety.StopRequired,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
@@ -152,14 +171,14 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     });
   });
 
-  it("a file just below this build's stamp has one step, the undo marks of the effects, and is stop-required", async () => {
+  it("a file just below this build's stamp has one step, the tree's begun undos and held stop, and is stop-required", async () => {
     const report = await reportAt(stamped("middle", SQLITE_SCHEMA_VERSION - 1));
 
     expect(report).toMatchObject({
       rollout: "stop-required",
       minReaderVersion: SQLITE_SCHEMA_VERSION - 1,
     });
-    expect(report?.pending).toEqual([UNDO_STEP]);
+    expect(report?.pending).toEqual([TREE_UNDOS_STEP]);
   });
 
   it("a file of the released 0.1.3 (stamp 108) is stop-required, and its min reader is that build", async () => {
@@ -176,10 +195,12 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       ROLLUPS_STEP,
       EXPERIMENTS_STEP,
       UNDO_STEP,
+      LIVE_FORK_STEP,
+      TREE_UNDOS_STEP,
     ]);
   });
 
-  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends, the wake demand's, the settlement's, the fair claims', the rollups', the experiments' and the undo marks last", async () => {
+  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends, the wake demand's, the settlement's, the fair claims', the rollups', the experiments', the undo marks, the live fork source and the tree undos last", async () => {
     const report = await reportAt(stamped("baseline", MIGRATED_FROM));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: MIGRATED_FROM });
@@ -199,6 +220,8 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       ROLLUPS_STEP,
       EXPERIMENTS_STEP,
       UNDO_STEP,
+      LIVE_FORK_STEP,
+      TREE_UNDOS_STEP,
     ]);
   });
 

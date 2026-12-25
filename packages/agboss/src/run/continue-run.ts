@@ -1,14 +1,17 @@
 import type { ExecutionBudgetRecord } from "../budgets/execution-budgets.js";
 import type { ExecutionDeadline } from "../budgets/execution-deadline.js";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
+import { joinedSpend } from "../finops/pass-spend.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { executionGraphOf, type ExecutionGraph } from "../flow/runtime/build.js";
 import { turnTaskOf } from "./stateless-task.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
-import { outcomeError, recordFailure, type TurnBase } from "./execute.js";
+import { lostBeforeOf, lostSpendConfig } from "../flow/runtime/lost-spend-store.js";
+import { outcomeError, type TurnBase } from "./execute.js";
 import { continuedExecutionBudgets, recorder } from "./run-budgets.js";
 import { recordEnd } from "./ended-record.js";
 import { finishRun } from "./finish.js";
+import { endedPass } from "./lost-spend.js";
 import { streamConfig } from "./stream-config.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
 import { executionVersions } from "./versions.js";
@@ -29,6 +32,8 @@ export interface ContinuedRun {
   readonly budgets: readonly ExecutionBudgetRecord[] | undefined;
   /** What it spent before this pass, already in the ledger. */
   readonly spent: readonly UsageRecord[];
+  /** What of `spent` its state does not hold: its waiting steps' (#1872). They give it to the state once they end. */
+  readonly waiting?: readonly UsageRecord[] | undefined;
   /** The resolved pauses this pass answers (a resume's); none for a recovery. */
   readonly takenPauseIds?: ReadonlySet<string>;
   /** Its deadline (#398 PR 2), as its state keeps it. */
@@ -53,53 +58,78 @@ export type ContinueOptions = Omit<AgentExecutionOptions, "replayOf" | "runId" |
  * its start, their counters read anew. Spend recorded before is not recorded again; a failure
  * completes the record.
  */
+const continuedTurnBase = async <TName extends string>(
+  run: ContinuedRun,
+  deps: AgentExecutionDeps<TName>,
+): Promise<TurnBase> => ({
+  runId: run.runId,
+  threadId: run.threadId,
+  tenantId: run.tenantId,
+  workflow: deps.config.name,
+  task: await turnTaskOf(deps, run.start, run.startInput),
+  replayOf: null,
+  ...executionVersions(deps),
+});
+
+async function prepareContinue<TName extends string>(
+  run: ContinuedRun,
+  deps: AgentExecutionDeps<TName>,
+) {
+  const { runId, threadId, tenantId } = run;
+  const lostBefore = await lostBeforeOf(
+    deps,
+    { tenantId, rootExecutionId: runId },
+    runId,
+    run.spent,
+  );
+  const before = [...run.spent, ...lostBefore];
+  const budgets = await continuedExecutionBudgets(
+    deps,
+    run.budgets,
+    before,
+    run.deadline,
+    tenantId,
+  );
+  const graph = executionGraphOf(deps, { budgets: budgets.meter });
+  const base = await continuedTurnBase(run, deps);
+  return { lostBefore, before, budgets, graph, base, ids: { runId, threadId, tenantId } };
+}
+
 export async function continueRun<TName extends string>(
   run: ContinuedRun,
   deps: AgentExecutionDeps<TName>,
   options: ContinueOptions,
   pass: ContinuedPass,
 ): Promise<AgentExecutionOutput> {
+  const { runId, threadId, tenantId, turnId } = run;
   const spent: UsageRecord[] = [];
-  const budgets = await continuedExecutionBudgets(deps, run.budgets, run.spent, run.deadline);
-  const graph = executionGraphOf(deps, { budgets: budgets.meter });
+  const { lostBefore, before, budgets, graph, base, ids } = await prepareContinue(run, deps);
   const record = recorder(budgets.meter, spent);
-  const base: TurnBase = {
-    runId: run.runId,
-    threadId: run.threadId,
-    tenantId: run.tenantId,
-    workflow: deps.config.name,
-    task: await turnTaskOf(deps, run.start, run.startInput),
-    replayOf: null,
-    ...executionVersions(deps),
-  };
   let streaming: ReturnType<typeof streamConfig> | undefined;
   try {
-    const { threadId, tenantId, runId, contexts } = run;
-    const identity = { threadId, tenantId, runId, input: run.startInput, contexts };
-    streaming = streamConfig(deps, identity, options);
+    const identity = { threadId, tenantId, runId, input: run.startInput, contexts: run.contexts };
+    streaming = streamConfig(deps, identity, {
+      ...options,
+      configurable: { ...options.configurable, ...lostSpendConfig(lostBefore) },
+    });
     const state = await pass(graph, streaming, record, budgets.meter);
-    const context = {
-      deps,
-      graph,
-      base,
-      runId: run.runId,
-      budgetUsd: run.budgetUsd,
-      record,
-      recorded: [...run.spent, ...spent],
-      takenPauseIds: run.takenPauseIds,
-      callbacks: streaming.callbacks,
-    };
-    return await finishRun(context, state, run.turnId);
+    const { budgetUsd, takenPauseIds } = run;
+    const context = { deps, graph, base, runId, budgetUsd, record, takenPauseIds };
+    const spend = { made: budgets.meter.made, recorded: joinedSpend(before, spent) };
+    return await finishRun({ ...context, ...spend, callbacks: streaming.callbacks }, state, turnId);
   } catch (error) {
-    const cause = outcomeError(
-      error,
-      options.signal,
-      failureBeforePauseOf(streaming, run.runId, error),
-    );
-    throw await recordFailure(
-      cause,
-      (ended) => recordEnd(deps, run, { error: ended, spent: [...run.spent, ...spent] }),
-      deps.compensation?.rootUnwind,
+    const failedBefore = failureBeforePauseOf(streaming, runId, error);
+    const cause = outcomeError(error, options.signal, failedBefore);
+    const ending = {
+      ...ids,
+      meter: budgets.meter,
+      spent,
+      held: run.spent,
+      waiting: run.waiting,
+      lostBefore,
+    };
+    throw await endedPass(deps, { ...ending, thrown: error, cause }, (ended) =>
+      recordEnd(deps, run, { error: ended, spent: joinedSpend(before, spent) }),
     );
   }
 }

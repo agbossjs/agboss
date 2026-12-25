@@ -1,3 +1,5 @@
+import { begunSqliteUndo, finishedSqliteUndo } from "./sqlite-undo.js";
+import type { BeginUndoAnswer, UndoLease, UndoRequest } from "../execution-undo.js";
 import type { NewStatusTransition } from "../../turns/index.js";
 import { lazyLoad, type StoreClock } from "../clock.js";
 import type {
@@ -77,6 +79,20 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
       transition,
       holdEpoch,
     });
+  }
+
+  async beginUndo(
+    tree: ExecutionTree,
+    lease: UndoLease,
+    request: UndoRequest,
+  ): Promise<BeginUndoAnswer> {
+    const now = this.clock.now().getTime();
+    return begunSqliteUndo(this.connection, tree, { lease, request, now });
+  }
+
+  async finishUndo(tree: ExecutionTree, lease: UndoLease, undoId: string): Promise<boolean> {
+    const now = this.clock.now().getTime();
+    return finishedSqliteUndo(this.connection, tree, { lease, undoId, now });
   }
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {

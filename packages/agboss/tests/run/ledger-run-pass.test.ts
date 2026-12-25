@@ -59,6 +59,8 @@ async function* statesOf(...states: readonly unknown[]): AsyncGenerator {
 const setup = () => {
   const meter = {
     record: vi.fn(() => Promise.resolve()),
+    settled: vi.fn(() => Promise.resolve()),
+    made: { notIn: () => [] },
     budgetUsd: () => 2,
     remainingTokens: () => Number.POSITIVE_INFINITY,
   };
@@ -518,6 +520,7 @@ describe("#1366: a continued pass does not record the spend before it", () => {
       [{ budget: "b" }],
       [record(1)],
       undefined,
+      "tenant-1",
     );
     expect(meter.record).toHaveBeenCalledWith([record(0.5, "agent:c")]);
     const [context, state, turnId] = vi.mocked(finishRun).mock.calls[0] ?? [];

@@ -1,10 +1,28 @@
-import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
 import type { OwnBuild } from "../app/own-build.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { areBackendsDifferent } from "../infrastructure/lease-place.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { UnclaimableRoots } from "./unclaimable-roots.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { ClusterWakeDemand, DemandQuery } from "../infrastructure/wake-demand.js";
+import {
+  childDemandByRoot,
+  DEFAULT_CHILD_DEMAND_MAX_ROOTS,
+  DEFAULT_CHILD_DEMAND_MAX_RUNNING_IDS_PER_PAGE,
+  DEFAULT_CHILD_DEMAND_PAGE_SIZE,
+  MAX_CHILD_DEMAND_PAGE_SIZE,
+  requiredOf,
+  type ChildDemandPagingOptions,
+} from "./child-demand-paged.js";
+
+export {
+  DEFAULT_CHILD_DEMAND_MAX_ROOTS,
+  DEFAULT_CHILD_DEMAND_MAX_RUNNING_IDS_PER_PAGE,
+  DEFAULT_CHILD_DEMAND_PAGE_SIZE,
+  MAX_CHILD_DEMAND_PAGE_SIZE,
+  type ChildDemandPagingOptions,
+};
 
 /** The stores the wake demand is read from (#786). */
 export type DemandStores = Pick<
@@ -19,23 +37,8 @@ export type DemandStores = Pick<
 > & {
   /** How many schedules wait for a worker (#1615), filled by `withSchedules`. None: no schedule is asked for. */
   readonly dueSchedules?: ((now: Date) => Promise<number>) | undefined;
-};
-
-/** A store that cannot count is refused by the name of what it lacks: a count nobody made must never read as no work. */
-const cannotCount = (method: string): StoreError =>
-  StoreError.of(StoreErrorKind.DeploymentUnsupported, {
-    message:
-      `the wake demand needs ${method}, which the configured store does not implement: ` +
-      "upgrade the store package, and keep minReplicaCount at 1 until then",
-  });
-
-/** `count` bound to its store, or the refusal. */
-const requiredOf = <TArgs extends unknown[], TCount>(
-  method: string,
-  count: ((...args: TArgs) => Promise<TCount>) | undefined,
-): ((...args: TArgs) => Promise<TCount>) => {
-  if (count === undefined) throw cannotCount(method);
-  return count;
+  /** Optional logger for truncation warnings (`metrics.wake-demand-truncated`, never with tenant IDs). */
+  readonly log?: FrameworkLog | undefined;
 };
 
 /** Of `trees`, how many the cluster holds no live lease for: the database only mirrors their lease. */
@@ -53,10 +56,7 @@ async function deadInCluster(
   ).length;
 }
 
-/**
- * `stores` with the count of the schedules of `application` (#1615): every one that waits, whichever build declared it. The next
- * worker settles them all, those included that no build declares any more.
- */
+/** `stores` with the count of the schedules of `application` (#1615). */
 export const withSchedules = (
   stores: DemandStores & Pick<Infrastructure, "schedules">,
   application: string | undefined,
@@ -78,17 +78,63 @@ async function sharedDemandOf(
   };
 }
 
+async function childDemandOf(
+  stores: DemandStores,
+  query: DemandQuery,
+  options: ChildDemandPagingOptions,
+): Promise<{
+  readonly queuedChildren: number;
+  readonly unleasedRunningChildren: number;
+  readonly isTruncated: boolean;
+}> {
+  const { childQueue, rootQueue, executionLeases } = stores;
+  const usePaged =
+    areBackendsDifferent(rootQueue, childQueue) ||
+    (childQueue.countDemand === undefined && childQueue.listDemandByRoot !== undefined);
+  if (usePaged) {
+    const paged = await childDemandByRoot(stores, query, options);
+    return {
+      queuedChildren: paged.queued,
+      unleasedRunningChildren: paged.unleasedRunning,
+      isTruncated: paged.isTruncated,
+    };
+  }
+  const count = requiredOf(
+    "ChildExecutionQueueRepository.countDemand",
+    childQueue.countDemand?.bind(childQueue),
+  );
+  const children = await count(query);
+  return {
+    queuedChildren: children.queued,
+    unleasedRunningChildren:
+      children.unleasedRunning + (await deadInCluster(executionLeases, children.clusterLeased)),
+    isTruncated: false,
+  };
+}
+
+function finalizeDemand(
+  demand: Omit<ClusterWakeDemand, "totalWakeDemand" | "isTruncated">,
+  isTruncated: boolean,
+  log: FrameworkLog | undefined,
+): ClusterWakeDemand {
+  const sum = Object.values(demand).reduce((acc, count) => acc + count, 0);
+  if (!isTruncated) return { ...demand, totalWakeDemand: sum };
+  log?.warn(
+    "metrics.wake-demand-truncated",
+    "the wake demand scan reached childDemandMaxRoots: totalWakeDemand is fail-closed (>= 1) — raise childDemandMaxRoots or investigate backlog",
+  );
+  return { ...demand, totalWakeDemand: Math.max(1, sum), isTruncated: true };
+}
+
 /**
- * The wake demand of the application over its stores (#786): every source once, each by the store's own count. One that
- * fails rejects the whole read — an autoscaler that saw part of the work could scale to zero over the rest. The reads are
- * not one snapshot: a tree a caller moves between two of them (an answer recorded meanwhile) can be missed by this read; its
- * rows stay, so the next read counts it. An autoscaler reads again before it scales down.
+ * The wake demand of the application over its stores (#786): every source once, each by the store's own count.
  */
 export async function clusterDemandOf(
   stores: DemandStores,
   query: DemandQuery = {},
+  options: ChildDemandPagingOptions = {},
 ): Promise<ClusterWakeDemand> {
-  const { records, pausedExecutions, rootQueue, childQueue, executionLeases } = stores;
+  const { records, pausedExecutions, rootQueue, executionLeases } = stores;
   const now = (stores.businessClock ?? stores.clock).now();
   const countRoots = requiredOf(
     "ExecutionRecordRepository.countUnleasedRunningRoots",
@@ -102,10 +148,6 @@ export async function clusterDemandOf(
     "RootExecutionQueueRepository.countDemand",
     rootQueue.countDemand?.bind(rootQueue),
   );
-  const countChildren = requiredOf(
-    "ChildExecutionQueueRepository.countDemand",
-    childQueue.countDemand?.bind(childQueue),
-  );
   const countErasures = requiredOf(
     "ExecutionLeaseRepository.countUnfinishedErasures",
     executionLeases.countUnfinishedErasures?.bind(executionLeases),
@@ -114,24 +156,26 @@ export async function clusterDemandOf(
     "ExecutionLeaseRepository.countDueHoldActions",
     executionLeases.countDueHoldActions?.bind(executionLeases),
   );
-  const queuedRoots = await countQueued(query);
-  const children = await countChildren(query);
+  const { queuedChildren, unleasedRunningChildren, isTruncated } = await childDemandOf(
+    stores,
+    query,
+    options,
+  );
   const roots = await countRoots(query);
-  const duePauseActions = await countPauses(now, query);
+  const unleasedRunningRoots =
+    roots.unleasedRunningRoots + (await deadInCluster(executionLeases, roots.clusterLeased));
+  const shared = await sharedDemandOf(query, () => stores.dueSchedules?.(now), countErasures);
   const demand = {
-    unleasedRunningRoots:
-      roots.unleasedRunningRoots + (await deadInCluster(executionLeases, roots.clusterLeased)),
+    unleasedRunningRoots,
     unfinishedMoves: roots.unfinishedMoves,
-    queuedRoots,
-    queuedChildren: children.queued,
-    unleasedRunningChildren:
-      children.unleasedRunning + (await deadInCluster(executionLeases, children.clusterLeased)),
-    duePauseActions,
+    queuedRoots: await countQueued(query),
+    queuedChildren,
+    unleasedRunningChildren,
+    duePauseActions: await countPauses(now, query),
     dueHoldActions: await countHolds(query),
-    ...(await sharedDemandOf(query, () => stores.dueSchedules?.(now), countErasures)),
+    ...shared,
   };
-  const totalWakeDemand = Object.values(demand).reduce((sum, count) => sum + count, 0);
-  return { ...demand, totalWakeDemand };
+  return finalizeDemand(demand, isTruncated, stores.log);
 }
 
 const ownBuilds = new WeakMap<object, OwnBuild>();
@@ -141,10 +185,7 @@ export const rememberOwnBuild = (stores: object, own: OwnBuild | undefined): voi
   if (own !== undefined) ownBuilds.set(stores, own);
 };
 
-/**
- * The gauges' read of the queued roots pinned to a build that has no worker (#786); `undefined` for an instance whose store
- * knows no builds.
- */
+/** The gauges' read of the queued roots pinned to a build that has no worker (#786). */
 export const applicationUnclaimableOf =
   (stores: Pick<Infrastructure, "rootQueue">) =>
   async (): Promise<UnclaimableRoots | undefined> => {
@@ -160,9 +201,14 @@ export const applicationDemandOf =
     stores: DemandStores & Pick<Infrastructure, "schedules">,
     assembled:
       { readonly workflows: readonly { readonly config: { readonly name: string } }[] } | undefined,
+    options?: ChildDemandPagingOptions,
   ) =>
   (): Promise<ClusterWakeDemand> =>
-    clusterDemandOf(withSchedules(stores, ownBuilds.get(stores)?.application), {
-      workflows: assembled?.workflows.map((workflow) => workflow.config.name),
-      primaryBuildId: ownBuilds.get(stores)?.sources.buildId,
-    });
+    clusterDemandOf(
+      withSchedules(stores, ownBuilds.get(stores)?.application),
+      {
+        workflows: assembled?.workflows.map((workflow) => workflow.config.name),
+        primaryBuildId: ownBuilds.get(stores)?.sources.buildId,
+      },
+      options,
+    );

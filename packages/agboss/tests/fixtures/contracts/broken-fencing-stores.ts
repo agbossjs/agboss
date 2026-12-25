@@ -19,11 +19,11 @@ import type { StoreDescriptor } from "../../../src/infrastructure/execution-leas
  */
 import {
   ExecutionAuditEventKind,
-  InMemoryExecutionAuditLogRepository,
   OutboundCallEventOutcome,
   OutboundCallLeaseState,
   type ExecutionAuditEventRecord,
 } from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import {
   InMemoryExecutionLeaseRepository,
   LeaseCheck,

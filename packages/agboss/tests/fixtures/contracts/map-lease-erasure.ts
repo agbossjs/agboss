@@ -15,6 +15,8 @@ import {
   type ErasureScope,
   type ErasureSelector,
   type ExecutionTree,
+  ForkSourceGoneError,
+  type ForkOrigin,
   type ScopedTreePage,
   type SteerRecording,
   type TreeKeys,
@@ -29,6 +31,8 @@ export class ErasureRows {
   readonly jobs = new Map<string, ErasureJob>();
   /** The keys each tree's row keeps, by tree key (set once, never replaced). */
   readonly keys = new Map<string, RowKeys & { readonly tree: ExecutionTree }>();
+  /** The source of each live fork (#1621), by the fork's tree key. */
+  readonly sources = new Map<string, string>();
   /** The trees marked erased (phase 2), by tree key. */
   readonly erased = new Set<string>();
 }
@@ -120,15 +124,62 @@ export function cancelledErasure(rows: ErasureRows, jobId: string): ErasureCance
   return { kind: "cancelled", job: cancelled };
 }
 
+/** The claim of a live fork (#1621): refused when its source is blocked, erased or unknown (`hasRoot`), else linked to it. */
+export function linkedFork(
+  rows: ErasureRows,
+  fork: ExecutionTree & { readonly key: string },
+  source: ForkOrigin & { readonly key: string; readonly isKnownRoot: boolean },
+): void {
+  const { tenantId } = fork;
+  const { rootExecutionId } = source;
+  if (!source.isKnownRoot) throw new ForkSourceGoneError();
+  if (rows.erased.has(source.key))
+    throw new ExecutionError.Erased({
+      ...{ scopeKey: "claim", tenantId, leaseExecutionId: fork.rootExecutionId, rootExecutionId },
+      ...{ token: 0, effect: "claimExecutionId" },
+    });
+  if (
+    isBlocked(rows, tenantId, source) ||
+    isBlocked(rows, tenantId, rows.keys.get(source.key) ?? {})
+  )
+    throw new ErasureInProgressError();
+  keptKeys(rows, source.key, { tenantId, rootExecutionId }, source);
+  keptKeys(rows, fork.key, fork, {});
+  rows.sources.set(fork.key, rootExecutionId);
+}
+
 /** `treesOfScope`: the trees whose row keys the scope reaches, by root execution id. */
-export function scopedTrees(
+export const scopedTrees = (
   rows: ErasureRows,
   scope: ErasureScope,
   isCancelRequested: (key: string) => boolean,
   query: { readonly limit: number; readonly after?: string | undefined },
+): ScopedTreePage =>
+  pageOf(rows, (_key, kept) => reaches(scope, kept.tree.tenantId, kept), isCancelRequested, query);
+
+/** `forksOf`: the live forks of a tree, by root execution id. */
+export const forksOfTree = (
+  rows: ErasureRows,
+  source: ExecutionTree,
+  isCancelRequested: (key: string) => boolean,
+  query: { readonly limit: number; readonly after?: string | undefined },
+): ScopedTreePage =>
+  pageOf(
+    rows,
+    (key, kept) =>
+      rows.sources.get(key) === source.rootExecutionId && kept.tree.tenantId === source.tenantId,
+    isCancelRequested,
+    query,
+  );
+
+function pageOf(
+  rows: ErasureRows,
+  isListed: (key: string, kept: RowKeys & { readonly tree: ExecutionTree }) => boolean,
+  isCancelRequested: (key: string) => boolean,
+  query: { readonly limit: number; readonly after?: string | undefined },
 ): ScopedTreePage {
   const items = [...rows.keys]
-    .filter(([, kept]) => reaches(scope, kept.tree.tenantId, kept))
+    .filter(([key, kept]) => isListed(key, kept))
     .filter(([, kept]) => query.after === undefined || kept.tree.rootExecutionId > query.after)
     .sort(([, a], [, b]) => (a.tree.rootExecutionId < b.tree.rootExecutionId ? -1 : 1))
     .map(([key, { tree, ownerId, threadId }]) => ({

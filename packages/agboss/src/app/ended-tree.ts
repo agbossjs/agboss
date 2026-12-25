@@ -1,18 +1,14 @@
-import { treeLostError, writtenEnd } from "../run/ended-record.js";
 import { inTenant } from "../flow/context/tenant-scope.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
-import type { FrameLease } from "../flow/context/frame.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { runningOutcome } from "../run/execute.js";
-import { executionVersions } from "../run/versions.js";
-import { usd } from "../units/index.js";
-import { RecordEnd, type Turn } from "../turns/index.js";
-import { STOPPED_STOP_REASON } from "./interrupt-requests.js";
+import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
-import { endedOutcomeOf, endOfOver } from "./ended-outcome.js";
+import { endOfOver } from "./ended-outcome.js";
+import { endRecordOf } from "./ended-tree-record.js";
 import { assertUndoReadable, undoBlockedError } from "./ended-tree-readable.js";
 export { assertUndoReadable, undoBlockedError };
-import { isStop, reasonOfError } from "./interrupt-requests.js";
+import { isStop } from "./interrupt-requests.js";
 import { executionEventAt } from "./run-events.js";
 import { forgetTree, treeOf } from "./tree-ends.js";
 import { historyEndOf, keepExecutionRecord } from "./execution-history.js";
@@ -20,14 +16,17 @@ import { isCheckpointUnreadable } from "./checkpoint-readable.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { withKnownContexts } from "./tree-origin.js";
 import { undoneTreeEnd, type EndedTreeUndo } from "./tree-unwind.js";
+import type { TreeUnwindCall } from "./compensation/tree-undo-sites.js";
 import { undoHeld } from "./held-undo.js";
 import { readableParts, undoTakeoverOf, type EndLease } from "./undo-takeover.js";
 import { partsOfEnded } from "./unread-tree.js";
-import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
+import type { CutOff } from "./compensation/left-undone.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { leaseScope } from "./lease-scope.js";
 import { lostRunUsageOf, tallyLostRun } from "./lost-attempt.js";
 import { cancelledOutputOf } from "./cancelled-output.js";
+import { lostSpendOf } from "../flow/runtime/lost-spend-store.js";
+import { joinedSpend } from "../finops/pass-spend.js";
 import { ExecutionStatus } from "./types.js";
 import type { CancelledExecutionOutput, StoppedExecutionOutput } from "./types.js";
 
@@ -56,26 +55,6 @@ export async function rootRecordOf(deps: AppDeps, state: TreeState): Promise<Tur
   return record?.threadId === state.threadId ? record : undefined;
 }
 
-/**
- * Ends the record under the root's lease; `true` when this call did (it is the one). A holder that lost the tree is refused
- * (#1850) and hands over: whoever holds the tree goes on with it, so nothing of it is forgotten here. One that ended meanwhile
- * under this lease is only cleaned up.
- */
-async function endedRecord(
-  deps: AppDeps,
-  { runId }: TreeState,
-  { id: turnId, route, costUsd }: Turn,
-  { error, lease }: { readonly error: Error; readonly lease: FrameLease },
-): Promise<boolean> {
-  // the operator's reason goes to the thread's status history with the record's end (#1341d)
-  const context = { reason: reasonOfError(error) };
-  const ending = { turns: deps.turns, lease };
-  const outcome = endedOutcomeOf({ route, costUsd }, error);
-  const end = await writtenEnd(ending, { runId, turnId }, outcome, context);
-  if (end === RecordEnd.LeaseLost) throw treeLostError(runId);
-  return end === RecordEnd.Written;
-}
-
 /** How a tree ended without a pass: its final error, and whether this call ended its record. */
 export interface EndedTree {
   readonly error: Error;
@@ -96,6 +75,8 @@ export interface TreeEnd {
   readonly isFirstPass?: boolean;
   /** Defers dropping the paused run to `forgetTree` after `endRecordOf` when ending a drain pass before it starts (`s18d`). */
   readonly deferDropPause?: boolean;
+  /** Entries whose undo already ran and failed in this takeover: do not run them again. */
+  readonly alreadyFailed?: TreeUnwindCall<unknown>["alreadyFailed"];
 }
 
 /** Ends the tree as described above. */
@@ -117,7 +98,7 @@ async function endedOutsidePass(
   const undo: EndedTreeUndo = end.undo ?? {};
   // up to and including the failed record, the lease is held (#928): an unanswered call there hands
   // over; the cleanup after it (kept record, keys, observers) stays outside
-  const { deps, lost, ended, isEnded } = await leaseScope(end.lease, () =>
+  const { deps, lost, lostRun, ended, isEnded } = await leaseScope(end.lease, () =>
     endedUnderLease(parts, state, { ...end, undo }),
   );
   const error: Error = ended;
@@ -125,7 +106,7 @@ async function endedOutsidePass(
   // before the tree is forgotten (#699): a pod killed in the cleanup's round trips keeps it
   const { compensations } = undo;
   if (isEnded) await keepExecutionRecord(deps, state, historyEndOf(error, compensations, lost));
-  if (isEnded) tallyLostRun(deps, state, lost);
+  if (isEnded) tallyLostRun(deps, state, lostRun);
   // read before the tree's keys go: what it spent and undid, as the caller and the event report it
   const output = isExecutionCancelled(error)
     ? await cancelledOutputOf(deps, state, { cause: error, compensations, lostUsage: lost })
@@ -150,21 +131,6 @@ async function endedOutsidePass(
   return output === undefined ? { error, isEnded } : { error, isEnded, output };
 }
 
-/**
- * The tree's undo marked under way; whether `cause` is a stop that cuts off one that was already (#1763: it was held
- * there), so that the tree's record says what is left undone.
- */
-async function markedUnwinding(
-  parts: EndedTreeParts,
-  state: TreeState,
-  cause: Error,
-): Promise<boolean> {
-  const { markTreeUnwinding } = await lazyLoad(import("./compensation/root-unwind.js"));
-  const isCut = isStop(cause) && (await isUnwinding(parts.trees, treeOf(state)));
-  await markTreeUnwinding(parts.deps, state, cause);
-  return isCut;
-}
-
 /** What the tree ends with once undone; an undo that met a hold holds the tree and rejects (`undoHeld`). */
 async function undoneOrHeld(
   parts: EndedTreeParts,
@@ -173,7 +139,14 @@ async function undoneOrHeld(
 ): Promise<Error> {
   const { cause: error, signal, lease } = end;
   const takeover = undoTakeoverOf(parts, state, lease);
-  const failure = { error, signal, lease, isLook: parts.isLook, takeover };
+  const failure = {
+    error,
+    signal,
+    lease,
+    isLook: parts.isLook,
+    takeover,
+    ...(end.alreadyFailed === undefined ? {} : { alreadyFailed: end.alreadyFailed }),
+  };
   try {
     return await undoneTreeEnd(parts.deps, state, failure, end.undo);
   } catch (thrown) {
@@ -192,9 +165,14 @@ async function droppedPause(
 }
 
 /** Puts what a stop left of an undo under way (#1763) into the end's records. */
-async function tellLeftUndone(deps: AppDeps, state: TreeState, undo: EndedTreeUndo): Promise<void> {
+async function tellLeftUndone(
+  deps: AppDeps,
+  state: TreeState,
+  undo: EndedTreeUndo,
+  cut: CutOff,
+): Promise<void> {
   const { leftUndone } = await lazyLoad(import("./compensation/left-undone.js"));
-  undo.compensations = await leftUndone(deps, state);
+  undo.compensations = await leftUndone(deps, state, cut);
 }
 
 /**
@@ -202,26 +180,6 @@ async function tellLeftUndone(deps: AppDeps, state: TreeState, undo: EndedTreeUn
  * here (a cancel, a stop, the sweeps, an undo taken over), so this is where a tree that is over already is left as it ended
  * (#1152): its undo ran before its record ended, and the marks that say so may be gone while its checkpoint is still there.
  */
-async function endRecordOf(
-  deps: AppDeps,
-  state: TreeState,
-  record: Turn | undefined,
-  ended: Error,
-  lease: EndLease,
-  isFirstPass?: boolean,
-): Promise<boolean> {
-  if (record !== undefined) return endedRecord(deps, state, record, { error: ended, lease });
-  if (isFirstPass !== true || !isExecutionCancelled(ended)) return false;
-  const outcome = runningOutcome([], usd(0));
-  const stopReason = isStop(ended) ? STOPPED_STOP_REASON : ended.message;
-  const status = isStop(ended) ? ("stopped" as const) : ("cancelled" as const);
-  const { runId, threadId, tenantId } = state;
-  const base = { runId, threadId, tenantId, workflow: deps.config.name, task: "", replayOf: null };
-  const recordEnd = { ...base, ...executionVersions(deps), ...outcome, status, stopReason };
-  const { isNew } = await deps.turns.appendIfRunAbsent(recordEnd);
-  return isNew;
-}
-
 async function endedUnderLease(
   given: EndedTreeParts,
   state: TreeState,
@@ -231,7 +189,7 @@ async function endedUnderLease(
   const over = endOfOver(record, end.cause);
   if (over !== undefined) {
     const { deps } = await partsOfEnded(given, treeOf(state));
-    return { deps, lost: [], ended: over, isEnded: false };
+    return { deps, lost: [], lostRun: [], ended: over, isEnded: false };
   }
   const parts = await readableParts(given, state, end.lease, end.cause);
   const { deps, paused } = parts;
@@ -240,15 +198,32 @@ async function endedUnderLease(
   const isUnreadable = await isCheckpointUnreadable(deps, state);
   if (isUnreadable && !isStop(end.cause)) throw undoBlockedError(state);
   // a run no recovery continues lost its pass (#860 D1): read before its tree's keys go
-  const lost = await lostRunUsageOf(parts, state);
-  const isUndoCut = !isUnreadable && (await markedUnwinding(parts, state, end.cause));
+  const lostRun = await lostRunUsageOf(parts, state);
+  // what the steps of its earlier passes spent and no checkpoint holds (#1872): gone with the keys too
+  const lost = [...lostRun, ...(await lostSpendOf(parts.trees, treeOf(state)))];
+  const cut = isUnreadable
+    ? undefined
+    : await (
+        await lazyLoad(import("./compensation/left-undone.js"))
+      ).markUnwindingCutOff(deps, state, end.cause, end.lease, isStop(end.cause));
   if (record !== undefined) {
     const running = runningOutcome(record.route, record.costUsd);
     await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, running);
   }
   if (end.deferDropPause !== true) await droppedPause(paused, state, end.cause);
   const ended = await undoneOrHeld(parts, state, end);
-  if (isUndoCut && end.undo.isHeldStopMissing !== true) await tellLeftUndone(deps, state, end.undo);
-  const isEnded = await endRecordOf(deps, state, record, ended, end.lease, end.isFirstPass);
-  return { deps, lost, ended, isEnded };
+  if (cut !== undefined && end.undo.isHeldStopMissing !== true)
+    await tellLeftUndone(deps, state, end.undo, cut);
+  const extra = end.undo.unknownSpend ?? [];
+  const allLost = joinedSpend(lost, extra);
+  const isEnded = await endRecordOf(
+    deps,
+    state,
+    record,
+    ended,
+    end.lease,
+    allLost,
+    end.isFirstPass,
+  );
+  return { deps, lost: allLost, lostRun: joinedSpend(lostRun, extra), ended, isEnded };
 }

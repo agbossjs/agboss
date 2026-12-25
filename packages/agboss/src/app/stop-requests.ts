@@ -1,4 +1,5 @@
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { CancelParts } from "./cancel-requests.js";
 import {
@@ -43,12 +44,14 @@ export async function writeStopRequest(
   const { threadId, mode } = request;
   const transition =
     threadId === undefined ? undefined : stopTransitionOf({ ...tree, threadId }, request);
-  // read before requestStop too: a hold cleared by a racing lift between requestStop and the check below still leaves HELD_STOP_KEY
-  const wasHeld = (await parts.leases.pauseOf(tree)).hold !== undefined;
-  await parts.leases.requestStop(tree, mode, transition);
+  if (!(await parts.leases.requestStop(tree, mode, transition)))
+    throw new ExecutionError.AlreadyTerminal({
+      message: `execution ${tree.rootExecutionId} is not stopped: it is ending and what it did is being undone — if it stays at rest, its hold was lifted halfway: lift it again`,
+    });
   const value = requestValueOf({ ...request, kind: InterruptKind.Stop });
   await parts.trees.saveIfAbsentInTree(tree, CANCEL_REQUEST_KEY, value);
-  // #1763: a held tree is ended by a stop also when a cancel was asked first and its undo cannot go on
-  if (wasHeld || (await parts.leases.pauseOf(tree)).hold !== undefined)
+  // #1763: a held tree is ended by a stop also when a cancel was asked first and its undo cannot go on. The row says whether
+  // it was held when the stop was accepted; the key keeps the operator's reason beside it
+  if ((await parts.leases.markedOf(tree)).isHeldStop === true)
     await parts.trees.saveIfAbsentInTree(tree, HELD_STOP_KEY, value);
 }

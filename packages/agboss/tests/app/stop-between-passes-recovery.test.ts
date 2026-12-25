@@ -1,5 +1,5 @@
 /**
- * Red-first proof for Second Look of `0a4802c38`:
+ * Further cases of a stop between two passes and a handover:
  * - Decision 1 & 6: every pre-pass read error is a hand-over (`ExecutionLeaseLostError`), leaving
  *   checkpoints, keys, Turn (`running`), and `Resolved` pause intact so a second instance finishes
  *   the run and charges once.

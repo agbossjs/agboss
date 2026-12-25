@@ -37,6 +37,14 @@ export interface EffectReliedOn {
   readonly unlistedVisits?: number | undefined;
 }
 
+/** Whose the effects of a step are whose undo action was skipped (#1621): names and ids only. */
+export interface SkippedUndo {
+  /** The effects another step of the execution got too: that step's undo is the only one that runs for them. */
+  readonly otherSteps: readonly EffectOfOtherStep[];
+  /** The effects another execution made. */
+  readonly others: readonly ForeignEffect[];
+}
+
 /** What of a step's effects is whose: names and ids only. */
 export interface MixedEffects {
   /** The step's own effects: nothing undoes them. */

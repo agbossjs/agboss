@@ -19,8 +19,9 @@ export interface CostReport {
   /** The calls of known cost. */
   readonly calls: number;
   /**
-   * The lost passes of a step whose cost is not known (#853, `CostSource.Unknown`): each a pass that
-   * lost its lease mid step, run again by a recovery — none in `totalUsd`, `calls` or the sums.
+   * What was asked of a model and has no known cost (`CostSource.Unknown`): a pass that lost its lease mid step, run
+   * again by a recovery (#853), or a call still under way when its judge's or arbiter's code ran past its timeout
+   * (#1872) — none in `totalUsd`, `calls` or the sums.
    */
   readonly unknownCalls: number;
   /** The prompts' tokens of the known calls, the cached ones included. */
@@ -83,7 +84,7 @@ const reportOf = (records: readonly UsageRecord[]): CostReport => {
   }));
   const byCategory: Record<CostCategory, number> = { ...NO_COST_BY_CATEGORY };
   for (const line of trace) byCategory[line.category] += line.costUsd;
-  // a lost pass's record (#853): in the trace, of no amount, counted apart from the calls
+  // of unknown cost (#853, #1872): in the trace, of no amount, counted apart from the calls
   const known = trace.filter((line) => line.costSource !== CostSource.Unknown);
   const inputTokens = tokenSum(known, "inputTokens");
   const outputTokens = tokenSum(known, "outputTokens");

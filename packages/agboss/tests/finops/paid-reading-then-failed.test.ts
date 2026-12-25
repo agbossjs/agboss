@@ -200,6 +200,7 @@ const loopOf = (set: PiiPolicySet, changes: object = {}) => {
     piiMasked: {},
     piiValues: [],
     piiKey: null,
+    unsettledCalls: [],
   };
   return { deps: deps as never, state };
 };

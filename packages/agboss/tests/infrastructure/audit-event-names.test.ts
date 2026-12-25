@@ -6,7 +6,7 @@
  * `supersededLease`) reads with this version's names, through `app.auditLogOf` too: the migration
  * of what is stored, every store at once.
  */
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   currentAuditEventOf,
   ExecutionAuditEventKind,
@@ -15,6 +15,7 @@ import {
   OutboundCallLeaseState,
   type ExecutionAuditEventRecord,
 } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { auditEventRecordOfJson } from "../../src/stores/index.js";
 import { OutboundCallStatus } from "../../src/infrastructure/outbound-call.repository.js";
 import { testWith } from "../../src/testing/index.js";
 import { InMemoryChargesApplication } from "../app/fixtures/rotation/rotation.application.js";
@@ -84,5 +85,27 @@ describe("#825 AC5: the names", () => {
     expect(rows).toEqual([
       { ...CALL, outcome: OutboundCallEventOutcome.LeaseClosed, closedLease: CLOSED },
     ]);
+  });
+});
+
+describe("#1621: a row of a kind a later version writes", () => {
+  const later = {
+    occurredAt: "2026-01-05T09:00:00.000Z",
+    tenantId: "default",
+    rootExecutionId: "root-1",
+    executionId: "root-1",
+  };
+  const shown = { ...later, kind: "unrecognised", recordedKind: "of-a-later-version" };
+
+  it("is read from JSON as what every row carries and the kind it was, without what else it holds", () => {
+    const row = { ...later, kind: "of-a-later-version", secret: "x" };
+
+    expect(auditEventRecordOfJson(row)).toEqual(shown);
+    expect(auditEventRecordOfJson(shown)).toEqual(shown);
+  });
+
+  it("a row of a known kind that lacks a field is still refused", () => {
+    expect(() => auditEventRecordOfJson({ ...later, kind: "takeover" })).toThrow();
+    expect(() => auditEventRecordOfJson({ kind: "of-a-later-version" })).toThrow();
   });
 });

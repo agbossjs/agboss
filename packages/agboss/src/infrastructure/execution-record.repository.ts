@@ -1,4 +1,3 @@
-import type { RecordEnd } from "../turns/index.js";
 import type { ProbedTree } from "./tree-data-probe.js";
 import * as TurnErase from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
@@ -13,25 +12,21 @@ import { assertPauseAnswerInstants } from "./pause-answer-instants.js";
 import { statusPageOf, type ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import { ExecutionRecordRepository } from "./execution-record-contract.js";
 import type { Page } from "../app/page.js";
-
-export { ExecutionRecordRepository } from "./execution-record-contract.js";
-export type { ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
+export { ExecutionRecordRepository, type ExecutionRecordStatusQuery };
 import {
   type BuildStore,
   pauseAnswerEntryOf,
   type NewSummary,
-  type NewTurn,
   type NewThread,
-  type StatusContext,
+  type RecordEnd,
   type Summary,
   type ThreadStatusTransition,
   type Turn,
-  type TurnOutcome,
   type TurnStore,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
-import { countingUnleasedRoots } from "./in-memory-demand.js";
-import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
+import { childDemandRootsIn, countingUnleasedRoots } from "./in-memory-demand.js";
+import type { ChildDemandRootState, DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 import { NO_GUARD, type TreeEndGuard } from "./finishing-lease.js";
 import { inMemoryEndGuardOf } from "./in-memory-tree-fence.js";
 import type { StoreDescriptor } from "./execution-lease-contract.js";
@@ -102,13 +97,12 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
     return this.store.append(...call);
   }
   appendIfRunAbsent(
-    turn: NewTurn,
-    context?: StatusContext,
-  ): Promise<{ readonly turn: Turn; readonly isNew: boolean }> {
-    return this.store.appendIfRunAbsent(turn, context);
+    ...args: Parameters<TurnStore["appendIfRunAbsent"]>
+  ): ReturnType<TurnStore["appendIfRunAbsent"]> {
+    return this.store.appendIfRunAbsent(...args);
   }
-  complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
-    return this.store.complete(turnId, outcome, context);
+  complete(...args: Parameters<TurnStore["complete"]>): Promise<void> {
+    return this.store.complete(...args);
   }
   statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]> {
     return this.store.statusHistory({ tenantId, threadId });
@@ -195,6 +189,7 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   readonly #database: InMemoryDatabase;
+  readonly #clock: Clock;
   readonly #unleasedRoots: (query?: DemandQuery) => Promise<UnleasedRootCounts>;
 
   constructor(
@@ -211,26 +206,25 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
       database,
     );
     this.#database = database;
+    this.#clock = clock;
     this.#unleasedRoots = countingUnleasedRoots(database, clock, this.store);
   }
 
   override countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts> {
     return this.#unleasedRoots(query);
   }
+  override filterChildDemandRoots(
+    ...args: Parameters<NonNullable<ExecutionRecordRepository["filterChildDemandRoots"]>>
+  ): Promise<readonly ChildDemandRootState[]> {
+    return Promise.resolve(childDemandRootsIn(this.#database, this.#clock.now(), ...args));
+  }
 
-  /** The turn tables, and the thread status history this instance keeps beside them (#1689). */
   override async holdsDataOf(tree: ProbedTree): Promise<boolean> {
     return (await super.holdsDataOf(tree)) || TurnErase.heldInStatusHistory(this.#database, tree);
   }
-
-  /** The turn tables' erasure, and the thread status history of the threads it reached. */
-  override async eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    const owned = TurnErase.ownedThreadsOf(this.store, target.scope);
-    return TurnErase.withErasedHistory(
-      this.#database,
-      target,
-      await super.eraseData(target),
-      owned,
+  override eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    return TurnErase.eraseWithHistory(this.store, this.#database, target, () =>
+      super.eraseData(target),
     );
   }
 }

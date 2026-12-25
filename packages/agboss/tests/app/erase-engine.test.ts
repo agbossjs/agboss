@@ -142,6 +142,7 @@ describe("#1471: the report of a request", () => {
       stores: { records: reportOf(stored(1)) },
       kept: [{ store: "records", collection: "c", why: "w" }],
       unfinishedUndo: ["r"],
+      forks: [],
       notices: [
         "identities recorded as actors in other owners' executions (who answered a pause, who was assigned, who gave a command) are not selected by an owner: anonymise each with the actor selector",
         "1 execution tree of this tenant carry neither the owner this request names nor a record that ties them to one (they were started without it): an owner's erasure does not select them, a tenant erasure does",

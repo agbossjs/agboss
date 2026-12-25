@@ -10,6 +10,12 @@ import type { AppDeps } from "../app-deps.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { NO_OBSERVABILITY_MASK } from "../../pii/observability-mask.js";
 import { RunStream } from "../../run/stream/run-stream.js";
+import { COMPENSATION_TIMEOUT } from "../../flow/compensation.js";
+import { keepUnknownEffects } from "../../flow/runtime/compensation/unknown-effects.js";
+import { systemClock } from "../../infrastructure/clock.js";
+import type { SharedCleanupBound } from "../../flow/runtime/interrupt-wait.js";
+import { PassWait } from "../../run/pass-wait.js";
+import type { QueuedChildParts } from "./queued-child-failure.js";
 
 /**
  * Where a queued child runs: the worker's signal and lease, its own workflow's PII runtime — its
@@ -83,4 +89,34 @@ export function childStreamOf(
     mask ?? NO_OBSERVABILITY_MASK,
   );
   return { stream: new RunStream(() => undefined, log, {}, tap) };
+}
+
+/** Builds the `PassWait` guarding a queued child's pass and recording unstored writes. */
+export function passWaitOfChild(
+  p: QueuedChildParts,
+  r: QueuedChildExecution,
+  d: AppDeps,
+  l: HeldExecutionLease,
+  cleanupBound?: SharedCleanupBound,
+): PassWait {
+  const tree = { tenantId: r.tenantId, rootExecutionId: r.rootExecutionId };
+  const trees = d.compensation?.trees;
+  const onUnstored =
+    trees === undefined
+      ? undefined
+      : (e: Parameters<typeof keepUnknownEffects>[2]) =>
+          keepUnknownEffects({ trees, tree }, r.executionId, e).then(() => undefined);
+  return new PassWait({
+    tree,
+    executionId: r.executionId,
+    scopeKey: l.scopeKey,
+    stepEntries: d.stepEntries,
+    lease: l,
+    clock: d.clock ?? systemClock,
+    timeout: d.compensation?.timeout ?? COMPENSATION_TIMEOUT,
+    cleanupBound,
+    interruption: p.interruption,
+    log: d.log,
+    onUnstored,
+  });
 }

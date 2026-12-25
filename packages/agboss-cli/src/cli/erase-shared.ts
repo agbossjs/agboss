@@ -23,7 +23,7 @@ export const EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
   {
     code: 4,
     meaning:
-      "conflict: an undo did not drain in time (erase.blocked-by-undo): the block stays, nothing was erased; call again with --abandon-undo to go on; or some executions could not be cancelled, read or marked (erase.trees-failed): the others had their turn, the request is not finished; or an actor is the one assignee of open pauses (erase.blocked-by-open-pauses): nothing changed, reassign them or pass --reassign-open-pauses-to",
+      "conflict: an undo did not drain in time (erase.blocked-by-undo): the block stays, nothing was erased; call again with --abandon-undo to go on; or the data is erased and a live fork of it is not yet (erase.waiting-for-forks): the recovery sweep ends the request; or some executions could not be cancelled, read or marked (erase.trees-failed): the others had their turn, the request is not finished; or an actor is the one assignee of open pauses (erase.blocked-by-open-pauses): nothing changed, reassign them or pass --reassign-open-pauses-to",
   },
   {
     code: 3,

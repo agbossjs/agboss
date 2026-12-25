@@ -13,6 +13,9 @@ import { rootFactsOf } from "../../context/frame.js";
 import type { ExecutionStateType } from "../state.js";
 import type { VisitDeps } from "../visit.js";
 import { heldUndoSiteOf, isHeldOpen } from "./held-entries.js";
+import type { FailedAt } from "./failed-at.js";
+import { assertNotStopped } from "./stopped-tree.js";
+import { undoOf, UndoKind } from "./undo-names.js";
 import { unwound } from "./unwind.js";
 import { markUndone, withUndoneMarks, type UndoneMarks } from "./unwinding-marks.js";
 
@@ -42,6 +45,10 @@ export interface StepErrorSite {
   readonly clock: Clock;
   /** The failure the `.onError` took: the cause of a `ExecutionError.CompensationFailed`. */
   readonly cause: unknown;
+  /** Where the failure came up: the step itself when absent. */
+  readonly failedAt?: FailedAt | undefined;
+  /** A limit held the step back before it ran. */
+  readonly isHeldBack?: boolean | undefined;
 }
 
 /** Builds the `UndoSite` base for a failed step's held child entries. */
@@ -82,8 +89,16 @@ export async function undoneHeldEntries(site: StepErrorSite): Promise<HeldEntrie
   const undo = heldUndoBaseOf(site);
   const record = (usage: readonly UsageRecord[]): Promise<void> =>
     deps.limits.budgets.record(usage);
-  const { closed, usage, failures } = await unwound({
+  const { closed, usage, failures, finish } = await unwound({
     tree,
+    beginning: {
+      undo: undoOf(UndoKind.Step, frame.step.idempotencyKey),
+      lease: execution.lease,
+      cause: site.cause,
+      reason: undo.reason,
+      ...(site.failedAt === undefined ? {} : { failedAt: site.failedAt }),
+      isHeldBack: site.isHeldBack === true,
+    },
     covers,
     runs: () => false,
     known,
@@ -97,12 +112,15 @@ export async function undoneHeldEntries(site: StepErrorSite): Promise<HeldEntrie
     isSealing: false,
     budgets: deps.limits.budgets,
     record,
+    tally: (spent) => deps.limits.budgets.tally(spent),
     onUndone: (entry) => markUndone(marks, entry),
   });
   if (failures.length > 0) {
     await record(usage);
+    await assertNotStopped(execution.lease, tree);
     throw new ExecutionError.CompensationFailed({ failures, cause: site.cause });
   }
+  await finish();
   // undone by an earlier pass of this visit: its mark closes it, nothing runs again
   const earlier = known.filter((entry) => entry.status === CompensationEntryStatus.Closed);
   return { compensations: [...earlier, ...closed], usage };

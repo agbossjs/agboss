@@ -137,7 +137,7 @@ describe("#1301: no PII secret and nothing tokenizes: a key of the instance, no 
   });
 
   it("a key named: no warning", async () => {
-    const processEnv = { PII_APP_KEY: "k", PII_TEST_PSEUDONYM_KEY: "own" };
+    const processEnv = { PII_APP_KEY: "k-12345678", PII_TEST_PSEUDONYM_KEY: "own-12345678" };
     const app = await createTestAppWith(KeyedApplication, { ...offline, processEnv });
     await app.close();
 

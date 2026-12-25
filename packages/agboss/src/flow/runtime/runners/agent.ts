@@ -172,10 +172,10 @@ export async function agentVisit(
     { loop: pii, tokens: result.piiTokens },
     deps,
     { reading: loops.files, state },
-  ).catch((error: unknown) => {
+  ).catch((thrown: unknown) => {
     streamed?.fail();
     // the loop ended well: only this failure still holds what it spent (#899)
-    throw isGraphInterrupt(error) ? error : withSpend(error, result.usage);
+    throw isGraphInterrupt(thrown) ? thrown : withSpend(thrown, result.usage);
   });
   // every check of the answer passed: what was held back goes out now (#1006)
   streamed?.release(guarded.text);
@@ -195,6 +195,7 @@ export async function agentVisit(
     approvals,
     piiTokens,
     fileTranscripts: result.fileTranscripts,
+    ...(result.unsettledCalls.length === 0 ? {} : { unsettledCalls: result.unsettledCalls }),
     ...records,
   };
 }

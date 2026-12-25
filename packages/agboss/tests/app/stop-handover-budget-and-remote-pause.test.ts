@@ -1,5 +1,5 @@
 /**
- * Red-first proof for Third Look follow-ups on `36fedd382`:
+ * Further cases of a stop between two passes and a handover:
  * 1a. `endedUnwindingAtTake` read error hands over (`ExecutionLeaseLostError`), leaving tree keys,
  *     `UNWINDING_KEY`, Turn and `Resolved` pause intact so a second instance continues.
  * 1b. `assertRestoredValuesFitOf` store read error hands over (`ExecutionLeaseLostError`), leaving

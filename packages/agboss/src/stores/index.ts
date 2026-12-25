@@ -15,6 +15,7 @@
 import "../polyfills/symbol-metadata.js";
 
 export * from "./contract-types.js";
+export * from "./fork-contract-types.js";
 export * from "./pause-contract-types.js";
 export * from "./actor-contract-types.js";
 
@@ -57,6 +58,7 @@ export { OutboundCallLeaseState } from "../infrastructure/execution-audit-log.re
 export type {
   OutboundCallAttempt,
   OutboundCallClaim,
+  OutboundCallCost,
   OutboundCallIntent,
   OutboundCallEnding,
   OutboundCallLease,
@@ -141,7 +143,11 @@ export { idGeneratorNameOf, RUNTIME_CLOCK } from "../infrastructure/clock.js";
 // what a store reads of a pause, a log entry or a kept history record, given the parsed JSON it
 // holds (#934): every field they read is checked, only the 0.1.1 shape is read, and any other value
 // throws `StoreError.UnreadableRecord`, naming the record's id and the field
-export { executionHistoryRecordOfJson } from "../infrastructure/stored-history.js";
+export {
+  auditEventRecordOfJson,
+  executionHistoryRecordOfJson,
+} from "../infrastructure/stored-history.js";
+export { exportedRecordOfJson } from "../infrastructure/record-seal.js";
 // the keyset of the history's `query` (#1030): the one position, cursor and route signature every store writes
 export {
   historyCursorOf,
@@ -209,6 +215,20 @@ export {
 } from "../infrastructure/execution-history-compaction.js";
 // the rules of a step's rows, of what an ending execution owes and of the held-tree listing
 export * from "./row-rule-exports.js";
+export * from "./tree-undos.js";
+export {
+  ActorGuard,
+  anonymisingMap,
+  type ActorGuardKeys,
+  type RewriteBook,
+  type RewriteRow,
+} from "../core/actors/actor-guard.js";
+export {
+  actorIdsOf,
+  ActorShape,
+  rewrittenActors,
+  type ActorMap,
+} from "../core/actors/actor-shapes.js";
 // the tenant an application that passes none has (#1471: what an erasure of its rows names)
 export { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 export { PiiKeyPurpose } from "../pii/key-hierarchy.js";

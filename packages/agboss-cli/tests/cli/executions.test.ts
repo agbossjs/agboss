@@ -12,10 +12,18 @@ import { ComponentKind, ExecutionHistoryStatus, type ExecutionHistoryRecord } fr
 import { openExecutionHistory } from "@agboss/core/internal";
 import { SqliteHistoryApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.js";
 import { CostReport } from "../../../agboss/src/finops/usage.js";
+import {
+  exportedRecordOfJson,
+  vouchedRecordOf,
+} from "../../../agboss/src/infrastructure/record-seal.js";
 import { agboss, envelope } from "./agboss.js";
 
 const APPLICATION = new URL(
   "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.ts",
+  import.meta.url,
+).pathname;
+const SEALED = new URL(
+  "../../../agboss/tests/infrastructure/sqlite/fixtures/sealed-history.application.ts",
   import.meta.url,
 ).pathname;
 const NOT_KEPT = new URL("../../../agboss/tests/flow/fixtures/evals.fixture.ts", import.meta.url)
@@ -141,6 +149,51 @@ describe("#401 PR 1: agboss executions export", () => {
     });
     expect(linesOf("all.jsonl").map((line) => line.executionId)).toEqual(["e3", "e2"]);
   });
+
+  it("#1621: under the application's secret each line carries its seal, and one changed since has none that is valid", async () => {
+    const env = { ...ENV, AGBOSS_SEAL_TEST_SECRET: "a-secret-of-the-application-0123456789" };
+    const args = ["executions", "export", "--application", SEALED, "--tenant", "acme"];
+
+    const call = await agboss([...args, "--out", "sealed.jsonl"], CWD, env);
+    const json = await agboss([...args, "--out", "sealed-2.jsonl", "--json"], CWD, env);
+
+    expect(call.code).toBe(0);
+    expect(call.stdout).toContain("sealed: 2 of 2, a live fork may start from them");
+    expect(envelope(json)).toMatchObject({ result: { records: 2, sealed: 2 } });
+    const keys = { key: env.AGBOSS_SEAL_TEST_SECRET };
+    const [first] = linesOf("sealed.jsonl");
+    if (first === undefined) throw new Error("no line");
+    const scope = { environment: "dev", ownerId: undefined };
+    const record = exportedRecordOfJson(first);
+    expect(vouchedRecordOf(record, keys, scope)).toMatchObject({ executionId: "e1" });
+    expect(vouchedRecordOf(record, keys, { ...scope, environment: "prod" })).toBeUndefined();
+    const edited = { ...first, input: { text: "Refund order 8" } };
+    expect(vouchedRecordOf(exportedRecordOfJson(edited), keys, scope)).toBeUndefined();
+    // the same bytes each time: a record has one seal
+    expect(linesOf("sealed-2.jsonl")).toEqual(linesOf("sealed.jsonl"));
+    expect(call.stdout + json.stdout).not.toContain(env.AGBOSS_SEAL_TEST_SECRET);
+  });
+
+  it.for([
+    ["names no secret", APPLICATION, ENV],
+    ["names one whose variable is not set", SEALED, ENV],
+    ["names one whose variable is empty", SEALED, { ...ENV, AGBOSS_SEAL_TEST_SECRET: "" }],
+  ] as const)(
+    "#1621: an application that %s exports unsealed lines and says so",
+    async ([, application, env]) => {
+      const args = ["executions", "export", "--application", application, "--tenant", "acme"];
+
+      const call = await agboss([...args, "--out", "unsealed.jsonl"], CWD, env);
+      const json = await agboss([...args, "--out", "unsealed.jsonl", "--json"], CWD, env);
+
+      expect(call.code).toBe(0);
+      expect(call.stdout).toContain(
+        "not sealed: the application has no piiSecret here, so a fork from this file runs dry only",
+      );
+      expect(envelope(json)).toMatchObject({ result: { records: 2, sealed: 0 } });
+      expect(linesOf("unsealed.jsonl").map((line) => "seal" in line)).toEqual([false, false]);
+    },
+  );
 
   it("a tenant is always named, or all of them — one of the two", async () => {
     const none = await agboss([...EXPORT, "--out", "x.jsonl", "--json"], CWD, ENV);

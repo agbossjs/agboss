@@ -22,7 +22,8 @@ export enum CostSource {
    * Not known (#853): a pass of a step that lost its lease before the step ended — a crash, a frozen
    * instance — whose recovery ran the step again. Its calls may have been sent and billed, or not:
    * the record has no amount (`costUsd` 0) and counts nothing against a budget; reports count it
-   * apart (`CostReport.unknownCalls`).
+   * apart (`CostReport.unknownCalls`). Also a model call a judge, an arbiter, a guardrail or a router in code left under
+   * way when its run ended (#1872): if it answers, its cost goes to the budgets' ledger alone.
    */
   Unknown = "unknown",
 }

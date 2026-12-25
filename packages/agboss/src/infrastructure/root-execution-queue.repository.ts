@@ -11,7 +11,7 @@ import {
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
-import type { DemandQuery } from "./wake-demand.js";
+import type { ActiveTenantsPage, DemandQuery } from "./wake-demand.js";
 
 export type { QueueClaimFairness };
 
@@ -310,6 +310,22 @@ export abstract class RootExecutionQueueRepository {
    * `agboss.cluster.queue.tenants_active` reports — a number, never a tenant. Optional: a store without it reports none.
    */
   countActiveTenants?(): Promise<number>;
+  /**
+   * Non-zero counts of currently-at-work, non-waiting rows with live leases in this queue, keyed by tenant id (#1616).
+   * Required on both queues when root and child queues are on different backends and `maxConcurrentPerTenant` or `TenantLeastInFlight` is enabled.
+   * When `options.areLeasesElsewhere` is `true`, a running row with no local lease row counts as active until it ends.
+   */
+  activeCountsByTenant?(options?: {
+    readonly areLeasesElsewhere?: boolean | undefined;
+  }): Promise<ReadonlyMap<string, number>>;
+  /**
+   * Distinct tenants with a `Queued` or `Running` row in this queue, sorted by `tenantId`, paged by cursor (#1616). No `KEYS`/`SCAN`.
+   * Used to compute the exact bounded union across split backends for `agboss.cluster.queue.tenants_active`.
+   */
+  listActiveTenants?(page: {
+    readonly limit: number;
+    readonly after?: string | undefined;
+  }): Promise<ActiveTenantsPage>;
   /**
    * Marks a claimed root as waiting for its remote children, or at work again (#1616); `false` when it is not this store's `Running` or
    * `Paused` root. A waiting row takes no place under `maxConcurrentPerTenant`, so a tenant whose parents fill its cap can still run

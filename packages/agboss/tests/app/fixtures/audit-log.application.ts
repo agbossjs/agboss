@@ -12,10 +12,8 @@ import {
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
-import {
-  InMemoryExecutionAuditLogRepository,
-  type ExecutionAuditEventRecord,
-} from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { type ExecutionAuditEventRecord } from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import { hours, type Milliseconds } from "../../../src/units/index.js";
 import {

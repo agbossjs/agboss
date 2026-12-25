@@ -35,6 +35,7 @@ const stateOf = (name: string, args: Record<string, unknown>, changes: object = 
     piiTokens: {},
     piiValues: [],
     piiKey: null,
+    unsettledCalls: [],
     ...changes,
   }) as never;
 

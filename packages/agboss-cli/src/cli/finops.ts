@@ -10,7 +10,11 @@ const BASIS: Readonly<Record<CostSource, (line: CostLine) => string>> = {
     `unpriced: ${String(line.inputTokens)} in / ${String(line.outputTokens)} out`,
   [CostSource.Estimated]: (line) =>
     `estimated: ${String(line.inputTokens)} in / ${String(line.outputTokens)} out`,
-  [CostSource.Unknown]: () => "unknown: a lost pass (#853)",
+  // a lost pass's calls are of no known model
+  [CostSource.Unknown]: ({ model }) =>
+    model === "unknown"
+      ? "unknown: a lost pass (#853)"
+      : "unknown: still under way when its step ended (#1872)",
 };
 
 const usd = (value: number): string => `$${value.toFixed(6)}`;

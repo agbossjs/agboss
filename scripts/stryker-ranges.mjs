@@ -70,6 +70,8 @@ export function erasureShard() {
       "src/infrastructure/execution-erasure.ts",
       "src/infrastructure/in-memory-erase*.ts",
       "src/infrastructure/in-memory-erasure*.ts",
+      "src/infrastructure/in-memory-fork-claims.ts",
+      "src/infrastructure/in-memory-start-blocks.ts",
       "src/infrastructure/in-memory-pause-erase.ts",
       "src/infrastructure/turn-store-erase.ts",
       // a write of a payload-writing store refused once its tree is erased (#1471, decision 25)
@@ -78,6 +80,7 @@ export function erasureShard() {
       "src/infrastructure/erasure-finished.ts",
       "src/infrastructure/sqlite/sqlite-erase*.ts",
       "src/infrastructure/sqlite/sqlite-erasure*.ts",
+      "src/infrastructure/sqlite/sqlite-fork-claims.ts",
       "src/run/new-run-id.ts",
       // an actor's anonymisation (#1471, decisions 118 and 122): the keys and the walkers, the write guard, the index
       "src/application/actor-keyring.ts",
@@ -129,6 +132,7 @@ export function resumeShard() {
       "src/resume/resume-{contracts,flow,flow-facts,other-checks,problems,read,relation,scope-checks,site,snapshot}.ts",
       "src/{resume/child-entries,core/order}.ts",
       "src/app/{own-build,own-build-stamp,build-deps,resume-gate,resting-point,resting-run,root-build-gate,gated-moves}.ts",
+      "src/run/build-stamp.ts",
       // #1614: whether a recorded answer fits this build's form
       "src/{app,channels}/answer-fit.ts",
       "src/app/{kept-answers,left-answer-warnings,remote/handed-down-answers}.ts",
@@ -183,7 +187,7 @@ export function spendShard() {
       "src/components/{spend-recorder,decision-model}.ts",
       "src/application/budget-profile.ts",
       "src/budgets/{budget,budget-overlay,budget-period,budget-rules,budget-spend,execution-deadline}.ts",
-      "src/run/{run-budgets,open-budgets}.ts",
+      "src/run/{run-budgets,open-budgets,claimed-budgets}.ts",
     ],
   };
 }

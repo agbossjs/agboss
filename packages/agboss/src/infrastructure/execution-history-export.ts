@@ -49,9 +49,9 @@ export const keepsNoRecords = (application: object): boolean => keepingNone.has(
 /** How many records one page reads. */
 const PAGE_SIZE = 500;
 
-/** One exported line: the marker, then the record. */
-export const exportedRecordLine = (record: ExecutionHistoryRecord): string =>
-  JSON.stringify({ kind: EXECUTION_RECORD_KIND, schema: EXECUTION_RECORD_SCHEMA, ...record });
+/** One exported line: the marker, the record and its seal (`sealOfRecord`), when the application has a key to make one. */
+export const exportedRecordLine = (record: ExecutionHistoryRecord, seal?: string): string =>
+  JSON.stringify({ kind: EXECUTION_RECORD_KIND, schema: EXECUTION_RECORD_SCHEMA, ...record, seal });
 
 /** The records of `query`, oldest start first, read page by page by the store's keyset. */
 export async function* historyRecordsOf(

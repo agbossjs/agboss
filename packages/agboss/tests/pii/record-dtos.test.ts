@@ -1,5 +1,5 @@
 /**
- * review-014 B2 — the DTOs a workflow's kept records are masked by: its graph's, and the contract DTOs of the A2A
+ * the DTOs a workflow's kept records are masked by: its graph's, and the contract DTOs of the A2A
  * peers it reaches (`a2aContractsOf`, remembered at assembly) — each class kept by identity, never dropped for its
  * name; an A2A call masked by its own agent's contract first.
  */

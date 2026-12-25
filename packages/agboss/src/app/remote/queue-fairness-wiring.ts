@@ -1,4 +1,5 @@
 import type { QueueFairness } from "../../application/queue-fairness.js";
+import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import type { Infrastructure } from "../../infrastructure/contracts.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
@@ -12,6 +13,12 @@ import {
 } from "../../infrastructure/tenant-fairness.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
+import {
+  assertCrossBackendFairness,
+  holdingScopeOf,
+  splitClaimFor,
+  splitFairnessPartsOf,
+} from "./cross-backend-fairness.js";
 import { LookAgain } from "./look-pacing.js";
 import { inNobodysCall } from "./nobodys-call.js";
 
@@ -43,6 +50,11 @@ export interface FairnessParts {
   readonly areLeasesElsewhere?: boolean;
   /** What `lookAgainAfter` is waited on; absent: no second look (a fork, which claims its one child). */
   readonly clock?: Clock;
+  /** Present only when root and child queues declare different backends (#1616). */
+  readonly rootQueue?: Pick<RootExecutionQueueRepository, "activeCountsByTenant"> | undefined;
+  readonly childQueue?: Pick<ChildExecutionQueueRepository, "activeCountsByTenant"> | undefined;
+  readonly rootLeasesElsewhere?: boolean | undefined;
+  readonly childLeasesElsewhere?: boolean | undefined;
 }
 
 /**
@@ -136,6 +148,17 @@ export class QueueFairnessWiring {
     };
   }
 
+  get isSplitCounted(): boolean {
+    return (
+      this.isWaitMarked && this.parts.rootQueue !== undefined && this.parts.childQueue !== undefined
+    );
+  }
+  async claimFor(queue: QuotaSkip["queue"]): Promise<QueueClaimFairness | undefined> {
+    const base = this.claim();
+    if (base === undefined || !this.isSplitCounted) return base;
+    return splitClaimFor(queue, base, this.parts);
+  }
+
   /**
    * One claim of `queue`: `claimWith` asks the store. After a claim was put back its tenant is passed over once — the charge went
    * back with it, so it would be the first again at every look — unless no other tenant's row can be claimed.
@@ -146,7 +169,7 @@ export class QueueFairnessWiring {
   ): Promise<T | undefined> {
     const passedOver = this.#passedOver.get(queue);
     this.#passedOver.delete(queue);
-    const fairness = this.claim();
+    const fairness = this.isSplitCounted ? await this.claimFor(queue) : this.claim();
     if (passedOver !== undefined && fairness !== undefined) {
       const excludeTenantIds = [...(fairness.excludeTenantIds ?? []), passedOver];
       const other = await claimWith({ ...fairness, excludeTenantIds });
@@ -163,7 +186,7 @@ export class QueueFairnessWiring {
    */
   async skippedWhileWaiting(name: QuotaSkip["queue"], queue: CappedQueue): Promise<boolean> {
     if (!this.hasCaps) return false;
-    const scope = await this.#capHolding(queue).catch((): undefined => undefined);
+    const scope = await this.#capHolding(name, queue).catch((): undefined => undefined);
     if (scope !== undefined) this.parts.onSkip?.({ queue: name, scope });
     return scope !== undefined;
   }
@@ -175,60 +198,63 @@ export class QueueFairnessWiring {
     if (queued > 0) this.#again.soon();
   }
 
-  async #capHolding(queue: CappedQueue): Promise<QuotaSkip["scope"] | undefined> {
-    const asked = this.claim();
-    if (asked === undefined || (await queue.countByStatus()).queued === 0) return undefined;
-    // whatever keeps the rows: one a cap holds may be among others that this instance cannot run
+  async #capHolding(
+    name: QuotaSkip["queue"],
+    queue: CappedQueue,
+  ): Promise<QuotaSkip["scope"] | undefined> {
+    if (this.claim() === undefined || (await queue.countByStatus()).queued === 0) return undefined;
+    const asked = await this.askedFor(name);
+    if (asked === undefined) return undefined;
     this.#again?.soon();
-    const { excludeTenantIds, ...cluster } = asked;
-    if (
-      cluster.maxConcurrentPerTenant !== undefined &&
-      (await queue.hasQueuedUnderCap?.(cluster)) === false
-    )
-      return "cluster";
-    return excludeTenantIds !== undefined && (await queue.hasQueuedUnderCap?.(asked)) === false
-      ? "instance"
-      : undefined;
+    return holdingScopeOf(queue, asked);
   }
 
-  /** The tenants with as many claims at work here as the instance's cap allows. */
+  /** The wiring's fairness for `queue`, reading the other backend only when split. */
+  askedFor(
+    queue: QuotaSkip["queue"],
+  ): Promise<QueueClaimFairness | undefined> | QueueClaimFairness | undefined {
+    return this.isSplitCounted ? this.claimFor(queue) : this.claim();
+  }
   #atInstanceCap(): string[] {
     const cap = this.settings.maxConcurrentPerTenantOnInstance;
     if (cap === undefined) return [];
     const atWork = new Map<string, number>();
-    for (const [key, tenantId] of this.#running)
-      if (!remoteChildSignals.isParentWaiting(key))
-        atWork.set(tenantId, (atWork.get(tenantId) ?? 0) + 1);
-    return [...atWork].filter(([, count]) => count >= cap).map(([tenantId]) => tenantId);
+    for (const [k, t] of this.#running)
+      if (!remoteChildSignals.isParentWaiting(k)) atWork.set(t, (atWork.get(t) ?? 0) + 1);
+    return [...atWork].filter(([, c]) => c >= cap).map(([t]) => t);
   }
 }
 
 /**
- * Whether a child waits that a worker may claim now (#1614, #1616): it goes before any root. With a cap the store says so — the
- * children a cap holds hold no root of another tenant back. A store that cannot be read counts as none.
+ * Whether a child waits that a worker may claim now (#1614, #1616): it goes before any root. With a cap the store says so.
  */
 export async function childrenWait(
   childQueue: CappedQueue,
   fairness: QueueFairnessWiring | undefined,
 ): Promise<boolean> {
-  const asked = fairness?.hasCaps === true ? fairness.claim() : undefined;
   try {
-    if (asked !== undefined && childQueue.hasQueuedUnderCap !== undefined)
-      return await childQueue.hasQueuedUnderCap(asked);
-    return (await childQueue.countByStatus()).queued > 0;
+    if ((await childQueue.countByStatus()).queued === 0) return false;
+    if (fairness?.hasCaps === true && childQueue.hasQueuedUnderCap !== undefined) {
+      const asked = await fairness.askedFor("child");
+      if (asked !== undefined) return await childQueue.hasQueuedUnderCap(asked);
+    }
+    return true;
   } catch {
     return false;
   }
 }
 
 /** The wiring of an instance on its stores and its clock. */
-export const fairnessWiringOf = (
+export function fairnessWiringOf(
   settings: QueueFairness,
-  infrastructure: Infrastructure,
+  infrastructure: Pick<Infrastructure, "executionLeases" | "rootQueue" | "childQueue" | "clock">,
   onSkip?: (skip: QuotaSkip) => void,
-): QueueFairnessWiring =>
-  new QueueFairnessWiring(settings, {
+): QueueFairnessWiring {
+  assertCrossBackendFairness(settings, infrastructure);
+  return new QueueFairnessWiring(settings, {
     onSkip,
     areLeasesElsewhere: leasesElsewhere(infrastructure),
     clock: infrastructure.clock,
+    ...splitFairnessPartsOf(infrastructure),
   });
+}

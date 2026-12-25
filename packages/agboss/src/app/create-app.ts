@@ -4,11 +4,14 @@ import { cancelPartsOf } from "./cancel-parts.js";
 import { runIdOf, treeControlOf, type TreeControl } from "./tree-control.js";
 import { containerInlineFilesOf } from "../files/inline-offload.js";
 import { knownThreadOf } from "./known-thread.js";
+import { forkRunOf } from "../run/fork-run.js";
 import { newThreadOf } from "./new-thread.js";
 import { threadBoundTo } from "./bound-thread.js";
 import { rememberedWorkflowOf } from "./app-workflow.js";
 import { checkThreadOwner, isNewThread, type ThreadAccess } from "../run/thread.js";
 import { parkInitialRun } from "../run/append-on-thread.js";
+import { currentDryRunScope } from "./dry-run-scope.js";
+import { WorkflowLife } from "./workflow-life.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
 import { currentVersionsOf } from "./current-versions.js";
@@ -18,7 +21,7 @@ import type { AppDeps, BuildOptions, WorkflowDepsParts } from "./app-deps.js";
 import { rebuiltRunOf } from "./rebuilt-run.js";
 import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
-import { LiveRuns, runOptionsOf, stopsOf } from "./live-runs.js";
+import { runOptionsOf, type LiveRuns } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
 import { rootLossOf } from "./root-loss-take.js";
 import { markedRowsOf } from "./waiting-mark.js";
@@ -64,16 +67,13 @@ export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves
   readonly deps: AppDeps;
   readonly bundle: AssembledWorkflow;
   readonly refuse: (deadline: AbortSignal) => void;
-  readonly settled: () => Promise<void>;
-  readonly interrupt: (reason: ApplicationStoppingError) => void;
-  /** Aborted by `interrupt`. */
-  readonly interruption: AbortSignal;
+  /** This workflow over other deps (#1621, a fork's overrides), in the same instance: its stop ends their runs too. */
+  readonly over: (bundle: AssembledWorkflow, deps: AppDeps) => BuiltApp;
   /** Starts its roots for the schedules (#1615); loaded with the first one. */
   readonly scheduled: () => Promise<ScheduleStarts>;
 }
 
 /** One workflow of an application over already assembled parts (a profile applied). */
-// eslint-disable-next-line max-lines-per-function
 export async function buildApp(
   bundle: AssembledWorkflow,
   options: BuildOptions,
@@ -81,6 +81,17 @@ export async function buildApp(
   parts: WorkflowDepsParts & { readonly isWaitMarked?: boolean },
 ): Promise<BuiltApp> {
   const deps = await createWorkflowDeps(bundle, options, parts);
+  return builtOver(bundle, deps, parts, new WorkflowLife());
+}
+
+/** The workflow's app over its deps. */
+// eslint-disable-next-line max-lines-per-function
+function builtOver(
+  bundle: AssembledWorkflow,
+  deps: AppDeps,
+  parts: WorkflowDepsParts & { readonly isWaitMarked?: boolean },
+  life: WorkflowLife,
+): BuiltApp {
   const current = currentVersionsOf(deps);
   const judged = { deps, current, policy: bundle.onIncompatibleResume, ownBuild: parts.ownBuild };
   const { pausedExecutions: pauses, records: log } = parts.infrastructure;
@@ -91,7 +102,7 @@ export async function buildApp(
   const marks = { turns: deps.turns, log: deps.log, notices: deps.pause?.notices };
   const stores = { ...marks, pauses, answers: log };
   const paused = pausedRunBook(stores, current, business, rebuiltRunOf(deps));
-  const live = new LiveRuns();
+  const { live } = life;
   const leasing = leasingOf(parts.infrastructure);
   const leases = executionLeasesOf(leasing.repository, leasing.clock, {
     events: parts.auditLog,
@@ -119,8 +130,6 @@ export async function buildApp(
   const inline = containerInlineFilesOf(deps.container, clock, bundle.graph.type);
   const contexts = deps.contexts ?? contextsOutsideExecution(deps.config);
   const { version: startedVersion } = deps.config;
-  let closed = false;
-  let released = false;
   const admit = <T>(request: ExecutionRequest, checks: () => Promise<T>) =>
     admitRequest(deps.observer, deps, request, checks);
   const cancelParts = cancelPartsOf(
@@ -136,8 +145,9 @@ export async function buildApp(
   const byId = treeControlOf(parts.infrastructure, cancelParts);
   /** From `app.close()` on (`onStop`), no new execution is accepted; running ones go on (#261). */
   const accepting = (): void => {
-    parts.ownBuild?.assertRegistered();
-    if (closed) throw new ApplicationStoppingError({ message: STOPPING });
+    // a dry run (#1620) writes nothing, so an operator's read-only instance may make one
+    if (currentDryRunScope() === undefined) parts.ownBuild?.assertRegistered();
+    if (life.isClosed) throw new ApplicationStoppingError({ message: STOPPING });
   };
   const resuming = { ...answers, ...replies, admit, accepting, moves, ownerOf, inline, leases };
   const resends = replacementSendsOf(resuming, { pauses, clock: business, deps });
@@ -178,9 +188,12 @@ export async function buildApp(
       const runId = await runIdOf(call, tenantId, deps.executionIds, byId.reservedIds);
       const { ownerId, signal, threadId: asked, configurable } = call;
       const site = { executionId: runId, threadId: asked, start: checked.name, ownerId, signal };
+      const fork = forkRunOf(configurable);
       const budgets = await admit({ ...requested, tenantId }, () =>
-        openExecutionBudgets(deps, { ...site, contexts: values }),
+        openExecutionBudgets(deps, { ...site, contexts: values, fork }),
       );
+      await fork?.confirm(runId);
+      // the thread is known before the run starts, so `cancel(threadId)` reaches a new one too
       const threadId = checked.isNew
         ? await newThread({ tenantId, threadId: asked, ownerId }, runId)
         : (asked ?? "");
@@ -202,12 +215,7 @@ export async function buildApp(
     ...interruptControlsOf(cancelParts, moves, parts.ownBuild),
     setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),
     reassignPause: reassignPauseOf({ ...resends, owned, accepting, leases }),
-    close: async () => {
-      closed = true;
-      if (released) return;
-      released = true;
-      await deps.close(() => live.settledByStop());
-    },
+    close: () => life.close(deps),
     resolve: (token) => deps.container.get(token),
     hasTool: (name) => knows(deps.tools, name),
   };
@@ -216,11 +224,8 @@ export async function buildApp(
     app,
     deps,
     bundle,
-    refuse: (deadline) => {
-      closed = true;
-      live.stopBy(deadline);
-    },
-    ...stopsOf(live),
+    ...life.stopCalls,
+    over: (other, own) => builtOver(other, own, parts, life),
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
     ...rootMovesOf({ ...gate, answerFit, moves, cancel: cancelParts }),
     ...timerLooksOf(resends, leasing.repository),

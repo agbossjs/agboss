@@ -71,6 +71,10 @@ const outboundCall = (at: string): OutboundCallEventRecord => ({
   step: { nodeId: "charge-action", visitNumber: 1, idempotencyKey: "root-1:charge-action:1" },
 });
 
+/** The lease token of a row that carries one. */
+const tokenOf = (row: ExecutionAuditEventRecord): number | undefined =>
+  "token" in row ? row.token : undefined;
+
 /** Saves `rows` one after the other on `store`. */
 async function saveAll(
   store: ExecutionAuditLogRepository,
@@ -135,7 +139,7 @@ const AUDIT_EVENT_CASES: readonly ContractCase<ExecutionAuditLogRepository>[] = 
         "root-1",
       );
 
-      expect(found.map((row) => [row.occurredAt, row.token])).toEqual([
+      expect(found.map((row) => [row.occurredAt, tokenOf(row)])).toEqual([
         [NINE, 3],
         [NINE, 4],
         [NINE_ONE, 1],
@@ -178,7 +182,7 @@ const AUDIT_EVENT_CASES: readonly ContractCase<ExecutionAuditLogRepository>[] = 
         "default",
         "root-1",
       );
-      expect(found.map((row) => row.token)).toEqual([3]);
+      expect(found.map(tokenOf)).toEqual([3]);
       expect(removed).toBe(1);
     },
   },

@@ -43,69 +43,53 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     Object.assign(this, demandReadsOf(repository));
   }
 
-  async ping(): Promise<void> {
-    await this.gate.passed();
-    return this.repository.ping();
-  }
+  ping = (): Promise<void> => this.#passed(() => this.repository.ping());
 
-  async claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
-    await this.gate.passed();
-    return this.repository.claimExecutionId(identity);
-  }
+  claimExecutionId = (identity: ExecutionIdentity): Promise<boolean> =>
+    this.#passed(() => this.repository.claimExecutionId(identity));
 
-  async acquire(
+  acquire = (
     tenantId: string,
     rootExecutionId: string,
     duration: Milliseconds,
-  ): Promise<ExecutionLease | undefined> {
-    await this.gate.passed();
-    return this.repository.acquire(tenantId, rootExecutionId, duration);
-  }
+  ): Promise<ExecutionLease | undefined> =>
+    this.#passed(() => this.repository.acquire(tenantId, rootExecutionId, duration));
 
-  async renew(
+  renew = (
     executionLease: ExecutionLease,
     duration: Milliseconds,
-  ): Promise<Milliseconds | undefined> {
-    await this.gate.passed();
-    return this.repository.renew(executionLease, duration);
-  }
+  ): Promise<Milliseconds | undefined> =>
+    this.#passed(() => this.repository.renew(executionLease, duration));
 
-  async release(executionLease: ExecutionLease): Promise<void> {
-    await this.gate.passed();
-    return this.repository.release(executionLease);
-  }
+  release = (executionLease: ExecutionLease): Promise<void> =>
+    this.#passed(() => this.repository.release(executionLease));
 
-  async retire(executionLease: ExecutionLease): Promise<void> {
-    await this.gate.passed();
-    return this.repository.retire(executionLease);
-  }
+  retire = (executionLease: ExecutionLease): Promise<void> =>
+    this.#passed(() => this.repository.retire(executionLease));
 
-  async yield(executionLease: ExecutionLease): Promise<Milliseconds | undefined> {
-    await this.gate.passed();
-    return this.repository.yield(executionLease);
-  }
+  yield = (executionLease: ExecutionLease): Promise<Milliseconds | undefined> =>
+    this.#passed(() => this.repository.yield(executionLease));
 
-  async reclaim(
+  reclaim = (
     executionLease: ExecutionLease,
     duration: Milliseconds,
-  ): Promise<ExecutionLease | undefined> {
-    await this.gate.passed();
-    return this.repository.reclaim(executionLease, duration);
-  }
+  ): Promise<ExecutionLease | undefined> =>
+    this.#passed(() => this.repository.reclaim(executionLease, duration));
 
-  async requestCancel(...args: CancelRequestArgs): Promise<boolean> {
-    await this.gate.passed();
-    return this.repository.requestCancel(...args);
-  }
+  requestCancel = (...args: CancelRequestArgs): Promise<boolean> =>
+    this.#passed(() => this.repository.requestCancel(...args));
 
-  async requestStop(
+  requestStop = (
     tree: ExecutionTree,
     mode: InterruptMode,
     transition?: NewStatusTransition,
-  ): Promise<void> {
-    await this.gate.passed();
-    return this.repository.requestStop(tree, mode, transition);
-  }
+  ): Promise<boolean> => this.#passed(() => this.repository.requestStop(tree, mode, transition));
+
+  readonly beginUndo: ExecutionLeaseRepository["beginUndo"] = (t, l, u) =>
+    this.#passed(() => this.repository.beginUndo(t, l, u));
+
+  readonly finishUndo: ExecutionLeaseRepository["finishUndo"] = (t, l, u) =>
+    this.#passed(() => this.repository.finishUndo(t, l, u));
 
   stopOf(tree: ExecutionTree): Promise<StopMark | undefined> {
     return this.repository.stopOf(tree);
@@ -219,6 +203,9 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
   readonly treesOfScope: ExecutionLeaseRepository["treesOfScope"] = (scope, page) =>
     this.repository.treesOfScope(scope, page);
 
+  readonly forksOf: ExecutionLeaseRepository["forksOf"] = (...asked) =>
+    this.repository.forksOf(...asked);
+
   async markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     await this.gate.passed();
     return this.repository.markErased(tree);
@@ -233,7 +220,7 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
   readonly treeGoneOf: ExecutionLeaseRepository["treeGoneOf"] = (execution) =>
     this.repository.treeGoneOf(execution);
 
-  override markedOf(tree: ExecutionTree): Promise<TreeMarks> {
+  markedOf(tree: ExecutionTree): Promise<TreeMarks> {
     return this.repository.markedOf(tree);
   }
 

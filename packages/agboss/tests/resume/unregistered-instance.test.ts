@@ -98,6 +98,23 @@ describe("an unregistered instance continues no execution", () => {
     expect(done.status).toBe(ExecutionStatus.Finished);
   });
 
+  it("makes a dry run, which starts nothing: no build, thread, record or pause of it is in the store", async () => {
+    const { app: older, start } = await deploy();
+    const paused = await execute(older, start, { item: "a coat" });
+    await older.close();
+    const { built: operator, start: own } = await deploy({}, false);
+    const builds = operator.infrastructure.records.builds;
+    const before = await builds.executionBuild("default", paused.executionId);
+
+    const dry = await execute(operator.app, own, { item: "a hat" }, { dryRun: true });
+
+    expect(dry.status).toBe(ExecutionStatus.Paused);
+    expect(await builds.executionBuild("default", dry.executionId)).toBeUndefined();
+    expect(await builds.executionBuild("default", paused.executionId)).toEqual(before);
+    expect((await operator.app.listPauses({})).items).toHaveLength(1);
+    await operator.app.close();
+  });
+
   it("refuses setPauseTimeout and reassignPause too: nothing of a pause is moved", async () => {
     const { app: older, start } = await deploy();
     const paused = await execute(older, start, { item: "a coat" });

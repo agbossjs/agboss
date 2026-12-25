@@ -74,6 +74,7 @@ describe("#1366: the channels of an execution's state", () => {
       "piiTokens",
       "fileTranscripts",
       "compensations",
+      "unsettledCalls",
     ];
 
     expect(Object.keys(channels).toSorted()).toEqual(named.toSorted());

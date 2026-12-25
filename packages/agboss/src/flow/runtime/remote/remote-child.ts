@@ -1,3 +1,7 @@
+import { joinedSpend } from "../../../finops/pass-spend.js";
+import { executionScopeOf } from "../carried-scope.js";
+import { carrySpend } from "../carried-spend.js";
+import { readLostSpend, type LostSpendReader } from "../lost-spend-store.js";
 import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
 import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
@@ -99,6 +103,8 @@ export interface RemoteChildSite {
   readonly checkpointer: BaseCheckpointSaver;
   /** The tree's pauses: an answer may name a reassigned one by another id of its chain (#946). */
   readonly pauses?: PausedExecutionRepository | undefined;
+  /** The tree's keys: its worker keeps there what its stopped or failed step spent (#1872). */
+  readonly lostSpend: LostSpendReader;
   readonly tenantId: string;
   readonly executionId: string;
   readonly rootExecutionId: string;
@@ -163,12 +169,19 @@ export async function remoteChildEndOf(
   const last = await lastStateOf(graph, config, site.run.thread);
   const inherited = site.run.initial.child.inheritedUsage;
   const state = last === undefined ? {} : { state: recordedElsewhere(last, inherited) };
-  await budgets?.takeRecordedElsewhere(state.state?.usage ?? []);
-  if ("givenUp" in seen) return { error: seen.givenUp, ...state, failed: true, announces: true };
+  // what its worker's stopped or failed step spent is in no state of it (#1872)
+  const tree = { tenantId: site.tenantId, rootExecutionId: site.rootExecutionId };
+  const lost = await readLostSpend(site.lostSpend, tree, site.executionId);
+  await budgets?.takeRecordedElsewhere(joinedSpend(state.state?.usage ?? [], lost));
+  if ("givenUp" in seen) {
+    carrySpend(seen.givenUp, lost, executionScopeOf(site.executionId));
+    return { error: seen.givenUp, ...state, failed: true, announces: true };
+  }
   const { row, isSeen } = seen;
   // its finish is announced by the worker that completed its row, never here (#562)
   if (row.status === ExecutionRecordStatus.Answered)
     return { ...state, failed: false, announces: false };
   const error = remoteFailureOf(row.failure);
+  carrySpend(error, lost, executionScopeOf(site.executionId));
   return { error, ...state, failed: true, announces: isSeen };
 }

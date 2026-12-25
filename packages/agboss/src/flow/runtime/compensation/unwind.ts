@@ -1,24 +1,29 @@
 import { isHandedOver } from "../../../app/handed-over-error.js";
-import type { BudgetMeter } from "../../../budgets/execution-budgets.js";
-import type { SharedCleanupBound } from "../interrupt-wait.js";
 import type { UsageRecord } from "../../../finops/usage.js";
-import type { Clock } from "../../../infrastructure/clock.js";
-import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
-import type { Milliseconds } from "../../../units/index.js";
-import {
-  CompensationEntryStatus,
-  CompensationStatus,
-  type CompensationEntry,
-  type CompensationRecord,
-} from "../../compensation.js";
+import { SILENT_LOG } from "../../../infrastructure/logger.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
+import { CompensationStatus, type CompensationEntry } from "../../compensation.js";
+import { EffectOutcomeUnknownError } from "../hold-errors.js";
 import { keptUnknownCalls } from "../unknown-calls.js";
-import type { StepEntries, StepEntry } from "../step-entries.js";
 import type { CompensationParts, UndoEnd } from "./registry.js";
-import { keepMixed, keepMixedOnThrow, mixedLeftToPerson, type MixedEntry } from "./mixed-steps.js";
-import { bodiesSettled, sealUnwind, undoneOrLeft } from "./unwind-settle.js";
-import type { UndoSite } from "./undo.js";
+import { keepMixedOnThrow, mixedEffectOf, mixedLeftToPerson } from "./mixed-steps.js";
+import {
+  bodiesSettled,
+  mergedEntries,
+  openNow,
+  resultOf,
+  stoppedUnwind,
+  unwindFinishOf,
+  type UnwindAcc,
+  type UnwindSite,
+  type Unwound,
+} from "./unwind-settle.js";
+import { begun, finished, type UndoBeginning } from "./begun-undo.js";
+import type { CutUndoSpend } from "./undo.js";
+import { undoneOrLeft } from "./undone-entry.js";
+import { undoOf, UndoKind } from "./undo-names.js";
 
-export { bodiesSettled };
+export { bodiesSettled, mergedEntries, type UnwindSite, type Unwound };
 
 /**
  * An automatic unwind (#340): a failed join's (its launch's entries), a child's or a root's that
@@ -30,113 +35,85 @@ export { bodiesSettled };
  * another unwind undoes right now is not undone a second time (`undoOnce`), and once the whole
  * tree's undo ended, an unwind of a part of it undoes nothing (`isUnwound`). A sealing
  * unwind (a child's, a root's) then seals what it covers: an undoable action that succeeds after it
- * ended is undone at once, in process (Q-B), its spend written by `record`.
+ * ended is undone at once, in process (Q-B), its spend written by `record`. No undo starts before it
+ * has begun on the tree's fence row (`begun-undo.ts`): a stop accepted first undoes nothing. These two,
+ * an unwind and a late undo, are the only places an undo starts from.
  */
 
-/** What one unwind covers and where it undoes. */
-export interface UnwindSite {
-  readonly tree: ExecutionTree;
-  /** Whether an entry is one of the unwind's (its launch's, its execution's, its tree's). */
-  readonly covers: (entry: CompensationEntry) => boolean;
-  /** Whether a running step body is one it waits for before undoing. */
-  readonly runs: (entry: StepEntry) => boolean;
-  /** The entries known besides the registry's: the state's or the checkpoint's. */
-  readonly known: readonly CompensationEntry[];
-  /** Where the undo of an entry runs: its execution's frame and graph. */
-  readonly undoSiteOf: (entry: CompensationEntry) => UndoSite;
-  readonly parts?: CompensationParts | undefined;
-  readonly stepEntries?: StepEntries | undefined;
-  readonly clock: Clock;
-  readonly timeout: Milliseconds;
-  /** Seal what it covers once it ended (a child's or a root's unwind; never a join's). */
-  readonly isSealing: boolean;
-  /** The unwind is the whole tree's (a root's): every other one of the tree is over once it ended. */
-  readonly isWholeTree?: boolean | undefined;
-  /** Where a late undo's spend goes (the ledger, at once). */
-  readonly record: (usage: readonly UsageRecord[]) => Promise<void>;
-  /**
-   * The budgets of the visit the unwind is part of (a failed step's, a join's, a held-back visit's): each undo's
-   * spend goes to the ledger as it is made, marked, so the visit's update does not count it again — a cancel may
-   * cut the visit off before its update, and nobody else records what its undo cost.
-   */
-  readonly budgets?: Pick<BudgetMeter, "tally" | "settled"> | undefined;
-  /** Aborted once the lease is lost: the wait for `onInterrupted` cleanups ends at once (#1341b). */
-  readonly lost?: AbortSignal | undefined;
-  /** Shared start timestamp so `PassWait`, `bodiesSettled` and `passEnded` share one bound. */
-  readonly cleanupBound?: SharedCleanupBound | undefined;
-  /** Set when the caller already awaited `bodiesSettled(site)` under the shared bound (never a second wait). */
-  readonly skipBodiesWait?: boolean | undefined;
-  /** The unwind is a stop's (#1341b): nothing is undone and nothing sealed — what was done stays. */
-  readonly isStopped?: boolean | undefined;
-  /** Whether it is part of the end of the whole tree (#1621): who relies on an effect ends with it; absent: it is not. */
-  readonly isWholeRoot?: (() => Promise<boolean>) | undefined;
-  /** The execution that goes on after it (#1621): of that one the unwind undoes a part, every other one it covers has ended. */
-  readonly goesOn?: string | undefined;
-  /** Entries known here that it does not cover (#1621): one of them may be undoing an effect of a covered one. */
-  readonly others?: readonly CompensationEntry[] | undefined;
-  /** After each undo ended: its durable mark when it succeeded (a child's, a root's, #340 PR 4). */
-  readonly onUndone?: ((entry: CompensationEntry) => Promise<void>) | undefined;
-  /**
-   * H3 / M1 (#1852): asked before EACH entry's undo. Returning a non-undefined reason stops the
-   * unwind without undoing that entry or any later entry, and records the rest via `skippedRecordOf`.
-   */
-  readonly stopReasonBeforeUndo?: (() => Promise<string | undefined>) | undefined;
-  /** Formats a record for an entry left undone after `stopReasonBeforeUndo` stopped the unwind. */
-  readonly skippedRecordOf?:
-    ((entry: CompensationEntry, reason: string) => CompensationRecord) | undefined;
-  /**
-   * M3 (#1852): durable last look after the main undo loop ends, regardless of outcome (even when
-   * an earlier undo failed). Returned entries are checked against `done`; any still-open ones are
-   * undone (re-checking `stopReasonBeforeUndo`) or named via `skippedRecordOf`.
-   */
-  readonly afterLoop?: (() => Promise<readonly CompensationEntry[]>) | undefined;
-}
+/** A late undo of a part has a name of its own; the whole tree's is over with its end and has none. */
+const lateBeginningOf = (site: UnwindSite, entry: CompensationEntry): UndoBeginning | undefined =>
+  site.isWholeTree === true
+    ? undefined
+    : { ...site.beginning, undo: undoOf(UndoKind.Late, entry.key) };
 
-/** What an unwind did: the entries it closed (in the order they ended), their spend, the failures. */
-export interface Unwound {
-  readonly closed: readonly CompensationEntry[];
-  readonly usage: readonly UsageRecord[];
-  readonly failures: readonly CompensationRecord[];
-  /** Entries left undone and named because `stopReasonBeforeUndo` halted the unwind (H3/M1/M3). */
-  readonly skipped?: readonly CompensationRecord[];
-}
-
-/** Entries by key, the later one winning — except that an open one never reopens a closed one. */
-export function mergedEntries(
-  ...lists: readonly (readonly CompensationEntry[])[]
-): readonly CompensationEntry[] {
-  const merged = new Map<string, CompensationEntry>();
-  for (const entry of lists.flat()) {
-    const known = merged.get(entry.key);
-    const reopens =
-      known !== undefined &&
-      known.status !== CompensationEntryStatus.Open &&
-      entry.status === CompensationEntryStatus.Open;
-    if (!reopens) merged.set(entry.key, entry);
+/** Finishes a late undo when it succeeded; returns the warning text when it failed. */
+async function finishedLate(
+  site: UnwindSite,
+  entry: CompensationEntry,
+  beginning: UndoBeginning | undefined,
+  ran: Awaited<ReturnType<typeof undoneOrLeft>>,
+): Promise<string | undefined> {
+  if (!("record" in ran)) throw new EffectOutcomeUnknownError([mixedEffectOf(ran)]);
+  await site.record(ran.usage);
+  const { error } = ran.record;
+  if (error === undefined && beginning !== undefined) {
+    await site.onUndone?.(ran.entry);
+    await finished(beginning, site.tree);
   }
-  return [...merged.values()];
+  return error === undefined
+    ? undefined
+    : `the late undo of ${entry.action} by ${entry.compensator} failed: ${error.message}`;
 }
 
-/** The open entries of the unwind not undone yet, newest first. */
-function openNow(site: UnwindSite, done: ReadonlySet<string>): readonly CompensationEntry[] {
-  if (site.isWholeTree !== true && site.parts?.registry.isUnwound(site.tree) === true) return [];
-  // Stryker disable next-line ArrayDeclaration: a stray string is no open entry, so the filter below drops it
-  const mirrored = site.parts?.registry.entriesOf(site.tree, site.covers) ?? [];
-  return mergedEntries(site.known, mirrored)
-    .filter(
-      (entry) =>
-        site.covers(entry) && entry.status === CompensationEntryStatus.Open && !done.has(entry.key),
-    )
-    .sort((first, second) => second.sequence - first.sequence);
+/** A late undo (Q-B): run at once, its spend recorded; a failure is reported, there is no one to fail. */
+async function lateUndo(
+  site: UnwindSite,
+  parts: CompensationParts,
+  entry: CompensationEntry,
+): Promise<void> {
+  const subject = { executionId: entry.executionId, tenantId: site.tree.tenantId };
+  let text: string | undefined;
+  try {
+    const beginning = lateBeginningOf(site, entry);
+    if (beginning !== undefined) await begun(beginning, site.tree, [entry], parts);
+    const ran = await undoneOrLeft(site, entry, beginning ?? site.beginning, site.record);
+    text = await finishedLate(site, entry, beginning, ran);
+  } catch (thrown) {
+    text = `the late undo of ${entry.action} did not run: ${quotedErrorRecordOf(thrown).message}`;
+  }
+  if (text !== undefined)
+    (parts.log ?? SILENT_LOG).warn("compensation.late-undo-failed", text, subject);
+}
+
+/** Seals what the unwind covers until its executions' last running body returned. */
+function seal(site: UnwindSite): void {
+  const { parts, stepEntries } = site;
+  if (!site.isSealing || parts === undefined || stepEntries === undefined) return;
+  const undo = (entry: CompensationEntry): void => {
+    void lateUndo(site, parts, entry);
+  };
+  const lift = parts.registry.seal(site.tree, site.covers, undo, site.isWholeTree);
+  const never = new AbortController().signal;
+  // a body's entry closes when it returns, its visit writes its entry a little later, and a failed
+  // step's visit may still be about to undo what the tree's undo covered: the visits, and one bound more
+  void stepEntries
+    .closedWhere(site.tree, site.runs, never)
+    .then(() => stepEntries.visits.closedWhere(site.tree, site.runs, never))
+    .then(() => site.clock.sleep(site.timeout))
+    .then(lift, lift);
 }
 
 /** Undoes one entry, mirrored and marked before anyone else of the instance goes on with it. */
-function undoneOnce(site: UnwindSite, entry: CompensationEntry): Promise<UndoEnd> {
+function undoneOnce(
+  site: UnwindSite,
+  entry: CompensationEntry,
+  cut: CutUndoSpend,
+): Promise<UndoEnd> {
   const registry = site.parts?.registry;
   const undo = async (): Promise<UndoEnd> => {
-    const ran = await undoneOrLeft(site, entry);
+    const ran = await undoneOrLeft(site, entry, site.beginning, cut);
     if (!("record" in ran)) return ran;
-    const usage = site.budgets?.tally(ran.usage) ?? ran.usage;
+    const usage = site.tally(ran.usage);
     registry?.write(site.tree, [ran.entry]);
     await site.onUndone?.(ran.entry);
     // a write that failed twice stays with the meter, which refuses the next checkpoint; the undo is done all the same
@@ -148,38 +125,15 @@ function undoneOnce(site: UnwindSite, entry: CompensationEntry): Promise<UndoEnd
   return registry === undefined ? undo() : registry.undoOnce(site.tree, entry.key, undo);
 }
 
-const resultOf = (
-  closed: readonly CompensationEntry[],
-  usage: readonly UsageRecord[],
-  failures: readonly CompensationRecord[],
-  skipped: readonly CompensationRecord[],
-): Unwound =>
-  skipped.length === 0 ? { closed, usage, failures } : { closed, usage, failures, skipped };
-
-const skippedOf = (
-  site: UnwindSite,
-  rest: readonly CompensationEntry[],
-  done: Set<string>,
-  reason: string,
-): readonly CompensationRecord[] =>
-  rest.flatMap((entry) => {
-    done.add(entry.key);
-    return site.skippedRecordOf === undefined ? [] : [site.skippedRecordOf(entry, reason)];
-  });
-
 async function runEntry(
   site: UnwindSite,
   entry: CompensationEntry,
   done: Set<string>,
-  acc: {
-    closed: CompensationEntry[];
-    usage: UsageRecord[];
-    failures: CompensationRecord[];
-    mixed: MixedEntry[];
-  },
+  acc: UnwindAcc,
+  cut: CutUndoSpend,
 ): Promise<void> {
   done.add(entry.key);
-  const ran = await undoneOnce(site, entry).catch(async (error: unknown) => {
+  const ran = await undoneOnce(site, entry, cut).catch(async (error: unknown) => {
     // an undo's own call of unknown outcome (#1843) holds the tree, named like a step's
     await keptUnknownCalls(site.parts, site.tree, error);
     throw error;
@@ -194,22 +148,23 @@ async function runEntry(
   if (ran.record.status === CompensationStatus.Failed) acc.failures.push(ran.record);
 }
 
-/** Undoes the open entries the unwind covers, newest first (see above). */
+/**
+ * Undoes the open entries the unwind covers, newest first (see above). What an undo spent is counted as it ends (#1872): one
+ * after it may meet a hold or a hand-over, and then nothing is returned.
+ */
 export async function unwound(site: UnwindSite): Promise<Unwound> {
-  if (site.isStopped === true) return { closed: [], usage: [], failures: [] };
+  const finish = (): Promise<void> => Promise.resolve();
+  if (site.isStopped === true) return { closed: [], usage: [], failures: [], finish };
   if (site.skipBodiesWait !== true) await bodiesSettled(site);
+  const covered = openNow(site, new Set());
+  if (covered.length > 0) await begun(site.beginning, site.tree, covered, site.parts);
   const done = new Set<string>();
-  const acc = {
-    closed: [] as CompensationEntry[],
-    usage: [] as UsageRecord[],
-    failures: [] as CompensationRecord[],
-    mixed: [] as MixedEntry[],
-  };
-  const skipped: CompensationRecord[] = [];
+  const acc: UnwindAcc = { closed: [], usage: [], failures: [], mixed: [] };
   let known = site.known;
   let lookedAfter = false;
-  const openWith = (entries: readonly CompensationEntry[]) =>
-    openNow({ ...site, known: entries }, done);
+  const count = (spent: readonly UsageRecord[]): void => {
+    acc.usage.push(...site.tally(spent));
+  };
   const lookAgain = async (): Promise<void> => {
     if (lookedAfter || site.afterLoop === undefined) return;
     lookedAfter = true;
@@ -218,29 +173,22 @@ export async function unwound(site: UnwindSite): Promise<Unwound> {
   const onThrow = (error: unknown): Promise<never> =>
     keepMixedOnThrow(site, acc.mixed, acc.usage, error);
   for (;;) {
-    let open = openWith(known);
+    let open = openNow({ ...site, known }, done);
     if (open.length === 0) {
       await lookAgain().catch(onThrow);
-      open = openWith(known);
-      if (open.length === 0) break;
+      open = openNow({ ...site, known }, done);
     }
     const [entry] = open;
     if (entry === undefined) break;
     const stopReason = await site.stopReasonBeforeUndo?.().catch(onThrow);
-    if (stopReason !== undefined) {
-      await lookAgain().catch(onThrow);
-      await keepMixed(site, acc.mixed).catch((error: unknown) =>
-        keepMixedOnThrow(site, [], acc.usage, error),
-      );
-      const left = [...acc.mixed, ...openWith(known)].sort(
-        (first, second) => second.sequence - first.sequence,
-      );
-      skipped.push(...skippedOf(site, left, done, stopReason));
-      return resultOf(acc.closed, acc.usage, acc.failures, skipped);
-    }
-    await runEntry(site, entry, done, acc).catch(onThrow);
+    if (stopReason !== undefined)
+      return stoppedUnwind(site, acc, () => known, lookAgain, done, stopReason);
+    await runEntry(site, entry, done, acc, count).catch(onThrow);
   }
   await mixedLeftToPerson(site, acc.mixed, acc.usage);
-  sealUnwind(site);
-  return resultOf(acc.closed, acc.usage, acc.failures, skipped);
+  seal(site);
+  const over = unwindFinishOf(covered.length > 0 && acc.failures.length === 0, () =>
+    finished(site.beginning, site.tree),
+  );
+  return resultOf(acc.closed, acc.usage, acc.failures, [], over);
 }

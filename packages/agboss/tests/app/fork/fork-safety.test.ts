@@ -1,5 +1,5 @@
 /**
- * #1621 — what a fork refuses and what it says of itself: no live fork without the checks that make one safe, mocks that are
+ * #1621 — what a fork refuses and what it says of itself: mocks that are
  * never dropped or misnamed, masked values that are named and stood for, and records that are not whole.
  */
 import { beforeEach, describe, expect, vi } from "vitest";
@@ -54,31 +54,31 @@ const refusalOf = async (fork: Promise<ForkExecutionOutput>): Promise<unknown> =
     (error: unknown) => error,
   );
 
-describe("#1621: no live fork in this version", () => {
-  plain.for<[string, Partial<ForkExecutionRequest>]>([
-    ["as it is", {}],
-    [
-      "with mocks: the action would run for real beside a mock said to be applied",
-      { overrides: { mocks: { actions: { "ship-action": { chargeId: "mocked" } } } } },
-    ],
-    ["of an exported record", { records: [] }],
-  ])(
-    "%s: refused before the history is read, with nothing done outside",
-    async ([, more], { app }) => {
+describe("#1621: a live fork takes no mocks", () => {
+  plain(
+    "refused before the history is read, with nothing done outside: the action would run for real beside a mock said to be applied",
+    async ({ app }) => {
       const executionId = await paid(app);
       const read = vi.spyOn(historyOf(app), "findByTenantIdAndExecutionId");
 
       const error = await refusalOf(
-        app.fork({ executionId, fromStep: "ship-action", ...more, dryRun: false }),
+        app.fork({
+          executionId,
+          fromStep: "ship-action",
+          overrides: { mocks: { actions: { "ship-action": { chargeId: "mocked" } } } },
+          dryRun: false,
+        }),
       );
 
       expect(error).toBeInstanceOf(ForkError.NeedsDryRun);
-      expect(error).toMatchObject({ code: "fork.needs-dry-run", option: "dryRun" });
+      expect(error).toMatchObject({ code: "fork.needs-dry-run", option: "overrides.mocks" });
       expect(read).not.toHaveBeenCalled();
       expect(outside).toEqual([]);
     },
   );
+});
 
+describe("#1621: a dry run", () => {
   plain(
     "a dry run of a real payment writes nothing, and the source's record is as it was",
     async ({ app }) => {
@@ -142,6 +142,8 @@ describe("#1621: the mocks of a fork", () => {
       ]);
       expect(forked.output).toEqual({ chargeId: "over" });
       expect(forked.fork.appliedOverrides).toEqual({
+        prompts: [],
+        models: [],
         mocks: ["actions.charge-action", "actions.ship-action"],
       });
     },
@@ -211,10 +213,14 @@ describe("#1621: what the fork says of its source's workflow and thread", () => 
 
     const same = await app.fork({ executionId, fromStep: "ship-action" });
     const older = await app.fork({
-      executionId,
+      executionId: "older",
       fromStep: "ship-action",
       records: [
-        { ...record, workflow: { ...record.workflow, version: "0.9.0", configHash: "old" } },
+        {
+          ...record,
+          executionId: "older",
+          workflow: { ...record.workflow, version: "0.9.0", configHash: "old" },
+        },
       ],
     });
 
@@ -230,6 +236,8 @@ describe("#1621: what the fork says of its source's workflow and thread", () => 
       source: { version: "0.9.0", configHash: "old" },
       current: { version, configHash },
       isChanged: true,
+      // the record's nodes are as they are: what changed is none of them
+      changedNodes: [],
     });
   });
 });
@@ -268,6 +276,7 @@ describe("#1621: the records a caller hands in", () => {
     "outdatedValues",
     "compensations",
     "children",
+    "pauses",
     "application",
     "start",
     "workflow",

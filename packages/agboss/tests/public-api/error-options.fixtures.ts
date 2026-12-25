@@ -19,6 +19,7 @@ const message = "it went wrong";
 export const fixtures: Readonly<Record<string, object>> = Object.fromEntries([
   fx(root.ApplicationStoppingError, { message }),
   fx(root.ErasureInProgressError, {}),
+  fx(root.ForkSourceGoneError, {}),
   fx(internal.MigrationRefusedError, { reason: internal.MigrationRefusal.StopRequired, message }),
   fx(root.EffectErasedError, {}),
   fx(root.ActorKeyMismatchError, {}),

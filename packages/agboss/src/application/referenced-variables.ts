@@ -144,7 +144,7 @@ function mergedVariable(known: ProcessVariable, found: ProcessVariable): Process
  * What the stores of the bound secrets read from the process (#1619): a driver's settings and login (`secrets(vault).address`),
  * the `env(…)` that names a secret and the one that says how often it is asked for.
  */
-function storeReferencesOf(assembled: AssembledApplication): readonly OwnedReference[] {
+export function storeReferencesOf(assembled: AssembledApplication): readonly OwnedReference[] {
   const owner = "secrets";
   const sources = new Set(assembled.secretBindings.map((keyed) => keyed.source));
   const own = [...sources].flatMap((source) =>

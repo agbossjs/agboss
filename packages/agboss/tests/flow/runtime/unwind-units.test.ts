@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CompensationEntryStatus,
+  CompensationReason,
   CompensationStatus,
   type CompensationEntry,
 } from "../../../src/flow/compensation.js";
@@ -18,7 +19,11 @@ import {
   unwound,
   type UnwindSite,
 } from "../../../src/flow/runtime/compensation/unwind.js";
-import { recordToolCost } from "../../../src/finops/usage.js";
+import { BeginUndoAnswer, UndoScope } from "../../../src/infrastructure/execution-undo.js";
+import { UndoStoppedError } from "../../../src/flow/runtime/compensation/stopped-tree.js";
+import { damagedCall } from "../../../src/app/hold-reason.js";
+import type { CutUndoSpend } from "../../../src/flow/runtime/compensation/undo.js";
+import { recordToolCost, type UsageRecord } from "../../../src/finops/usage.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { unknownEffectsOf } from "../../../src/flow/runtime/compensation/unknown-effects.js";
@@ -31,6 +36,8 @@ const mocks = vi.hoisted(() => ({ undone: vi.fn() }));
 vi.mock("../../../src/flow/runtime/compensation/undo.js", () => ({ undone: mocks.undone }));
 
 const USAGE = recordToolCost("release-room-action", 0.25);
+const UNDO = { undoId: "a".repeat(64), scope: UndoScope.Part };
+const REASON = CompensationReason.JoinFailed;
 const flushed = () => new Promise((resolve) => setImmediate(resolve));
 
 /** A clock that keeps the signal of every sleep. */
@@ -49,6 +56,7 @@ function siteOf(overrides: Partial<UnwindSite> = {}) {
   const registry = new CompensationRegistry();
   const site: UnwindSite = {
     tree: TREE,
+    beginning: { undo: UNDO, lease: undefined, cause: undefined, reason: REASON },
     covers: () => true,
     runs: () => true,
     known: [],
@@ -59,6 +67,7 @@ function siteOf(overrides: Partial<UnwindSite> = {}) {
     timeout: seconds(15),
     isSealing: false,
     record,
+    tally: (usage) => usage,
     ...overrides,
   };
   return { site, warn, record, registry };
@@ -166,6 +175,44 @@ describe("#633: the undos", () => {
       CompensationEntryStatus.Closed,
       CompensationEntryStatus.Closed,
     ]);
+  });
+
+  it("the second one cut by a hold (#1872): what both spent is counted as it was made and in the ledger, the hold rises", async () => {
+    const held = damagedCall(new Error("the row is damaged"));
+    const cutUsage = recordToolCost("release-room-action", 0.5);
+    mocks.undone
+      .mockImplementationOnce((entry: CompensationEntry) =>
+        Promise.resolve({ entry: closedOf(entry), record: undoOf(entry), usage: [USAGE] }),
+      )
+      .mockImplementationOnce(
+        (_entry: unknown, _site: unknown, _asks: unknown, cut: CutUndoSpend) => {
+          void cut([cutUsage]);
+          return Promise.reject(held);
+        },
+      );
+    const tally = vi.fn((usage: readonly UsageRecord[]) => usage);
+    const { site, record, warn } = siteOf({ known: [entryOf("a"), entryOf("b")], tally });
+
+    await expect(unwound(site)).rejects.toBe(held);
+
+    expect(tally.mock.calls).toEqual([[[USAGE]], [[cutUsage]]]);
+    expect(record).toHaveBeenCalledExactlyOnceWith([USAGE, cutUsage]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("a ledger that fails then: told in the log, the hold rises all the same", async () => {
+    const held = damagedCall(new Error("the row is damaged"));
+    mocks.undone.mockRejectedValueOnce(held);
+    const record = vi.fn(() => Promise.reject(new Error("the ledger is down")));
+    const { site, warn } = siteOf({ known: [entryOf("a")], record });
+
+    await expect(unwound(site)).rejects.toBe(held);
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "compensation.spend-unrecorded",
+      "what the undos of execution root-1 spent before they were cut is not in the ledger: the ledger is down",
+      { executionId: "root-1", tenantId: "acme" },
+    );
   });
 
   it("no parts and no marks: still undone", async () => {
@@ -456,7 +503,12 @@ describe("money-join #1: nothing put aside may vanish on any exit of unwound()",
     // 1. isStopped before loop
     mocks.undone.mockReset();
     const stoppedBefore = makeSite({ known: [mixed], isStopped: true });
-    expect(await unwound(stoppedBefore.site)).toEqual({ closed: [], usage: [], failures: [] });
+    // stop-keeps-finished rule adds finish() to Unwound
+    expect(await unwound(stoppedBefore.site)).toMatchObject({
+      closed: [],
+      usage: [],
+      failures: [],
+    });
     expect(mocks.undone).not.toHaveBeenCalled();
 
     // 2. stopReasonBeforeUndo returns a reason after acc.mixed has an entry, with unreached + late entry
@@ -548,5 +600,87 @@ describe("money-join #1: nothing put aside may vanish on any exit of unwound()",
     expect(
       (await unknownEffectsOf({ trees: normalMixed.trees, tree: TREE })).effects,
     ).toMatchObject([{ name: "mixed-action" }]);
+
+    // 8. keepMixed throwing in the stopReasonBeforeUndo branch is called once and never swallowed
+    mocks.undone.mockReset().mockImplementationOnce(mixedAsLeft);
+    let stopKeepCalls = 0;
+    const keepThrow = makeSite({
+      known: [mixed, clean],
+      stopReasonBeforeUndo: () => {
+        stopKeepCalls += 1;
+        return Promise.resolve(stopKeepCalls === 1 ? undefined : "stopped");
+      },
+    });
+    const saveSpy = vi
+      .spyOn(keepThrow.trees, "saveIfAbsentInTree")
+      .mockRejectedValue(new Error("keep-mixed-boom"));
+    await expect(unwound(keepThrow.site)).rejects.toThrow("keep-mixed-boom");
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    saveSpy.mockRestore();
+  });
+});
+
+describe("an unwind begins on the tree's fence row", () => {
+  /** A lease whose row answers `answer`, and the order of what happens. */
+  function rowOf(answer: BeginUndoAnswer) {
+    const steps: string[] = [];
+    const lease = {
+      leaseExecutionId: TREE.rootExecutionId,
+      enterStep: () => Promise.resolve(() => undefined),
+      beginUndo: () => {
+        steps.push("begin");
+        return Promise.resolve(answer);
+      },
+      finishUndo: () => {
+        steps.push("finish");
+        return Promise.resolve();
+      },
+    } as never;
+    const saved: unknown[] = [];
+    const trees = {
+      saveIfAbsentInTree: (_tree: unknown, key: string, value: unknown) => {
+        steps.push("mark");
+        saved.push({ key, value });
+        return Promise.resolve(true);
+      },
+    } as never;
+    mocks.undone.mockImplementation((entry: CompensationEntry) => {
+      steps.push(`undo ${entry.key}`);
+      return Promise.resolve({ entry: closedOf(entry), record: undoOf(entry), usage: [] });
+    });
+    const parts = { timeout: seconds(15), registry: new CompensationRegistry(), trees };
+    const beginning = { undo: UNDO, lease, cause: new Error("failed"), reason: REASON };
+    return { steps, saved, overrides: { beginning, parts } };
+  }
+
+  it("what it covers is kept first, then the row, then the undos, then its end", async () => {
+    const { steps, saved, overrides } = rowOf(BeginUndoAnswer.Begun);
+    const { site } = siteOf({ ...overrides, known: [entryOf("a")] });
+
+    const done = await unwound(site);
+    await done.finish();
+
+    expect(steps).toEqual(["mark", "begin", "undo a", "finish"]);
+    expect(saved).toMatchObject([
+      { key: `@agboss/undo/${UNDO.undoId}`, value: { entries: ["a"], reason: REASON } },
+    ]);
+  });
+
+  it("a stop accepted first: rejected as stopped, nothing undone", async () => {
+    const { steps, overrides } = rowOf(BeginUndoAnswer.Stopped);
+    const { site } = siteOf({ ...overrides, known: [entryOf("a")] });
+
+    await expect(unwound(site)).rejects.toBeInstanceOf(UndoStoppedError);
+
+    expect(steps).toEqual(["mark", "begin"]);
+  });
+
+  it("nothing open: the row is not asked", async () => {
+    const { steps, overrides } = rowOf(BeginUndoAnswer.Begun);
+    const { site } = siteOf(overrides);
+
+    await (await unwound(site)).finish();
+
+    expect(steps).toEqual([]);
   });
 });

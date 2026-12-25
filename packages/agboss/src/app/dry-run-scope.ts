@@ -97,6 +97,33 @@ export interface OverlayHost {
   readonly overlayOf: (contract: Class, production: object, run: DryRunScope) => object | undefined;
 }
 
+/** The boundary a kept call left the process at, as a replay looks it up. */
+export type ReplayBoundary = "tool" | "action" | "rag" | "mcp" | "a2a";
+
+/** One call a dry run could answer from a kept execution (#1621). */
+export interface ReplayedCall {
+  readonly boundary: ReplayBoundary;
+  readonly name: string;
+  readonly input: unknown;
+  /** What else decides its answer: a search's `topK`, scope and filter, the conversation of an A2A call. */
+  readonly options?: unknown;
+}
+
+/**
+ * The answers of a kept execution a fork's dry run is given (#1621): asked after the caller's mocks and before anything
+ * runs or is simulated. `undefined` — no kept answer, the run goes on as it would; a frozen one throws instead.
+ */
+export interface DryRunReplay {
+  readonly answerTo: (call: ReplayedCall) => Promise<{ readonly value: unknown } | undefined>;
+}
+
+/** What a dry run's kept answers give `call`; `undefined` outside a dry run and in one without them. */
+export async function replayedAnswer(
+  call: ReplayedCall,
+): Promise<{ readonly value: unknown } | undefined> {
+  return currentDryRunScope()?.replay?.answerTo(call);
+}
+
 /** One dry run. */
 export class DryRunScope {
   readonly #effects: PendingEffect[] = [];
@@ -112,6 +139,7 @@ export class DryRunScope {
     readonly options: ResolvedDryRun,
     private readonly host: OverlayHost | undefined,
     private readonly now: () => Date,
+    readonly replay?: DryRunReplay,
   ) {}
 
   /** The application's clock, as the run reads it: the dates of a synthesized answer come from it. */
@@ -194,6 +222,9 @@ export const currentDryRunScope = (): DryRunScope | undefined => dryRuns.getStor
 
 /** `work` inside `scope`. */
 export const inDryRun = <T>(scope: DryRunScope, work: () => T): T => dryRuns.run(scope, work);
+
+/** `work` outside the dry run it is called in: for the one row that says who asked for it. */
+export const outsideDryRun = <T>(work: () => T): T => dryRuns.run(undefined, work);
 
 const MOCK_TABLES: Readonly<Partial<Record<SimulatedEffectKind, string>>> = {
   tool: "tools",

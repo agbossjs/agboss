@@ -60,7 +60,9 @@ async function rootRecord(): Promise<Record<string, unknown>> {
   const deps = {
     graph,
     pii: undefined,
-    config: { name: "w", version: "1" },
+    // no agent and no router: the record's digests of the nodes (#1621) read both
+    config: { name: "w", version: "1", agents: {} },
+    routers: [],
     log: { warn: vi.fn() },
     executionHistory: {
       repository: { save },

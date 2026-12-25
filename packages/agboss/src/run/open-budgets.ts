@@ -17,6 +17,11 @@ import {
   limitsOf,
   spendOfUsage,
 } from "../budgets/budget-spend.js";
+import {
+  reservationCounterKey,
+  reservedByCounterOf,
+  storedReservationsOf,
+} from "../budgets/budget-reservations.js";
 
 /** The budget of a variant's shadow runs, in place of every production one. */
 export const SHADOW_BUDGET = "shadow-experiment";
@@ -47,7 +52,7 @@ export async function openBudgets(
   const shadow = currentShadowRun();
   if (shadow !== undefined) return admitted(application, [shadowBudgetOf(shadow)]);
   const records = await applicationRecordsOf(application, workflow, keys, inFrame);
-  return admitted(application, [...records, ...claimed]);
+  return admitted(application, [...records, ...claimed], keys.tenantId);
 }
 
 /** The records of every application budget the execution counts against, the limits of each read once. */
@@ -73,12 +78,19 @@ async function applicationRecordsOf(
 
 /** `records`, once every counter is read: one exhausted rejects the execution; admitted, the limits are kept as the last known. */
 async function admitted(
-  application: Pick<ApplicationBudgets, "ledger" | "clock">,
+  application: Pick<ApplicationBudgets, "ledger" | "clock" | "outboundCalls">,
   records: readonly ExecutionBudgetRecord[],
+  tenantId?: string,
 ): Promise<readonly ExecutionBudgetRecord[]> {
   const now = application.clock.now();
+  const reserved = reservedByCounterOf(
+    await storedReservationsOf(application.outboundCalls, records, tenantId),
+  );
   for (const record of records) {
-    const used = spendOfUsage(await application.ledger.findUsageByCounter(counterOf(record, now)));
+    const counter = counterOf(record, now);
+    const raw = spendOfUsage(await application.ledger.findUsageByCounter(counter));
+    const held = reserved.get(reservationCounterKey(counter)) ?? 0;
+    const used = { usd: raw.usd + held, tokens: raw.tokens };
     const unit = exhaustedUnitOf(record, used);
     if (unit !== undefined)
       throw budgetExceededErrorOf(record, used, unit, { path: [], executionSpent: 0, usage: [] });

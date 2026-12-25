@@ -44,6 +44,8 @@ describe("#1621: the masked fields of a fork's state", () => {
   it.each([
     ["a placeholder of a label nothing makes values for", "<loyalty-card>"],
     ["a token of one, inside a text", "card <loyalty-card:7f3a91> of hers"],
+    ["a placeholder with an underscore", "<card_token>"],
+    ["a token with one", "card <card_token:7f3a91> of hers"],
     ["a partial mask", "•••• 4242"],
     ["a partly hidden address", "d•••@acme.com"],
     ["a mask that failed", MASK_FAILED],

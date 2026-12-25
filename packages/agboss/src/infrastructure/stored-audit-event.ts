@@ -7,6 +7,7 @@ import {
   HandOverSite,
   LeaseTakeoverReason,
   OutboundCallEventOutcome,
+  unrecognisedAuditEventOf,
   type ExecutionAuditEventRecord,
 } from "./execution-audit-log.repository.js";
 import { OutboundCallStatus } from "./outbound-call.repository.js";
@@ -15,11 +16,9 @@ import { parseTraceparent } from "../tracing/w3c-trace-context.js";
 const text = z.string();
 const count = z.number();
 
+const rowBase = { occurredAt: text, tenantId: text, rootExecutionId: text, executionId: text };
 const eventBase = {
-  occurredAt: text,
-  tenantId: text,
-  rootExecutionId: text,
-  executionId: text,
+  ...rowBase,
   scopeKey: text,
   token: count,
   holderInstanceId: text,
@@ -42,8 +41,8 @@ const origin = z.object({
   itemIndex: count.optional(),
 });
 
-/** A row of the audit log (#501): who took a lease over, what was handed over, the effects. */
-export const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discriminatedUnion("kind", [
+/** A row of a kind this version writes. */
+const KnownAuditEvent = z.discriminatedUnion("kind", [
   z.object({
     ...eventBase,
     kind: z.literal(ExecutionAuditEventKind.Takeover),
@@ -117,7 +116,28 @@ export const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discrimi
     attempt: count,
     step: z.object({ nodeId: text, visitNumber: count }),
   }),
+  z.object({
+    ...rowBase,
+    kind: z.literal(ExecutionAuditEventKind.Forked),
+    forkExecutionId: text,
+    mode: z.enum(["live", "dry-run"]),
+    forkedFromStep: z.object({ nodeId: text, visitNumber: count }),
+    actor: z.object({ id: text, orgId: text.optional() }).optional(),
+  }),
+  z.object({
+    ...rowBase,
+    kind: z.literal(ExecutionAuditEventKind.Unrecognised),
+    recordedKind: text,
+  }),
 ]);
+
+/** What a row of any kind has at least. */
+const AnyAuditEvent = z.looseObject({ ...rowBase, kind: text });
+
+/** A row of the audit log (#501): who took a lease over, what was handed over, the effects, the forks. */
+export const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = AnyAuditEvent.transform(
+  (row) => unrecognisedAuditEventOf(row) ?? KnownAuditEvent.parse(row),
+);
 
 /** One audit-log row as a store kept it (parsed JSON), read as the history reads it (#1611: its `traceparent` is the hex or none). */
 export const auditEventRecordOfJson = (value: unknown): ExecutionAuditEventRecord =>

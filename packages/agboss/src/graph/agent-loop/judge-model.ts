@@ -23,6 +23,7 @@ import { lazyLoad } from "../../infrastructure/clock.js";
 import { decisionSpendOf } from "../../finops/failed-decision.js";
 import { originalErrorOf } from "../../models/transport/failed-call.js";
 import { answeredUsageOf, chargedCall } from "../../finops/charged-call.js";
+import { keepingIn } from "../../finops/open-calls.js";
 
 /** A judge's reading (#708), loaded on its first use: only an agent with PII policies needs it. */
 async function judgeReadingOf(mask: ModelReadingMask) {
@@ -69,6 +70,7 @@ function invokeOf(
       });
     }
     const { model, settings } = binding.chat;
+    const sink = keepingIn(spent);
     await beforeCall(); // a budget of the execution that is spent stops the judge before this call
     const reading = mask === undefined ? undefined : await judgeReadingOf(mask);
     const sent =
@@ -78,10 +80,10 @@ function invokeOf(
       caller: judgeCaller(judge),
       settings,
       sent: asked,
-      sink: (records: readonly UsageRecord[]) => spent.push(...records),
+      sink,
     };
     const response = await chargedCall(spec, (callbacks) => model.invoke(asked, { callbacks }));
-    spent.push(answeredUsageOf(spec, response));
+    sink([answeredUsageOf(spec, response)]);
     return reading === undefined ? response.text : reading.revealed(response.text);
   };
 }
@@ -120,6 +122,7 @@ function decideOf(
     // each unmasked media part that goes to a model is on the record, at the send: type, provider, model, caller
     const mediaTypes =
       reading === undefined ? [] : sentMediaTypesIn(sent, mediaPayloadsOf(pieces, true));
+    const sink = keepingIn(spent);
     const outcome = await sentAndRecorded(
       mediaTypes,
       binding.model,
@@ -127,12 +130,12 @@ function decideOf(
       sentMedia,
       () => binding.decide(sent),
     ).catch((error: unknown) => {
-      const billed = decisionSpendOf(error);
-      if (billed !== undefined) spent.push(billed); // an answer it billed and could not use (#1399)
+      const spend = decisionSpendOf(error);
+      if (spend !== undefined) sink([spend]); // an answer it billed and could not use (#1399)
       throw originalErrorOf(error);
     });
     const decided = withFeatureAnswers(outcome, sent);
-    spent.push(decided.usage);
+    sink([decided.usage]);
     // validated against these very questions (readDecision): each id answered with its own type
     return decided.answers as AnswersOfRequest<R>;
   };

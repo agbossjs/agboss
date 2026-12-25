@@ -1,6 +1,5 @@
-import { erasedFencedOf } from "../app/cancel-fenced.js";
 import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
-import { ActorKeyMismatchError, ErasureInProgressError } from "../core/erasure-errors.js";
+import { ActorKeyMismatchError } from "../core/erasure-errors.js";
 import {
   ErasureKind,
   ErasureStatus,
@@ -11,12 +10,21 @@ import {
   type ErasureJob,
   type ErasureOpen,
   type ErasureScope,
+  type ScopedTree,
   type ScopedTreePage,
-  type StartKeys,
+  type TreeKeys,
 } from "./execution-erasure.js";
 import type { ExecutionIdentity } from "./execution-lease-contract.js";
 import { compareText } from "./in-memory-erase.js";
-import { treeKeyOf, treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
+import {
+  treeKeyOf,
+  treeOfKey,
+  type InMemoryDatabase,
+  type TreeFenceRow,
+} from "./in-memory-database.js";
+import type { ExecutionTree } from "./execution-tree.repository.js";
+import { assertStartable } from "./in-memory-start-blocks.js";
+import { assertInMemoryForkable, linkedToInMemorySource } from "./in-memory-fork-claims.js";
 import { abandonedInMemoryActorJobsOf, unkeyedTrees } from "./in-memory-erasure-reach.js";
 
 /**
@@ -25,36 +33,19 @@ import { abandonedInMemoryActorJobsOf, unkeyedTrees } from "./in-memory-erasure-
  * one synchronous step, so each is atomic.
  */
 
-const isBlocking = (job: ErasureJob): boolean =>
-  isUnfinishedErasure(job.status) && job.selector.kind !== ErasureKind.Actor;
-
-/** Whether an unfinished erasure blocks a start with these keys. */
-export function isStartBlockedInMemory(database: InMemoryDatabase, start: StartKeys): boolean {
-  for (const { job } of database.erasureJobs.values())
-    if (isBlocking(job) && blocksStart(job.selector as ErasureScope, start)) return true;
-  return false;
-}
-
-/**
- * Whether the claim writes the root's fence row: only a claim that carries a key does. A tree claimed with none
- * (a thread minted afterwards, whose claim is refused or exhausted) has no row — it is found by `execution_ids`.
- */
-const writesFenceRow = (identity: ExecutionIdentity): boolean =>
-  identity.ownerId !== undefined || identity.threadId !== undefined;
-
-/** The owner and thread a claim names, kept on the root's fence row beside any it had. */
-function recordedKeys(database: InMemoryDatabase, identity: ExecutionIdentity, root: string): void {
-  if (!writesFenceRow(identity)) return;
-  const rootKey = treeKeyOf(identity.tenantId, root);
-  const fence = database.treeFences.get(rootKey);
-  database.treeFences.set(rootKey, {
+/** The owner and thread of a tree, kept on its fence row beside any it had. */
+export function keptInMemoryKeys(
+  database: InMemoryDatabase,
+  tree: ExecutionTree,
+  { ownerId, threadId }: Pick<TreeKeys, "ownerId" | "threadId">,
+): void {
+  if (ownerId === undefined && threadId === undefined) return;
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const fence = database.treeFences.get(key);
+  database.treeFences.set(key, {
     ...fence,
-    ...(fence?.ownerId === undefined && identity.ownerId !== undefined
-      ? { ownerId: identity.ownerId }
-      : {}),
-    ...(fence?.threadId === undefined && identity.threadId !== undefined
-      ? { threadId: identity.threadId }
-      : {}),
+    ...(fence?.ownerId === undefined && ownerId !== undefined ? { ownerId } : {}),
+    ...(fence?.threadId === undefined && threadId !== undefined ? { threadId } : {}),
   });
 }
 
@@ -64,33 +55,20 @@ export function claimedInMemoryWithKeys(
   identity: ExecutionIdentity,
 ): boolean {
   const root = identity.rootExecutionId ?? identity.executionId;
-  const { tenantId, ownerId, threadId } = identity;
+  const { tenantId } = identity;
   // #1689 re-review: a collected tree is over and holds nothing — no claim under it writes its fence row again
   if (isInMemoryFenceCollected(database, { tenantId, rootExecutionId: root })) return false;
-  const fence = database.treeFences.get(treeKeyOf(tenantId, root));
-  if (fence?.erasedAt !== undefined)
-    throw erasedFencedOf({
-      scopeKey: "claim",
-      tenantId,
-      leaseExecutionId: identity.executionId,
-      rootExecutionId: root,
-      token: 0,
-      name: "claimExecutionId",
-    });
-  if (
-    isStartBlockedInMemory(database, { tenantId, ownerId, threadId }) ||
-    (fence !== undefined &&
-      isStartBlockedInMemory(database, {
-        tenantId,
-        ownerId: fence.ownerId,
-        threadId: fence.threadId,
-      }))
-  )
-    throw new ErasureInProgressError();
+  assertStartable(database, { tenantId, rootExecutionId: root }, identity);
   const isNew = !database.executionIds.has(identity.executionId);
+  const tree = { tenantId, rootExecutionId: root };
+  // an id already taken is nobody's fork: the claim is refused, and the execution that has it keeps its own origin
+  const origin = isNew ? identity.forkedFrom : undefined;
+  if (origin !== undefined) assertInMemoryForkable(database, tree, origin);
   if (isNew) database.executionIds.set(identity.executionId, root);
   if (!database.rootTenants.has(root)) database.rootTenants.set(root, tenantId);
-  recordedKeys(database, identity, root);
+  // a tree claimed with no key (a thread minted afterwards) has no row unless it is a fork: it is found by `execution_ids`
+  keptInMemoryKeys(database, tree, identity);
+  if (origin !== undefined) linkedToInMemorySource(database, tree, origin);
   return isNew;
 }
 
@@ -180,26 +158,31 @@ export function scopedInMemoryTrees(
   scope: ErasureScope,
   page: { readonly after?: string | undefined; readonly limit: number },
 ): ScopedTreePage {
-  const found = [...database.treeFences.entries()]
-    .flatMap(([key, row]) => {
-      const { tenantId, rootExecutionId } = treeOfKey(key);
-      const keys = { tenantId, ownerId: row.ownerId, threadId: row.threadId };
-      return blocksStart(scope, keys) && rootExecutionId > (page.after ?? "")
-        ? [
-            {
-              tenantId,
-              rootExecutionId,
-              ...(row.ownerId === undefined ? {} : { ownerId: row.ownerId }),
-              ...(row.threadId === undefined ? {} : { threadId: row.threadId }),
-              isCancelRequested: row.cancelRequestedAt !== undefined,
-              isErased: row.erasedAt !== undefined,
-            },
-          ]
-        : [];
-    })
-    .concat(
-      scope.kind === ErasureKind.Tenant ? unkeyedTrees(database, scope.tenantId, page.after) : [],
-    )
+  const found = [...database.treeFences].filter(([key, row]) => {
+    const { tenantId } = treeOfKey(key);
+    return blocksStart(scope, { tenantId, ownerId: row.ownerId, threadId: row.threadId });
+  });
+  const unkeyed =
+    scope.kind === ErasureKind.Tenant ? unkeyedTrees(database, scope.tenantId, page.after) : [];
+  return pageOfInMemoryTrees(found, page, unkeyed);
+}
+
+/** One page of the trees of these fence rows (and of `more`), ordered by root. */
+export function pageOfInMemoryTrees(
+  rows: readonly (readonly [string, TreeFenceRow])[],
+  page: { readonly after?: string | undefined; readonly limit: number },
+  more: readonly ScopedTree[] = [],
+): ScopedTreePage {
+  const found = rows
+    .map(([key, row]): ScopedTree => ({
+      ...treeOfKey(key),
+      ...(row.ownerId === undefined ? {} : { ownerId: row.ownerId }),
+      ...(row.threadId === undefined ? {} : { threadId: row.threadId }),
+      isCancelRequested: row.cancelRequestedAt !== undefined,
+      isErased: row.erasedAt !== undefined,
+    }))
+    .concat(more)
+    .filter(({ rootExecutionId }) => rootExecutionId > (page.after ?? ""))
     .sort((a, b) => compareText(a.rootExecutionId, b.rootExecutionId));
   const items = found.slice(0, page.limit);
   const last = items.at(-1);

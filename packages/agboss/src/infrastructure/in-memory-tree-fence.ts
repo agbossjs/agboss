@@ -6,6 +6,8 @@ import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory
 import { isLeaseOfAnother, type TreeEndGuard } from "./finishing-lease.js";
 import type { CancelRequestOptions } from "./execution-lease-contract.js";
 import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusesStop } from "./execution-undo.js";
+import { undoFenceOf } from "./in-memory-undo.js";
 
 /**
  * A tree's marks in memory (#909, #1117, #1336): the cancel mark, the stop and the pause on the
@@ -78,7 +80,8 @@ export const isInMemoryCancelMarked = (database: InMemoryDatabase, tree: Executi
 /**
  * Marks the tree's stop on its fence row (#1341b): the mode only
  * escalates (`AfterStep` to `Immediate`), a repeat changes nothing. The history row, when given, is
- * written in the same synchronous step, and only when this call set or escalated the mark.
+ * written in the same synchronous step, and only when this call set or escalated the mark. `false`: the undo of the whole
+ * tree has begun, nothing written; a held tree's stop is marked as such, for good.
  */
 export function markedInMemoryStop(
   database: InMemoryDatabase,
@@ -88,23 +91,27 @@ export function markedInMemoryStop(
     readonly now: number;
     readonly transition?: NewStatusTransition;
   },
-): Promise<void> {
+): Promise<boolean> {
   refusedIfErasedInMemory(database, tree, "requestStop");
   // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
-  if (isInMemoryFenceCollected(database, tree)) return Promise.resolve();
+  if (isInMemoryFenceCollected(database, tree)) return Promise.resolve(true);
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const fence = undoFenceOf(database.treeFences.get(key));
+  if (refusesStop(fence)) return Promise.resolve(false);
+  if (fence.isHeld)
+    database.treeFences.set(key, { ...database.treeFences.get(key), isHeldStop: true });
   const stored = database.treeFences.get(key);
   const isNew = stored?.stopMode === undefined;
   const isEscalated =
     stored?.stopMode === InterruptMode.AfterStep && stop.mode === InterruptMode.Immediate;
-  if (!isNew && !isEscalated) return Promise.resolve();
+  if (!isNew && !isEscalated) return Promise.resolve(true);
   database.treeFences.set(key, { ...stored, stopMode: stop.mode });
   if (stop.transition !== undefined)
     memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
       stop.transition,
       new Date(stop.now),
     );
-  return Promise.resolve();
+  return Promise.resolve(true);
 }
 
 /** The mode of the tree's stop mark, `undefined` for a tree never stopped. */

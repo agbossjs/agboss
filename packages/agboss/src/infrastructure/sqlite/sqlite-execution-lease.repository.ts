@@ -196,8 +196,12 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
     tree: ExecutionTree,
     mode: InterruptMode,
     transition?: NewStatusTransition,
-  ): Promise<void> {
-    stopRequestedOn(this.connection, tree, { mode, now: this.clock.now().getTime(), transition });
+  ): Promise<boolean> {
+    return stopRequestedOn(this.connection, tree, {
+      mode,
+      now: this.clock.now().getTime(),
+      transition,
+    });
   }
 
   stopOf(tree: ExecutionTree): Promise<StopMark | undefined> {
@@ -205,7 +209,7 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
     return Promise.resolve(mode === undefined ? undefined : { mode });
   }
 
-  override markedOf(tree: ExecutionTree): Promise<TreeMarks> {
+  markedOf(tree: ExecutionTree): Promise<TreeMarks> {
     const { database } = this.connection;
     return Promise.resolve({ ...marksOf(database, tree), ...pauseMarksOf(database, tree) });
   }

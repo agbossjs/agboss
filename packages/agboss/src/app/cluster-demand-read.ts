@@ -7,6 +7,21 @@ export interface ClusterDemandOptions {
    * asks for its own. Absent: the pool of the asked instance's build, with the queued roots pinned to it or to no build.
    */
   readonly buildId?: string | undefined;
+  /**
+   * Roots per page when scanning an off-database child queue via `listDemandByRoot` (#786).
+   * Default `200`, integer in `1..1_000`.
+   */
+  readonly childDemandPageSize?: number | undefined;
+  /**
+   * Maximum total roots scanned per read when using `listDemandByRoot` (#786).
+   * Default `2_000`, integer `>= 1`. When hit with pages left, `isTruncated: true` and `totalWakeDemand >= 1`.
+   */
+  readonly childDemandMaxRoots?: number | undefined;
+  /**
+   * Maximum total `runningExecutionIds` read per `listDemandByRoot` page (#786).
+   * Default `1_000`, integer `>= 1`. Bounds memory during a mass crash under one root; when hit, `isTruncated: true`.
+   */
+  readonly childDemandMaxRunningIdsPerPage?: number | undefined;
 }
 
 /** What an autoscaler asks an application (#786). */

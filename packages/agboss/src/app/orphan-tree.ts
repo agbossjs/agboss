@@ -63,7 +63,8 @@ async function endedWhileHeld(parts: OrphanTreeParts, record: Turn): Promise<boo
   const { runId, threadId, tenantId } = record;
   if (runId === null || record.status !== PAUSED) return false;
   const tree = { tenantId, rootExecutionId: runId };
-  if ((await parts.trees.findByIdInTree(tree, HELD_STOP_KEY)) === undefined) return false;
+  const isKept = (await parts.trees.findByIdInTree(tree, HELD_STOP_KEY)) !== undefined;
+  if (!isKept && (await parts.leases.markedOf(tree)).isHeldStop !== true) return false;
   const startedVersion = record.configVersion ?? parts.deps.config.version;
   const { endRestingCancelled } = await lazyLoad(import("./cancel-resting.js"));
   return endRestingCancelled(parts, {

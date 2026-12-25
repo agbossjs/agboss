@@ -5,7 +5,7 @@ import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { RunContext } from "../../core/run-context.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import { executionScopeOf, stepScopeOf } from "./carried-scope.js";
-import { carrySpend } from "./carried-spend.js";
+import { carrySpend, takeSpend } from "./carried-spend.js";
 import { carriedRecordsOf, takeCarriedRecords } from "./carried-records.js";
 import { compensationRecordsOf, type CompensationRecord } from "../compensation.js";
 import { canHoldEntries, isChildsEntry } from "./compensation/held-entries.js";
@@ -131,14 +131,16 @@ async function undoneChild(
   };
 }
 
-/** The child's spend for its parent: reported to its step, or — a failed undo, which no side path takes and which carries none — written to the ledger now. */
-async function keptForParent(
-  parent: ChildParent,
-  failure: ChildFailure,
-  raised: unknown,
-): Promise<void> {
-  for (const record of failure.reported) parent.frame.services.reportUsage?.(record);
-  if (isFailedUndo(raised)) await parent.undo.budgets?.record(failure.usage);
+/**
+ * The child's spend that the error it raises does not carry, reported to its parent's step: a failed undo carries none,
+ * whatever failure it is the undo of (#1872).
+ */
+function keptForParent(parent: ChildParent, failure: ChildFailure, raised: unknown): void {
+  const isUndoFailed = isFailedUndo(raised);
+  // the undo's error has the child's own failure as its cause: what that one carries is reported here
+  if (isUndoFailed) takeSpend(failure.thrown, stepScopeOf(parent.frame));
+  const reported = isUndoFailed ? failure.usage : failure.reported;
+  for (const record of reported) parent.frame.services.reportUsage?.(record);
 }
 
 /** What the claim of a child's failure keeps of it (#596): its own error, or the cancel that ended it. */
@@ -183,7 +185,7 @@ export async function failedChild(
     throw met;
   });
   const raised = undone.thrown;
-  await keptForParent(parent, failure, raised);
+  keptForParent(parent, failure, raised);
   // the failed visit's calls and step, carried by the child's own error (#395 S6), are the child's
   const carried = takeCarriedRecords(error, scope);
   frame.services.recordChild?.(childRecordOf(ended, last, { ...failure, error: raised, carried }));

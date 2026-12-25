@@ -1,6 +1,7 @@
 import { SimulationError } from "../core/error-families/simulation-errors.js";
 import type { StepEffectClass } from "../components/step-effect.js";
 import type { Class } from "../components/injection.js";
+import { isToolRefusal } from "../tools/index.js";
 import { refuseUndeclaredServices } from "./dry-run-service.js";
 import { inComponent } from "./effect-guard.js";
 import {
@@ -8,6 +9,7 @@ import {
   DryRunInterceptedSignal,
   mockedValue,
   mockOf,
+  replayedAnswer,
   unstubbedWrite,
   type DryRunScope,
 } from "./dry-run-scope.js";
@@ -55,7 +57,7 @@ function checked(step: DryStep, value: unknown, target: string): void {
 function recorded(
   run: DryRunScope,
   step: DryStep,
-  resolution: "mock" | "component-simulate" | "schema-synthesized",
+  resolution: "mock" | "replayed-call" | "component-simulate" | "schema-synthesized",
   value: unknown,
 ): void {
   run.record({
@@ -100,6 +102,25 @@ export async function dryRunStep(step: DryStep): Promise<unknown> {
     recorded(run, step, "mock", value);
     return value;
   }
+  const kept = await keptAnswer(run, step);
+  return kept === undefined ? unansweredStep(run, step) : kept.value;
+}
+
+/** The answer the source of a fork kept for the very same call (#1621), checked as a live one is. */
+async function keptAnswer(
+  run: DryRunScope,
+  step: DryStep,
+): Promise<{ readonly value: unknown } | undefined> {
+  const { name, input } = step;
+  const kept = await replayedAnswer({ boundary: step.kind, name, input });
+  if (kept === undefined || isToolRefusal(kept.value)) return kept;
+  checked(step, kept.value, `${step.kind}s.${name}`);
+  if (step.effect !== "read-only") recorded(run, step, "replayed-call", kept.value);
+  return kept;
+}
+
+/** The result of a step nothing answers: a read runs, a write is simulated. */
+async function unansweredStep(run: DryRunScope, step: DryStep): Promise<unknown> {
   refuseUndeclaredServices(step.component);
   if (step.effect === "read-only") {
     if (step.ambient)

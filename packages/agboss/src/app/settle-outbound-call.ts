@@ -2,6 +2,8 @@ import { errorRecordOf } from "../core/error-record.js";
 import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import { auditActorOf } from "../infrastructure/actor-keys.js";
 import type { Clock } from "../infrastructure/clock.js";
+import type { CostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
+import { bookSettledCallPrice as booked } from "./settle-price-booking.js";
 import {
   ExecutionAuditEventKind,
   type ExecutionAuditLogRepository,
@@ -41,6 +43,8 @@ import { kilobytes, type Bytes } from "../units/index.js";
 export interface SettleSurface {
   readonly outboundCalls: OutboundCallRepository;
   readonly auditLog: Pick<ExecutionAuditLogRepository, "save">;
+  /** Optional cost ledger: books a call's declared price once when settled as executed (#1843). */
+  readonly costLedger?: Pick<CostLedgerRepository, "saveAll"> | undefined;
   readonly clock: Pick<Clock, "now">;
   readonly log: FrameworkLog;
   readonly keyring: ActorKeyring | undefined;
@@ -207,7 +211,8 @@ async function saidAgain(
 ): Promise<OutboundCallRecord> {
   const now = await callOf(surface, asked);
   if (now.settlement !== undefined && isTheirs(now, word)) {
-    // its audit row may be lost with the answer: written again, with the time of the settlement
+    // its audit row and price booking may be lost with the answer: written again idempotently
+    await booked(surface, now, now.settlement.outcome, now.settlement.settledAt);
     await audited(surface, now, asked, now.settlement.settledAt);
     if (isAsSaid(now, word)) return shownCallOf(now);
   }
@@ -234,6 +239,7 @@ export async function settleOutboundCallIn(
   };
   const word = { settlement, ending: await endingOf(call, asked, mask) };
   if (call.settlement === undefined && (await kept(surface, asked, call, word))) {
+    await booked(surface, call, settlement.outcome, settlement.settledAt);
     await audited(surface, call, asked, settlement.settledAt);
     return shownCallOf({ ...call, ...word.ending, endedAt: settlement.settledAt, settlement });
   }

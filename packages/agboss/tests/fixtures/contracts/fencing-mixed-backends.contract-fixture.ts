@@ -1,5 +1,5 @@
 // #542: storeConformance on a set whose lease store is in-memory and whose fenced-effect store is SQLite.
-import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { storeConformance } from "../../../src/testing/contracts/index.js";
 import { sqliteFencedEffects } from "../../infrastructure/contracts/fenced-effect-stores.js";

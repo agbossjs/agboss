@@ -5,6 +5,7 @@
  * of the AC2 fixtures are subclasses of it.
  */
 import {
+  BeginUndoAnswer,
   ExecutionLeaseRepository,
   type ApplicationContext,
   type CancelRequestOptions,
@@ -22,6 +23,10 @@ import {
   InterruptMode,
   type PauseMarks,
   type StopMark,
+  type TreeMarks,
+  type UndoLease,
+  type TreeUndoMark,
+  type UndoRequest,
   ExecutionError,
   type PendingSteer,
   type SteerClaim,
@@ -39,13 +44,24 @@ import { holdReasonOfWord } from "../../../src/stores/index.js";
 import {
   cancelledErasure,
   ErasureRows,
+  forksOfTree,
   keptKeys,
+  linkedFork,
   markedErased,
   openedErasure,
   scopedTrees,
   steerErasureChecked,
 } from "./map-lease-erasure.js";
 
+import {
+  assertTreeUndoByRoot,
+  begunUndoOf,
+  finishedUndoOf,
+  pauseFencedOf,
+  refusesStop,
+  undoMarksOf,
+  type UndoFence,
+} from "../../../src/stores/index.js";
 import type { Milliseconds } from "../../../src/units/index.js";
 
 /** The backing store: the leases by tree. */
@@ -65,6 +81,11 @@ export class LeaseTable {
   readonly cancelRequested = new Set<string>();
   /** The trees' stop marks (#1341b): the mode only escalates. */
   readonly stops = new Map<string, InterruptMode>();
+  /** The trees' undos, and the trees stopped while they were held. */
+  readonly undos = new Map<string, readonly TreeUndoMark[]>();
+  readonly heldStops = new Set<string>();
+  /** The root of every execution id: which tree a child's lease is of. */
+  readonly roots = new Map<string, string>();
   /** The trees' external pauses (#1341c) and the fences that outlive them. */
   readonly pauses = new Map<string, { readonly reason?: string; readonly mode: InterruptMode }>();
   readonly fences = new Map<string, number>();
@@ -117,17 +138,26 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.table.executionIds;
   }
 
-  claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
-    const { executionId, tenantId } = identity;
-    if (this.executionIds.has(executionId)) return Promise.resolve(false);
+  async claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
+    const { executionId, tenantId, forkedFrom } = identity;
+    if (this.executionIds.has(executionId)) return false;
+    if (forkedFrom !== undefined) {
+      const { rootExecutionId } = forkedFrom;
+      const key = keyOf(tenantId, rootExecutionId);
+      linkedFork(
+        this.table.erasure,
+        { tenantId, rootExecutionId: executionId, key: keyOf(tenantId, executionId) },
+        { ...forkedFrom, key, isKnownRoot: this.table.erasure.keys.has(key) },
+      );
+    }
     this.executionIds.add(executionId);
     this.table.rootOf.set(executionId, identity.rootExecutionId ?? executionId);
     // a root's row keeps the owner and thread it was started for: where an erasure finds it
-    if (identity.rootExecutionId === undefined) {
+    if ((identity.rootExecutionId ?? executionId) === executionId) {
       const tree = { tenantId, rootExecutionId: executionId };
       keptKeys(this.table.erasure, keyOf(tenantId, executionId), tree, identity);
     }
-    return Promise.resolve(true);
+    return true;
   }
 
   requestCancel(
@@ -147,12 +177,95 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return Promise.resolve(true);
   }
 
-  requestStop(tree: ExecutionTree, mode: InterruptMode): Promise<void> {
+  requestStop(tree: ExecutionTree, mode: InterruptMode): Promise<boolean> {
     const refused = erasedRefusal(this.table, tree, "requestStop");
     if (refused !== undefined) return refused;
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    const fence = this.#undoFenceOf(key);
+    if (refusesStop(fence)) return Promise.resolve(false);
+    if (fence.isHeld) this.table.heldStops.add(key);
     if (this.table.stops.get(key) !== InterruptMode.Immediate) this.table.stops.set(key, mode);
-    return Promise.resolve();
+    return Promise.resolve(true);
+  }
+
+  async beginUndo(
+    tree: ExecutionTree,
+    lease: UndoLease,
+    undo: UndoRequest,
+  ): Promise<BeginUndoAnswer> {
+    assertTreeUndoByRoot(tree.rootExecutionId, lease, undo.scope);
+    return this.#underLease(tree, lease, "beginUndo", BeginUndoAnswer.LeaseLost, (key) => {
+      const { answer, undos } = begunUndoOf(this.#undoFenceOf(key), undo);
+      if (undos !== undefined) this.table.undos.set(key, undos);
+      return answer;
+    });
+  }
+
+  finishUndo(tree: ExecutionTree, lease: UndoLease, undoId: string): Promise<boolean> {
+    return this.#underLease(tree, lease, "finishUndo", false, (key) => {
+      const undos = finishedUndoOf(this.#undoFenceOf(key), undoId);
+      if (undos !== undefined) this.table.undos.set(key, undos);
+      return true;
+    });
+  }
+
+  async markedOf(tree: ExecutionTree): Promise<TreeMarks> {
+    const stop = await this.stopOf(tree);
+    return {
+      isCancelRequested: await this.isCancelRequested(tree),
+      ...(stop === undefined ? {} : { stop }),
+      ...undoMarksOf(this.#undoFenceOf(keyOf(tree.tenantId, tree.rootExecutionId))),
+      ...(await this.pauseOf(tree)),
+    };
+  }
+
+  #undoFenceOf(key: string): UndoFence {
+    return {
+      undos: this.table.undos.get(key) ?? [],
+      isHeldStop: this.table.heldStops.has(key),
+      isStopped: this.table.stops.has(key),
+      isCancelled: this.table.cancelRequested.has(key),
+      isHeld: this.table.holds.get(key)?.liftAt === null,
+    };
+  }
+
+  /** Whether the lease is the caller's, live, and one of the tree. */
+  #isHeldBy({ tenantId, rootExecutionId }: ExecutionTree, lease: UndoLease): boolean {
+    const { leaseExecutionId, token, holderInstanceId } = lease;
+    const held = this.table.rows.get(keyOf(tenantId, leaseExecutionId));
+    if (held?.token !== token || held.holderInstanceId !== holderInstanceId) return false;
+    const isOfTree =
+      leaseExecutionId === rootExecutionId ||
+      this.table.rootOf.get(leaseExecutionId) === rootExecutionId;
+    return isOfTree && this.#heldKeyOf(held) !== undefined;
+  }
+
+  /** `write` on the tree's row once the caller's lease is a live one of the tree and no pause fences it. */
+  async #underLease<TAnswer>(
+    tree: ExecutionTree,
+    lease: UndoLease,
+    writer: string,
+    over: TAnswer,
+    write: (key: string) => TAnswer,
+  ): Promise<TAnswer> {
+    await erasedRefusal(this.table, tree, writer);
+    const { tenantId, rootExecutionId } = tree;
+    const { leaseExecutionId } = lease;
+    if (!this.#isHeldBy(tree, lease)) return over;
+    const key = keyOf(tenantId, rootExecutionId);
+    const token =
+      leaseExecutionId === rootExecutionId ? lease.token : (this.table.rows.get(key)?.token ?? 0);
+    const fenced = this.table.fences.get(key);
+    if (fenced !== undefined && token <= fenced)
+      throw pauseFencedOf({
+        scopeKey: `${tenantId}:${leaseExecutionId}`,
+        tenantId,
+        leaseExecutionId,
+        rootExecutionId,
+        token: lease.token,
+        name: "undo",
+      });
+    return write(key);
   }
 
   stopOf(tree: ExecutionTree): Promise<StopMark | undefined> {
@@ -310,6 +423,14 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
     return Promise.resolve(cancelledErasure(this.table.erasure, jobId));
   }
+  forksOf(
+    source: ExecutionTree,
+    query: { readonly limit: number; readonly after?: string | undefined },
+  ): Promise<ScopedTreePage> {
+    const isCancelRequested = (key: string): boolean => this.table.cancelRequested.has(key);
+    return Promise.resolve(forksOfTree(this.table.erasure, source, isCancelRequested, query));
+  }
+
   treesOfScope(
     scope: ErasureScope,
     query: { readonly limit: number; readonly after?: string | undefined },

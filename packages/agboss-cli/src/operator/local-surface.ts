@@ -23,7 +23,7 @@ import { CliError } from "../cli/errors.js";
 import { mapRunError } from "../cli/run-context.js";
 import { notKept } from "../executions-shared.js";
 import type {
-  OperatorSurface,
+  LocalOperatorSurface,
   PauseDryRunResult,
   TenantScope,
   ThreadInterruptDryRunResult,
@@ -136,7 +136,7 @@ function kept(app: AnyTenantApp): AnyTenantApp {
   return app;
 }
 
-function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSurface {
+function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): LocalOperatorSurface {
   return {
     mode: "local",
     listPauses: (query: PausesQuery & TenantScope) => app.listPauses(scoped(query)),
@@ -172,6 +172,7 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     getAuditLog: (tree) => app.auditLogOf(tree),
     getOutboundCalls: (tree) => app.outboundCallsOf(tree),
     getPendingOutboundCalls: (query) => app.pendingOutboundCallsOf(query),
+    forkExecution: (request) => app.fork(request),
     // the application refuses a request that names no actor
     settleOutboundCall: (request) => app.settleOutboundCall(request as SettleOutboundCallRequest),
     recordFeedback: (request) => app.recordFeedback(request),
@@ -186,7 +187,7 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
 export async function openLocalOperatorSurface(
   context: CommandContext,
   { registersBuild }: LocalSurfaceOptions,
-): Promise<OperatorSurface> {
+): Promise<LocalOperatorSurface> {
   const { application } = await loadCliApplication(context);
   const state = cliStateOf(context);
   const built = await builtApplicationOf(

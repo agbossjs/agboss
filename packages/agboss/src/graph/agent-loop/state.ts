@@ -18,12 +18,32 @@ import type { LoopProgress } from "../../flow/context/frame.js";
 import type { ToolCallStop } from "./tool-stops.js";
 import type { ErrorRecord } from "../../core/error-record.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
-import type { MeshLimitBody } from "../../mesh/mesh-wire.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
-import type { SpinEntry, SpinReply, StoredCallEnd, StoredToolFiles } from "./tool-data.js";
+import {
+  appendUnsettled,
+  type CallDecision,
+  type HandedOver,
+  type QuestionCallAnswer,
+  type RepeatGuardRefusal,
+  type SpinEntry,
+  type SpinReply,
+  type StoredToolCall,
+  type UnsettledCallEntry,
+} from "./tool-data.js";
 
-export type { SpinEntry, SpinOutcome, StoredToolFiles } from "./tool-data.js";
-import type { RagCallBody, RagCallRecord } from "../../flow/runtime/rag-calls.js";
+export type {
+  CallDecision,
+  HandedOver,
+  QuestionCallAnswer,
+  RepeatGuardRefusal,
+  SpinEntry,
+  SpinOutcome,
+  StoredToolCall,
+  StoredToolFiles,
+  UnsettledCallEntry,
+  UnsettledCallReason,
+} from "./tool-data.js";
+import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type {
   GuardrailDecisionRecord,
   JudgeVerdictRecord,
@@ -40,38 +60,7 @@ const merge = <TValue>(
   right: Readonly<Record<string, TValue>>,
 ): Record<string, TValue> => ({ ...left, ...right });
 
-/** A finished tool call, stored under its call id: after a resume or a restart it is never run again. */
-export interface StoredToolCall extends StoredCallEnd {
-  readonly callId: string;
-  readonly tool: string;
-  /** What the model reads back: the tool's result, or `Tool error: …`. */
-  readonly content: string;
-  /** A tool interceptor stopped the call (#384): the collect node fails the step with it. */
-  readonly stop?: ToolCallStop;
-  /** The call failed the step itself (#899, `tool-failure.ts`): the collect node throws it, the model never reads it. */
-  readonly failure?: ErrorRecord;
-  /**
-   * The tool met a mesh limit (#398: a loop or the hops limit of a remote call), as plain data: the
-   * collect node fails the step with that limit — the model never reads it.
-   */
-  readonly meshLimit?: MeshLimitBody;
-  /**
-   * The files of the result its model reads (#899): shown after the tool message; the collect node
-   * checks the visit's limits on what they add.
-   */
-  readonly files?: StoredToolFiles;
-  /** The searches of knowledge bases the call made (#887): the collect node adds them to the visit's retrievals. */
-  readonly searches?: readonly RagCallBody[];
-  /**
-   * The trusted guides of the call (#1527) — a `before` hook's `allow({ guide })`, the tool's
-   * `withToolGuide` / `ToolRefusal` guide, an `after` or error hook's —, each bounded by the tool's
-   * `maxResultSize`: the collect node wraps each in the run's `<system-reminder>`, once.
-   */
-  readonly reminders?: readonly string[];
-}
-
-/**
- * What a call became before its approval (#1295c): its arguments checked against the tool's input,
+/** What a call became before its approval (#1295c): its arguments checked against the tool's input,
  * through the PII policies and the tool interceptors' `before` hooks — in that order, once. Kept by
  * call id, so a pause and a resume at its approval reuse it: nothing is checked, masked or asked of
  * an interceptor again.
@@ -117,43 +106,17 @@ export type PreparedCallEnd =
       readonly refusal: ErrorRecord;
     }
   | ({
-      /** An interceptor answered the model (`reply`), or the loop did for a spin (#1525): never asked about, never run. */
+      /** An interceptor answered the model (`reply`), the loop did for a spin (#1525), or the repeat guard did (#1843): never asked about, never run. */
       readonly kind: "replied";
       readonly message: string;
+      /** Set when the repeat guard refused this call (#1843). */
+      readonly repeatRefusal?: RepeatGuardRefusal;
     } & SpinReply)
   | {
       /** An interceptor stopped it (`block`, or a failure): never asked about, never run. */
       readonly kind: "stopped";
       readonly stop: ToolCallStop;
     };
-
-/** An approver's decision on one call, before it ran. */
-export interface CallDecision {
-  readonly approved: boolean;
-  readonly by: string;
-  readonly reason?: string;
-  readonly overrideInput?: Record<string, unknown>;
-}
-
-/**
- * The answer to one question call of the move (#712): the role's validated answer — the call's
- * result —, which role it answered (`maxVisits` counts them per visit) and who answered.
- */
-export interface QuestionCallAnswer {
-  readonly tool: string;
-  /** The role's answer; absent when the call was not asked. */
-  readonly answer?: unknown;
-  /** Who answered; absent when the call was not asked. */
-  readonly by?: string;
-  /** Why the call's arguments are no valid ask: nothing was asked, the model reads it as an error. */
-  readonly problem?: string;
-}
-
-/** How long the appended lists were when the flow handed the agent its work. */
-export interface HandedOver {
-  readonly usage: number;
-  readonly approvals: number;
-}
 
 /**
  * The state of one agent's loop (its subgraph, #150): what the execution handed it — the run, its
@@ -268,6 +231,14 @@ export const AgentLoopState = Annotation.Root({
    * is collected, only for an agent that declares one — any other loop's state is as before.
    */
   spinLog: Annotation<SpinEntry[]>({ reducer: append, default: () => [] }),
+  /**
+   * Calls whose outcome is unknown or whose answer was withheld (#1843): lives for the whole execution, so
+   * repeating the same tool with canonical-equal arguments is refused deterministically.
+   */
+  unsettledCalls: Annotation<UnsettledCallEntry[]>({
+    reducer: appendUnsettled,
+    default: () => [],
+  }),
 });
 
 export type AgentLoopStateType = typeof AgentLoopState.State;

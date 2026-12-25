@@ -7,11 +7,18 @@ import {
   callsOf,
   invalidCallsOf,
   keptReminderTokenOf,
+  toolNamed,
   type AgentLoopDeps,
   type ToolCallRequest,
 } from "./deps.js";
 import { loopPoliciesOf } from "./model-pii.js";
-import { loopUsage, type AgentLoopStateType, type AgentLoopUpdate } from "./state.js";
+import { normalizedArgsDigestOf } from "./repeat-guard.js";
+import {
+  loopUsage,
+  type AgentLoopStateType,
+  type AgentLoopUpdate,
+  type UnsettledCallEntry,
+} from "./state.js";
 import { stopErrorOf, storedFailureOf } from "./tool-stops.js";
 import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import { totalCost } from "../../finops/usage.js";
@@ -100,6 +107,18 @@ const placeOf = (state: AgentLoopStateType): MeshLimitPlace => ({
  * order (#395); then the model takes its next turn. A call a tool interceptor stopped fails the
  * step instead (#384).
  */
+const fileUpdateOf = (files: Awaited<ReturnType<typeof fileMessagesOf>>) => ({
+  ...(files.usage.length === 0 ? {} : { usage: [...files.usage] }),
+  ...(files.messages.length === 0
+    ? {}
+    : {
+        fileTally: files.tally,
+        seen: [...files.seen],
+        piiTokens: files.tokens,
+        piiMasked: files.piiMasked,
+      }),
+});
+
 export function makeCollectNode(
   deps: AgentLoopDeps,
 ): AsyncNode<AgentLoopStateType, AgentLoopUpdate> {
@@ -133,6 +152,7 @@ export function makeCollectNode(
         turnIndex: state.history.length,
       })),
     );
+    const unsettledCalls = unsettledCallsOf(state, calls, deps);
     return {
       messages,
       move: null,
@@ -140,16 +160,42 @@ export function makeCollectNode(
       approvals: decidedCalls(state, calls, deps),
       trajectory,
       retrievals,
+      ...(unsettledCalls.length === 0 ? {} : { unsettledCalls }),
       ...(spins === undefined ? {} : { spinLog: spins.entries }),
-      ...(files.usage.length === 0 ? {} : { usage: [...files.usage] }),
-      ...(files.messages.length === 0
-        ? {}
-        : {
-            fileTally: files.tally,
-            seen: [...files.seen],
-            piiTokens: files.tokens,
-            piiMasked: files.piiMasked,
-          }),
+      ...fileUpdateOf(files),
     };
   };
+}
+
+/** Collects calls that ran with withheld answers or left an unknown outcome for the repeat guard (#1843). */
+function unsettledCallsOf(
+  state: AgentLoopStateType,
+  calls: readonly ToolCallRequest[],
+  deps: AgentLoopDeps,
+): UnsettledCallEntry[] {
+  return calls.flatMap((call): UnsettledCallEntry[] => {
+    const stored = state.results[call.callId];
+    const prepared = state.prepared[call.callId];
+    if (stored === undefined || prepared === undefined) return [];
+    if (prepared.kind === "replied" && prepared.repeatRefusal !== undefined) return [];
+    const argsDigest = normalizedArgsDigestOf(
+      prepared.args,
+      toolNamed(deps.agent, prepared.tool)?.input,
+    );
+    if (stored.isAnswerWithheld === true)
+      return [{ tool: prepared.tool, argsDigest, why: "withheld" }];
+    if (stored.unknownCall !== undefined)
+      return [
+        {
+          tool: prepared.tool,
+          argsDigest,
+          why: "unknown-outcome",
+          ...(stored.unknownCall.callId === undefined ? {} : { callId: stored.unknownCall.callId }),
+          ...(stored.unknownCall.callIds === undefined
+            ? {}
+            : { callIds: stored.unknownCall.callIds }),
+        },
+      ];
+    return [];
+  });
 }

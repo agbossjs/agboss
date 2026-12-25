@@ -10,6 +10,7 @@ import {
 } from "./cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { erasureFailure, manifestOf } from "./erase-edges.js";
+import { waitingForForks } from "./erase-forks.js";
 import { handleJob } from "./erase-job.js";
 import { lines } from "./erase-lines.js";
 import { openControlApp, type ControlApp } from "./operator/control-app.js";
@@ -182,6 +183,7 @@ function finished(context: CommandContext, report: EraseReport): CommandOutcome 
         `${String(report.unfinishedUndo.length)} execution(s) have not drained their undo: nothing was erased and the block stays (${report.unfinishedUndo.join(", ")}); call again with --abandon-undo to go on`,
       ),
     };
+  if (report.status === EraseStatus.WaitingForForks) return waitingForForks(report, statusCommand);
   if (report.status === EraseStatus.Running)
     return {
       result: report,

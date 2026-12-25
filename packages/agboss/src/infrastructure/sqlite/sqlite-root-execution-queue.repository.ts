@@ -1,4 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
 import type { StoreDescriptor } from "../execution-lease.repository.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
@@ -9,7 +8,7 @@ import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import { lazyLoad, StoreClock } from "../clock.js";
 import { waitingRootsOf } from "./sqlite-wake-queues.js";
-import type { DemandQuery } from "../wake-demand.js";
+import { type ActiveTenantsPage, type DemandQuery } from "../wake-demand.js";
 import * as variants from "./sqlite-root-queue-variants.js";
 import {
   RootExecutionQueueRepository,
@@ -26,13 +25,12 @@ import type {
 } from "../root-queue-results.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
 import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
-import type { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import { rootOf } from "./sqlite-root-queue-rows.js";
 import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
 import * as reads from "./sqlite-root-queue-reads.js";
 import * as withdraw from "./sqlite-root-queue-withdraw.js";
 import { hasRowUnderCap } from "./sqlite-fair-claim.js";
+import { activeCountsOf, activeTenantsPageOf } from "./sqlite-tenant-queue-state.js";
 import { activeTenantCount, markedWaiting } from "./sqlite-waiting-mark.js";
 import * as qClaim from "./sqlite-root-queue-claim.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
@@ -68,40 +66,43 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   ping(): Promise<void> {
     return this.connection.ping();
   }
-
   enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome> {
-    // the time is read under the file's write lock: a save that waited for it may be late by then
-    return stepOf(() =>
-      this.connection.transaction(() => savedRoot(this.connection.database, root, this.#now())),
-    );
+    const db = this.connection.database;
+    return stepOf(() => this.connection.transaction(() => savedRoot(db, root, this.#now())));
   }
-
   findByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
   ): Promise<QueuedRootExecution | undefined> {
-    const row = this.connection.database
-      .prepare("SELECT * FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ?")
-      .get(tenantId, executionId);
-    return Promise.resolve(row === undefined ? undefined : rootOf(row));
+    return Promise.resolve(reads.findRootRow(this.connection.database, tenantId, executionId));
   }
-
   claimNextQueued(
-    eligibility?: RootClaimEligibility,
-    codecs?: RootClaimCodecs,
-    fairness?: QueueClaimFairness,
+    ...args: Parameters<RootExecutionQueueRepository["claimNextQueued"]>
   ): Promise<QueuedRootExecution | undefined> {
+    const [eligibility, codecs, fairness] = args;
     const { instanceId } = this.applicationContext;
     const claim = { eligibility, codecs, fairness, at: this.#now(), instanceId };
     return Promise.resolve(
       this.connection.transaction(() => qClaim.claimedRootOf(this.connection.database, claim)),
     );
   }
-
   override countActiveTenants(): Promise<number> {
     return Promise.resolve(activeTenantCount(this.connection.database));
   }
-
+  override activeCountsByTenant(
+    ...a: Parameters<NonNullable<RootExecutionQueueRepository["activeCountsByTenant"]>>
+  ): Promise<ReadonlyMap<string, number>> {
+    return Promise.resolve(
+      activeCountsOf(this.connection.database, "root_execution_queue", this.#now(), a[0]),
+    );
+  }
+  override listActiveTenants(
+    ...a: Parameters<NonNullable<RootExecutionQueueRepository["listActiveTenants"]>>
+  ): Promise<ActiveTenantsPage> {
+    return Promise.resolve(
+      activeTenantsPageOf(this.connection.database, "root_execution_queue", a[0]),
+    );
+  }
   override markWaitingForChildren(
     tenantId: string,
     executionId: string,
@@ -111,7 +112,6 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     const row = { tenantId, executionId, isWaiting, leaseToken };
     return Promise.resolve(markedWaiting(this.connection.database, "root_execution_queue", row));
   }
-
   override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
     const db = this.connection.database;
     return Promise.resolve(hasRowUnderCap(db, "root_execution_queue", fairness, this.#now()));
@@ -125,22 +125,17 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
       this.connection.transaction(() => qClaim.requeuedRoot(this.connection.database, claim)),
     );
   }
-
   completeIfClaimed(
-    tenantId: string,
-    executionId: string,
-    claimedAt: Date,
-    status: ExecutionRecordStatus,
+    ...args: Parameters<RootExecutionQueueRepository["completeIfClaimed"]>
   ): Promise<boolean> {
+    const [tenantId, executionId, claimedAt, status] = args;
     const by = { column: "claimed_at", value: claimedAt.getTime() } as const;
     return this.#ended({ tenantId, executionId, status }, by);
   }
-
   completeByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    status: ExecutionRecordStatus,
+    ...args: Parameters<RootExecutionQueueRepository["completeByTenantIdAndExecutionId"]>
   ): Promise<boolean> {
+    const [tenantId, executionId, status] = args;
     const by = { column: "instance_id", value: this.applicationContext.instanceId } as const;
     return this.#ended({ tenantId, executionId, status }, by);
   }
@@ -149,12 +144,10 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     const at = this.#now();
     return Promise.resolve(qClaim.endedRoot(this.connection.database, { ...end, at }, by));
   }
-
   parkByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    claimedAt?: Date,
+    ...args: Parameters<RootExecutionQueueRepository["parkByTenantIdAndExecutionId"]>
   ): Promise<boolean> {
+    const [tenantId, executionId, claimedAt] = args;
     return stepOf(() => qParked.parked(this.connection, { tenantId, executionId, claimedAt }));
   }
   unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean> {
@@ -191,36 +184,19 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   endedOfExperiment(experimentId: string): Promise<readonly EndedOfVariant[]> {
     return Promise.resolve(variants.endedOfExperimentOf(this.connection.database, experimentId));
   }
-
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
     return Promise.resolve(reads.runningPageOf(this.connection.database, limit, after));
   }
-
-  /** Rows of trees already erased go first, whatever the cutoff: an older release's erasure left them (`markedRootsErased`). */
-  async deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
-    const { markedRootsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
-    // after an await the gate no longer covers this call: each step is served again
-    const served = <T>(step: (database: DatabaseSync) => T): Promise<T> =>
-      this.connection.serve(() =>
-        this.connection.transaction(() => step(this.connection.database)),
-      );
-    const finished = await markedRootsErased({ step: served, scrub: this.scrubStorage });
-    const removed = await served((database) =>
-      withdraw.expiredRootsDeleted(database, { at: cutoff.getTime(), now: this.#now() }, kept),
-    );
-    return finished + removed;
+  deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
+    const times = { at: cutoff.getTime(), now: this.#now() };
+    return withdraw.expiredRootsErasedAndDeleted(this.connection, this.scrubStorage, times, kept);
   }
-
-  /** One aggregate over the claims index's `status` prefix: the queued, the running and the paused rows only. */
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(reads.countsOf(this.connection.database));
   }
-
   override countDemand(query?: DemandQuery): Promise<number> {
     return stepOf(() => waitingRootsOf(this.connection.database, this.clock.now(), query));
   }
-
-  /** The wake-up of the file's other connections: `onQueued` is called within one poll when another process queued a root. */
   override async watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {
     const { openedWatch } = await lazyLoad(import("./sqlite-child-queue-watch.js"));
     return this.connection.serve(() =>

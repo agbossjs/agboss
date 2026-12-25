@@ -2,6 +2,8 @@ import { EXECUTION_LEASE } from "../app/lease-fence.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { compareText } from "./in-memory-erase.js";
+import { byBytes } from "./text-order.js";
+import type { ActiveTenantsPage } from "./wake-demand.js";
 import { chargedIn, levelOfRow, startIn } from "./in-memory-queue-levels.js";
 import { isParkedRoot } from "./root-queue-results.js";
 import {
@@ -63,18 +65,31 @@ function isAtWork(
   return (row.claimedAt?.getTime() ?? 0) + EXECUTION_LEASE > now;
 }
 
+/** How many live rows (#1665: no shadow) of each tenant are at work in a single queue: returns non-zero counts only. */
+export function activeRowsOfQueueIn(
+  database: InMemoryDatabase,
+  queue: ReadonlyMap<string, CountedRow>,
+  now: Date,
+  { areLeasesElsewhere = false }: Pick<QueueClaimFairness, "areLeasesElsewhere"> = {},
+): Map<string, number> {
+  const active = new Map<string, number>();
+  const at = { now: now.getTime(), areLeasesElsewhere };
+  for (const row of queue.values())
+    if (isLiveRow(row) && isAtWork(database, row, at))
+      active.set(row.tenantId, (active.get(row.tenantId) ?? 0) + 1);
+  return active;
+}
+
 /** How many live rows (#1665: no shadow) of each tenant are at work in the root queue and the child queue together: read once per claim, never a counter. */
 export function activeRowsIn(
   database: InMemoryDatabase,
   now: Date,
-  { areLeasesElsewhere = false }: Pick<QueueClaimFairness, "areLeasesElsewhere"> = {},
+  options: Pick<QueueClaimFairness, "areLeasesElsewhere"> = {},
 ): ReadonlyMap<string, number> {
-  const active = new Map<string, number>();
-  const at = { now: now.getTime(), areLeasesElsewhere };
-  for (const queue of [database.rootQueue, database.childQueue])
-    for (const row of queue.values())
-      if (isLiveRow(row) && isAtWork(database, row, at))
-        active.set(row.tenantId, (active.get(row.tenantId) ?? 0) + 1);
+  const active = activeRowsOfQueueIn(database, database.rootQueue, now, options);
+  const children = activeRowsOfQueueIn(database, database.childQueue, now, options);
+  for (const [tenantId, count] of children)
+    active.set(tenantId, (active.get(tenantId) ?? 0) + count);
   return active;
 }
 
@@ -120,10 +135,14 @@ function fairViewOf(
   { fairness, now }: { readonly fairness: QueueClaimFairness; readonly now: Date },
 ): FairView {
   const active = activeRowsIn(database, now, fairness);
+  const external = fairness.externalActiveByTenant;
   return {
     fairness,
     startOf: (tenantId, depth) => startIn(database, { queue, depth }, tenantId),
-    activeOf: (tenantId) => active.get(tenantId) ?? 0,
+    activeOf: (tenantId) => {
+      const ext = external?.get(tenantId) ?? 0;
+      return (active.get(tenantId) ?? 0) + (Number.isFinite(ext) && ext > 0 ? ext : 0);
+    },
   };
 }
 
@@ -202,4 +221,24 @@ export function activeTenantsIn(database: InMemoryDatabase): number {
       )
         tenants.add(row.tenantId);
   return tenants.size;
+}
+
+const isOpenLiveTenant = (row: CountedRow, after: string | undefined): boolean =>
+  isLiveRow(row) &&
+  (row.status === ExecutionRecordStatus.Queued || row.status === ExecutionRecordStatus.Running) &&
+  (after === undefined || byBytes(row.tenantId, after) > 0);
+
+/** Distinct tenants with a `Queued` or `Running` row in one queue, sorted deterministically and paged by cursor (#1616). */
+export function activeTenantsPageIn(
+  queue: ReadonlyMap<string, CountedRow>,
+  page: { readonly limit: number; readonly after?: string | undefined },
+): ActiveTenantsPage {
+  if (!Number.isInteger(page.limit) || page.limit < 1) return { items: [] };
+  const tenants = new Set<string>();
+  for (const row of queue.values())
+    if (isOpenLiveTenant(row, page.after)) tenants.add(row.tenantId);
+  const sorted = [...tenants].sort(byBytes);
+  const items = sorted.slice(0, page.limit);
+  const last = items.at(-1);
+  return sorted.length > page.limit && last !== undefined ? { items, nextCursor: last } : { items };
 }

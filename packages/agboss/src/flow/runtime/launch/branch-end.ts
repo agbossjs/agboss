@@ -20,6 +20,11 @@ import { BranchStatus, type BranchOutcomeRecord, type BranchTicket } from "./rec
 import type { ErrorRecord } from "../../../core/error-record.js";
 import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import type { NodeValue } from "../scope.js";
+import type { UsageRecord } from "../../../finops/usage.js";
+import type { CarryScope } from "../carried-scope.js";
+import { tallyCarried } from "../carried-spend.js";
+import type { ExecutionLimits } from "../limits.js";
+import type { ExecutionStateType } from "../state.js";
 import type { QuorumMark } from "./quorum-branch.js";
 import { isWithdrawn } from "./withdrawn-pauses.js";
 import { isExpiredPause } from "./expired-branch.js";
@@ -28,7 +33,7 @@ import { isExpiredPause } from "./expired-branch.js";
  * How a branch that threw ended (#273 S21, #279): `Cancelled` when its launch was aborted first (a
  * sibling failed, the quorum was decided, the deadline passed) or its pause was withdrawn (#267); `Skipped` for its own step failure
  * under `.onError(E, skip())` — or under a quorum, where a failed branch only leaves its place empty;
- * `Failed` when the undo of its child failed, whoever stopped it (#1860), and for anything else (a limit, an `StepError.Arbiter`), which aborts the launch. A hand-over and a
+ * `Failed` when the undo of its child failed, whoever stopped it (#1860), and for anything else (a limit, an arbiter that threw or hung), which aborts the launch. A hand-over and a
  * cancel of the execution are no outcome of the branch: they stop the whole execution.
  */
 
@@ -39,9 +44,18 @@ export interface BranchFailureSite {
   readonly isQuorum: boolean;
 }
 
+/**
+ * Whether the branch's answer was given and the launch's arbiter could not judge it (#279): it threw, or its code ran
+ * past its timeout (#1877). That is no rejection, so no quorum goes on without the answer. The timeout of any other
+ * code (a judge's, a router's, a guardrail's) is the branch's own failure.
+ */
+const isUnjudged = (error: unknown): boolean =>
+  error instanceof StepError.Arbiter ||
+  (error instanceof StepError.CodeTimeout && error.codeKind === "arbiter");
+
 /** A failure of the branch's own step. A call of unknown outcome is one: it gets here only where the workflow names it (#1843). */
 const isOfStep = (error: unknown): boolean =>
-  (error instanceof StepError && !(error instanceof StepError.Arbiter)) ||
+  (error instanceof StepError && !isUnjudged(error)) ||
   error instanceof OutboundCallError.Unreconciled;
 
 /** The status of a branch that threw `error`. */
@@ -77,6 +91,31 @@ export const firstFailedOf = (
 export const executionSignalOf = (config: RunnableConfig | undefined, runId: string): AbortSignal =>
   extractRunContext(config, runId).run.signal;
 
+/** Whether the execution was stopped: by its own signal, or by the one the graph runs under. */
+const isStopped = (config: RunnableConfig | undefined, runId: string): boolean =>
+  executionSignalOf(config, runId).aborted || config?.signal?.aborted === true;
+
+/**
+ * An execution stopped, held or handed over reads no record of its branch: what is counted by now is all it knows
+ * (#1872).
+ */
+export function tallyStopped(
+  run: {
+    readonly config: RunnableConfig | undefined;
+    readonly state: Pick<ExecutionStateType, "runId">;
+    readonly answered: readonly UsageRecord[];
+    readonly deps: { readonly limits: Pick<ExecutionLimits, "budgets"> };
+  },
+  error: unknown,
+  scope: CarryScope,
+): void {
+  const isCutShort =
+    isStopped(run.config, run.state.runId) ||
+    holdErrorOf(error) !== undefined ||
+    handedOverOf(error, run.config?.signal) !== undefined;
+  if (isCutShort) tallyCarried(error, scope, run.deps.limits.budgets, run.answered);
+}
+
 /**
  * A hand-over and a cancel of the execution (S21): thrown as they are — never recorded, never
  * `Skip`ped, never taken by `.onError(…)`. A fenced write behind the branch's `error` (#471) is a
@@ -95,7 +134,7 @@ export function passThroughStops(
   if (handedOver !== undefined) throw recordedHandOver(rise(handedOver), HandOverSite.Branch);
   // a hold (#1458, #1763): the branch runs again once it is lifted, so it is no branch that failed
   if (holdErrorOf(error) !== undefined) throw rise(error);
-  if (executionSignalOf(config, runId).aborted || config?.signal?.aborted === true)
+  if (isStopped(config, runId))
     throw new ExecutionCancelledError({
       message: "the execution was cancelled during a parallel launch",
     });

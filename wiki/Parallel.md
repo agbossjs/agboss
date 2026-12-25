@@ -332,6 +332,7 @@ every branch and deciding at the join:
 | still running (or checked) when the quorum was decided | `Cancelled` |
 | its own step failed (`StepError`) | `Skipped` — under a quorum it only leaves its place empty |
 | an arbiter threw, returned no boolean, or its model did not answer | `Failed` with `StepError.Arbiter` (`step.arbiter`): the launch fails, `.onError(StepError.Arbiter, …)` takes it |
+| an arbiter's code ran past its `timeout` (#1877) | `Failed` with `StepError.CodeTimeout` (`step.code-timeout`, its `codeKind` `"arbiter"`): the launch fails, `.onError(StepError.CodeTimeout, …)` takes it. An answer nobody could judge is not a rejected one. A judge, a router or a guardrail of a branch that runs past its `timeout` is that branch's own step failure: `Skipped` |
 | a limit, `app.cancel` | as for every launch (#273 S21): the launch fails / the execution is cancelled |
 | a budget exhausted by any branch's call (#338) | its calls in flight aborted at once, `Failed` with `LimitError.Budget`: the launch fails before the quorum is decided, `.onError(LimitError.Budget, …)` takes it ([FinOps → At run time](FinOps#at-run-time)) |
 

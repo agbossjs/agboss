@@ -1,6 +1,6 @@
 import { ErasureInProgressError } from "../core/erasure-errors.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
-import { isStartBlockedInMemory } from "./in-memory-erasure.js";
+import { isStartBlockedInMemory } from "./in-memory-start-blocks.js";
 import { reflectionScoreRequestClaimed } from "./reflection-score-claims.js";
 import {
   assertReflectionScoreRequestClaim,

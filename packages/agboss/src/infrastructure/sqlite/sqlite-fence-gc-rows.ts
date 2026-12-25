@@ -33,6 +33,8 @@ const COLLECTABLE = `f.lease_ended_at IS NOT NULL AND f.lease_ended_at < ?
   AND NOT EXISTS (SELECT 1 FROM execution_ids i JOIN execution_leases c
     ON c.tenant_id = i.tenant_id AND c.root_execution_id = i.execution_id AND c.released <> 3
     WHERE i.tenant_id = f.tenant_id AND i.root_execution_id = f.root_execution_id)
+  AND NOT EXISTS (SELECT 1 FROM agboss_tree_fences k WHERE k.tenant_id = f.tenant_id
+    AND k.forked_from = f.root_execution_id AND k.erased_at IS NULL)
   AND NOT EXISTS (SELECT 1 FROM agboss_erasure_blocks b WHERE b.tenant_id = f.tenant_id
     AND (b.kind = 'tenant' OR (b.kind = 'owner' AND b.owner_id = f.owner_id)
       OR (b.kind = 'thread' AND b.thread_id = f.thread_id)))`;

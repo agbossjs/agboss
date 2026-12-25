@@ -60,6 +60,7 @@ const stateOf = (move: AIMessage, changes: object = {}) =>
     piiTokens: {},
     piiValues: [],
     piiKey: null,
+    unsettledCalls: [],
     ...changes,
   }) as never;
 
@@ -337,11 +338,13 @@ describe("#1356: a call through hooks", () => {
     );
 
     expect(out.prepared).toMatchObject({ c1: { kind: "replied", message: "use the cache" } });
-    expect(tally).toHaveBeenCalledTimes(2);
-    expect(tally.mock.calls[0]?.[0]).toEqual([
+    // #338/#727/#899: the argument PII search is tallied as soon as it completes, then each hook report once
+    expect(tally).toHaveBeenCalledTimes(3);
+    expect(tally.mock.calls[0]?.[0]).toEqual([record(0.125, "pii:detect")]);
+    expect(tally.mock.calls[1]?.[0]).toEqual([
       expect.objectContaining({ caller: "tool:write-tool", costUsd: usd(0.5) }),
     ]);
-    expect(tally.mock.calls[1]?.[0]).toEqual([
+    expect(tally.mock.calls[2]?.[0]).toEqual([
       expect.objectContaining({ caller: "rag:docs", costUsd: usd(0.25) }),
     ]);
     expect(out.usage).toEqual([

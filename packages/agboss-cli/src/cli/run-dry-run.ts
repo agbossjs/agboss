@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { CostReport, DryRunOptions, SimulationReport } from "@agboss/core";
+import type { CostReport, DryRunMocks, DryRunOptions, SimulationReport } from "@agboss/core";
 import { costTotal } from "./finops.js";
 import { flagOption, listOption, textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
@@ -22,11 +22,16 @@ const MOCK_FLAGS = [
 const REQUIRING_DRY_RUN = ["strict-dry-run", "auto-approve", ...MOCK_FLAGS.map(([flag]) => flag)];
 
 /** `<name>=<json>` or `<name>=@<file>`: the mock's key and value. */
-function mockOf(context: CommandContext, flag: string, given: string): [string, unknown] {
+function mockOf(
+  context: CommandContext,
+  command: string,
+  flag: string,
+  given: string,
+): [string, unknown] {
   const at = given.indexOf("=");
   if (at <= 0)
     throw usageError(
-      "run",
+      command,
       "usage.option-value",
       `option --${flag} takes <name>=<json> or <name>=@<file>`,
     );
@@ -37,7 +42,7 @@ function mockOf(context: CommandContext, flag: string, given: string): [string, 
     const file = resolve(context.io.cwd, raw.slice(1));
     if (!existsSync(file))
       throw usageError(
-        "run",
+        command,
         "input.file-not-found",
         `option --${flag}: the file ${raw.slice(1)} does not exist`,
       );
@@ -46,9 +51,20 @@ function mockOf(context: CommandContext, flag: string, given: string): [string, 
   try {
     return [key, JSON.parse(source) as unknown];
   } catch {
-    throw usageError("run", "input.not-json", `option --${flag} (${key}) is not valid JSON`);
+    throw usageError(command, "input.not-json", `option --${flag} (${key}) is not valid JSON`);
   }
 }
+
+/** The `mocks` the `--mock-*` flags of a command give. */
+export const mocksOf = (context: CommandContext, command: string): DryRunMocks =>
+  Object.fromEntries(
+    MOCK_FLAGS.flatMap(([name, table]) => {
+      const given = listOption(context.values, name).map((one) =>
+        mockOf(context, command, name, one),
+      );
+      return given.length === 0 ? [] : [[table, Object.fromEntries(given)] as const];
+    }),
+  );
 
 /** The dry run `agboss run` asks for; `undefined` for a live run. */
 export function dryRunOptionsOf(context: CommandContext): DryRunOptions | undefined {
@@ -71,12 +87,7 @@ export function dryRunOptionsOf(context: CommandContext): DryRunOptions | undefi
       "usage.option-conflict",
       "--dry-run starts a simulated run and does not take --pause",
     );
-  const mocks = Object.fromEntries(
-    MOCK_FLAGS.flatMap(([name, table]) => {
-      const given = listOption(values, name).map((one) => mockOf(context, name, one));
-      return given.length === 0 ? [] : [[table, Object.fromEntries(given)] as const];
-    }),
-  );
+  const mocks = mocksOf(context, "run");
   return {
     ...(flagOption(values, "strict-dry-run") ? { onUnstubbedWrite: "fail" as const } : {}),
     ...(flagOption(values, "auto-approve") ? { pausePolicy: "auto-approve" as const } : {}),

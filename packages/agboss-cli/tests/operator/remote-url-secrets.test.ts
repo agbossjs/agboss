@@ -44,7 +44,12 @@ const COMMANDS = {
 };
 
 describe("#1626: a secret in the remote's URL is refused and not repeated", () => {
-  it.each(Object.entries(COMMANDS))("agboss %s", async (command, { base }) => {
+  // `executions fork` is local-only and calls `refuseRemote` (#1621, #1626, 016ea9ee3)
+  const remoteCommands = Object.entries(COMMANDS).filter(
+    ([command]) => command !== "executions fork",
+  );
+
+  it.each(remoteCommands)("agboss %s", async (command, { base }) => {
     for (const [what, url] of Object.entries(URLS)) {
       for (const options of waysOf(base)) {
         const byOption = await called([...command.split(" "), ...options, "--remote", url]);
@@ -55,7 +60,7 @@ describe("#1626: a secret in the remote's URL is refused and not repeated", () =
     }
   });
 
-  it.each(Object.entries(COMMANDS).filter(([command]) => command !== "mcp-cli"))(
+  it.each(remoteCommands.filter(([command]) => command !== "mcp-cli"))(
     "agboss %s, named by AGBOSS_REMOTE_URL",
     async (command, { base }) => {
       for (const [what, url] of Object.entries(URLS)) {

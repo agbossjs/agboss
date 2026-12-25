@@ -45,6 +45,7 @@ const state = {
   piiValues: [],
   piiKey: null,
   spinLog: [logged, logged],
+  unsettledCalls: [],
 } as never;
 
 const set = {

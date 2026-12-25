@@ -99,6 +99,8 @@ export interface AgentLoopDeps {
   readonly reminderTokens?: (() => string) | undefined;
   /** Where it reads an operator's directive before each model call (#1529); absent: none is read. */
   readonly steering?: SteerSeam | undefined;
+  /** Whether an outbound call was settled or reconciled as not executed (#1843): lets the repeat guard allow it again. */
+  readonly isCallNotExecuted?: ((callId: string) => Promise<boolean>) | undefined;
 }
 
 /** One tool call of a move, with its id (assigned by the loop when the model gives none). */

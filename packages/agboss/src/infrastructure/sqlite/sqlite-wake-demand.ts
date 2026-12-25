@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Clock } from "../clock.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { ChildDemandCounts, DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
+export { childDemandByRootOf, childDemandRootsOf } from "./sqlite-split-demand.js";
 import { stepOf } from "../in-memory-step.js";
 import { RESEND_WAIT } from "../wake-demand-waits.js";
 import { WakeRefusalKind } from "../wake-refusals.js";

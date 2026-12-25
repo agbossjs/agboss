@@ -4,9 +4,11 @@ import { compensationsOfVisit } from "../compensation.js";
 import type { FrameSpec } from "../context/frame.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import { withCallsCutOff } from "./unknown-calls.js";
+import { boundBeforeStep } from "./bound-visit.js";
+import type { BoundFailure } from "./compensation/bound-failure.js";
 import { withTaken } from "./compensation/held-entries.js";
 import type { RuntimeNode } from "./graph-model.js";
-import { checkVisit } from "./limits.js";
+import { checkVisit, countsAsStep } from "./limits.js";
 import { askedRun, keptScope, type notAsked, withAskedUsage } from "./missing-input-visit.js";
 import type { NodeRunner } from "./node-runner.js";
 import { spentOf } from "./visit-spent.js";
@@ -60,11 +62,17 @@ export async function completedVisit(
   ctx: VisitRunContext,
   limitsChecked: { isDone: boolean },
   onRanAsStep: (ran: boolean) => void,
+  stepBound: { current: BoundFailure | undefined },
 ): Promise<ExecutionStateUpdate> {
   const { node, runner, deps, state, config, frame, asked, reported, clock, startedAt, kept } = ctx;
   const slot = { slots: deps.slots, graph: deps.graph, node, state, config, ...frame };
   const outcome = await inTreeSlot(slot, async () => {
     ctx.throwIfClosed();
+    const bound = await boundBeforeStep({ node, state, frame, parts: deps.compensation });
+    if (bound !== undefined) {
+      stepBound.current = bound;
+      throw bound.failure;
+    }
     const ran = await checkVisit(state, node, deps.limits, deps.workflow, frame.step.component);
     onRanAsStep(ran);
     limitsChecked.isDone = true;
@@ -104,14 +112,16 @@ export async function failedVisit(
   thrown: unknown,
   ranAsStep: boolean,
   limitsChecked: boolean,
+  bound?: BoundFailure,
 ): Promise<ExecutionStateUpdate> {
   const { node, deps, state, config, frame, reported, clock, startedAt, kept, undoables } = ctx;
   const error = await failureOf({ node, frame, deps, signal: config?.signal }, thrown);
+  const isAgain = bound !== undefined && !bound.isHeldBack;
   const handled = caught(
     deps,
     { frame, node, state, startedAt, endedAt: clock.now() },
     error,
-    { ranAsStep, reported },
+    { ranAsStep: ranAsStep || (isAgain && countsAsStep(state, node)), reported },
     config?.signal,
   );
   const site = {
@@ -121,7 +131,7 @@ export async function failedVisit(
     endedAt: clock.now(),
     state,
     failure: error,
-    isHeldBack: !limitsChecked && error instanceof LimitError,
+    isHeldBack: bound?.isHeldBack ?? (!limitsChecked && error instanceof LimitError),
     clock,
     deps,
     reported,

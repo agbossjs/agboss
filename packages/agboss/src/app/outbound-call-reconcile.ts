@@ -3,6 +3,7 @@ import type { OutboundCallRecord } from "../infrastructure/outbound-call.reposit
 import { keyAgeOf, keyRetentionRefusalOf, attemptStartedAtOf } from "./outbound-call-ambiguity.js";
 import { NotSentTrust } from "./outbound-call-contract.js";
 import { failedAfterSettlement, lookupKept } from "./outbound-call-late.js";
+import { bookCallCost } from "./outbound-call-cost.js";
 import { attemptOf, madeAsFound } from "./outbound-call-maker.js";
 import { lookupOf, outcomeOf, storedResultOf, type CallRun } from "./outbound-call-parts.js";
 import { relianceFor, reliedUpon } from "./outbound-call-reliance.js";
@@ -81,5 +82,6 @@ export async function reconciled<TRequest, TResult>(
   const reliance = relianceFor(run, attemptOf(run, found));
   if (reliance !== undefined && (await reliedUpon(run, found.attemptOwner, reliance)) === undefined)
     return undefined;
+  bookCallCost(run, found.cost, verdict.result, run.parts.clock.now());
   return outcomeOf(run, OutboundCallSendStatus.Reconciled, verdict.result, found.attempt);
 }

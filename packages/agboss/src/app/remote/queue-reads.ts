@@ -33,7 +33,11 @@ export const queuedIsolatedRows = (
   readOr(
     log,
     async () =>
-      queue.findQueuedIsolatedWorkerChildren(limit, await eligibility?.(), fairness?.claim()),
+      queue.findQueuedIsolatedWorkerChildren(
+        limit,
+        await eligibility?.(),
+        fairness?.isSplitCounted === true ? await fairness.claimFor("child") : fairness?.claim(),
+      ),
     [],
   );
 

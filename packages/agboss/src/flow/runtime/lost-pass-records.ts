@@ -8,6 +8,7 @@ import type { FrameServices } from "../context/frame.js";
 import { isCodeRouterNode, type RuntimeNode } from "./graph-model.js";
 import type { BranchFrameRun } from "./launch/branch-view.js";
 import { countedServiceSpend } from "./limits.js";
+import { takeLostSpend } from "./lost-spend-store.js";
 
 /**
  * Lost passes of a step (#853): a model call sent by a pass that died before its answer leaves no
@@ -196,6 +197,7 @@ export function recordBranchLostPasses(run: BranchFrameRun): void {
     run.services.push(countedServiceSpend(run.deps.limits, run.node, run.state.path, record));
   };
   const { node, config, ticket, state, deps } = run;
+  run.services.push(...takeLostSpend(config)); // an earlier pass's (#1872), counted by it
   recordLostPasses({
     node,
     nodeId: ticket.nodeId,

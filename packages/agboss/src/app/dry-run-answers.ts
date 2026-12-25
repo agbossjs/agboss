@@ -10,6 +10,7 @@ import {
   currentStep,
   mockedValue,
   mockOf,
+  replayedAnswer,
   type DryRunScope,
 } from "./dry-run-scope.js";
 import { refuseSeam } from "./dry-run-registry.js";
@@ -105,6 +106,11 @@ export async function dryRunMcp(
     run.record({ ...facts(), output, resolution: "mock" });
     return { value: output };
   }
+  const kept = await replayedAnswer({ boundary: "mcp", name: key, input });
+  if (kept !== undefined) {
+    run.record({ ...facts(), output: kept.value, resolution: "replayed-call" });
+    return kept;
+  }
   if (tool === undefined || run.options.onUnstubbedWrite === "fail")
     return refuseSeam("mcp.call", hint);
   const { output, effect } = synthesizedToolOutput(run, tool, hint);
@@ -155,6 +161,8 @@ export async function dryRunPeer(
   client: object,
   output: DtoClass,
   input: unknown,
+  /** The conversation the call named (`A2AClientCall.contextId`). */
+  contextId?: string,
 ): Promise<{ readonly value: unknown } | undefined> {
   const run = currentDryRunScope();
   if (run === undefined) return undefined;
@@ -172,6 +180,24 @@ export async function dryRunPeer(
       resolution: "mock",
     });
     return { value };
+  }
+  const kept = await replayedAnswer({
+    boundary: "a2a",
+    name: `${name}.execute`,
+    input,
+    ...(contextId === undefined ? {} : { options: { contextId } }),
+  });
+  if (kept !== undefined) {
+    run.record({
+      kind: "a2a",
+      component: currentStep().nodeId,
+      seamName: name,
+      input,
+      output: kept.value,
+      hasOutput: true,
+      resolution: "replayed-call",
+    });
+    return kept;
   }
   if (run.options.onUnstubbedWrite === "fail") return undefined;
   return { value: synthesizedPeer(run, { name, output }, input, undefined, effect) };

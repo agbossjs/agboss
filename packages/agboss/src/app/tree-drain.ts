@@ -6,7 +6,7 @@ import { cancelCauseOf } from "./cancelled-output.js";
 import { isHandedOver } from "./handed-over.js";
 import { isRecordOver } from "../run/ended-record.js";
 import { leaseScope } from "./lease-scope.js";
-import { forgetTree, passEnded } from "./tree-ends.js";
+import { forgetTree, passEnded, treeOf } from "./tree-ends.js";
 import { isTreeEndedWith } from "./deferred-end.js";
 import { answeredResultOf } from "./result.js";
 import type { PlannedPass, TreeCall, TreeMoveParts, TreeState } from "./tree-move-types.js";
@@ -33,6 +33,7 @@ export async function drainTree(
   // the tree's terminal record (finished, failed, stopped or cancelled) is durable (#928)
   let isEnded = false;
   let leaveWatch: (() => void) | undefined;
+  const leaveRoot = deps.compensation?.registry.enterRoot(treeOf(state));
   try {
     // a cancel requested on another instance stops the passes at a renewal (#360)
     const { cancelWatchOf, watchedBy } = await lazyLoad(import("./cancel-watch.js"));
@@ -52,7 +53,11 @@ export async function drainTree(
   } catch (error) {
     // #1700: a tree ended at rest without a pass (a deferred failure, #1694) kept its record there
     if (!isHandedOver(error) && !isTreeEndedWith(error)) {
-      await keepExecutionRecord(deps, state, historyEndOf(error, undo.compensations));
+      await keepExecutionRecord(
+        deps,
+        state,
+        historyEndOf(error, undo.compensations, undo.unknownSpend),
+      );
       await forgetTree(parts, state, error);
     }
     // its record had ended before this pass could end it (#1850): nothing is written over it, what is left of the tree goes
@@ -62,6 +67,7 @@ export async function drainTree(
   } finally {
     leaveWatch?.();
     await passEnded(live, deps, state, lease, undo.hasUnstoredWrites === true, undo.cleanupBound);
+    leaveRoot?.();
     await released(parts, { lease, state }, isEnded);
   }
 }
@@ -71,7 +77,7 @@ function restOf(result: ExecutionOutput, undo: EndedTreeUndo) {
   const cause = cancelCauseOf(result);
   return cause === undefined
     ? historyRestOf(result.status)
-    : historyEndOf(cause, undo.compensations);
+    : historyEndOf(cause, undo.compensations, undo.unknownSpend);
 }
 
 /**

@@ -1,17 +1,14 @@
-import {
-  ErasureKind,
-  type ErasureJob,
-  type ErasureScope,
-} from "../infrastructure/execution-erasure.js";
+import { ErasureKind, type ErasureJob } from "../infrastructure/execution-erasure.js";
 import { WakeRefusalReason, type RefusalWait } from "../infrastructure/wake-refusals.js";
 import type { ErasureLook } from "../infrastructure/erasure-look.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { FIRST_RETRY_PAUSE, grownPause, type LeftAlone } from "../infrastructure/record-pauses.js";
 import type { Milliseconds } from "../units/index.js";
 import { subjectsOf } from "../infrastructure/unreadable-records.js";
-import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
+import { namedForks } from "./erase-forks.js";
+import { jobRun } from "./erase-run.js";
+import { EMPTY, keptOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
-import { residueOf, withResidue } from "./erase-scrub.js";
 import { assertOneSelector, census, ErasureTreesFailedError, scopeOf } from "./erase-scope.js";
 import {
   EraseStatus,
@@ -19,19 +16,9 @@ import {
   type EraseReport,
   type EraseSelection,
 } from "./erase-types.js";
-import { claimedJob, erasablesOf, sourcesOf, type EraseSurface } from "./erase-surface.js";
-import {
-  abandonAdded,
-  calledOptionsOf,
-  isAbandonAdded,
-  keptOptionsOf,
-  optionsText,
-} from "./erase-options.js";
-import { draining } from "./erase-drain.js";
-import { holdersStopped } from "./erase-holders.js";
-import { erasing } from "./erase-phases.js";
-import { ErasureError } from "./erase-scope.js";
-import { duringChange, withinChange } from "../core/made-change.js";
+import { erasablesOf, sourcesOf, type EraseSurface } from "./erase-surface.js";
+import { abandonAdded, isAbandonAdded, optionsText } from "./erase-options.js";
+import { withinChange } from "../core/made-change.js";
 import { eraseActorIn } from "./erase-actor.js";
 import { actorJobRun } from "./erase-actor-run.js";
 
@@ -39,7 +26,8 @@ import { actorJobRun } from "./erase-actor-run.js";
  * `app.eraseData` (#1471, ADR-0037), the engine: a durable job on the lease store, then phase 1 — the
  * block (set with the job), the cancel of every live tree and the drain of its undo — and phase 2 —
  * `erased_at` on each tree's fence row, then each store's data map actions. Every step is idempotent and
- * the runner is fenced by its job epoch, so a crash is finished by any instance with the same report.
+ * the runner is fenced by its job epoch, so a crash is finished by any instance with the same report. Between the two a request is
+ * opened for the thread of every live fork (#1621, `erase-forks.ts`), and the job ends only once their data is gone too.
  */
 
 export { optionsOfJob } from "./erase-options.js";
@@ -58,7 +46,11 @@ export async function eraseDataIn(
     return reported(
       scope,
       { jobId: "", status: EraseStatus.DryRun },
-      { progress: EMPTY, census: found, kept: keptOf(surface) },
+      {
+        progress: { ...EMPTY, forks: await namedForks(surface, scope) },
+        census: found,
+        kept: keptOf(surface),
+      },
     );
   }
   erasablesOf(surface);
@@ -73,56 +65,7 @@ export async function eraseDataIn(
   });
   // refused before it writes: the request is as it was, another instance runs it
   if (isAbandonAdded(opened, options)) await abandonAdded(surface, opened, options);
-  return withinChange(() => jobRun(surface, opened, scope, options));
-}
-
-/** Runs the job if this instance can take it (its runner lease is free), else says another instance runs it. */
-async function jobRun(
-  surface: EraseSurface,
-  opened: ErasureJob,
-  scope: ErasureScope,
-  /** The call's; none: a look of the recovery sweep, which goes by the job's. */
-  called?: EraseOptions,
-): Promise<EraseReport> {
-  const kept = keptOf(surface);
-  const found = await census(sourcesOf(surface), scope);
-  const job = await claimedJob(surface, opened.jobId);
-  if (job === undefined)
-    return reported(
-      scope,
-      { jobId: opened.jobId, status: EraseStatus.Running },
-      { progress: progressOf(opened.state), census: found, kept },
-    );
-  const from = progressOf(job.state);
-  const isLook = called === undefined;
-  const options = isLook ? keptOptionsOf(job) : calledOptionsOf(job, called);
-  const blocked = await draining(surface, job, { scope, options, from, isLook });
-  if (blocked.stuck)
-    return reported(
-      scope,
-      { jobId: job.jobId, status: EraseStatus.BlockedByUndo },
-      { progress: blocked.progress, census: found, kept },
-    );
-  const { progress, marked } = await erasing(surface, job, scope, blocked.progress);
-  if (!(await holdersStopped(surface, job, { progress, marked, isLook })))
-    return reported(
-      scope,
-      { jobId: job.jobId, status: EraseStatus.Running },
-      { progress, census: found, kept },
-    );
-  const report = withResidue(
-    reported(
-      scope,
-      { jobId: job.jobId, status: EraseStatus.Completed },
-      { progress, census: found, kept },
-    ),
-    await residueOf(surface),
-  );
-  if (!(await surface.leases.finishErasure(job, JSON.stringify(report))))
-    throw duringChange(
-      new ErasureError("another instance took this erasure over: call it again for its report"),
-    );
-  return report;
+  return withinChange(() => jobRun(surface, opened, { scope, called: options, runsForks: true }));
 }
 
 /** How many unfinished jobs one look takes. */
@@ -174,7 +117,7 @@ const isKeyMissing = ({ keyring }: EraseSurface, { jobId, sealedActorId }: Erasu
 async function resumed(surface: EraseSurface, job: ErasureJob): Promise<EraseStatus> {
   if (job.selector.kind === ErasureKind.Actor) return (await actorJobRun(surface, job)).status;
   // one look at the undos, never a wait: the sweep goes on, and a later look finds them drained or their time over
-  return (await jobRun(surface, job, job.selector)).status;
+  return (await jobRun(surface, job, { scope: job.selector, runsForks: false })).status;
 }
 
 /** One look at one job; whether it was taken. A job that fails is told, and left for a while. */

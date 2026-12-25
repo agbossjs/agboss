@@ -9,6 +9,8 @@ import { interruptServicesOf } from "./interrupt-services.js";
 import { countsAsStep, sidePathAfter, type ExecutionLimits } from "./limits.js";
 import { recordsOf, reportingOf, type GraphNode, type NodeRunner } from "./node-runner.js";
 import { type SpentOutcome } from "./visit-write.js";
+import { boundForLaunch } from "./bound-visit.js";
+import type { BoundFailure } from "./compensation/bound-failure.js";
 import type { CompensationParts } from "./compensation/registry.js";
 import type { Class } from "../../components/injection.js";
 import { captureLateWrite, passWaitOf, type LateWriteSource } from "../../run/pass-wait.js";
@@ -31,6 +33,7 @@ import { notAsked } from "./missing-input-visit.js";
 import type { MissingInputAsk } from "./missing-input-pause.js";
 import type { TreeSlotRegistry } from "./launch/launch-registry.js";
 import { recordLostPasses } from "./lost-pass-records.js";
+import { stoppedFailureOf } from "./carried-spend.js";
 
 /**
  * A node's visit (#272 → Runtime): limits checked before it runs (`checkVisit`), the node run,
@@ -78,6 +81,17 @@ export interface Succeeded {
 const nextOf = (launched: Launched | undefined, exit: FlowEdge | undefined): string =>
   launched === undefined ? (exit?.to ?? "") : nextOfLaunch(launched.launch, launched.ticket);
 
+const visitExtrasOf = (node: RuntimeNode, outcome: SpentOutcome, at: VisitAt) => ({
+  ...(at.frame.trace === undefined
+    ? {}
+    : { lastPassTraceparent: formatTraceparent(at.frame.trace) }),
+  ...(outcome.fileTranscripts === undefined ? {} : { fileTranscripts: outcome.fileTranscripts }),
+  ...(outcome.unsettledCalls === undefined || outcome.unsettledCalls.length === 0
+    ? {}
+    : { unsettledCalls: [...outcome.unsettledCalls] }),
+  ...(outcome.finish === undefined ? {} : { finish: node.id, output: outcome.finish.output }),
+});
+
 async function succeeded(
   node: RuntimeNode,
   state: ExecutionStateType,
@@ -89,10 +103,16 @@ async function succeeded(
   const launch = launchFor(node, outcome);
   const exit = launch === undefined ? exitOf(node, state, outcome, deps) : launchEdgeOf(launch);
   const write = visitWrite(node, state, exit, outcome, deps.provenance);
+  const bound = await boundForLaunch(
+    launch !== undefined,
+    { node, state, frame: at.frame, parts: deps.compensation },
+    outcome.compensations,
+  );
   const site = {
     state,
     deps,
     ...at,
+    bound,
     calendar: { ...calendar, frame: at.frame, container: deps.container },
   };
   const dispatch = await launchAttemptOf(launch, node, outcome, site, write);
@@ -106,11 +126,7 @@ async function succeeded(
     ...(launched === undefined ? {} : { launch: launched.ticket }),
     ...dispatch?.stoppedBy,
     ...recordsOf(outcome),
-    ...(at.frame.trace === undefined
-      ? {}
-      : { lastPassTraceparent: formatTraceparent(at.frame.trace) }),
-    ...(outcome.fileTranscripts === undefined ? {} : { fileTranscripts: outcome.fileTranscripts }),
-    ...(outcome.finish === undefined ? {} : { finish: node.id, output: outcome.finish.output }),
+    ...visitExtrasOf(node, outcome, at),
     stepRecords: succeededStepsOf({ ...at, node, state, endedAt: at.now }, outcome),
   };
   return { update, write, launched, stopped: dispatch?.failure };
@@ -175,11 +191,12 @@ async function executedVisit(
     if (passWait?.isClosing === true) throw passWait.closedError();
   };
   throwIfClosed();
-  let ranAsStep = false;
+  const ran = { isStep: false };
   // Stryker disable next-line ObjectLiteral: a flag that is not set reads as false, as the one set to false does
+  const stepBound: { current: BoundFailure | undefined } = { current: undefined };
   const limitsChecked = { isDone: false };
   const kept = { startedVersion: startedVersionOf(state, deps.workflow) };
-  const { reported, services } = reportingOf(deps.limits, node, state.path);
+  const { reported, services } = reportingOf(deps.limits, node, state.path, config);
   const asked = notAsked(state);
   const frame = visitFrameOf({ node, state, config, deps, asked }, services);
   const { clock } = extractRunContext(config, state.runId);
@@ -193,12 +210,18 @@ async function executedVisit(
   };
   try {
     return keep(
-      await completedVisit(ctx, limitsChecked, (ran) => {
-        ranAsStep = ran;
-      }),
+      await completedVisit(
+        ctx,
+        limitsChecked,
+        (isStep) => {
+          ran.isStep = isStep;
+        },
+        stepBound,
+      ),
     );
-  } catch (error) {
-    return keep(await failedVisit(ctx, error, ranAsStep, limitsChecked.isDone));
+  } catch (thrown) {
+    const error = stoppedFailureOf(thrown, frame, config, deps.limits.budgets);
+    return keep(await failedVisit(ctx, error, ran.isStep, limitsChecked.isDone, stepBound.current));
   } finally {
     leave?.();
   }
