@@ -379,6 +379,7 @@ export class ClaimsWorkflow {} // a @Workflow of its own
     pauseRecords: hours(24), // a resolved pause record, and an ended row of the root queue: that one never less than a schedule's timeout + 15 s, and a paused root's row only loses its input then, and goes once its lease was removed (default hours(24))
     executionRecords: hours(24 * 30), // each root execution's history (unset: nothing kept)
     auditLog: hours(24), // the audit log (default hours(24))
+    experiments: days(30), // an online experiment that ended, with its sticky pins (default days(30), #1665)
     costLedgerEntries: hours(24), // the cost ledger's entries (default hours(24))
     idleThreadTtl: hours(24 * 90), // a memory thread idle this long, where its workflow has no @Memory of its own (default Ttl.Forever)
     fullPayloadGraceWindow: hours(72), // strip unflagged heavy payloads of ended execution records after 72 h (opt-in; default Ttl.Forever, #865)

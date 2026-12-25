@@ -10,7 +10,7 @@ with its undo after a time. The defaults never lose money: they never cancel.
 A hold in one branch of a parallel launch holds the whole tree, also under a quorum that is decided already: when a branch
 that is no longer needed meets a hold, the next step waits. After the lift the branches that answered are not run again.
 
-## The reasons and their runbooks
+## The eleven reasons and their runbooks
 
 | Reason | Why it is held | What to do | The command |
 | --- | --- | --- | --- |
@@ -24,6 +24,7 @@ that is no longer needed meets a hold, the next step waits. After the lift the b
 | `takeover-limit` | Its process died, or hung past its lease, `recovery.maxTakeovers` times (default 3) with nothing finished in between (#1878, [Recovery](Several-instances#recovery)) | Find why the process died (out of memory, a blocked event loop), or whether the work inside `Idempotency.runOnce` takes longer than the store's command timeout (`store.call-timeout` in the log), and **whether its last step took effect**: nobody saw that step end. `detail` (`app.listHeld`, `agboss holds list`) names the step, the undo or the read it died in, and how often. Several trees held at about the same time may have one culprit; the others only need the lift. Deploy the fix, then lift: it gets its attempts anew, and an undo goes on with what it still owes. | `agboss holds lift --reason takeover-limit --dry-run` |
 | `takeover-ceiling` | Its process died, or hung past its lease, ten times `recovery.maxTakeovers` (default 30) with nothing finished in between, and too few of them counted for `takeover-limit`: the others fell into outages of a store (#1878) | Find why the stores could not be reached, and whether the step brings them down itself. The log's `execution.takeover-spared` says how many takeovers an outage explained. Then lift: it gets its attempts anew. | `agboss holds lift --reason takeover-ceiling --dry-run` |
 | `unrecognised` | A newer build held it for a reason this build does not know (#1851) | `agboss holds list` shows the word the newer build recorded (`recordedReason` in `app.listHeld`). Act on it with that build's `agboss`, or lift it once you know that its cause is gone: this build cannot check that, and the execution goes on from its checkpoint as after any lift, at your word. This build never lifts or cancels it on its own. While such a hold is due and no newer build has planned it, a pool of older builds does not scale to zero: lift or cancel the execution, or run the newer build. | `agboss holds lift --reason unrecognised --dry-run` |
+| `variant-unavailable` | An experiment pinned it to a build or a profile that no live instance can run any more (each said so; a busy one is waited for) (#1665, [ADR-0048](ADR-0048-Online-experiments-auto-rollback-and-build-pinned-canaries)); the log names it | Start an instance of that build, or one that can run that profile (its provider's key): it lifts the execution on its own. Else cancel it: it is never moved onto control. | `agboss holds lift --reason variant-unavailable --dry-run` |
 
 `effect-outcome-unknown` names the actions and their executions (`unknownEffects` of `app.listHeld`, `agboss holds list`),
 never an input. An action that had not begun yet when its instance was lost is named as well, since nobody can tell. Only a
@@ -42,7 +43,7 @@ The same holds for a child whose own flow went on without the action, because it
 more, so look for two effects. `step` names the step and its visit (`pay-action:1`), where it is known.
 
 `agboss holds list` groups the held executions by `(reason, heldByBuildId)` with the count, the oldest age and the
-recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all
+recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all eleven
 reasons on `list`, `lift` and `cancel`.
 
 ## The policy
@@ -56,6 +57,7 @@ one of its root workflow.
 | `restored-value-invalid`  | auto-lift, escalation                                        |
 | `no-compatible-build`     | auto-lift, escalation                                        |
 | `model-snapshot-mismatch` | auto-lift (an attested or overridden build only), escalation |
+| `variant-unavailable`     | auto-lift (an instance of its build, or with its profile, only), escalation |
 | `checkpoint-unreadable`   | escalation; `ttl` refused                                    |
 | `required-input-missing`  | escalation; a person is asked first only with `ask`          |
 | `answer-not-taken`        | escalation                                                   |

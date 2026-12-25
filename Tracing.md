@@ -138,7 +138,8 @@ encoded or cut is not: that is what a [PII policy](Core-PII-Policies) is for.
 Span names are the code's (`router.main`, `agent.scout`); the operation is `agboss.operation`
 (`chain`, `llm`, `tool`, `retriever`), the workflow `agboss.workflow.name` and its chain
 `agboss.workflow.chain`. The first span of a run carries `session.id` (the thread), `agboss.tenant.id`
-and `agboss.run.id`; a model call carries `gen_ai.request.model` and the token counts
+and `agboss.run.id`, and in a shadow of an online experiment (#1665) `agboss.is_shadow` (`"true"`),
+`agboss.experiment.id` and `agboss.experiment.variant`; a model call carries `gen_ai.request.model` and the token counts
 (`gen_ai.usage.*`).
 
 ## Why not LangSmith

@@ -69,7 +69,7 @@ export class JoinKeyLog {
 
 ## The hooks
 
-An observer is a class with `@Observer({ name?, description?, workflows?, agents?, deps? })` and a
+An observer is a class with `@Observer({ name?, description?, workflows?, agents?, includeShadows?, deps? })` and a
 method per hook it wants; every parameter is typed by its event, no `implements` is needed
 (`ExecutionObserver` is the type of all the hooks, each optional). Listed in `@Application({ observers })`, it is checked at assembly: a
 misspelled `on…` method is `[observer.unknown-hook]` with the hook it meant, a class without
@@ -77,6 +77,12 @@ misspelled `on…` method is `[observer.unknown-hook]` with the hook it meant, a
 (the name is the class name in kebab-case unless given). `workflows` / `agents` pass only the events
 of those workflows / agents; app-level events (no workflow or agent) go to an observer without that
 filter, and a standalone `@Tool` call through an `@McpEndpoint` has no `agent`.
+
+A shadow of an online experiment (#1665, `ExperimentMode.ShadowMirror`) is a dry run that mirrors a live execution. An
+observer is told of none, so what it posts to a webhook or an alert is about real work; with
+`@Observer({ includeShadows: true })` it is told of them too, and each of their events has `isShadow: true`. The
+framework's own metrics and traces always have them, marked: `is_shadow="true"` on `agboss.instance.executions.ended`,
+`agboss.is_shadow` on the first span.
 
 | Hook                                                  | Payload                                                                                                                                                         |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

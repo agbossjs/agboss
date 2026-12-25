@@ -259,6 +259,30 @@ A refused call changed and started nothing. The error is a `ScheduleError`, with
 
 A pause ends an evaluation under way; a run it had already put in the queue goes on, and one that was being started may still begin.
 
+### From the command line, or over HTTP
+
+```bash
+agboss schedules list --all-tenants
+agboss schedules pause morning-digest-schedule --reason stock-take --dry-run
+agboss schedules resume morning-digest-schedule --catch-up --yes
+agboss schedules trigger morning-digest-schedule --idempotency-key digest-of-28-december --yes
+```
+
+The commands start the project's own application for the call, or go to a running instance with `--remote <url>` ([CLI](CLI)), which
+serves `/control/v1/schedules` ([Context and authorization](Context-And-Authorization)). Three things differ from the calls on the `App`:
+
+- **They keep to one tenant.** A command or a request names the schedule's tenant (`--tenant`, `tenantId`; the default tenant when it names
+  none), and a schedule of another tenant is `schedule.unknown`, as one that is not there.
+- **A change is confirmed.** It needs `--yes`, or `--dry-run`: the schedule as it is and `wouldChange`, with nothing asked of the
+  application. A dry run is refused for an unknown schedule, an erased tenant and the trigger of a disabled schedule. It cannot see whether the
+  build declares the schedule, can mask a reason, or met the key before.
+- **Who did it** is the token's operator over HTTP, in the log and in the two `control.audit` entries, which also have the schedule and the
+  run a trigger started: never the key or the reason.
+
+A trigger whose answer was lost (exit 9, or a `mayHaveRun`) is asked again under the same `--idempotency-key`; without a key a second
+call is a second run. The code `execution.already-terminal` is the exception, as above. `agboss schedules trigger` itself runs nothing: a worker takes
+the run. `app.readmitTenant` has no command and no route.
+
 ## An erased tenant
 
 The erasure of a tenant ends its schedules ([Erasure](Erasure)): nothing fires, and a pause cannot be lifted. A deployment
