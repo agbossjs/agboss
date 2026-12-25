@@ -12,6 +12,8 @@ import { SteerOutcome } from "../../src/core/observability.js";
 import { IdGenerator } from "../../src/infrastructure/clock.js";
 import { steerThread } from "../../src/app/steer-thread.js";
 import { openedInstructionOf } from "../../src/app/steer-seal.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
+import { testFrame } from "../helpers/frame.js";
 import type { PendingSteer, SteerRecording } from "../../src/infrastructure/execution-steer.js";
 
 vi.mock("../../src/app/run-events.js", () => ({
@@ -247,5 +249,33 @@ describe("#1626 G2: what a failed steer left behind", () => {
     expect(error).toBeInstanceOf(ExecutionError.AlreadyTerminal);
     expect(recorded).toEqual([]);
     expect(leftByChange(error)).toBe(false);
+  });
+
+  it("refuses unpause from inside the execution's own frame before recording, while leaving steer without unpause allowed (#1857)", async () => {
+    const spec = testFrame();
+    const tenant = Object.create(spec.execution.tenant, {
+      tenantId: { value: "default", enumerable: true },
+    }) as typeof spec.execution.tenant;
+    const own = {
+      ...spec,
+      execution: { ...spec.execution, executionId: "run-2", tenant },
+    };
+    const withUnpause = partsOf([OWN_PAUSED], { paused: true });
+    await expect(
+      runInFrame(own, () => steerThread(withUnpause.parts, "thread-1", { ...CALL, unpause: true })),
+    ).rejects.toBeInstanceOf(PauseError.OwnExecution);
+    expect(withUnpause.recorded).toEqual([]);
+
+    const withoutUnpause = partsOf([OWN_PAUSED], { paused: true });
+    const plain = await runInFrame(own, () => steerThread(withoutUnpause.parts, "thread-1", CALL));
+    expect(plain.unpaused).toBe(false);
+    expect(withoutUnpause.recorded).toHaveLength(1);
+
+    const explicitFalse = partsOf([OWN_PAUSED], { paused: true });
+    const notLifted = await runInFrame(own, () =>
+      steerThread(explicitFalse.parts, "thread-1", { ...CALL, unpause: false }),
+    );
+    expect(notLifted.unpaused).toBe(false);
+    expect(explicitFalse.recorded).toHaveLength(1);
   });
 });

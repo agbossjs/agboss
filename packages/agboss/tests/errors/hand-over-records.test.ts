@@ -12,6 +12,7 @@ import { leaseLostBeforeStartError } from "../../src/app/lease-lost.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { ExecutionError, ExecutionErrorKind } from "../../src/core/error-families/run-errors.js";
 import { HeldStepError } from "../../src/flow/runtime/hold-errors.js";
+import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 
 describe("isHandOverRecord", () => {
@@ -43,6 +44,11 @@ describe("isNoHandlerRecord", () => {
     {
       name: "a step the runtime did not run (execution.hold)",
       error: new HeldStepError(HoldReason.RequiredInputMissing, "held"),
+      isNoHandler: true,
+    },
+    {
+      name: "a sealed value no key opens (checkpoint.unseal-failed)",
+      error: new CheckpointUnsealError({ reason: UnsealReason.KeyLost }),
       isNoHandler: true,
     },
     {

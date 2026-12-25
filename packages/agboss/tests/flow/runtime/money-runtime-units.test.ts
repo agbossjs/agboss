@@ -485,6 +485,32 @@ describe("#1356: a service's spend counted at once", () => {
       caller: "action:act",
     });
   });
+
+  it("uses tallyForLedger when isLate is true", () => {
+    const kept = record(4);
+    const tallyForLedger = vi.fn(() => [kept]);
+    const tally = vi.fn();
+    const budgets = {
+      tally,
+      tallyForLedger,
+      made: { renamed: (_r: UsageRecord, copy: UsageRecord) => copy },
+    };
+
+    const result = countedServiceSpend(
+      { budgets } as never,
+      node("act", ComponentKind.Action),
+      ["start"],
+      record(2),
+      true,
+    );
+
+    expect(tally).not.toHaveBeenCalled();
+    expect(tallyForLedger).toHaveBeenCalledWith(
+      [{ ...record(2), caller: "action:act" }],
+      ["start", "act"],
+    );
+    expect(result).toBe(kept);
+  });
 });
 
 describe("#1356: the router's spend counted at the call", () => {

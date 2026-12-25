@@ -191,9 +191,11 @@ async function executedVisit(
     if (passWait?.isClosing === true) throw passWait.closedError();
   };
   throwIfClosed();
+  // Stryker disable next-line ObjectLiteral: undefined is falsy like false in ranAsStep ? 1 : 0 and ranAsStep || ...
   const ran = { isStep: false };
   // Stryker disable next-line ObjectLiteral: a flag that is not set reads as false, as the one set to false does
   const stepBound: { current: BoundFailure | undefined } = { current: undefined };
+  // Stryker disable next-line ObjectLiteral: !undefined is true like !false when checking !limitsChecked
   const limitsChecked = { isDone: false };
   const kept = { startedVersion: startedVersionOf(state, deps.workflow) };
   const { reported, services } = reportingOf(deps.limits, node, state.path, config);

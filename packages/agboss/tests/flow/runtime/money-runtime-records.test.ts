@@ -6,10 +6,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Text } from "../../../src/dto/index.js";
 import { PiiAction } from "../../../src/index.js";
 import { ChildExecutionStatus } from "../../../src/flow/runtime/child-records.js";
-import { childRecordOf } from "../../../src/flow/runtime/child-exit.js";
+import { childFailureOf, childRecordOf } from "../../../src/flow/runtime/child-exit.js";
+import { childValuesHidden, maskedOwnRecords } from "../../../src/flow/runtime/child-own.js";
+import { givenUpEnd } from "../../../src/flow/runtime/given-up.js";
 import { LOST_PASSES_KEY } from "../../../src/flow/runtime/lost-pass-records.js";
 import { lazyQuestionRunner } from "../../../src/flow/runtime/node-runner.js";
 import { questionRunner } from "../../../src/flow/runtime/runners/question.js";
+import { StepError } from "../../../src/core/error-families/step-errors.js";
+import { ExecutionCancelledError } from "../../../src/core/errors.js";
+import { NOT_HIDDEN } from "../../../src/pii/hidden-on-failure.js";
+import { quotedErrorRecordOf } from "../../../src/pii/known-records.js";
+import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
+import { usd } from "../../../src/units/index.js";
 
 vi.mock("../../../src/flow/runtime/workflow-keys.js", () => ({
   recordOfNode: vi.fn((_records: unknown, id: string) => ({ node: id })),
@@ -214,5 +222,94 @@ describe("#1586: what a child's own data outlives it as", () => {
 
     expect(record).toMatchObject({ scope: [], outdatedValues: [] });
     expect(JSON.stringify(record.actionCalls)).not.toContain(SECRET);
+  });
+
+  it("remembers the child's sensitive values on its error and hides values from startInput", () => {
+    const err = new Error(`leaked ${SECRET}`);
+    const state = {
+      path: [],
+      toolCalls: [],
+      retrievals: [],
+      scope: {},
+      outdatedValues: [],
+      actionCalls: [],
+      a2aCalls: [],
+      fileTranscripts: {},
+      stepRecords: [],
+      children: [],
+      startInput: message,
+      contexts: undefined,
+    } as never;
+
+    childRecordOf(withDtos, state, { status: ChildExecutionStatus.Failed, usage: [], error: err });
+    expect(quotedErrorRecordOf(err).message).not.toContain(SECRET);
+
+    const hideOwn = childValuesHidden(withDtos, state, {
+      path: [],
+      scope: [],
+      outdatedValues: [],
+      toolCalls: [],
+      retrievals: [],
+      actionCalls: [],
+      a2aCalls: [],
+      steps: [],
+      children: [],
+    });
+    expect(hideOwn(`saw ${SECRET}`)).not.toContain(SECRET);
+  });
+
+  it("masks action output with the DTO mask even when hideOwn is a no-op, and falls back to NOT_HIDDEN on mask error", () => {
+    const plainDeps = {
+      graph: { nodes: new Map(), dtos: new Map([["MessageDto", MessageDto]]) },
+    } as never;
+    const throwing = {};
+    Object.defineProperty(throwing, "message", {
+      enumerable: true,
+      get() {
+        throw new Error("unreadable");
+      },
+    });
+    const masked = maskedOwnRecords(
+      plainDeps,
+      { actionCalls: [{ input: { message }, output: throwing }] as never },
+      "default",
+      (text) => text,
+    ) as { actionCalls?: { input?: unknown; output?: unknown }[] };
+    expect(masked.actionCalls?.[0]?.output).toBe(NOT_HIDDEN);
+
+    const ok = maskedOwnRecords(
+      plainDeps,
+      { actionCalls: [{ input: { message }, output: message }] as never },
+      "default",
+      (text) => text,
+    ) as { actionCalls?: { input?: unknown; output?: unknown }[] };
+    expect(ok.actionCalls?.[0]?.output).toEqual({ text: "hi", author: "<author>" });
+    expect(ok.actionCalls?.[0]?.input).toEqual({ message: { text: "hi", author: "<author>" } });
+  });
+
+  it("childFailureOf wraps a given-up end when signal is not aborted and cancels when signal is aborted", () => {
+    const spent: UsageRecord[] = [
+      {
+        provider: "test-provider",
+        ...ZERO_USAGE,
+        caller: "agent:child",
+        model: "m",
+        costUsd: usd(0.5),
+        costSource: CostSource.Api,
+      },
+    ];
+    const givenUp = givenUpEnd("child-1");
+
+    const notAborted = childFailureOf(givenUp, child, spent, new AbortController().signal);
+    expect(notAborted.thrown).toBeInstanceOf(StepError.Child);
+    expect(notAborted.status).toBe(ChildExecutionStatus.Cancelled);
+    expect(notAborted.usage).toEqual(spent);
+    expect(notAborted.reported).toEqual([]);
+
+    const aborted = childFailureOf(givenUp, child, spent, AbortSignal.abort());
+    expect(aborted.thrown).toBeInstanceOf(ExecutionCancelledError);
+    expect(aborted.status).toBe(ChildExecutionStatus.Cancelled);
+    expect(aborted.usage).toEqual(spent);
+    expect(aborted.reported).toEqual(spent);
   });
 });

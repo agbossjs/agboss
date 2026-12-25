@@ -28,6 +28,8 @@ export default defineConfig({
       "tests/pii/held-input.test.ts",
       "tests/app/{restored-check,framework-hold-units}.test.ts",
       "tests/application/sealed-infrastructure.test.ts",
+      // #1852: late-write flush retries and error classification (src/run/late-write-errors.ts)
+      "tests/app/{pass-wait,late-write-failures}.test.ts",
     ],
   },
 });

@@ -1,6 +1,13 @@
 import { StepError } from "../../../src/core/error-families/step-errors.js";
+import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { fencedRefusalOf } from "../../../src/app/lease-lost.js";
+import { HeldStepError } from "../../../src/flow/runtime/hold-errors.js";
+import { HoldReason } from "../../../src/infrastructure/execution-hold.js";
+import { carrySpend, unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
+import { executionScopeOf, stepScopeOf } from "../../../src/flow/runtime/carried-scope.js";
+import { givenUpEnd } from "../../../src/flow/runtime/given-up.js";
+import { usd } from "../../../src/units/index.js";
 /**
  * #1366 (shard `cancel-x-runs`): how a branch that threw ends (`branch-end.ts`) — cancelled when its launch was
  * aborted or its pause withdrawn, a hand-over and a cancel of the execution passed through as they are, the
@@ -17,8 +24,12 @@ import {
   executionSignalOf,
   failedStatusOf,
   failureOfBranch,
+  firstFailedOf,
+  keptErrorOf,
+  leftBehind,
   passThroughRefused,
   passThroughStops,
+  tallyStopped,
 } from "../../../src/flow/runtime/launch/branch-end.js";
 import { BranchStatus } from "../../../src/flow/runtime/launch/records.js";
 import { ExecutionPausedError, ExecutionStoppedError } from "../../../src/app/lease-stopped.js";
@@ -106,6 +117,13 @@ describe("#1366: the status of a branch that threw", () => {
     expect(failedStatusOf(siteOf({ skip: ["*"] }), stepFailed())).toBe(BranchStatus.Skipped);
     expect(failedStatusOf(siteOf({ isQuorum: true }), stepFailed())).toBe(BranchStatus.Skipped);
     expect(failedStatusOf(siteOf(), stepFailed())).toBe(BranchStatus.Failed);
+  });
+
+  it("a failed undo is always failed, even when the launch is aborted or skips everything (#1860)", () => {
+    const failedUndo = Object.create(ExecutionError.CompensationFailed.prototype) as Error;
+    expect(failedStatusOf(siteOf({ aborted: true, skip: ["*"], isQuorum: true }), failedUndo)).toBe(
+      BranchStatus.Failed,
+    );
   });
 });
 
@@ -195,6 +213,22 @@ describe("#1366: the stops that are no outcome of a branch", () => {
       passThroughStops({ signal: stop.signal }, "exec-1", new Error("wrapped", { cause: lost() }));
     }).toThrow(ExecutionCancelledError);
   });
+
+  it("a hold error is thrown as it is, and a frame moves its carried spend up to the execution scope", () => {
+    const hold = new HeldStepError(HoldReason.CheckpointUnreadable, "held");
+    const frame = {
+      execution: { executionId: "exec-1" },
+      step: { idempotencyKey: "step-1" },
+    } as never;
+    const spend = [{ caller: "a", model: "m", costUsd: usd(0.25) }] as never;
+    carrySpend(hold, spend, stepScopeOf(frame));
+
+    expect(() => {
+      passThroughStops(undefined, "exec-1", hold, frame);
+    }).toThrow(hold);
+    expect(unrecordedSpendOf(hold, stepScopeOf(frame))).toEqual([]);
+    expect(unrecordedSpendOf(hold, executionScopeOf("exec-1"))).toHaveLength(1);
+  });
 });
 
 describe("#1366: the record of a branch and the errors kept for the join", () => {
@@ -268,5 +302,98 @@ describe("#1366: the record of a branch and the errors kept for the join", () =>
     expect(failureOfBranch(stop.signal, limit)).toBe(limit);
     expect(failureOfBranch(new AbortController().signal, other)).toBe(other);
     expect(failureOfBranch(undefined, other)).toBe(other);
+  });
+
+  it("firstFailedOf prefers CompensationFailed, else first Failed, and ignores non-Failed records", () => {
+    const skipped = branchRecordOf("l", 0, { status: BranchStatus.Skipped, read: [] });
+    const first = branchRecordOf("l", 1, {
+      status: BranchStatus.Failed,
+      read: [],
+      error: { code: "step.action", message: "a" } as never,
+    });
+    const noError = branchRecordOf("l", 2, { status: BranchStatus.Failed, read: [] });
+    const undo = branchRecordOf("l", 3, {
+      status: BranchStatus.Failed,
+      read: [],
+      error: { code: ExecutionError.CompensationFailed.code, message: "u" } as never,
+    });
+
+    expect(firstFailedOf([skipped])).toBeUndefined();
+    expect(firstFailedOf([skipped, first, noError])).toBe(first);
+    expect(firstFailedOf([skipped, noError, first, undo])).toBe(undo);
+  });
+
+  it("keptErrorOf drops error for ordinary Cancelled and keeps it for given-up child or Failed", () => {
+    const givenUp = new StepError.Child({
+      workflow: { name: "child", version: "1.0.0", startedVersion: "1.0.0", configHash: "h" },
+      childExecutionId: "c-1",
+      message: "child gave up",
+      cause: givenUpEnd("c-1"),
+    });
+    expect(keptErrorOf(BranchStatus.Cancelled, new Error("sibling"))).toEqual({});
+    expect(keptErrorOf(BranchStatus.Cancelled, givenUp).error).toBeDefined();
+    expect(keptErrorOf(BranchStatus.Failed, new Error("boom")).error).toBeDefined();
+  });
+
+  it("leftBehind returns the first Cancelled record carrying an error", () => {
+    const failed = branchRecordOf("l", 0, {
+      status: BranchStatus.Failed,
+      read: [],
+      error: { message: "f" } as never,
+    });
+    const cancelledPlain = branchRecordOf("l", 1, { status: BranchStatus.Cancelled, read: [] });
+    const cancelledLost = branchRecordOf("l", 2, {
+      status: BranchStatus.Cancelled,
+      read: [],
+      error: { message: "lost" } as never,
+    });
+
+    expect(leftBehind([failed, cancelledPlain])).toBeUndefined();
+    expect(leftBehind([failed, cancelledPlain, cancelledLost])).toBe(cancelledLost);
+  });
+
+  it("tallyStopped tallies carried spend when stopped, held or handed over, and not otherwise", () => {
+    const makeRun = (signal?: AbortSignal) => {
+      const tallied: unknown[] = [];
+      return {
+        tallied,
+        run: {
+          config: signal === undefined ? undefined : { signal },
+          state: { runId: "exec-1" },
+          answered: [{ caller: "a", model: "m", costUsd: usd(1) }] as never,
+          deps: {
+            limits: {
+              budgets: {
+                tally: (records: readonly unknown[]) => {
+                  tallied.push(...records);
+                  return records;
+                },
+              },
+            },
+          },
+        } as never,
+      };
+    };
+    const scope = executionScopeOf("exec-1");
+
+    const live = makeRun(undefined);
+    tallyStopped(live.run, new Error("ordinary"), scope);
+    expect(live.tallied).toEqual([]);
+
+    const stopped = makeRun(AbortSignal.abort(new ExecutionCancelledError()));
+    tallyStopped(stopped.run, new Error("x"), scope);
+    expect(stopped.tallied).toHaveLength(1);
+
+    const held = makeRun(undefined);
+    tallyStopped(held.run, new HeldStepError(HoldReason.CheckpointUnreadable, "h"), scope);
+    expect(held.tallied).toHaveLength(1);
+
+    const handed = makeRun(undefined);
+    tallyStopped(
+      handed.run,
+      fencedRefusalOf({ scopeKey: "acme:root-1", token: 1, observedToken: 2 }),
+      scope,
+    );
+    expect(handed.tallied).toHaveLength(1);
   });
 });

@@ -70,6 +70,7 @@ export class ChildEligibility {
 
   /** The entries with the pins (#1665) this instance may run: its own build's, and the profiles it can build now. */
   #pinned({ entries, profiles }: ReadEntries): readonly ChildClaimEntry[] {
+    // Stryker disable next-line ArrayDeclaration: equivalent: without is only passed to includes() against real profile names
     const without = this.claims.withoutProfiles?.() ?? [];
     const known = new Set([...profiles, ...(this.claims.builtProfiles?.() ?? [])]);
     const targets = [undefined, ...[...known].filter((profile) => !without.includes(profile))];

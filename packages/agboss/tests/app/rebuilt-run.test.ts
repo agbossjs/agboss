@@ -104,4 +104,21 @@ describe("#1889: a paused run read from the record and the checkpoint", () => {
     await recordSays(runId, "running");
     expect(await find(THREAD, { runId })).toBeUndefined();
   });
+
+  it("uses empty strings when the record has no configVersion or configHash", async () => {
+    const { runId, find } = await paused();
+    const records = app.resolve(ExecutionRecordRepository);
+    const record = await records.findByTenantIdAndRunId("default", runId);
+    if (record === undefined) throw new Error("no record");
+    vi.spyOn(records, "findByTenantIdAndRunId").mockResolvedValue({
+      ...record,
+      configVersion: null,
+      configHash: null,
+    });
+
+    const rebuilt = await find(THREAD, { runId, isAtRest: true });
+
+    expect(rebuilt?.workflowVersion).toBe("");
+    expect(rebuilt?.configHash).toBe("");
+  });
 });

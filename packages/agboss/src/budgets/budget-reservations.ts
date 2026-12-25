@@ -132,13 +132,14 @@ export function reservedByCounterOf(
 /** Helper to read one counter's key string without exposing the map details. */
 export const reservationCounterKey = (counter: CostCounter): string => counterKeyOf(counter);
 
+const EMPTY_RELEASED: ReadonlySet<string> = new Set();
+
 /**
- * Holds a `BudgetMeter`'s stored, local, and released outbound-call price reservations (#1843).
+ * Holds a `BudgetMeter`'s stored and local outbound-call price reservations (#1843).
  */
 export class ReservationHold {
   #stored = new Map<string, ReservedCall>();
   readonly #local = new Map<string, ReservedCall>();
-  readonly #released = new Set<string>();
 
   async load(
     store: OutboundReservationStore | undefined,
@@ -146,18 +147,13 @@ export class ReservationHold {
     knownTenantId?: string,
   ): Promise<void> {
     this.#stored = await storedReservationsOf(store, records, knownTenantId);
-    this.#released.clear();
   }
 
   hasActive(idempotencyKey: string): boolean {
-    return (
-      !this.#released.has(idempotencyKey) &&
-      (this.#local.has(idempotencyKey) || this.#stored.has(idempotencyKey))
-    );
+    return this.#local.has(idempotencyKey) || this.#stored.has(idempotencyKey);
   }
 
   holdLocal(idempotencyKey: string, costUsd: number, counters: readonly CostCounter[]): void {
-    this.#released.delete(idempotencyKey);
     this.#local.set(idempotencyKey, {
       usd: costUsd,
       counters: new Set(counters.map(counterKeyOf)),
@@ -167,10 +163,9 @@ export class ReservationHold {
   release(idempotencyKey: string): void {
     this.#local.delete(idempotencyKey);
     this.#stored.delete(idempotencyKey);
-    this.#released.add(idempotencyKey);
   }
 
   forCounter(counterKey: string): number {
-    return reservedUsdFor(counterKey, this.#stored, this.#local, this.#released);
+    return reservedUsdFor(counterKey, this.#stored, this.#local, EMPTY_RELEASED);
   }
 }

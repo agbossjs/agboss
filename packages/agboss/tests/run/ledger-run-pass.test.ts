@@ -483,6 +483,66 @@ describe("#1366: a new run records what it spends", () => {
 
     expect(failure).toBeInstanceOf(ExecutionCancelledError);
   });
+
+  it("a queued turn starts with earlier spend, reduces memory budget, keeps spend on record, and passes PII context values", async () => {
+    const { raw, graph, meter } = setup();
+    const completeIfStatus = vi.fn(() => Promise.resolve(true));
+    const contextValuesOf = vi.fn(() => ["secret-value"]);
+    const earlier = record(0.5, "memory:earlier-tries");
+    const compaction = record(0.25, "compaction:c");
+    const withQueued = {
+      ...raw,
+      turns: { ...raw.turns, completeIfStatus },
+      pii: { isInstanceKey: false, ...noMask, contextValuesOf },
+    } as never;
+    vi.mocked(memoryBeforeRun).mockImplementation(
+      (_deps, before) =>
+        before.record([compaction]).then(() => ({
+          history: "h",
+          memory: "m",
+          usage: [compaction],
+          compacted: [],
+        })) as never,
+    );
+    graph.stream.mockImplementation(() =>
+      Promise.resolve(statesOf({ usage: [earlier, compaction] })),
+    );
+
+    await executeAgent(startedWith, withQueued, {
+      queuedTurn: { id: "turn-queued", earlier: [earlier] },
+    });
+
+    expect(memoryBeforeRun).toHaveBeenCalledWith(
+      withQueued,
+      expect.objectContaining({ budgetUsd: 1.5, sensitive: ["secret-value"] }),
+    );
+    expect(meter.record).toHaveBeenCalledWith([compaction]);
+    expect(completeIfStatus).toHaveBeenCalledWith(
+      "turn-queued",
+      "running",
+      expect.objectContaining({ status: "running", costUsd: usd(0.75) }),
+      expect.anything(),
+    );
+  });
+
+  it("a queued turn that fails before streaming records its earlier spend", async () => {
+    const { deps, complete } = setup();
+    const earlier = record(0.5, "memory:earlier-tries");
+    vi.mocked(memoryBeforeRun).mockRejectedValue(new Error("compaction failed"));
+
+    await expect(
+      executeAgent(startedWith, deps, {
+        queuedTurn: { id: "turn-queued", earlier: [earlier] },
+      }),
+    ).rejects.toThrow("compaction failed");
+
+    expect(complete).toHaveBeenCalledWith(
+      "turn-queued",
+      expect.objectContaining({ status: "failed", costUsd: usd(0.5) }),
+      undefined,
+      undefined,
+    );
+  });
 });
 
 describe("#1366: a continued pass does not record the spend before it", () => {
@@ -602,5 +662,54 @@ describe("#1366: a continued pass does not record the spend before it", () => {
       undefined,
       undefined,
     );
+  });
+
+  it("reads lost spend under the run's tree, merges it into configurable, and passes ids on failure", async () => {
+    const { raw, graph } = setup();
+    const lost = record(0.3, "agent:lost");
+    const findByIdInTree = vi.fn((_tree: unknown, key: string) =>
+      Promise.resolve(
+        key === "@agboss/lost-spend/0"
+          ? JSON.stringify({ executionId: "run-1", usage: [lost] })
+          : undefined,
+      ),
+    );
+    const withTrees = { ...raw, compensation: { trees: { findByIdInTree } } } as never;
+    const pass = vi.fn(() => Promise.resolve({ usage: [] }));
+    graph.stream.mockImplementation(() => Promise.resolve(statesOf({ usage: [] })));
+
+    await continueRun(run, withTrees, { configurable: { custom: "yes" } }, pass as never);
+
+    expect(findByIdInTree).toHaveBeenCalledWith(
+      { tenantId: "tenant-1", rootExecutionId: "run-1" },
+      "@agboss/lost-spend/0",
+    );
+    expect(streamConfig).toHaveBeenCalledWith(
+      withTrees,
+      expect.objectContaining({ threadId: "thread-1", tenantId: "tenant-1", runId: "run-1" }),
+      expect.objectContaining({
+        configurable: {
+          custom: "yes",
+          agbossLostSpend: [expect.objectContaining({ caller: "agent:lost" })],
+        },
+      }),
+    );
+
+    const warn = vi.fn();
+    findByIdInTree.mockRejectedValue(new Error("tree down"));
+    const failingDeps = {
+      ...raw,
+      log: { warn },
+      compensation: { trees: { findByIdInTree } },
+    } as never;
+
+    await expect(
+      continueRun(run, failingDeps, {}, () => Promise.reject(new Error("boom"))),
+    ).rejects.toThrow("boom");
+
+    expect(warn).toHaveBeenCalledWith("cost.lost-spend-unread", expect.stringContaining("run-1"), {
+      executionId: "run-1",
+      tenantId: "tenant-1",
+    });
   });
 });

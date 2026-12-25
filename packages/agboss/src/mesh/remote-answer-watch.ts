@@ -51,8 +51,9 @@ function jsonOf(text: unknown): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return undefined;
+    // falling off returns undefined
   }
+  return undefined;
 }
 
 /** Whether a request's body is a JSON-RPC one (it names `jsonrpc`); one that is no text is none. */
@@ -91,7 +92,9 @@ async function isProofOf(
   isAGBossPeer: boolean,
 ): Promise<boolean> {
   if (response.redirected) return false;
-  const type = response.headers.get("content-type") ?? "";
+  const rawType = response.headers.get("content-type");
+  // Stryker disable next-line StringLiteral: equivalent: any non-JSON, non-SSE fallback fails both regexes
+  const type = rawType ?? "";
   const text = JSON_TYPE.test(type)
     ? await response
         .clone()
@@ -128,12 +131,21 @@ export async function judgedAnswer<TPrepared>(
   request: JudgedRequest<TPrepared>,
   send: (prepared: TPrepared) => Promise<Response>,
 ): Promise<Response> {
-  const watch = storage.getStore() ?? { isAGBossPeer: false, unproven: 0, proven: 0 };
+  const active = storage.getStore();
+  if (active === undefined) {
+    const prepared = await request.prepare();
+    return request.isOwnFetch
+      ? await tracedFetch(
+          () => send(prepared),
+          () => undefined,
+        )
+      : await send(prepared);
+  }
   const didNothing = (): void => {
-    watch.unproven -= 1;
-    watch.proven += 1;
+    active.unproven -= 1;
+    active.proven += 1;
   };
-  watch.unproven += 1;
+  active.unproven += 1;
   const prepared = await request.prepare().catch((error: unknown) => {
     didNothing();
     throw error;
@@ -141,7 +153,6 @@ export async function judgedAnswer<TPrepared>(
   const response = await (request.isOwnFetch
     ? tracedFetch(() => send(prepared), didNothing)
     : send(prepared));
-  if (storage.getStore() !== undefined && (await isProofOf(request, response, watch.isAGBossPeer)))
-    didNothing();
+  if (await isProofOf(request, response, active.isAGBossPeer)) didNothing();
   return response;
 }

@@ -12,6 +12,8 @@ import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage
 import { makePrepareNode } from "../../src/graph/agent-loop/prepare-node.js";
 import { ToolCallDecision } from "../../src/tool-interceptors/decision.js";
 import { PreparedFrom } from "../../src/graph/agent-loop/state.js";
+import { inToolCallFrame } from "../../src/flow/context/frame.js";
+import { inTestFrame } from "../helpers/frame.js";
 
 const record = (costUsd: number, caller = "x"): UsageRecord => ({
   provider: "test-provider",
@@ -132,5 +134,102 @@ describe("#1295c: what preparing spends", () => {
     );
 
     expect(out.prepared).toEqual({});
+  });
+
+  it("does not tally when a PII search produces no usage records, and keeps usage on invalid non-question tools", async () => {
+    tally.mockClear();
+    const set = {
+      isEmpty: false,
+      policies: [],
+      values: [],
+      withValues: () => set,
+      withFieldKey: () => set,
+      findInKey: () => Promise.resolve({ findings: [], usage: [] }),
+      mask: (text: string) =>
+        Promise.resolve({
+          masked: { text, blocked: [], tokens: {} },
+          usage: [],
+        }),
+      refusalError: () => Promise.resolve(undefined),
+    };
+    const invalidTool = {
+      name: "bad-tool",
+      timeout: 30_000,
+      input: Object.assign(z.looseObject({}), {
+        safeParse: () => ({ success: false, error: { issues: [] } }),
+      }),
+    };
+    const node = makePrepareNode({
+      agent: { name: "alpha", tools: [invalidTool] },
+      budgets,
+      pii: set,
+    } as never);
+
+    const out = await node(stateOf("bad-tool", { a: 1 }), undefined);
+
+    expect(tally).not.toHaveBeenCalled();
+    expect(out.prepared).toMatchObject({ c1: { kind: "invalid" } });
+    expect(out.usage).toEqual([]);
+
+    const paidSet = {
+      ...set,
+      withValues: () => paidSet,
+      withFieldKey: () => paidSet,
+      mask: (text: string) =>
+        Promise.resolve({
+          masked: { text, blocked: [], tokens: {} },
+          usage: [record(0.2, "pii")],
+        }),
+    };
+    const paidNode = makePrepareNode({
+      agent: { name: "alpha", tools: [invalidTool] },
+      budgets,
+      pii: paidSet,
+    } as never);
+    const paidOut = await paidNode(stateOf("bad-tool", { a: "hello" }), undefined);
+    expect(paidOut.usage).toEqual([record(0.2, "pii")]);
+  });
+
+  it("keeps spend from the first search when re-screening an allow({ input }) rewrite throws", async () => {
+    const first = record(0.15, "first-search");
+    const reported: UsageRecord[] = [];
+    const set = {
+      isEmpty: false,
+      policies: [],
+      values: [],
+      withValues: () => set,
+      withFieldKey: () => set,
+      findInKey: () => Promise.resolve({ findings: [], usage: [] }),
+      mask: vi
+        .fn()
+        .mockResolvedValueOnce({
+          masked: { text: "a", blocked: [], tokens: {} },
+          usage: [first],
+        })
+        .mockRejectedValueOnce(new Error("second search failed")),
+      refusalError: () => Promise.resolve(undefined),
+    };
+    const chain = {
+      name: "gate",
+      instance: { beforeAnyTool: () => ToolCallDecision.allow({ input: { to: "b" } }) },
+      toolType: undefined,
+      beforeMethod: undefined,
+    };
+    const node = makePrepareNode({
+      agent: { name: "alpha", tools: [tool] },
+      budgets,
+      pii: set,
+      interceptors: () => [chain],
+    } as never);
+
+    await expect(
+      inTestFrame(() =>
+        inToolCallFrame("outer", { reportUsage: (r) => reported.push(r) }, () =>
+          node(stateOf("write-tool", { to: "a" }), undefined),
+        ),
+      ),
+    ).rejects.toThrow("second search failed");
+
+    expect(reported).toEqual([first]);
   });
 });

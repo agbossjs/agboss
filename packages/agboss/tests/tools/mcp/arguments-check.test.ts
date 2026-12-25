@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FrameworkLog } from "../../../src/infrastructure/logger.js";
 import { argumentsCheckOf, MOST_CHARACTERS } from "../../../src/tools/mcp/arguments-check.js";
+import { checkableOf, STEP } from "../../../src/tools/mcp/checkable-schema.js";
 import { McpArgumentsRefused, McpCallRefused } from "../../../src/tools/mcp/call-failure.js";
 
 const warned: { readonly code: string; readonly message: string }[] = [];
@@ -337,5 +338,161 @@ describe("#1843: a check never holds up the process", () => {
     check("pay", { amount: many });
 
     expect(warned).toEqual([]);
+  });
+
+  it("compiles a tool schema once, checks args at exact MOST_CHARACTERS, and rejects # in mid-dialect URI", () => {
+    let reads = 0;
+    const tool = {
+      name: "pay",
+      get inputSchema() {
+        reads += 1;
+        return {
+          $schema: "https://json-schema.org/draft/2020-12/schema",
+          type: "object",
+          properties: { x: { type: "string", maxLength: 5 } },
+        };
+      },
+    };
+    const check = argumentsCheckOf("bank", [tool], log);
+    expect(reads).toBe(1);
+    const pad = MOST_CHARACTERS - '{"x":""}'.length;
+    expect(() => {
+      check("pay", { x: "a".repeat(pad) });
+    }).toThrow(McpArgumentsRefused);
+    expect(() => {
+      check("pay", { x: "a".repeat(pad + 1) });
+    }).not.toThrow();
+
+    expect(warned[0]?.message).toContain(
+      "such calls are sent without a check of their arguments, and one that the server refuses is of unknown outcome",
+    );
+
+    warned.length = 0;
+    checkOf({ $schema: "https://json-schema.org/draft/2020-12/schema#extra", type: "object" })(
+      "pay",
+      {},
+    );
+    expect(warned).toHaveLength(1);
+  });
+
+  it("draft-06 ignores sibling keywords beside $ref", () => {
+    const schema = {
+      $schema: "http://json-schema.org/draft-06/schema",
+      type: "object",
+      properties: {
+        amount: { $ref: "#/definitions/t", maxLength: 1 },
+      },
+      definitions: { t: { type: "string" } },
+    };
+    expect(refusalOf(schema, { amount: "abc" })).toBeUndefined();
+    expect(refusalOf(schema, { amount: 123 })).toContain("amount must be string");
+  });
+});
+
+describe("checkableOf keyword preservation and loose-condition stripping", () => {
+  const reading = { refIsAlone: false, foreign: [] };
+  const keep = (schema: Record<string, unknown>) => checkableOf(schema, reading);
+
+  it("keeps every plain keyword and strips unknown ones", () => {
+    const plain = {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      $id: "id",
+      $ref: "#/$defs/a",
+      $anchor: "a",
+      $dynamicAnchor: "d",
+      type: "string",
+      nullable: true,
+      enum: ["x"],
+      const: "x",
+      required: ["a"],
+      dependentRequired: { a: ["b"] },
+      maximum: 10,
+      exclusiveMaximum: 10,
+      minimum: 1,
+      exclusiveMinimum: 1,
+      maxLength: 5,
+      minLength: 1,
+      maxItems: 5,
+      minItems: 1,
+      maxProperties: 5,
+      minProperties: 1,
+      maxContains: 2,
+      minContains: 1,
+      unknownKey: "drop-me",
+    };
+    const out = keep(plain) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(plain)) {
+      if (k === "unknownKey") expect(Object.hasOwn(out, k)).toBe(false);
+      else expect(out[k]).toStrictEqual(v);
+    }
+    expect(out[STEP]).toBe(true);
+  });
+
+  it("recurses into propertyNames and else, and preserves $schema/definitions/$defs when refIsAlone", () => {
+    const out = keep({
+      propertyNames: { minLength: 1, format: "email" },
+      if: { type: "string" },
+      then: { minLength: 2 },
+      else: { type: "number", pattern: "^1" },
+    }) as Record<string, unknown>;
+    expect(out.propertyNames).toStrictEqual({ minLength: 1, [STEP]: true });
+    expect(out.else).toStrictEqual({ type: "number", [STEP]: true });
+
+    const alone = checkableOf(
+      {
+        $schema: "http://json-schema.org/draft-07/schema",
+        $ref: "#/definitions/a",
+        definitions: { a: { type: "string" } },
+        $defs: { b: { type: "number" } },
+        minLength: 99,
+      },
+      { refIsAlone: true, foreign: [] },
+    ) as Record<string, unknown>;
+    expect(alone).toStrictEqual({
+      $schema: "http://json-schema.org/draft-07/schema",
+      $ref: "#/definitions/a",
+      definitions: { a: { type: "string", [STEP]: true } },
+      $defs: { b: { type: "number", [STEP]: true } },
+      [STEP]: true,
+    });
+  });
+
+  it("treats every loose keyword as loose inside if/not/oneOf and drops exact MAX_SAFE_INTEGER? no, strictly above", () => {
+    for (const keyword of [
+      "patternProperties",
+      "uniqueItems",
+      "multipleOf",
+      "unevaluatedProperties",
+      "unevaluatedItems",
+      "$dynamicRef",
+    ]) {
+      const out = keep({
+        if: { [keyword]: {} },
+        then: { type: "string" },
+        else: { type: "number" },
+      }) as Record<string, unknown>;
+      expect(Object.hasOwn(out, "if"), keyword).toBe(false);
+      expect(Object.hasOwn(out, "then"), keyword).toBe(false);
+      expect(Object.hasOwn(out, "else"), keyword).toBe(false);
+    }
+
+    expect(
+      Object.hasOwn(
+        keep({ exclusiveMaximum: Number.MAX_SAFE_INTEGER }) as object,
+        "exclusiveMaximum",
+      ),
+    ).toBe(true);
+    expect(
+      Object.hasOwn(
+        keep({ exclusiveMinimum: -Number.MAX_SAFE_INTEGER }) as object,
+        "exclusiveMinimum",
+      ),
+    ).toBe(true);
+
+    // non-array allOf with loose oneOf still wraps into allOf
+    expect(keep({ oneOf: [{ pattern: "^a" }] })).toStrictEqual({
+      allOf: [{ anyOf: [{ [STEP]: true }], [STEP]: true }],
+      [STEP]: true,
+    });
   });
 });

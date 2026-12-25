@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { answerValidatorOf } from "../../../src/channels/decision.js";
 import { HOLD_MISSING_INPUT_TARGET } from "../../../src/channels/hold-targets.js";
 import { ValidationError } from "../../../src/core/error-families/effect-errors.js";
-import { Integer, Text } from "../../../src/dto/decorators.js";
+import { Integer, Nested, Text } from "../../../src/dto/decorators.js";
 import { historyOf, listOf, optional } from "../../../src/flow/dto-wrappers.js";
 import {
   missingInputsValueOf,
@@ -105,6 +105,22 @@ describe("#1571 AC2: what a refused list answer tells", () => {
     });
     expect(refused(listOf(AmountDto, NoteDto), {})).toMatchObject({
       dto: "listOf(AmountDto, NoteDto)",
+    });
+  });
+
+  it("a polymorphic item with an unknown nested key names its list index in the error path", () => {
+    class OuterDto {
+      @Nested(AmountDto)
+      inner!: AmountDto;
+    }
+    const error = refused(listOf(OuterDto, NoteDto), [
+      { note: "ok" },
+      { inner: { amount: 1, extra: 2 } },
+    ]);
+
+    expect(error).toMatchObject({
+      dto: "OuterDto",
+      issues: [{ path: "[1].inner.extra", reason: "is no field of it" }],
     });
   });
 });

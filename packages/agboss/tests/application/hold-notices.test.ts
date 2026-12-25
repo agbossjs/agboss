@@ -470,6 +470,49 @@ describe("#1552: a notice's claim against a store that answers otherwise", () =>
     expect(await sentNotice(sourcesOver(found), noticeOf(tree, channel))).toBe(NoticeOutcome.Sent);
     expect(channel.sent).toHaveLength(1);
   });
+
+  it("a non-pending, non-failed row under an older token is not retried", async () => {
+    const channel = channelOf();
+    const found = { status: "unknown", attempt: 1, attemptOwner: "x", token: 6 };
+
+    expect(await sentNotice(sourcesOver(found), noticeOf(tree, channel))).toBe(NoticeOutcome.Busy);
+    expect(channel.sent).toEqual([]);
+  });
+
+  it("queries onLiftOf only when the hold has unknown effects", async () => {
+    const onLiftOf = vi.fn(() => Promise.resolve("ends" as const));
+    const effect = { name: "charge", callId: "k-1", executionId: "root-1" };
+    const withEffects: NoticeSources = {
+      outboundCalls: asFixture<OutboundCallRepository>({
+        saveIfAbsent: () => Promise.resolve(true),
+        markCompleted: () => Promise.resolve(true),
+      }),
+      log: logOf(),
+      now: () => new Date(0),
+      isStillHeld: () => Promise.resolve(true),
+      effectsOf: () => Promise.resolve([effect]),
+      onLiftOf,
+      takeLease: () => Promise.resolve({ token: 7, release: () => Promise.resolve() }),
+    };
+    const channel = channelOf();
+
+    await sentNotice(withEffects, noticeOf(tree, channel));
+    expect(onLiftOf).toHaveBeenCalledTimes(1);
+    const inputWithEffects = (channel.sent[0] as { input: { recommendedAction: string } }).input;
+    expect(inputWithEffects.recommendedAction).toContain("charge");
+
+    onLiftOf.mockClear();
+    const withoutEffects: NoticeSources = {
+      ...withEffects,
+      effectsOf: () => Promise.resolve([]),
+    };
+    await sentNotice(withoutEffects, noticeOf(tree, channel));
+    expect(onLiftOf).not.toHaveBeenCalled();
+
+    // Direct default onLift parameter of noticeInputOf
+    const defaulted = noticeInputOf(noticeOf(tree, undefined), new Date(0), [effect]);
+    expect(defaulted.recommendedAction).toContain("goes on from where it stopped");
+  });
 });
 
 describe("#1552: what a notice says", () => {

@@ -220,4 +220,15 @@ describe("#1356: the case of a finish a child ended at", () => {
       edge("by-class"),
     );
   });
+
+  it("writes nothing when the visit's undo was skipped", () => {
+    const out = writeBy(
+      { writes: [{}] },
+      { visits: {}, scope },
+      { read: [], undoSkipped: "reason" },
+    );
+
+    expect(out).toEqual({ update: {}, outdated: [], cascades: [] });
+    expect(recordsOfWrites).not.toHaveBeenCalled();
+  });
 });

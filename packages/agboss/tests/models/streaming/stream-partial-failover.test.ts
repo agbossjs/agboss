@@ -6,7 +6,7 @@ import type { UsageRecord } from "../../../src/finops/usage.js";
 import { CostSource } from "../../../src/finops/cost-source.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "../../../src/finops/partial-usage.js";
 import { ModelCost } from "../../../src/models/index.js";
-import { streamedSharesOf } from "../../../src/models/fallback-shares.js";
+import { failedChainOf, streamedSharesOf } from "../../../src/models/fallback-shares.js";
 import { failedCallWith } from "../../../src/models/transport/failed-call.js";
 import { markedFallbackMessage } from "../../../src/models/fallback.js";
 import {
@@ -212,6 +212,35 @@ describe("#1399: a fallback-served call's partial spend", () => {
         outputTokens: 5,
       }),
     ]);
+  });
+
+  it("retried attempts on a failed call with no failover trace are recorded under the call's own provider", () => {
+    const spend = { usage: { ...usage, inputTokens: 12, outputTokens: 3 } };
+    const failed = failedCallWith(new Error("x"), { retried: [spend] });
+
+    const records = partialUsageRecordsOf("agent", primary, failed, {
+      requestChars: 40,
+      answerChars: 0,
+    });
+
+    expect(records).toEqual([
+      expect.objectContaining({
+        model: "primary/m",
+        provider: "primary-provider",
+        inputTokens: 12,
+        outputTokens: 3,
+      }),
+    ]);
+  });
+
+  it("failedChainOf wraps only when earlier shares or error shares exist", () => {
+    const plain = new Error("x");
+    const billed = withPartialSpend(new Error("y"), { usage });
+    const share = { reported: { usage }, chars: 0 };
+
+    expect(failedChainOf(plain, backup, [])).toBe(plain);
+    expect(failedChainOf(plain, backup, [share])).not.toBe(plain);
+    expect(failedChainOf(billed, backup, [])).not.toBe(billed);
   });
 });
 

@@ -225,6 +225,6 @@ export async function finishRun<TName extends string>(
     budgetUsd: ctx.budgetUsd,
     usage,
     pending,
-    ...(ctx.compacted === undefined ? {} : { compacted: ctx.compacted }),
+    compacted: ctx.compacted ?? [],
   });
 }

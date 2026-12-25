@@ -13,10 +13,14 @@ export const HIDDEN_CALL = "<hidden: no contract of this A2A agent>";
 
 /** Whether an A2A agent's error may quote a `sensitive` field of its contract; so may one of an agent no contract names. */
 export function mayQuoteContract(graph: object, agent: string): boolean {
-  const input = contractDtosOf(graph, agent, "input");
-  const output = contractDtosOf(graph, agent, "output");
-  return (
-    input === undefined || output === undefined || [...input, ...output].some(hasSensitiveFields)
+  const contracts = peers.get(graph);
+  if (contracts === undefined) return false;
+  const own = contracts.filter((peer) => peer.agent === agent);
+  if (own.length === 0) return true;
+  return own.some(
+    (peer) =>
+      (peer.input !== undefined && hasSensitiveFields(peer.input)) ||
+      (peer.output !== undefined && hasSensitiveFields(peer.output)),
   );
 }
 

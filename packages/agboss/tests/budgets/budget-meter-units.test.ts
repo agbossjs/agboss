@@ -110,12 +110,15 @@ describe("#633: a check counts what the meter recorded and tallied", () => {
   it("a tally that exhausts: the abort's error names the tally's path, [] by default", () => {
     const first = meterOn([budget("execution-budget", 1)]);
     const second = meterOn([budget("execution-budget", 1)]);
+    const third = meterOn([budget("execution-budget", 1)]);
 
     first.meter.tally([here(1)]);
     second.meter.tally([here(1)], ["writer-agent"]);
+    third.meter.tallyForLedger([here(1)]);
 
     expect((first.meter.exhausted.reason as LimitError.Budget).path).toEqual([]);
     expect((second.meter.exhausted.reason as LimitError.Budget).path).toEqual(["writer-agent"]);
+    expect((third.meter.exhausted.reason as LimitError.Budget).path).toEqual([]);
   });
 
   it("a deadline passed: the error carries the check's path, spend and usage", () => {
@@ -250,6 +253,37 @@ describe("#685: a child's spend recorded elsewhere counts once", () => {
 
     expect(ledger.reads).toBe(0);
     expect(meter.remaining()).toBe(1);
+  });
+
+  it("takeRecordedElsewhere refreshes the meter snapshot with sibling spend immediately", async () => {
+    const child = [elsewhere(0.2)];
+    const { meter, ledger } = await withChildSpend(1, [...child, here(0.3, "sibling")]);
+
+    await meter.takeRecordedElsewhere(child);
+
+    expect(meter.remaining()).toBeCloseTo(0.5);
+    expect(ledger.reads).toBe(1);
+  });
+
+  it("settled refreshes the meter snapshot when flushing previously unwritten spend", async () => {
+    const b = budget("execution-budget", 1);
+    const { meter, ledger } = meterOn([b]);
+    const origSaveAll = ledger.saveAll.bind(ledger);
+    let failLeft = 2;
+    ledger.saveAll = (counters, records) => {
+      if (failLeft > 0) {
+        failLeft -= 1;
+        return Promise.reject(new Error("transient"));
+      }
+      return origSaveAll(counters, records);
+    };
+
+    meter.tally([here(0.2)]);
+    await expect(meter.settled()).rejects.toThrow("transient");
+    await origSaveAll([counterOf(b, NOW)], [ledgerEntryOf(here(0.3, "sibling"))]);
+    await meter.settled();
+
+    expect(meter.remaining()).toBeCloseTo(0.5);
   });
 });
 

@@ -4,13 +4,17 @@
  */
 import { FileError } from "../../../../src/core/error-families/remote-errors.js";
 import { describe, expect, it } from "vitest";
+import { inRunOnce } from "../../../../src/app/idempotency-scope.js";
+import { runInFrame } from "../../../../src/flow/context/frame.js";
 import { FileRefusal } from "../../../../src/files/file-errors.js";
 import { Files } from "../../../../src/a2a/files/files.service.js";
 import { InlineFileRepository } from "../../../../src/infrastructure/file.repository.js";
 import { InMemoryFileRepository } from "../../../../src/infrastructure/in-memory-file.repository.js";
 import { InMemoryDatabase } from "../../../../src/infrastructure/in-memory-database.js";
 import { VirtualClock } from "../../../../src/testing/clock.js";
-import { inTestFrame } from "../../../helpers/frame.js";
+import type { FrameLease } from "../../../../src/flow/context/frame.js";
+import { asFixture } from "../../../helpers/as-fixture.js";
+import { inTestFrame, testFrame } from "../../../helpers/frame.js";
 import { ComponentOptions } from "../../../../src/components/component-options.js";
 
 const clock = new VirtualClock(new Date("2026-01-05T09:00:00.000Z"));
@@ -147,5 +151,32 @@ describe("save", () => {
       refusal: "media-type-mismatch",
       mediaType: "application/pdf",
     });
+  });
+
+  it("names Files.save and Files.read in runOnce and forUndo refusal errors", async () => {
+    await expect(
+      inRunOnce("tx", () => inline.save({ bytes: text(1), mediaType: "text/plain" })),
+    ).rejects.toThrow(/Files\.save/);
+    await expect(
+      inRunOnce("tx", () => inline.read({ mediaType: "text/plain", inline: "YQ==" })),
+    ).rejects.toThrow(/Files\.read/);
+
+    const frame = testFrame();
+    const forUndoFrame = {
+      ...frame,
+      step: { ...frame.step, isForUndo: true as const },
+      execution: {
+        ...frame.execution,
+        lease: asFixture<FrameLease>({
+          scopeKey: "s",
+          tenantId: "default",
+          leaseExecutionId: "e",
+          token: 1,
+        }),
+      },
+    };
+    await expect(
+      runInFrame(forUndoFrame, () => inline.save({ bytes: text(1), mediaType: "text/plain" })),
+    ).rejects.toThrow(/Files\.save/);
   });
 });

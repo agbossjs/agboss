@@ -5,7 +5,6 @@ import type { PausedRunBook } from "./paused-runs.js";
 
 /** The statuses of a record whose execution may wait: at rest, or moving under the lease its caller holds. */
 const AT_REST: readonly string[] = [ExecutionRecordStatus.Paused];
-const AT_REST_OR_HELD: readonly string[] = [...AT_REST, ExecutionRecordStatus.Running];
 
 /**
  * The paused run of an execution the store keeps none of (#1889): the thread's row is a newer execution's. Read from its
@@ -18,7 +17,7 @@ export const rebuiltRunOf =
     if (of === undefined) return undefined;
     const record = await deps.turns.findByTenantIdAndRunId(tenantId, of.runId);
     if (record?.threadId !== threadId) return undefined;
-    const waiting = of.isAtRest === true ? AT_REST : AT_REST_OR_HELD;
+    const waiting = of.isAtRest === true ? AT_REST : [...AT_REST, ExecutionRecordStatus.Running];
     if (!waiting.includes(record.status)) return undefined;
     const run = await restedRunOf(deps, record, of.runId);
     if (run === undefined) return undefined;

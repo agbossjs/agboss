@@ -3,6 +3,7 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { describe, expect, it } from "vitest";
 import {
+  awaitedStep,
   KEEP_ALIVE_COMMENT,
   nextWithKeepAlive,
   SSE_DRAIN_TIMEOUT,
@@ -196,5 +197,45 @@ describe("nextWithKeepAlive", () => {
     const value = await nextWithKeepAlive(new Response(), Promise.resolve(0), new VirtualClock());
 
     expect(value).toBe(0);
+  });
+
+  it("returns drained immediately when drain is already aborted, without unhandled rejection", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const drained = AbortSignal.abort();
+      const pending = Promise.reject<string>(new Error("late failure"));
+      expect(await awaitedStep(pending, new VirtualClock(), drained)).toBe("drained");
+      expect(await nextWithKeepAlive(new Response(), pending, new VirtualClock(), drained)).toBe(
+        undefined,
+      );
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("returns drained when drain aborts mid-wait and removes the abort listener", async () => {
+    const drain = new AbortController();
+    const removed: string[] = [];
+    const origRemove = drain.signal.removeEventListener.bind(drain.signal);
+    drain.signal.removeEventListener = (
+      ...args: Parameters<AbortSignal["removeEventListener"]>
+    ) => {
+      removed.push(args[0]);
+      origRemove(...args);
+    };
+
+    const clock = new VirtualClock();
+    const step = awaitedStep(new Promise<string>(() => undefined), clock, drain.signal);
+    drain.abort();
+    expect(await step).toBe("drained");
+    expect(removed).toEqual(["abort"]);
   });
 });

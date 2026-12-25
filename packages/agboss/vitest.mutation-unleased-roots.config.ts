@@ -26,6 +26,8 @@ export default defineConfig({
       "tests/metrics/hand-over-window.test.ts",
       "tests/deploy/keda-queries.test.ts",
       "tests/infrastructure/store-conformance.in-memory.test.ts",
+      // #786: SQLite split-demand and lease-filter queries
+      "tests/infrastructure/{split-queue-stores,split-queue-regressions}.test.ts",
     ],
   },
 });

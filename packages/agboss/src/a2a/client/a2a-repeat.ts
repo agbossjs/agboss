@@ -3,7 +3,7 @@ import { isCallToAGBoss, isInWatchedCall } from "../../mesh/remote-answer-watch.
 import { isRecord, parsedJson } from "../../models/calls/event-stream.js";
 
 /** The JSON-RPC methods that read, and the cancel, which asks for the same again. */
-const SAFE_METHODS = new Set([
+const SAFE_METHODS: ReadonlySet<unknown> = new Set([
   "CancelTask",
   "GetExtendedAgentCard",
   "GetTask",
@@ -17,8 +17,7 @@ const SAFE_PATH = /\/tasks\/[^/]+:(?:cancel|subscribe)$/u;
 function isSafe({ url, method, body }: OutboundHttpRequest): boolean {
   if (method.toUpperCase() === "GET") return true;
   const message = typeof body === "string" ? parsedJson(body) : undefined;
-  if (isRecord(message) && "method" in message)
-    return typeof message.method === "string" && SAFE_METHODS.has(message.method);
+  if (isRecord(message) && "method" in message) return SAFE_METHODS.has(message.method);
   // the address is the card's: with a query or a fragment in it the path says nothing of the request
   const { pathname, search, hash } = new URL(url);
   return SAFE_PATH.test(pathname) && search === "" && hash === "";

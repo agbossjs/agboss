@@ -23,7 +23,7 @@ const row = (status: ExecutionRecordStatus): QueuedChildExecution => ({
 });
 
 function treeOf(marks: object = {}) {
-  const time = { now: 0 };
+  const time = { now: 5_000 };
   const markedOf = vi.fn(() => Promise.resolve({ isCancelRequested: false, ...marks }));
   const isIdle = vi.fn(() => Promise.resolve(true));
   const tree = childTreeOf({
@@ -45,10 +45,10 @@ describe("#1859: the marks a waiting parent reads", () => {
     await tree.seenRefusalOf(child("root-1", "globex"));
     expect(markedOf).toHaveBeenCalledTimes(3);
 
-    time.now = 999;
+    time.now = 5_999;
     await tree.seenRefusalOf(child("root-1"));
     expect(markedOf).toHaveBeenCalledTimes(3);
-    time.now = 1000;
+    time.now = 6_000;
     await tree.seenRefusalOf(child("root-1"));
     expect(markedOf).toHaveBeenCalledTimes(4);
   });

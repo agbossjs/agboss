@@ -23,6 +23,9 @@ import { attemptOf } from "../../src/graph/agent-loop/answer-stream.js";
 import { reportNodeEvent } from "../../src/flow/observers/execution-event.js";
 import type { AgentLoopDeps } from "../../src/graph/agent-loop/deps.js";
 import { ModelSnapshotMismatchError } from "../../src/flow/runtime/hold-errors.js";
+import { ConfigError } from "../../src/core/error-families/config-errors.js";
+import { inToolCallFrame } from "../../src/flow/context/frame.js";
+import { inTestFrame } from "../helpers/frame.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 vi.mock("../../src/graph/agent-loop/answer-stream.js", async (original) => ({
@@ -631,5 +634,26 @@ describe("#1461: a reply from another model snapshot than the attested one", () 
     expect(attempt.discard).not.toHaveBeenCalled();
     expect(outgoingMove).toHaveBeenCalledOnce();
     expect(out).toMatchObject({ modelCalls: 1 });
+  });
+
+  it("reports request, earlier fallback, and unpriced usage to the frame when pricing fails", async () => {
+    const { node, invoke } = setup();
+    invoke.mockResolvedValue(
+      new AIMessage({
+        content: "answer",
+        usage_metadata: { input_tokens: 5, output_tokens: 2, total_tokens: 7 },
+        response_metadata: {},
+      }),
+    );
+    const reported: UsageRecord[] = [];
+    await expect(
+      inTestFrame(() =>
+        inToolCallFrame("c", { reportUsage: (r) => reported.push(r) }, () =>
+          node(stateOf(), undefined),
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ConfigError.ModelCost);
+
+    expect(reported.map((r) => r.caller)).toEqual(["mask", "alpha"]);
   });
 });

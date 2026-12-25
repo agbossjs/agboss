@@ -239,6 +239,9 @@ describe("#1366: a call charges the peer's price at the accept and settles after
       undefined,
       expect.anything(),
     );
+    const given = vi.mocked(accept).mock.calls[0]?.[0];
+    expect(given).not.toHaveProperty("costPerCall");
+    expect(given).not.toHaveProperty("application");
     expect(settledPeerOf).toHaveBeenCalledWith(made.activation, made.accepted, "A2AClient");
   });
 
@@ -264,6 +267,8 @@ describe("#1366: a call charges the peer's price at the accept and settles after
       contextId: "ctx",
       taskId: undefined,
       key: "k1",
+      costPerCall: made.price,
+      application: "peer-app",
       meshEchoOf: "echo",
       signal: controller.signal,
     });

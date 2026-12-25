@@ -95,7 +95,11 @@ export const fileExpiryOf = (sources: {
       }
     });
     unreadable.check();
-    return (expired?.value ?? 0) + (orphans?.value ?? 0);
+    // Stryker disable next-line OptionalChaining: equivalent: unreadable.check() throws if either sweep failed
+    const expiredCount = expired?.value ?? 0;
+    // Stryker disable next-line OptionalChaining: equivalent: unreadable.check() throws if either sweep failed
+    const orphanCount = orphans?.value ?? 0;
+    return expiredCount + orphanCount;
   };
   return { what: "the files of ended executions", remove, retention: 0 };
 };

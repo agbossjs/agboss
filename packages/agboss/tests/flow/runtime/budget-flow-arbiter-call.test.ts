@@ -15,7 +15,13 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import { withDecisionSpend } from "../../../src/finops/failed-decision.js";
+import { trackedCall } from "../../../src/finops/open-calls.js";
 import { createArbiterModels } from "../../../src/flow/runtime/launch/arbiter-call.js";
+
+vi.mock("../../../src/finops/open-calls.js", async (original) => {
+  const real = await original<typeof import("../../../src/finops/open-calls.js")>();
+  return { ...real, trackedCall: vi.fn(real.trackedCall) };
+});
 import { Decision } from "../../../src/llm/decisions.js";
 import { ModelKind } from "../../../src/llm/decision-errors.js";
 import { usd } from "../../../src/units/index.js";
@@ -61,19 +67,29 @@ describe("#1283: a decision of the injected ArbiterDecisionModel", () => {
     const call = callOf();
     const model = createArbiterModels(
       "desk-arbiter",
-      { kind: "jev", model: "typesafe/jev-1.13" },
+      { kind: "jev", model: "typesafe/jev-1.13", modelProvider: "acme" },
       deps,
       "How to judge.",
     );
 
     const read = await model.metered(call).decide({ state: "s", questions });
 
+    expect(trackedCall).toHaveBeenCalledWith(
+      {
+        caller: "arbiter:desk-arbiter",
+        model: "typesafe/jev-1.13",
+        modelProvider: "acme",
+        provider: "acme",
+      },
+      expect.any(Function),
+    );
     expect(read).toBe(answers);
     expect(call.beforeCall).toHaveBeenCalledTimes(1);
     expect(call.spent.map((u) => u.costUsd)).toEqual([0.25]);
     expect(deps.decide).toHaveBeenCalledWith({
       caller: "arbiter:desk-arbiter",
       model: "typesafe/jev-1.13",
+      modelProvider: "acme",
       request: { state: "s", questions },
     });
   });

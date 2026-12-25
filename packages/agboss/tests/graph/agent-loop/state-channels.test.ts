@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { NO_FILES } from "../../../src/files/visit-files.js";
+import { appendUnsettled } from "../../../src/graph/agent-loop/tool-data.js";
 import { mergeTokens } from "../../../src/pii/tokens.js";
 import {
   AgentLoopState,
@@ -126,9 +127,11 @@ describe("#1366: the channels of an agent's loop", () => {
     expect(channel.operator(0, 0)).toBe(0);
   });
 
-  it("the PII tokens join by their own merge", () => {
+  it("the PII tokens and unsettled calls join by their own merge", () => {
     expect(channelOf("piiTokens").operator).toBe(mergeTokens);
     expect(channelOf("piiTokens").initialValueFactory()).toEqual({});
+    expect(channelOf("unsettledCalls").operator).toBe(appendUnsettled);
+    expect(channelOf("unsettledCalls").initialValueFactory()).toEqual([]);
   });
 
   it("every default is made anew, but the files tally and the handed-over lengths", () => {

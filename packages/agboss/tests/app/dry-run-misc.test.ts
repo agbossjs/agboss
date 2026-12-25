@@ -12,6 +12,7 @@ import {
   resolvedDryRun,
 } from "../../src/app/dry-run-scope.js";
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
+import { inShadowRun, outcomeOf } from "../../src/experiments/shadow-run.js";
 import { dryRunCallsOf } from "../../src/application/dry-run-execute.js";
 import { PauseKind } from "../../src/infrastructure/pause-record.js";
 import type { DryRunHost } from "../../src/application/dry-run-host.js";
@@ -125,6 +126,12 @@ describe("#1620 AC1 the refusal of a seam", () => {
     expect(() => {
       liveSeam("channel.poll");
     }).not.toThrow();
+
+    const shadow = { experimentId: "e1", variantId: "v1" };
+    expect(() => {
+      inShadowRun(shadow, () => refuseSeam("rag.write"));
+    }).toThrow(SimulationError.Refused);
+    expect(outcomeOf(shadow)).toBe("refused");
   });
 
   it("AC1: the family names its variants by code and by kind", () => {

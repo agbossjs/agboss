@@ -35,9 +35,9 @@ function reportedOf<T>(answered: AnsweredChat<T>, body: unknown): PartialSpend |
   try {
     return answered.spentOf(body);
   } catch {
-    // no readable usage: the answer is billed by its estimate
-    return undefined;
+    // no readable usage: falling off returns undefined and bills by estimate
   }
+  return undefined;
 }
 
 /**

@@ -396,6 +396,27 @@ describe("#1366: a pause that is no longer pending", () => {
     expect(mark).not.toHaveBeenCalled();
   });
 
+  it("a pass that was stopped still receives an answer taken already", async () => {
+    const stop = new AbortController();
+    stop.abort(new Error("the pass was stopped"));
+    const { site, pauses } = setup({ signal: stop.signal });
+    const made = await stored(pauses, { isSent: true });
+    await pauses.resolveByTenantIdAndPauseId(
+      tenantId,
+      made.pauseId,
+      answered,
+      clock.now(),
+      NO_RECIPIENTS,
+    );
+    await pauses.markTakenByTenantIdAndPauseId(tenantId, made.pauseId);
+
+    expect(await pauseStep(site, question)).toEqual({
+      decision: { approved: true },
+      by: "an approver",
+      usage: [],
+    });
+  });
+
   it.each([PauseResolution.Decided, PauseResolution.DecidedOnExpiry])(
     "the channel decided (%s): its decision, the channel its respondent, its spend counted already",
     async (resolution) => {

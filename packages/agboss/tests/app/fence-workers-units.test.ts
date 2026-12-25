@@ -555,7 +555,7 @@ describe("#1616: the steps of an isolated child's process and the slot its super
         }),
         work,
       );
-    return { instance, fork, yields, steps: slots.instance, step };
+    return { instance, fork, yields, slots, steps: slots.instance, step };
   }
 
   it("a step starts while another branch waits for its child, a slot being free", async () => {
@@ -589,5 +589,29 @@ describe("#1616: the steps of an isolated child's process and the slot its super
     expect([instance.waitingSteps(), steps.busySlots()]).toEqual([0, 0]);
     other?.release();
     expect(instance.busySlots()).toBe(0);
+  });
+
+  it("throws lease.stoppedAfterStep after obtaining the process slot, without running the step", async () => {
+    const { yields, slots } = await processOf(1);
+    const stopped = new Error("stopped after step");
+    const work = vi.fn(() => Promise.resolve("ran"));
+
+    await expect(
+      inTreeSlot(
+        siteOf({
+          slots,
+          execution: {
+            signal: never,
+            lease: {
+              scopeKey: "s",
+              stoppedAfterStep: stopped,
+              enterStep: () => yields.enterStep(),
+            },
+          },
+        }),
+        work,
+      ),
+    ).rejects.toBe(stopped);
+    expect(work).not.toHaveBeenCalled();
   });
 });

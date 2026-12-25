@@ -17,8 +17,6 @@ export interface StreamLimits {
   readonly breaker: Pick<CircuitBreaker, "recordSuccess" | "recordFailure"> | undefined;
 }
 
-const nothing = (): void => undefined;
-
 const streamTooLong = (limit: Milliseconds) => (): Error => new StreamTooLongError(limit);
 
 /** `work`, ended by the provider's timeout on the clock and by `caller` (the call's own signal). */
@@ -27,7 +25,6 @@ export async function within<T>(
   limits: StreamLimits,
   caller: AbortSignal | undefined,
 ): Promise<T> {
-  work.catch(nothing); // an already aborted caller never reads it: its late failure is not unhandled
   const totalLeft =
     limits.startedAt === undefined
       ? Infinity

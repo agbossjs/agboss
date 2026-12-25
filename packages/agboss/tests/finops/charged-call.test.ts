@@ -1,7 +1,12 @@
 import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
-import { chargedCall, frameOrCollected, reportToFrame } from "../../src/finops/charged-call.js";
+import {
+  answeredUsageOf,
+  chargedCall,
+  frameOrCollected,
+  reportToFrame,
+} from "../../src/finops/charged-call.js";
 import { CostSource } from "../../src/finops/cost-source.js";
 import type { UsageRecord } from "../../src/finops/usage.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
@@ -290,6 +295,19 @@ describe("#1356: where the spend of a call that is no agent's goes", () => {
     await chargedCall(spec, () => Promise.reject(new Error("refused"))).catch(() => undefined);
     await chargedCall(spec, () => Promise.resolve(new AIMessage({ content: "ok" })));
 
+    expect(sink).not.toHaveBeenCalled();
+  });
+
+  it("answeredUsageOf does not sink unpriced usage when recordUsage throws a non-ModelCost error", () => {
+    const sink = vi.fn();
+    const boom = new Error("bad metadata");
+    const response = {
+      get usage_metadata(): never {
+        throw boom;
+      },
+    };
+
+    expect(() => answeredUsageOf({ caller, settings, sink }, response)).toThrow(boom);
     expect(sink).not.toHaveBeenCalled();
   });
 });

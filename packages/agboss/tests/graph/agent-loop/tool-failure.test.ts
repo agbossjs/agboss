@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
+import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { RecordedError } from "../../../src/core/error-record.js";
 import { LedgerState } from "../../../src/finops/ledger-mark.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import { unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
+import { RequiredInputMissingError } from "../../../src/flow/runtime/hold-errors.js";
 import type { StoredToolCall, ToolTask } from "../../../src/graph/agent-loop/state.js";
 import { failedTaskOf } from "../../../src/graph/agent-loop/tool-failure.js";
 import { storedFailureOf } from "../../../src/graph/agent-loop/tool-stops.js";
+import { GraphInterrupt } from "../../../src/langchain-adapter/graph.js";
 import { usd } from "../../../src/units/index.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 
@@ -76,6 +79,8 @@ describe("#899: a tool call whose failure fails the step", () => {
     // the collect node, which throws it, gives it the whole loop's: these are in the loop's state now
     expect(unrecordedSpendOf(error)).toEqual([]);
     expect(update.results?.c1?.failure).toMatchObject({ code: "step.file-masking-failed" });
+    expect(update.results?.c1?.content).toBe("");
+    expect("searches" in (update.results?.c1 ?? {})).toBe(false);
     expect(update.callRecords).toBeUndefined();
     expect(storedFailureOf("run-1", "c1", update.results?.c1?.failure as never)).toBe(error);
   });
@@ -108,14 +113,49 @@ describe("#899: a tool call whose failure fails the step", () => {
     const own = call("tool:fetch-tool");
     const aborted = AbortSignal.abort(new Error("a sibling failed"));
     const lost = new ExecutionLeaseLostError({ rootExecutionId: "e1" });
+    const fenced = new ExecutionError.Fenced({
+      scopeKey: "s",
+      token: 1,
+      reason: "fenced",
+    } as never);
+    const cancelFenced = new ExecutionError.CancelFenced({
+      scopeKey: "s",
+      token: 1,
+      reason: "cancelled",
+    } as never);
+    const held = new RequiredInputMissingError({ node: "n", field: "f", producers: [] });
+    const wrappedFenced = new Error("wrapped", { cause: fenced });
     for (const [error, signal] of [
       [new Error("aborted"), aborted],
       [lost, undefined],
+      [wrappedFenced, undefined],
+      [cancelFenced, undefined],
+      [held, undefined],
     ] as const) {
       expect(() =>
         failedTaskOf(meter().deps, TASK, error, newCall({ usage: [own], signal })),
       ).toThrow(error);
       expect(unrecordedSpendOf(error)).toEqual([...LOOP, own]);
     }
+
+    const interrupt = new GraphInterrupt([]);
+    expect(() => failedTaskOf(meter().deps, TASK, interrupt, newCall({ usage: [own] }))).toThrow(
+      interrupt,
+    );
+    expect(unrecordedSpendOf(interrupt)).toEqual([]);
+
+    const noBudgetTask = asFixture<ToolTask>({
+      callId: "c2",
+      tool: "fetch-tool",
+      args: {},
+      runId: "run-1",
+    });
+    const update = storedBy(
+      meter().deps,
+      noBudgetTask,
+      new Error("boom"),
+      newCall({ usage: [own] }),
+    );
+    expect(update.usage).toEqual([own]);
   });
 });

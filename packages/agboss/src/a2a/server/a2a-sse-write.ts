@@ -69,7 +69,7 @@ export async function awaitedStep<T>(
   const wake = (): void => {
     tick.abort();
   };
-  drain?.addEventListener("abort", wake, { once: true });
+  drain?.addEventListener("abort", wake);
   const idle = clock.sleep(SSE_KEEP_ALIVE, tick.signal).then(
     () => undefined,
     () => undefined,

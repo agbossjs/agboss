@@ -8,6 +8,7 @@ import { DEFAULT_CONTEXT_VALUES } from "../../../src/flow/context/context-values
 import { mergeCompensations } from "../../../src/flow/compensation.js";
 import { mergeBranchRecords } from "../../../src/flow/runtime/launch/records.js";
 import { ExecutionState } from "../../../src/flow/runtime/state.js";
+import { appendUnsettled } from "../../../src/graph/agent-loop/tool-data.js";
 import { mergeTokens } from "../../../src/pii/tokens.js";
 
 interface Channel {
@@ -145,6 +146,8 @@ describe("#1366: the channels of an execution's state", () => {
     expect(channelOf("piiTokens").initialValueFactory()).toEqual({});
     expect(channelOf("compensations").operator).toBe(mergeCompensations);
     expect(channelOf("compensations").initialValueFactory()).toEqual([]);
+    expect(channelOf("unsettledCalls").operator).toBe(appendUnsettled);
+    expect(channelOf("unsettledCalls").initialValueFactory()).toEqual([]);
   });
 
   it("every default is made anew: no two executions share a list or a record", () => {

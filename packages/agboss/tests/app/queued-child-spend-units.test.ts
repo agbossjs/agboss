@@ -232,4 +232,23 @@ describe("#1356: the spend a continued child already has", () => {
         }),
       ).toEqual([...flow, reply]);
   });
+
+  it("ignores a resume entry whose pause id has no record in the store", async () => {
+    const pauses = new InMemoryPausedExecutionRepository();
+    const saver = new MemorySaver();
+    const flow = [spend("flow", 1)];
+
+    const result = await resumedSpendOf(
+      graphOf([], saver),
+      depsOf(pauses, saver),
+      row,
+      THREAD,
+      flow,
+      {
+        i1: "p-missing",
+      },
+    );
+
+    expect(result).toEqual(flow);
+  });
 });

@@ -19,6 +19,7 @@ import {
 } from "../../src/application/expectation-reservoir.js";
 import { CostReport } from "../../src/finops/usage.js";
 import { CostSource } from "../../src/finops/cost-source.js";
+import { inShadowRun } from "../../src/experiments/shadow-run.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import { usd } from "../../src/units/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
@@ -264,6 +265,29 @@ describe("#1550: endedOf", () => {
     const bare = asFixture<never>({ ...(deps as object), pause: undefined });
 
     expect((await endedOf(bare, state, parts()))?.summary.pauseWaitMs).toBe(0);
+  });
+
+  it("a forked run returns its summary but its observe is a no-op that records nothing", async () => {
+    const { deps, recorder, history, seen } = depsOf({ limits: { exceedP99Factor: 1.5 } });
+    const forked = asFixture<never>({ ...(values() as object), forkEntry: "step-a" });
+
+    const ended = await endedOf(deps, state, parts({ values: forked }));
+
+    expect(ended?.summary.totalUsd).toBe(0.5);
+    await expect(ended?.observe(history)).resolves.toBeUndefined();
+    expect(recorder.reservoir.isEmpty).toBe(true);
+    expect(seen.marks).toEqual([]);
+  });
+
+  it("observeEnded does not record or alarm during a shadow run", async () => {
+    const { deps, recorder, history, seen } = depsOf({ limits: { exceedP99Factor: 1.5 } });
+    const ended = await endedOf(deps, state, parts());
+    if (ended === undefined) throw new Error("expected ended");
+
+    await inShadowRun({ sourceExecutionId: "src-1" } as never, () => ended.observe(history));
+
+    expect(recorder.reservoir.isEmpty).toBe(true);
+    expect(seen.marks).toEqual([]);
   });
 });
 

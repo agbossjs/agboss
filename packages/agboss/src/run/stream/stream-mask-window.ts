@@ -31,7 +31,7 @@ export interface Settled {
  */
 function* spacesUpTo(text: string, limit: number): Generator<number> {
   let last = Infinity;
-  for (let back = 0; back < limit; back = back === 0 ? 1 : 2 * back) {
+  for (let back = 0; ; back = back === 0 ? 1 : 2 * back) {
     let at = Math.min(limit - back, last - 1);
     while (at >= 1 && !/\s/u.test(text.charAt(at - 1))) at -= 1;
     if (at < 1) return;
@@ -48,9 +48,10 @@ const wholeAt = (text: string, at: number): number =>
 
 /** Any place up to `limit`, latest first, each step back twice the last: past the longest value in a few tries. */
 export function* placesUpTo(text: string, limit: number): Generator<number> {
-  for (let back = 0; back < limit; back = back === 0 ? 1 : 2 * back) {
+  for (let back = 0; ; back = back === 0 ? 1 : 2 * back) {
     const at = wholeAt(text, limit - back);
-    if (at >= 1) yield at;
+    if (at < 1) return;
+    yield at;
   }
 }
 

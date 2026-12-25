@@ -110,6 +110,7 @@ const ofUserCode = new WeakSet<Error>();
 export function remembered(parts: StoreCallParts, facts: CallFacts, error: unknown): void {
   if (error instanceof Error && ofUserCode.has(error)) return;
   quietly(() =>
+    // Stryker disable next-line OptionalChaining: equivalent: with no outages tracker `parts.outages.saw` throws a TypeError, which `quietly` swallows as the missing tracker does
     parts.outages?.saw(
       {
         ...facts.call,

@@ -13,7 +13,7 @@ import {
 } from "../../src/app/execution-control.js";
 import type { Turn } from "../../src/turns/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
-import { executionStateOf } from "../../src/app/execution-trees.js";
+import { executionStateOf, type ExecutionTreeParts } from "../../src/app/execution-trees.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import {
   executionIdsOf,
@@ -29,6 +29,7 @@ import { KeyTextRule } from "../../src/index.js";
 import {
   instanceExecutionControlOf,
   runIdOf,
+  treeControlOf,
   withReservedExecutionId,
   type ControlledWorkflow,
 } from "../../src/app/tree-control.js";
@@ -269,4 +270,35 @@ describe("#1471: runIdOf records the root's owner and thread keys when claiming 
       ).toEqual({ items: [expectedTree] });
     },
   );
+
+  it("treeControlOf.queuedWorkflowOf returns the queued row's workflow name or undefined", async () => {
+    const find = (tenantId: string, id: string) =>
+      Promise.resolve(
+        tenantId === "acme" && id === "queued-1" ? { workflow: "orders-workflow" } : undefined,
+      );
+    const tc = treeControlOf(
+      {
+        idGenerator: new FixedIds(),
+        executionLeases: new InMemoryExecutionLeaseRepository(
+          new StoreClock(StoreTimeSource.Test, { now: () => new Date(0) }),
+          applicationContextOf({
+            name: "tree-control-test",
+            version: "1.0.0",
+            instanceId: "instance-1",
+            startedAt: new Date(0),
+            profiles: ["test"],
+          }),
+          new InMemoryDatabase(),
+        ),
+      },
+      asFixture<ExecutionTreeParts>({ rootQueue: { findByTenantIdAndExecutionId: find } }),
+    );
+
+    expect(await tc.queuedWorkflowOf({ tenantId: "acme", rootExecutionId: "queued-1" })).toBe(
+      "orders-workflow",
+    );
+    expect(await tc.queuedWorkflowOf({ tenantId: "acme", rootExecutionId: "missing" })).toBe(
+      undefined,
+    );
+  });
 });

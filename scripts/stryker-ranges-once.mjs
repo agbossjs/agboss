@@ -26,7 +26,7 @@ export function onceChildShard() {
       "src/flow/runtime/{recorded-end,child-stopped}.ts",
       // #1882: whether anyone runs a claimed child, and a lost worker told of
       "src/application/child-idle.ts",
-      "src/app/remote/{child-end-event,queued-child-run,queued-child-pass,queued-child-failure,queued-child-stream-config}.ts",
+      "src/app/remote/{child-end-event,queued-child-run,queued-child-context,queued-child-pass,queued-child-failure,queued-child-stream-config}.ts",
       // #1850: an end waits for the children other instances run, and what a lost one had under way is kept
       "src/app/remote/{settled-children,children-ahead,children-spend-wait,child-losses,child-take,child-returns,effects-under-way,child-effects-kept,owed-report}.ts",
       "src/infrastructure/{execution-history-owed,in-memory-history-rows}.ts",

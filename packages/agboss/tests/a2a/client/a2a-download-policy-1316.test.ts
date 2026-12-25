@@ -4,6 +4,7 @@
  * client's own pool: a full pool is `FileError.Unavailable` (`FetchBusy`), never an unbounded fetch.
  */
 import { describe, expect, it } from "vitest";
+import { inRunOnce } from "../../../src/app/idempotency-scope.js";
 import { boundsOf, downloadedBy } from "../../../src/a2a/client/a2a-download-bounds.js";
 import { downloadedFile } from "../../../src/a2a/client/a2a-download.js";
 import { SystemClock } from "../../../src/infrastructure/clock.js";
@@ -137,5 +138,12 @@ describe("#1356: what bounds a client's download", () => {
     expect(await reasonOf(downloadedBy(client, urlFile, { maxSize: kilobytes(1) }, using))).toBe(
       FileUnavailableReason.TooLarge,
     );
+
+    class NamedClient {
+      readonly tag = "named";
+    }
+    expect(() =>
+      inRunOnce("eff", () => downloadedBy(new NamedClient(), urlFile, undefined, using)),
+    ).toThrow(/NamedClient\.downloadFile/);
   });
 });

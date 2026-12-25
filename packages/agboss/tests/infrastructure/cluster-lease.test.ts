@@ -89,6 +89,8 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
     const held = await one.leases.acquire("default", "root-1", LEASE);
 
     expect(held?.token).toBe(1);
+    expect(held?.takenOverFrom).toBeUndefined();
+    expect("takenOverFrom" in (held ?? {})).toBe(false);
     expect(await one.database.mirroredLeaseOf(TREE)).toEqual({
       token: 1,
       holderInstanceId: "a",
@@ -212,11 +214,18 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
     const { one, cluster } = world();
 
     expect(one.leases.databaseDataMap()).toBe(InMemoryExecutionLeaseRepository.dataMap);
+    expect(one.leases.databaseBackend()).toBe("in-memory");
     expect(
       new ClusterExecutionLeaseRepository(
         cluster.coordinatorOf("c"),
         Object.create(null) as never,
       ).databaseDataMap(),
+    ).toBeUndefined();
+    expect(
+      new ClusterExecutionLeaseRepository(
+        cluster.coordinatorOf("c"),
+        Object.create(null) as never,
+      ).databaseBackend(),
     ).toBeUndefined();
     expect(
       new ClusterExecutionLeaseRepository(
@@ -235,6 +244,95 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
     );
 
     expect(await two.leases.acquire("default", "root-1", LEASE)).toMatchObject({ token: 2 });
+  });
+
+  it("delegates demand reads and treeGoneOf, and exposes filterLiveLeases only when the coordinator provides it", async () => {
+    const { one, cluster } = world();
+    const coordinator = cluster.coordinatorOf("a");
+    const filterLiveLeases = () => Promise.resolve(new Set(["root-1"]));
+    const withFilter = new ClusterExecutionLeaseRepository(
+      new Proxy(coordinator, {
+        get(target, prop, receiver) {
+          if (prop === "filterLiveLeases") return filterLiveLeases;
+          return Reflect.get(target, prop, receiver) as unknown;
+        },
+      }),
+      one.database,
+    );
+    const desc = Object.getOwnPropertyDescriptor(withFilter, "filterLiveLeases");
+    expect(desc?.configurable).toBe(true);
+    expect(desc?.enumerable).toBe(true);
+    expect(await withFilter.filterLiveLeases?.([])).toEqual(new Set(["root-1"]));
+
+    const withoutFilter = new ClusterExecutionLeaseRepository(
+      new Proxy(coordinator, {
+        get(target, prop, receiver) {
+          if (prop === "filterLiveLeases") return undefined;
+          return Reflect.get(target, prop, receiver) as unknown;
+        },
+      }),
+      one.database,
+    );
+    expect(Reflect.get(withoutFilter, "filterLiveLeases")).toBeUndefined();
+
+    expect(await one.leases.treeGoneOf({ tenantId: "default", executionId: "root-1" })).toBe(
+      await one.database.treeGoneOf({ tenantId: "default", executionId: "root-1" }),
+    );
+    expect(await one.leases.countUnfinishedErasures?.()).toBe(0);
+  });
+
+  it("on persistent Behind after a lost holder, the final attempt leaves the lease to expire instead of releasing it; Retired always releases", async () => {
+    const { one, two, clock, cluster } = world();
+    await one.leases.acquire("default", "root-1", LEASE);
+    clock.value = new Date(now.getTime() + seconds(31));
+
+    const released: number[] = [];
+    const coord = cluster.coordinatorOf("b");
+    const spyCoord = new Proxy(coord, {
+      get(target, prop, receiver) {
+        if (prop === "release")
+          return async (lease: Parameters<typeof coord.release>[0]) => {
+            released.push(lease.token);
+            await target.release(lease);
+          };
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const alwaysBehind = new Proxy(two.database, {
+      get(target, prop, receiver) {
+        if (prop === "syncClusterLease")
+          return () => Promise.resolve({ outcome: ClusterLeaseSyncOutcome.Behind, rowToken: 99 });
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const behindPair = new ClusterExecutionLeaseRepository(spyCoord, alwaysBehind);
+    await expect(behindPair.acquire("default", "root-1", LEASE)).rejects.toMatchObject({
+      code: "store.cluster-lease-behind",
+    });
+    // attempts 1 and 2 release; attempt 3 leaves the lost-holder takeover to expire
+    expect(released).toHaveLength(2);
+
+    released.length = 0;
+    clock.value = new Date(clock.value.getTime() + seconds(31));
+    let calls = 0;
+    const retiredOnThird = new Proxy(two.database, {
+      get(target, prop, receiver) {
+        if (prop === "syncClusterLease") {
+          return () => {
+            calls += 1;
+            return Promise.resolve(
+              calls < 3
+                ? { outcome: ClusterLeaseSyncOutcome.Behind, rowToken: 99 }
+                : { outcome: ClusterLeaseSyncOutcome.Retired },
+            );
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const retiredPair = new ClusterExecutionLeaseRepository(spyCoord, retiredOnThird);
+    expect(await retiredPair.acquire("default", "root-1", LEASE)).toBeUndefined();
+    expect(released).toHaveLength(3);
   });
 
   it("#1882: a holder that was lost is still named when the row is ahead and the take is asked again", async () => {
@@ -327,6 +425,20 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
     // never held: refused before the cluster is asked, so its outage cannot reject it
     expect(await one.leases.requestCancel(TREE, undefined, { expectedHoldEpoch: 1 })).toBe(false);
     expect(await one.database.isCancelRequested(TREE)).toBe(false);
+
+    // a refused stop (returning false from the database) pushes nothing even while the cluster is down
+    const refusingStop = new Proxy(one.database, {
+      get(target, prop, receiver) {
+        if (prop === "requestStop") return () => Promise.resolve(false);
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    expect(
+      await new ClusterExecutionLeaseRepository(
+        cluster.coordinatorOf("a"),
+        refusingStop,
+      ).requestStop(TREE, InterruptMode.Immediate),
+    ).toBe(false);
 
     cluster.isDown = false;
     await one.leases.raiseFrameworkHold(TREE, { reason: HoldReason.NoCompatibleBuild });

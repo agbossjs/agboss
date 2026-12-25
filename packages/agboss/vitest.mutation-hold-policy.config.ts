@@ -19,6 +19,7 @@ export default defineConfig({
       "tests/application/hold-policy-look.test.ts",
       // #1843: the calls of a held tree asked about again
       "tests/application/hold-calls-asked.test.ts",
+      "tests/application/hold-calls-units.test.ts",
       // #786: when the policy acts on a held tree next, which an autoscaler is woken by
       "tests/application/hold-action-plan.test.ts",
       "tests/flow/analyse/hold-policy-rules.test.ts",

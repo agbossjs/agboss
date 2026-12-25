@@ -63,10 +63,12 @@ describe("#1872: what a pass spent", () => {
     expect(made.notIn([])).toEqual([named]);
   });
 
-  it("joined spend holds each call once", () => {
-    const [one, two] = [spent(1, "p:0"), spent(2, "p:1")];
+  it("joined spend holds each call once, keeping the first record", () => {
+    const [one, duplicate, two] = [spent(1, "p:0"), spent(99, "p:0"), spent(2, "p:1")];
 
-    expect(joinedSpend([one], [spent(1, "p:0"), two])).toEqual([one, two]);
+    const joined = joinedSpend([one], [duplicate, two]);
+    expect(joined).toEqual([one, two]);
+    expect(joined[0]).toBe(one);
   });
 
   it("a call that one list holds twice is one, in its first place; two with no id stay two", () => {

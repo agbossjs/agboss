@@ -8,6 +8,9 @@
  * (#1070, #1072).
  */
 import { describe, expect, it, vi } from "vitest";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { PauseStatus } from "../../src/infrastructure/pause-record.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import { EXPIRY_PAGE, ExpiryLook, expiryLookOf } from "../../src/application/pause-expiry-look.js";
 
 const due = (tenantId: string, rootExecutionId: string, pauseId: string) =>
@@ -506,5 +509,112 @@ describe("#941: the expiry look as a look of the pause timers", () => {
       tenantId: "acme",
       executionId: "root-1",
     });
+  });
+});
+
+describe("#941: IncompatibleResume and leave handling", () => {
+  const now = new Date("2026-01-01T12:00:00.000Z");
+  const pauseRow = (
+    pauseId: string,
+    status: PauseStatus,
+    expiresAt: Date | undefined,
+    rootExecutionId = "root-1",
+  ) => ({ tenantId: "acme", rootExecutionId, pauseId, status, expiresAt });
+
+  function makeLook(options: {
+    rows?: readonly ReturnType<typeof pauseRow>[];
+    leave?: ReturnType<typeof vi.fn>;
+    listError?: Error;
+    error: Error;
+  }) {
+    const { listError } = options;
+    const findAllByTenantIdAndRootExecutionId =
+      listError === undefined
+        ? vi.fn(() => Promise.resolve(options.rows ?? []))
+        : vi.fn(() => Promise.reject(listError));
+    const warn = vi.fn();
+    const looked = new ExpiryLook({
+      pauses: {
+        findPendingByExpiresAtBefore: vi.fn(() =>
+          Promise.resolve([pauseRow("p-1", PauseStatus.Pending, new Date(now.getTime() - 1000))]),
+        ),
+        findAllByTenantIdAndRootExecutionId,
+      },
+      records: {
+        findByTenantIdAndRunId: vi.fn(() =>
+          Promise.resolve({ tenantId: "acme", runId: "root-1", workflow: "desk" }),
+        ),
+      },
+      expiries: new Map([["desk", vi.fn(() => Promise.reject(options.error))]]),
+      clock: { now: () => now },
+      log: { warn },
+      signal: new AbortController().signal,
+      ...(options.leave === undefined ? {} : { leave: options.leave }),
+    } as never);
+    return {
+      warn,
+      findAllByTenantIdAndRootExecutionId,
+      run: async () => {
+        await looked.run();
+        await looked.settled();
+      },
+    };
+  }
+
+  it("IncompatibleResume leaves only pending due pauses without logging pause.expiry-failed", async () => {
+    const leave = vi.fn(() => Promise.resolve());
+    const dueExact = pauseRow("p-due", PauseStatus.Pending, now);
+    const duePast = pauseRow("p-past", PauseStatus.Pending, new Date(now.getTime() - 1));
+    const future = pauseRow("p-future", PauseStatus.Pending, new Date(now.getTime() + 1));
+    const noDeadline = pauseRow("p-none", PauseStatus.Pending, undefined);
+    const resolved = pauseRow("p-res", PauseStatus.Resolved, new Date(now.getTime() - 1000));
+    const { warn, run } = makeLook({
+      rows: [dueExact, duePast, future, noDeadline, resolved],
+      leave,
+      error: new ExecutionError.IncompatibleResume({
+        threadId: "t-1",
+        executionId: "root-1",
+        paused: { workflowVersion: "1.0.0", configHash: "old" },
+        current: { workflowVersion: "2.0.0", configHash: "new" },
+      }),
+    });
+
+    await run();
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(leave.mock.calls).toEqual([
+      [dueExact, WakeRefusalKind.Expiry, WakeRefusalReason.Incompatible],
+      [duePast, WakeRefusalKind.Expiry, WakeRefusalReason.Incompatible],
+    ]);
+  });
+
+  it("skips listing pauses when leave is absent, and logs pause.expiry-failed when listing throws", async () => {
+    const skipped = makeLook({ error: new Error("boom") });
+    await skipped.run();
+    expect(skipped.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
+    expect(skipped.warn).toHaveBeenCalledWith(
+      "pause.expiry-failed",
+      expect.stringContaining("root-1"),
+      { tenantId: "acme", executionId: "root-1" },
+    );
+
+    const leave = vi.fn(() => Promise.resolve());
+    const failingList = makeLook({
+      leave,
+      listError: new Error("list down"),
+      error: new ExecutionError.IncompatibleResume({
+        threadId: "t-1",
+        executionId: "root-1",
+        paused: { workflowVersion: "1.0.0", configHash: "old" },
+        current: { workflowVersion: "2.0.0", configHash: "new" },
+      }),
+    });
+    await failingList.run();
+    expect(leave).not.toHaveBeenCalled();
+    expect(failingList.warn).toHaveBeenCalledWith(
+      "pause.expiry-failed",
+      expect.stringContaining("could not be listed"),
+      { tenantId: "acme", executionId: "root-1" },
+    );
   });
 });

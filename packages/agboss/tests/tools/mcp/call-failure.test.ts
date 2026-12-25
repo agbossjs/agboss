@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { McpError } from "../../../src/core/error-families/remote-errors.js";
 import {
   callFailureOf,
+  HAS_RUN,
   MAY_HAVE_RUN,
+  McpArgumentsRefused,
   McpCallRefused,
 } from "../../../src/tools/mcp/call-failure.js";
 import { ToolTimeoutError } from "../../../src/tools/index.js";
@@ -42,5 +44,15 @@ describe("#1619: the failure of an MCP call", () => {
     expect(callFailureOf(elsewhere, live, false)).not.toHaveProperty("isNotExecuted", true);
     expect(callFailureOf(elsewhere, live, true)).toBe(elsewhere);
     expect(callFailureOf(new Error("aborted"), AbortSignal.abort(lost), true)).toBe(lost);
+  });
+
+  it("exposes error names, semicolon-joined differences, and HAS_RUN message", () => {
+    expect(HAS_RUN).toBe(
+      "the MCP server's tool has run, but its answer does not fit the output declared for it: what the call did stands, so it must not be made again for the answer",
+    );
+    expect(new McpCallRefused("x").name).toBe("McpCallRefused");
+    const argErr = new McpArgumentsRefused("srv.t", ["a", "b"]);
+    expect(argErr.name).toBe("McpArgumentsRefused");
+    expect(argErr.message).toContain("a; b");
   });
 });

@@ -37,7 +37,11 @@ import { acceptRequestOf, type AcceptRequest } from "../../../src/a2a/client/a2a
 import { A2APeerKind, type A2ARemotePeer } from "../../../src/a2a/client/a2a-card.js";
 import { A2AContractRule, A2AClientOperation } from "../../../src/a2a/client/a2a-client-errors.js";
 import { A2ANetworkError } from "../../../src/a2a/client/a2a-transport.js";
-import { isDefiniteSendFailure } from "../../../src/a2a/client/a2a-wire-errors.js";
+import { isDefiniteSendFailure, isUnconnected } from "../../../src/a2a/client/a2a-wire-errors.js";
+import { mayRepeatA2A } from "../../../src/a2a/client/a2a-repeat.js";
+import { withAnswerWatch } from "../../../src/mesh/remote-answer-watch.js";
+import { originPolicyOf } from "../../../src/a2a/client/a2a-origins.js";
+import { A2ANotSentError, wireFetchOf } from "../../../src/a2a/client/a2a-transport.js";
 import {
   OutboundCallSendStatus,
   type IdempotencySendOptions,
@@ -45,7 +49,8 @@ import {
   type OutboundCallOutcome,
 } from "../../../src/app/outbound-call-types.js";
 import type { LookupRecovery } from "../../../src/app/outbound-recovery.js";
-import { hours, minutes, seconds, type Milliseconds } from "../../../src/units/index.js";
+import { pricePolicyOf } from "../../../src/app/outbound-call-cost.js";
+import { hours, minutes, seconds, usd, type Milliseconds } from "../../../src/units/index.js";
 
 const SKILLS = "https://agboss.dev/a2a/skills/v1";
 const MESH = "https://agboss.dev/a2a/mesh/v1";
@@ -332,6 +337,7 @@ describe("the message and the request one SendMessage sends", () => {
       parts: JSON.stringify([{ text: "where is #7?", mediaType: "text/plain" }]),
       peer: { kind: A2APeerKind.Foreign, idempotencyRetention: null },
     });
+    expect(Object.hasOwn(acceptRequestOf(callOf()), "signature")).toBe(false);
     expect(acceptRequestOf(callOf({ peer: AGBOSS })).peer).toEqual({
       kind: A2APeerKind.AGBoss,
       idempotencyRetention: hours(24),
@@ -535,6 +541,9 @@ describe("inside an execution: through Idempotency.sendOnce", () => {
     );
 
     expect(seen[0]?.options.name).toBe("a2a.desk-a2a-agent");
+    expect(seen[0]?.options.onUnknown).toBe("hold");
+    expect(seen[0]?.options.costPerCall).toBeUndefined();
+    expect(seen[0] === undefined ? undefined : pricePolicyOf(seen[0].options)).toBeUndefined();
     expect(seen[0]?.options).toMatchObject({
       target: "desk-a2a-agent",
       operation: "SendMessage",
@@ -549,6 +558,22 @@ describe("inside an execution: through Idempotency.sendOnce", () => {
       messageId: messageIdOf("acme", "key-a2a.desk-a2a-agent"),
     });
     expect(accepted.task).toEqual(taskOf());
+  });
+
+  it("attaches costPerCall and its price policy, marking only { refused: true } objects as uncharged", async () => {
+    const { outboundCalls, seen } = outboundCallsScripted("send");
+    await acceptedThrough(
+      callOf({ client: clientAnswering(taskOf()).client, peer: AGBOSS, costPerCall: usd(0.5) }),
+      runtimeOf(outboundCalls),
+    );
+    const options = seen[0]?.options;
+    expect(options?.costPerCall).toBe(usd(0.5));
+    const check = (options === undefined ? undefined : pricePolicyOf(options))?.isUncharged;
+    expect(
+      [{ refused: true }, { refused: false }, {}, null, "refused", undefined].map((v) =>
+        check?.(v),
+      ),
+    ).toEqual([true, false, false, false, false, false]);
   });
 
   it("an intent is kept for a week, or twice the peer's dedupe window; one attempt is bound by half the window, two minutes at most", async () => {
@@ -759,5 +784,125 @@ describe("accept: which way a message goes", () => {
     // a step of no application has no Idempotency to record into: refused, never sent unrecorded
     await expect(run).rejects.toThrow(/\[a2a\.outside-application\] unit-a2a-agent/u);
     expect(agent.count("SendMessage")).toBe(0);
+  });
+});
+
+describe("a2a-repeat, a2a-wire-errors, and a2a-transport edge pins", () => {
+  it("mayRepeatA2A allows all safe JSON-RPC methods and exact cancel/subscribe paths only", () => {
+    for (const method of ["GetExtendedAgentCard", "ListTasks", "SubscribeToTask"]) {
+      expect(
+        mayRepeatA2A(
+          { url: "http://a.test/a2a", method: "POST", body: JSON.stringify({ method }) },
+          undefined,
+        ),
+      ).toBe(true);
+    }
+    expect(
+      mayRepeatA2A(
+        { url: "http://a.test/tasks/t1:cancel", method: "POST", body: undefined },
+        undefined,
+      ),
+    ).toBe(true);
+    expect(
+      mayRepeatA2A(
+        { url: "http://a.test/tasks/t1:cancel/extra", method: "POST", body: undefined },
+        undefined,
+      ),
+    ).toBe(false);
+    expect(
+      mayRepeatA2A(
+        { url: "http://a.test/tasks/t1:cancel?a=1", method: "POST", body: undefined },
+        undefined,
+      ),
+    ).toBe(false);
+    expect(
+      mayRepeatA2A(
+        { url: "http://a.test/tasks/t1:cancel#h", method: "POST", body: undefined },
+        undefined,
+      ),
+    ).toBe(false);
+    expect(
+      mayRepeatA2A(
+        { url: "http://a.test/tasks/t1:cancel", method: "POST", body: new Uint8Array([1]) },
+        undefined,
+      ),
+    ).toBe(true);
+    expect(
+      mayRepeatA2A(
+        {
+          url: "http://a.test/a2a",
+          method: "POST",
+          body: Object.assign(new Blob([]), {
+            toString: () => '{"method":"GetTask"}',
+          }),
+        },
+        undefined,
+      ),
+    ).toBe(false);
+  });
+
+  it("mayRepeatA2A inside a watched call requires both an AGBoss peer and a mesh signature", async () => {
+    const req = { url: "http://a.test/tasks/t1:cancel", method: "POST", body: "{}" };
+    await withAnswerWatch(
+      true,
+      () => {
+        expect(mayRepeatA2A(req, "peer")).toBe(false);
+        return Promise.resolve();
+      },
+      (e) => e,
+    );
+    await withAnswerWatch(
+      false,
+      () => {
+        expect(mayRepeatA2A(req, undefined)).toBe(false);
+        return Promise.resolve();
+      },
+      (e) => e,
+    );
+  });
+
+  it("isUnconnected returns false when sent is true or error is not Unavailable", () => {
+    const sentTrue = new A2AError.Unavailable({
+      agent: "a",
+      operation: A2AClientOperation.SendMessage,
+      sent: true,
+      cause: new A2ANetworkError(new TypeError("reset")),
+    });
+    expect(isUnconnected(sentTrue)).toBe(false);
+    expect(isUnconnected(new A2ANetworkError(new TypeError("reset")))).toBe(false);
+    expect(isUnconnected(unconnected())).toBe(true);
+  });
+
+  it("wireFetchOf throws signal.reason when aborted, A2ANetworkError when not, and refuses unsigned non-safe requests", async () => {
+    const reason = new Error("caller aborted");
+    const wireAborted = wireFetchOf(
+      () => Promise.reject(new Error("wire")),
+      () => Promise.resolve({}),
+      originPolicyOf("a", "http://a.test/a2a"),
+    );
+    await expect(
+      wireAborted("http://a.test/a2a", {
+        method: "POST",
+        body: "{}",
+        signal: AbortSignal.abort(reason),
+      }),
+    ).rejects.toBe(reason);
+    await expect(
+      wireAborted("http://a.test/a2a", {
+        method: "POST",
+        body: "{}",
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toBeInstanceOf(A2ANetworkError);
+
+    const caught = await withAnswerWatch(
+      true,
+      () => wireAborted("http://a.test/a2a", { method: "POST", body: '{"method":"SendMessage"}' }),
+      (e) => e,
+    ).catch((e: unknown) => e);
+    expect(caught).toBeInstanceOf(A2ANotSentError);
+    expect(((caught as A2ANotSentError).cause as Error).message).toBe(
+      "it leaves only signed, and it could not be signed",
+    );
   });
 });

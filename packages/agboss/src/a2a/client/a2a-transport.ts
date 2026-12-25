@@ -246,6 +246,7 @@ export function wireFetchOf(
         // asked again as it leaves: the step may have ended since, and its signature with it
         if (repeated !== undefined && !mayRepeat()) throw new A2ANotSentError(undefined);
         const answer = await sentNow(url, init, made);
+        // Stryker disable next-line OptionalChaining: equivalent: sentNow always passes hopInitOf() which is defined
         headers = answer.init?.headers;
         return answer;
       };

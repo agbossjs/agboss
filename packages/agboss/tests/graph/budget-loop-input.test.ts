@@ -18,6 +18,8 @@ import { guardedFilesOf } from "../../src/files/guarded-files.js";
 import { fileMaskOf } from "../../src/files/file-mask.js";
 import { runGuardrails } from "../../src/guardrails/runtime.js";
 import { maskedModelText } from "../../src/pii/model-boundary.js";
+import { inToolCallFrame } from "../../src/flow/context/frame.js";
+import { inTestFrame } from "../helpers/frame.js";
 
 vi.mock("../../src/graph/nodes/knowledge.js", () => ({ gatherKnowledge: vi.fn() }));
 vi.mock("../../src/graph/agent-loop/model-pii.js", () => ({ loopPoliciesOf: vi.fn() }));
@@ -369,5 +371,42 @@ describe("#1366: the request the input step builds", () => {
     expect(vi.mocked(runGuardrails).mock.calls[0]?.[1]).toMatchObject({ text: "hello" });
     // what the guardrails and the views cost is all the input spends of its own, besides the knowledge
     expect(tally.mock.calls[1]?.[0].map((u) => u.caller)).toEqual(["rag"]);
+  });
+
+  it("reports masked, files, and searched spend to frame when downstream input checks reject, and tallies file spend", async () => {
+    const { node, tally } = setup({ withRuntime: true, guardrails: ["g"] });
+    const withReport = async (work: () => Promise<unknown>) => {
+      const reported: UsageRecord[] = [];
+      await inTestFrame(() =>
+        inToolCallFrame("c", { reportUsage: (r) => reported.push(r) }, work),
+      ).catch(() => undefined);
+      return reported;
+    };
+
+    const fileRec = record(0.05, "file-call");
+    vi.mocked(filePiecesOf).mockImplementation((opts) => {
+      const res = opts.tallySpend([fileRec]);
+      expect(res).toEqual([{ ...fileRec, tallied: true }]);
+      return Promise.resolve(pieces({ usage: [fileRec] }) as never);
+    });
+    vi.mocked(loopPoliciesOf).mockReturnValue({
+      maskCacheKeyOf: (text: string) => text,
+    } as never);
+    const maskRec = record(0.1, "mask");
+    const viewRec = record(0.2, "views");
+    vi.mocked(maskedModelText).mockResolvedValue({
+      text: "m",
+      tokens: {},
+      usage: [maskRec],
+    });
+    vi.mocked(guardedFilesOf).mockRejectedValueOnce(new Error("files boom"));
+    const onFilesFail = await withReport(() => node(stateOf({ inputFiles: [file] }), undefined));
+    expect(tally).toHaveBeenCalledWith([fileRec], ["a"]);
+    expect(onFilesFail.map((r) => r.caller)).toEqual(["mask", "rag", "file-call"]);
+
+    vi.mocked(guardedFilesOf).mockResolvedValue({ files: [], usage: [viewRec] });
+    vi.mocked(runGuardrails).mockRejectedValueOnce(new Error("guard boom"));
+    const onGuardFail = await withReport(() => node(stateOf({ inputFiles: [file] }), undefined));
+    expect(onGuardFail.map((r) => r.caller)).toEqual(["mask", "views", "rag", "file-call"]);
   });
 });

@@ -18,6 +18,13 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
 import { sqliteLeasesLapsed } from "../../../src/infrastructure/sqlite/sqlite-lease-wait.js";
 import {
+  isLapsing,
+  liveLeasesOf,
+  liveLeasesRefusal,
+} from "../../../src/infrastructure/sqlite/sqlite-old-leases.js";
+import {
+  isStopRequired,
+  MIGRATED_FROM,
   SQLITE_MIN_READER_VERSION,
   SQLITE_SCHEMA_VERSION,
   stampOf,
@@ -26,6 +33,7 @@ import { CLUSTER_LEASE_EXPIRY } from "../../../src/infrastructure/cluster-lease-
 import { SqliteDriver } from "../../../src/storage/drivers.js";
 import { assembledStorageOf } from "../../../src/storage/storage-assembly.js";
 import { migratedDatabaseOf } from "../../../src/storage/storage-migrate.js";
+import { migratedSqlite } from "../../../src/storage/sqlite-migrate.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { days, seconds } from "../../../src/units/index.js";
@@ -180,6 +188,25 @@ describe("the first open of a 0.1.3 file", () => {
     expect(stateOf(path)).toEqual(UNTOUCHED);
   });
 
+  it("uses plural 'leases' when more than one is live, subtracts now in isLapsing, and returns zeros with no lease table", () => {
+    const empty = new DatabaseSync(":memory:");
+    expect(liveLeasesOf(empty, new Date(10_000))).toEqual({
+      count: 0,
+      until: 0,
+      newest: 0,
+      epochs: 0,
+    });
+    empty.close();
+
+    const live = { count: 2, until: 40_000, newest: 40_000, epochs: 2 };
+    expect(isLapsing(live, new Date(10_000))).toBe(true);
+    expect(liveLeasesRefusal(live, new Date(10_000)).message).toContain(
+      "holds 2 live execution leases: ",
+    );
+    expect(isStopRequired(MIGRATED_FROM)).toBe(true);
+    expect(isStopRequired(MIGRATED_FROM - 1)).toBe(false);
+  });
+
   it("reads the lease by the stores' clock: live until its end, not at it", () => {
     const path = fileOf(RELEASED_013, { endsAt: 5_000 });
     const openAt = (now: number) =>
@@ -230,18 +257,34 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
 
   it("goes on as soon as the lease of a killed process has run out, and says that it waits", async () => {
     const warned = warnings();
-    const path = fileOf(RELEASED_013, { endsAt: 20_000 });
-    const { clock, state, wait } = startOn(path);
+    const path = fileOf(RELEASED_013, { endsAt: 30_000 });
+    const clock = new VirtualClock(new Date(10_000));
+    const closeSpy = vi.spyOn(DatabaseSync.prototype, "close");
+    let isOver = false;
+    const wait = sqliteLeasesLapsed(
+      { kind: "sqlite", path },
+      { clock, storeClock: new StoreClock(StoreTimeSource.Test, clock) },
+    ).then(() => {
+      isOver = true;
+    });
 
     await pass(clock, 19);
-    expect(state.isOver).toBe(false);
+    expect(isOver).toBe(false);
     await pass(clock, 1);
     await wait;
 
     expect(warned).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("waits about 20 s"), {
       code: "AGBOSS_SQLITE_LEASE_WAIT",
     });
+    expect(closeSpy).toHaveBeenCalled();
     expect(stateOf(path)).toEqual(UNTOUCHED);
+  });
+
+  it("returns at once for a non-string path without touching the file system", async () => {
+    const clock = new VirtualClock(new Date(0));
+    await expect(
+      sqliteLeasesLapsed({ kind: "sqlite", path: 123 }, { clock, storeClock: storeClockAt(0) }),
+    ).resolves.toBeUndefined();
   });
 
   it.each<[string, (path: string) => void]>([
@@ -480,5 +523,26 @@ describe("agboss db migrate on a SQLite file", () => {
     expect((await migrate(missing))?.applied).toEqual([]);
     expect(existsSync(missing)).toBe(false);
     expect((await migrate(":memory:"))?.applied).toEqual([]);
+    expect(await migratedSqlite(123, { allowLiveLeases: false })).toEqual({ applied: [] });
+    const closeSpy = vi.spyOn(DatabaseSync.prototype, "close");
+    expect((await migratedSqlite(path, { allowLiveLeases: false })).applied).toContain(
+      "root-execution-queue",
+    );
+    expect(closeSpy).toHaveBeenCalled();
+    closeSpy.mockRestore();
+  });
+
+  it("skips migrateTurnDatabase when no turn migration is pending", async () => {
+    const path = fileOf(RELEASED_013, RELEASED);
+    await migrate(path);
+    const db = openSqliteDatabase(path);
+    // force a second migration step with user_version already current
+    db.exec("PRAGMA user_version = 999");
+    db.close();
+
+    expect((await migratedSqlite(path, { allowLiveLeases: false })).applied).toEqual([]);
+    const check = openSqliteDatabase(path);
+    expect(check.prepare("PRAGMA user_version").get()).toEqual({ user_version: 999 });
+    check.close();
   });
 });

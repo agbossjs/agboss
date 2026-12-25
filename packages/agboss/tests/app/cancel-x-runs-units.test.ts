@@ -14,7 +14,7 @@ import {
   CANCELLED_STOP_REASON,
 } from "../../src/app/cancelled-run.js";
 import { abortAll, counted, entered } from "../../src/app/live-run-index.js";
-import { LiveRuns, runOptionsOf } from "../../src/app/live-runs.js";
+import { LiveRuns, runOptionsOf, stopsOf } from "../../src/app/live-runs.js";
 
 const THREAD = { tenantId: "acme", threadId: "thread-1" };
 const TREE = { tenantId: "acme", rootExecutionId: "root-1" };
@@ -496,23 +496,59 @@ describe("#1366: the stop of the instance", () => {
 
   it("a tree's lease is released at once while the instance is not stopping, and after the step bodies once it is", async () => {
     const runs = new LiveRuns();
-    const closedOf = vi.fn(() => Promise.resolve([]));
-    const visitClosedOf = vi.fn(() => Promise.resolve([]));
+    const closedOf = vi.fn(() => Promise.resolve([{ id: "body-1" }]));
+    const visitClosedOf = vi.fn(() => Promise.resolve([{ id: "visit-1" }]));
     const steps = { closedOf, visits: { closedOf: visitClosedOf } } as never;
 
-    await runs.stepsClosed(TREE, steps);
+    expect(await runs.stepsClosed(TREE, steps)).toEqual([]);
     expect(closedOf).not.toHaveBeenCalled();
     expect(visitClosedOf).not.toHaveBeenCalled();
 
     const deadline = new AbortController();
     runs.stopBy(deadline.signal);
-    await runs.stepsClosed(TREE, undefined);
+    expect(await runs.stepsClosed(TREE, undefined)).toEqual([]);
     expect(closedOf).not.toHaveBeenCalled();
-    await runs.stepsClosed(TREE, steps);
+    expect(await runs.stepsClosed(TREE, steps)).toEqual([{ id: "visit-1" }, { id: "body-1" }]);
     expect(closedOf).toHaveBeenCalledOnce();
     expect(closedOf).toHaveBeenCalledWith(TREE, deadline.signal);
     expect(visitClosedOf).toHaveBeenCalledOnce();
     expect(visitClosedOf).toHaveBeenCalledWith(TREE, deadline.signal);
+  });
+
+  it("exposes stopDeadline, stopReason, cancelReasonOf/forgetCancelReason and stopsOf", async () => {
+    const runs = new LiveRuns();
+    expect(runs.stopDeadline).toBeUndefined();
+    expect(runs.stopReason).toBeUndefined();
+
+    const deadline = new AbortController();
+    runs.stopBy(deadline.signal);
+    expect(runs.stopDeadline).toBe(deadline.signal);
+    expect(runs.stopReason).toBeUndefined();
+
+    const stopWhy = new Error("shutting down");
+    deadline.abort(stopWhy);
+    expect(runs.stopReason).toBe(stopWhy);
+
+    expect(runs.abort(THREAD, "not running")).toBe(false);
+    expect(runs.cancelReasonOf(THREAD)).toBeUndefined();
+
+    const run = pending();
+    const tracked = runs.track(THREAD, undefined, run.work);
+    expect(runs.abort(THREAD)).toBe(true);
+    expect(runs.cancelReasonOf(THREAD)).toBeUndefined();
+    expect(runs.abort(THREAD, "operator cancelled")).toBe(true);
+    expect(runs.cancelReasonOf(THREAD)).toBe("operator cancelled");
+    runs.forgetCancelReason(THREAD);
+    expect(runs.cancelReasonOf(THREAD)).toBeUndefined();
+
+    const stops = stopsOf(runs);
+    expect(stops.interruption).toBe(runs.interruption);
+    const interruptWhy = new Error("hard stop");
+    stops.interrupt(interruptWhy);
+    expect(runs.interruption.reason).toBe(interruptWhy);
+    run.finish("done");
+    await tracked;
+    await expect(stops.settled()).resolves.toBeUndefined();
   });
 });
 
@@ -650,7 +686,9 @@ describe("#1366: the indexes of the runs in flight are emptied as the runs end",
     expect(abortAll(undefined, "t")).toBe(false);
     expect(abortAll(new Set(), "t")).toBe(false);
     const run = new AbortController();
-    expect(abortAll(new Set([run]), "t")).toBe(true);
+    expect(abortAll(new Set([run]), "t", "operator")).toBe(true);
     expect(run.signal.aborted).toBe(true);
+    expect(run.signal.reason).toBeInstanceOf(ExecutionCancelledError);
+    expect((run.signal.reason as ExecutionCancelledError).details).toEqual({ reason: "operator" });
   });
 });

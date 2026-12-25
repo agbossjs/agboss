@@ -20,7 +20,14 @@ import {
   treeOfKey,
   type TreeFenceRow,
 } from "../../src/infrastructure/in-memory-database.js";
-import { prunedCallsAt, prunedFencedAt } from "../../src/infrastructure/in-memory-effect-expiry.js";
+import {
+  prunedAuditLogAt,
+  prunedCallsAt,
+  prunedFencedAt,
+} from "../../src/infrastructure/in-memory-effect-expiry.js";
+import { EffectUndoState } from "../../src/infrastructure/effect-undo.js";
+import { UndoScope, UndoState } from "../../src/infrastructure/execution-undo.js";
+import { EXECUTION_LEASES_ENDED_INDEX } from "../../src/infrastructure/sqlite/sqlite-lease-schema.js";
 import type { EffectKeyFields } from "../../src/infrastructure/fenced-effect.repository.js";
 import {
   checkSqliteCancel,
@@ -170,6 +177,16 @@ describe("#1341b, #1341c: the stop and the pause fences of the in-memory stores"
     expect(refusalOf(rowOf({}))).toBeUndefined();
   });
 
+  it("an Immediate stop allows an undo that began before it, and refuses any other undo", () => {
+    const begun = rowOf({
+      stopMode: InterruptMode.Immediate,
+      undos: [{ undoId: "u-1", scope: UndoScope.Part, state: UndoState.Begun }],
+    });
+
+    expect(refusalOf(begun, key({ undoId: "u-1" }, true))).toBeUndefined();
+    expect(refusalOf(begun, key({ undoId: "u-2" }, true))).toBeInstanceOf(ExecutionStopFencedError);
+  });
+
   it("a cancel that outranks the stop is the cancel's refusal, and its undo runs", () => {
     const both = rowOf({ stopMode: InterruptMode.Immediate, cancelRequestedAt: 7 });
 
@@ -196,6 +213,31 @@ describe("#1356, #1317: the expiry of the fenced effects", () => {
 
     expect([...database.fencedEffectResults.keys()]).toEqual(["later", "forever"]);
     expect([...database.fencedEffectMarks.keys()]).toEqual(["later", "forever"]);
+  });
+
+  it("empties an expired result marked for undo instead of deleting it, and deletes an erased one", () => {
+    const database = new InMemoryDatabase();
+    database.fencedEffectResults.set("kept-undo", {
+      result: '{"ok":true}',
+      expiresAt: 10,
+      undoState: EffectUndoState.Begun,
+      isErased: false,
+    } as never);
+    database.fencedEffectResults.set("erased-undo", {
+      result: "",
+      expiresAt: 10,
+      undoState: EffectUndoState.Begun,
+      isErased: true,
+    } as never);
+
+    expect(prunedFencedAt(database, 10)).toBe(2);
+    expect(database.fencedEffectResults.get("kept-undo")).toEqual({
+      result: "",
+      expiresAt: null,
+      undoState: EffectUndoState.Begun,
+      isErased: false,
+    });
+    expect(database.fencedEffectResults.has("erased-undo")).toBe(false);
   });
 
   it("a scope's mark keeps the latest expiry: never over any date, a later date over an earlier one", () => {
@@ -230,6 +272,62 @@ describe("#1366, #1317: the expiry of the in-memory outbound calls", () => {
     expect([...database.outboundCalls.keys()]).toEqual(["later", "forever", "pending"]);
     expect([...database.outboundCallOrder.keys()]).toEqual(["later", "forever", "pending"]);
     expect([...database.outboundCallExpiries.keys()]).toEqual(["later", "forever"]);
+  });
+
+  it("empties an expired call marked for undo instead of deleting it, deletes an erased one, and handles a missing record", () => {
+    const database = new InMemoryDatabase();
+    database.outboundCalls.set("marked", {
+      request: "secret",
+      result: "res",
+      undoState: EffectUndoState.Begun,
+    } as never);
+    database.outboundCallScopes.set("marked", { isErased: false } as never);
+    database.outboundCallExpiries.set("marked", 10);
+
+    database.outboundCalls.set("erased", {
+      request: "",
+      undoState: EffectUndoState.Begun,
+    } as never);
+    database.outboundCallScopes.set("erased", { isErased: true } as never);
+    database.outboundCallExpiries.set("erased", 10);
+
+    database.outboundCallExpiries.set("missing", 10);
+
+    expect(prunedCallsAt(database, 10)).toBe(3);
+    expect(database.outboundCalls.get("marked")).toMatchObject({
+      request: "",
+      undoState: EffectUndoState.Begun,
+    });
+    expect("result" in (database.outboundCalls.get("marked") ?? {})).toBe(false);
+    expect(database.outboundCalls.has("erased")).toBe(false);
+  });
+
+  it("prunes expired audit log rows only for ended trees, caches isEnded per tree, and respects the exact cutoff", async () => {
+    const database = new InMemoryDatabase();
+    const cutoff = new Date("2026-01-05T12:00:00.000Z");
+    const row = (tenantId: string, rootExecutionId: string, occurredAt: string) =>
+      ({ tenantId, rootExecutionId, occurredAt }) as never;
+    database.executionAuditLog.push(
+      row("t1", "ended", "2026-01-05T11:59:59.999Z"),
+      row("t1", "ended", "2026-01-05T11:59:59.000Z"),
+      row("t1", "live", "2026-01-05T11:59:59.000Z"),
+      row("t1", "edge", cutoff.toISOString()),
+      row("t1", "newer", "2026-01-05T12:00:01.000Z"),
+    );
+
+    const asked: string[] = [];
+    const removed = await prunedAuditLogAt(database, cutoff, async (tree) => {
+      asked.push(`${tree.tenantId}:${tree.rootExecutionId}`);
+      return tree.rootExecutionId === "ended";
+    });
+
+    expect(removed).toBe(2);
+    expect(asked).toEqual(["t1:ended", "t1:live"]);
+    expect(database.executionAuditLog.map((entry) => entry.rootExecutionId)).toEqual([
+      "live",
+      "edge",
+      "newer",
+    ]);
   });
 });
 
@@ -446,6 +544,14 @@ describe("#1321c, #1336: the lease and tree-fence tables of the baseline", () =>
       ]),
     );
     expect(connection.columnsOf("execution_cancel_requests")).toEqual([]);
+    expect(EXECUTION_LEASES_ENDED_INDEX).toContain(
+      "CREATE INDEX IF NOT EXISTS execution_leases_ended",
+    );
+    expect(
+      connection.database
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .get("execution_leases_ended"),
+    ).toBeDefined();
   });
 });
 
