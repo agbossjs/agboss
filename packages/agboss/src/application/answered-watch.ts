@@ -2,7 +2,7 @@ import type { ChildExecutionQueueWatch } from "../infrastructure/answer-watch.js
 import type { Clock } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
-import type { InstanceParts } from "./graceful-stop.js";
+import type { InstanceParts } from "./instance-parts.js";
 import { SWEEP_EVERY, type RecoverySweep } from "../infrastructure/recovery.js";
 
 /**

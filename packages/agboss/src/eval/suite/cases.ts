@@ -85,7 +85,7 @@ export interface EvalCase {
   readonly judges?: readonly Class<object>[];
   /** Variants of the last turn (`--metamorphic`), each with the relation its run must have to the case's. */
   readonly variants?: readonly EvalVariant[];
-  /** The world a node case runs in (`@EvalSuite({ target })` only): what its tools, MCP servers, knowledge bases and A2A peers answer, and the time (#862). */
+  /** The world the case runs in (#862, #884): what its tools, MCP servers, knowledge bases and A2A peers answer (`ToolEvalMode.Mock`), its seed (`Sandbox`) and the time. */
   readonly given?: EvalGiven;
   /** What a node case expects of its node besides its `tools` (`@EvalSuite({ target })` only): the route a router takes, the answer an agent gives (#862). */
   readonly expected?: EvalNodeExpected;
@@ -140,11 +140,9 @@ export type EvalContextsOf<TStart> = {
  */
 export type EvalCaseOf<TStart> = Omit<
   EvalCase,
-  "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "given" | "expected"
-> & {
-  /** The business time the case starts at (#886): its pauses' deadlines, reminders and calendars count from it. */
-  readonly given?: { readonly now?: Date | string };
-} & EvalContextsOf<TStart> &
+  "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "expected"
+> &
+  EvalContextsOf<TStart> &
   EvalTurnsOf<TStart>;
 
 /** One turn of a case: the input of the suite's start, checked against it by the suite. */

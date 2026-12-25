@@ -1,9 +1,22 @@
+// #1890: a root paused before it began: the mark, its row parked and queued again, what a crash left between the two
+const PARKED_ROOTS = [
+  "src/app/parked-roots.ts",
+  "src/app/pause-queued.ts",
+  "src/app/queued-root-ends.ts",
+  "src/app/unpause-unbegun.ts",
+  "src/app/remote/root-parked.ts",
+  "src/infrastructure/in-memory-root-queue-parked.ts",
+  "src/infrastructure/sqlite/sqlite-root-queue-parked.ts",
+];
+
 /** The rows of the queue in the two stores. */
 const ROW_STORES = [
   "src/infrastructure/root-claim.ts",
   "src/infrastructure/in-memory-root-execution-queue.repository.ts",
+  "src/infrastructure/in-memory-root-over.ts",
   "src/infrastructure/in-memory-root-queue-ops.ts",
   "src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts",
+  "src/infrastructure/sqlite/sqlite-root-over.ts",
   "src/infrastructure/sqlite/sqlite-root-queue-claim.ts",
   "src/infrastructure/sqlite/sqlite-root-queue-reads.ts",
   "src/infrastructure/sqlite/sqlite-root-queue-rows.ts",
@@ -36,6 +49,9 @@ export function rootQueueShard() {
       "src/app/root-queue-payload.ts",
       "src/app/root-moves.ts",
       "src/app/run-queued-root.ts",
+      // #1895: the payload opened under the lease; how a row ends whose record another moved
+      "src/app/prepared-root.ts",
+      "src/app/queued-root-ends.ts",
       // #1609: what a root spent before its first checkpoint, told to its record
       "src/run/queued-turn.ts",
       "src/app/cancel-queued.ts",
@@ -45,6 +61,7 @@ export function rootQueueShard() {
       "src/app/refused-root.ts",
       "src/app/enqueue-id.ts",
       "src/app/unbegun-root.ts",
+      ...PARKED_ROOTS,
       // #1689: a payload codec no worker reads — the row waits, then its root fails `queue.codec-unknown`; what a look tells of the rows it skipped
       "src/app/queue-codec-unknown.ts",
       "src/app/queued-unreadable.ts",

@@ -50,6 +50,16 @@ describe("#1619: RdsIamAuth", () => {
     expect(Object.keys(auth.secrets).sort()).toEqual(["aws.accessKeyId", "aws.secretAccessKey"]);
   });
 
+  it("given no clock, as a migration gives none, tells by the system's when the token ends", async () => {
+    const source = RdsIamAuth({ region: "eu-west-1" }).createSource(
+      { region: "eu-west-1" },
+      { url: PG, environment: { AWS_ACCESS_KEY_ID: "AKID", AWS_SECRET_ACCESS_KEY: "secret" } },
+    );
+
+    expect(await source.token()).toContain("Action=connect");
+    expect(source.remainingMs()).toBeGreaterThan(0);
+  });
+
   it("signs the exact token: host:port/?Action=connect&DBUser=…, service rds-db, 900 s, no scheme", async () => {
     const { context, clock } = contextOf(PG);
     const source = RdsIamAuth({ region: "eu-west-1" }).createSource(

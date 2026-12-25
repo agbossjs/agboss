@@ -9,12 +9,15 @@ import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
 import { queueFairnessGroups } from "./queue-fairness.cases.js";
 import {
+  GIVE_BACK,
+  Queue,
   ROUND_ROBIN,
   cappedAt,
   neededOf,
   withoutCapabilities,
   type FairnessSubject,
   type LeavingRunning,
+  type PutBack,
 } from "./queue-fairness-subject.js";
 import { queuedChild as child } from "./queued-child.js";
 
@@ -38,12 +41,16 @@ const ended = (
   leave: (store, tenant, id) => store.completeByTenantIdAndExecutionId(tenant, id, { status }),
 });
 
-/** Puts the claimed row back in the turn it had, as a worker that got no lease does (#1892). */
-async function putBack(store: Store, tenant: string, id: string): Promise<boolean> {
-  const claimed = await store.findByTenantIdAndExecutionId(tenant, id);
-  if (claimed?.claimedAt === undefined) return false;
-  return store.requeueIfClaimed(tenant, id, claimed.claimedAt, claimed.queuedAt);
+/** What puts the claim back that `store` reads now, in the turn the row had (#1892). */
+async function putBackOf(store: Store, tenant: string, id: string): Promise<PutBack<Store>> {
+  const { claimedAt, queuedAt } = (await store.findByTenantIdAndExecutionId(tenant, id)) ?? {};
+  if (claimedAt === undefined || queuedAt === undefined) return () => Promise.resolve(false);
+  return (by) => by.requeueIfClaimed(tenant, id, claimedAt, queuedAt);
 }
+
+/** Puts the claimed row back, as a worker that got no lease does. */
+const putBack = async (store: Store, tenant: string, id: string): Promise<boolean> =>
+  (await putBackOf(store, tenant, id))(store);
 
 /** Saves the claimed row again with its claim: a queue takes that as putting it back too. */
 async function savedAgain(store: Store, tenant: string, id: string): Promise<boolean> {
@@ -67,6 +74,7 @@ const CHILDREN: FairnessSubject<Store> = {
   end: (store, tenant, id) =>
     store.completeByTenantIdAndExecutionId(tenant, id, { status: ExecutionRecordStatus.Answered }),
   putBack,
+  putBackOf,
   markWaiting: (store, { tenant, id, token }, isWaiting) =>
     neededOf(
       "markWaitingForChildren",
@@ -116,10 +124,8 @@ const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>
   {
     name: "fair claim (#1616): a claim put back twice, or by one who lost it, is given back once (#1892)",
     run: async ({ first, second }) => {
-      await CHILDREN.save(first, { tenant: "A", id: "A-1", at: 0 });
-      await CHILDREN.save(first, { tenant: "A", id: "A-2", at: 1 });
-      await CHILDREN.save(first, { tenant: "B", id: "B-1", at: 2 });
-      expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("A-1");
+      const queue = new Queue(CHILDREN);
+      expect(await GIVE_BACK.claimed(queue, first)).toBe("A-1 A-2");
       const claimed = await first.findByTenantIdAndExecutionId("A", "A-1");
       const claimedAt = claimed?.claimedAt ?? new Date(0);
       const again = () => second.requeueIfClaimed("A", "A-1", claimedAt, new Date(START));
@@ -127,9 +133,7 @@ const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>
       expect(await second.requeueIfClaimed("A", "A-1", new Date(0), new Date(START))).toBe(false);
       expect([await again(), await again()]).toEqual([true, false]);
 
-      // given back twice, A would be a turn ahead and have both its rows served before B's
-      expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("A-1");
-      expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("B-1");
+      expect(await GIVE_BACK.next(queue, first)).toBe(GIVE_BACK.once);
     },
   },
   {

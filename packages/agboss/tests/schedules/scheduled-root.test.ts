@@ -145,6 +145,25 @@ describe("#1615: the files of a slot's root", () => {
   );
 
   kept(
+    "stay when the store says that the slot fired under this very id: the run may still need them",
+    async ({ app, clock }) => {
+      await app.ready();
+      const reserve = vi.spyOn(app.resolve(ScheduleRepository), "reserveFire");
+      const dropped = vi.spyOn(app.resolve(FileRepository), "deleteByOwner");
+      const closed = closingOf(app);
+      reserve.mockImplementationOnce((_claim, { executionId }) =>
+        Promise.resolve({ kind: "already-fired", executionId }),
+      );
+
+      await pass(clock, minutes(5));
+
+      expect(reserve).toHaveBeenCalled();
+      expect(dropped).not.toHaveBeenCalled();
+      expect(closed).not.toHaveBeenCalled();
+    },
+  );
+
+  kept(
     "stay while its reservation is open: whoever has the claim now may have queued this very execution",
     async ({ app, clock }) => {
       await app.ready();

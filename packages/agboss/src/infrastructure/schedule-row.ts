@@ -2,6 +2,7 @@ import type {
   OpenReservation,
   FireToReserve,
   ReservedFire,
+  RunToName,
   ScheduleBuild,
   ScheduleClaimOptions,
   ScheduleEvaluation,
@@ -172,6 +173,17 @@ export const pausedRow = (
   token: token + 1,
   record: { ...record, isPaused: true, pauseReason },
 });
+
+/** The row that names a run no slot started, in the place of the one that is over; `undefined` when it is not that row any more. */
+export const activeNamedRow = (
+  { record, token }: ScheduleRow,
+  { tenantId, executionId, instead }: RunToName,
+): ScheduleRow | undefined =>
+  record.tenantId === tenantId &&
+  record.erasedAt === undefined &&
+  record.activeExecutionId === instead
+    ? { token: token + 1, record: { ...record, activeExecutionId: executionId } }
+    : undefined;
 
 /** The row whose reserved fire was given up: the claim goes on, for its holder has the execution to cancel. */
 export const givenUpRow = (row: ScheduleRow): ScheduleRow | undefined => {

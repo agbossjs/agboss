@@ -799,6 +799,38 @@
     {
       "id": 28,
       "type": "timeseries",
+      "title": "agboss.cluster.roots.paused",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-1"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_roots_paused)",
+          "legendFormat": "agboss.cluster.roots.paused",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-1"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 100
+      }
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
       "title": "agboss.cluster.roots.queued",
       "datasource": {
         "type": "prometheus",
@@ -824,12 +856,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 100
+        "x": 0,
+        "y": 108
       }
     },
     {
-      "id": 29,
+      "id": 30,
       "type": "timeseries",
       "title": "agboss.cluster.roots.unclaimable",
       "datasource": {
@@ -856,12 +888,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 108
       }
     },
     {
-      "id": 30,
+      "id": 31,
       "type": "timeseries",
       "title": "agboss.cluster.roots.unleased",
       "datasource": {
@@ -888,12 +920,44 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 108
+        "x": 0,
+        "y": 116
       }
     },
     {
-      "id": 31,
+      "id": 32,
+      "type": "timeseries",
+      "title": "agboss.cluster.schedules.due",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-1"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_schedules_due)",
+          "legendFormat": "agboss.cluster.schedules.due",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-1"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 116
+      }
+    },
+    {
+      "id": 33,
       "type": "timeseries",
       "title": "agboss.cluster.wake_demand",
       "datasource": {
@@ -921,11 +985,11 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 116
+        "y": 124
       }
     },
     {
-      "id": 32,
+      "id": 34,
       "type": "timeseries",
       "title": "agboss.cluster.work.refused",
       "datasource": {
@@ -953,7 +1017,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 116
+        "y": 124
       }
     }
   ]

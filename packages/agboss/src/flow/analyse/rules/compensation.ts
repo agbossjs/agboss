@@ -1,29 +1,24 @@
 import type { Class } from "../../../components/injection.js";
-import { definedOf } from "../../../infrastructure/clock.js";
 import { violation, type RuleCode, type RuleViolation } from "../../../graph/rule-error.js";
 import type { ActionDeclaration } from "../../decorators/declaration.js";
-import type { ComponentName } from "../../registry.js";
 import {
   actionDeclarationOf,
   compensatingNodes,
   type CompensatingNode,
   componentLabel,
   undoableActionsOf,
-  type UndoableAction,
 } from "../compensation.js";
-import {
-  CompensationFindingKind,
-  walkCompensations,
-  type CompensationFinding,
-} from "../compensation-walk.js";
-import { reachableFrom, type FlowNode } from "../flow-graph.js";
+import type { Undoables } from "../compensation-state.js";
+import { checkCompensations } from "../compensation-parts.js";
+import { EdgeKind, reachableFrom, type FlowNode } from "../flow-graph.js";
 import type { AnalysisContext } from "./context.js";
+import { findingViolations, tooLargeViolation } from "./compensation-findings.js";
 import { inputRules } from "./compensation-inputs.js";
 
 /**
  * Declared action compensation (#339): `@Action({ compensateWith, committedBy })` name `@Action`
  * classes (`[action.compensator-not-an-action]`, `[action.committer-not-an-action]` — an undo is
- * code, never a model call), an action does not undo itself (`[action.self-compensation]`), an undo
+ * code, never a model call), an action neither undoes nor commits itself, nor does its undo action commit it (`[action.self-compensation]`), an undo
  * action is not undone (`[action.compensator-compensates]`, no chains), and the undo reads only what
  * the path holds right after the action (`[action.invalid-compensator-input]`) — what reached the
  * action and what it returned, on every path; `committedBy` without `compensateWith` has no effect
@@ -33,7 +28,8 @@ import { inputRules } from "./compensation-inputs.js";
  * finish with neither the committer nor the undo (`[flow.uncommitted-action]`, an error: leaving
  * `committedBy` out says "the finish commits"); undo actions on one path not newest first
  * (`[flow.compensation-out-of-order]`); a committer no path from the action reaches
- * (`[flow.committer-unreachable]`, an error since #1455: S6 rests on it).
+ * (`[flow.committer-unreachable]`, an error since #1455: S6 rests on it). A flow whose walk does not end within
+ * `MAX_STATES`, nor those of its parts (`compensation-parts.ts`), is refused (`[flow.analysis-too-large]`, #1756): what was not walked is not proven.
  */
 
 /** `[action.compensator-not-an-action]` / `[action.committer-not-an-action]`. */
@@ -82,6 +78,27 @@ function committerWithoutCompensator(node: FlowNode, committer: Class | undefine
   return violation("action.committer-without-compensator", message, [node.name]);
 }
 
+/**
+ * `[action.self-compensation]` of `committedBy`: by itself the action would be committed as it succeeds, and never undone; by
+ * its undo action, every run but the newest would stay without a word.
+ */
+function selfCommitted(
+  node: FlowNode,
+  { compensateWith, committedBy }: ActionDeclaration["options"],
+): readonly RuleViolation[] {
+  // both options are undefined when a circular import hides the undo action and no committer is named
+  if (committedBy === undefined) return [];
+  if (committedBy !== node.component && committedBy !== compensateWith) return [];
+  const named =
+    committedBy === node.component
+      ? "the action itself"
+      : `${componentLabel(committedBy)}, its undo action: a visit of it undoes the newest run and commits every other`;
+  const message =
+    `${node.name}: committedBy names ${named} — name a later @Action that commits it, or ` +
+    "leave committedBy out (a finish then commits it)";
+  return [violation("action.self-compensation", message, [node.name])];
+}
+
 function declarationRules({ node, declaration }: CompensatingNode): readonly RuleViolation[] {
   const { options } = declaration;
   const found: RuleViolation[] = [];
@@ -90,76 +107,32 @@ function declarationRules({ node, declaration }: CompensatingNode): readonly Rul
   // a compensating node has one of the two options: without `compensateWith` it has `committedBy`
   if (!("compensateWith" in options))
     return [...found, committerWithoutCompensator(node, options.committedBy)];
+  found.push(...selfCommitted(node, options));
   const undo = actionDeclarationOf(options.compensateWith);
   if (undo === undefined)
     return [...found, ...notAnAction(node, "compensateWith", options.compensateWith)];
   return [...found, ...undoShape(node, options.compensateWith, undo)];
 }
 
-type Undoables = ReadonlyMap<ComponentName, UndoableAction>;
-
-/** `a`, `a and b`, `a, b and c`. */
-function listed(items: readonly string[]): string {
-  const last = String(items.at(-1));
-  return items.length <= 1 ? last : `${items.slice(0, -1).join(", ")} and ${last}`;
-}
-
-const undoableOf = (undoables: Undoables, action: ComponentName): UndoableAction =>
-  definedOf(
-    undoables.get(action),
-    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
-    "a finding names an undoable action",
+/** Whether a path can break a path rule: it enters a side path, owes a committer, or runs an undo action itself. */
+const canBreakPathRules = ({ graph }: AnalysisContext, undoables: Undoables): boolean =>
+  graph.edges.some(({ kind }) => kind === EdgeKind.Error || kind === EdgeKind.JoinError) ||
+  [...undoables.values()].some(
+    ({ committer, compensator }) => committer !== undefined || graph.nodes.has(compensator),
   );
-
-const undoOf = (undoables: Undoables, action: ComponentName): string =>
-  undoableOf(undoables, action).compensator;
-
-function findingViolation(finding: CompensationFinding, undoables: Undoables): RuleViolation {
-  switch (finding.kind) {
-    case CompensationFindingKind.Uncompensated: {
-      const { sidePath, finish, missing } = finding;
-      const undos = missing.map((action) => `${undoOf(undoables, action)} (compensates ${action})`);
-      const fix =
-        missing.length === 1
-          ? "add it to the side path, or commit the action before it"
-          : "add them to the side path, newest first, or commit the actions before it";
-      const message = `the ${sidePath.label} reaches ${finish} without ${listed(undos)}; ${fix}`;
-      return violation("flow.uncompensated-action", message, [sidePath.node, ...missing, finish]);
-    }
-    case CompensationFindingKind.Uncommitted: {
-      const { action, finish, path } = finding;
-      const committer = definedOf(
-        undoableOf(undoables, action).committer,
-        // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
-        "an uncommitted action has a committer",
-      );
-      const message =
-        `${action} is committed by ${committer}, but the path ${path.join(" → ")} reaches ` +
-        `${finish} with neither ${committer} nor ${undoOf(undoables, action)} — add one of them ` +
-        "to that path, or leave committedBy out (a finish then commits it)";
-      return violation("flow.uncommitted-action", message, [action, finish]);
-    }
-    case CompensationFindingKind.OutOfOrder: {
-      const { older, newer, path } = finding;
-      const message =
-        `${undoOf(undoables, older)} (compensates ${older}) runs before ` +
-        `${undoOf(undoables, newer)} (compensates ${newer}) on the path ${path.join(" → ")} — ` +
-        `undo newest first: ${undoOf(undoables, newer)}, then ${undoOf(undoables, older)}`;
-      return violation("flow.compensation-out-of-order", message, [older, newer]);
-    }
-  }
-}
 
 function compensationPathRules(
   context: AnalysisContext,
   undoables: Undoables,
 ): readonly RuleViolation[] {
+  if (!canBreakPathRules(context, undoables)) return [];
+  const { findings, isTooLarge, sharing } = checkCompensations(context.graph, undoables);
   const found = new Map<string, RuleViolation>();
-  for (const finding of walkCompensations(context.graph, undoables)) {
-    const problem = findingViolation(finding, undoables);
+  for (const problem of findings.flatMap((finding) => findingViolations(finding, undoables)))
     found.set(`${problem.code}\u0000${problem.message}`, problem);
-  }
-  return [...found.values()];
+  return isTooLarge
+    ? [...found.values(), tooLargeViolation(undoables, sharing)]
+    : [...found.values()];
 }
 
 /** `[flow.committer-unreachable]` (S6, an error since #1455): no path from the action reaches its committing action. */

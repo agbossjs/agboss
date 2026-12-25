@@ -31,7 +31,7 @@ export async function markedOnly(
   );
   for (const { runId, startedVersion } of alive)
     await assertUndoReadable(
-      deps,
+      parts,
       { runId, threadId: thread.threadId, tenantId: thread.tenantId, startedVersion },
       command,
     );

@@ -79,17 +79,19 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x"]))).toEqual([
+    expect(walkCompensations(graph, undoablesOf(["x"])).findings).toEqual([
       {
         kind: CompensationFindingKind.Uncompensated,
         sidePath: { label: ".onError(Boom, …) side path after m1", node: "m1", owed: ["x"] },
         finish: "f",
+        isRepeated: false,
         missing: ["x"],
       },
       {
         kind: CompensationFindingKind.Uncompensated,
         sidePath: { label: ".onError(Boom, …) side path after m2", node: "m2", owed: ["x"] },
         finish: "f",
+        isRepeated: false,
         missing: ["x"],
       },
     ]);
@@ -110,7 +112,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x", "y"]))).toEqual([
+    expect(walkCompensations(graph, undoablesOf(["x", "y"])).findings).toEqual([
       {
         kind: CompensationFindingKind.OutOfOrder,
         older: "x",
@@ -138,7 +140,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x", "y", "z"]))).toMatchInlineSnapshot(`
+    expect(walkCompensations(graph, undoablesOf(["x", "y", "z"])).findings).toMatchInlineSnapshot(`
       [
         {
           "kind": "out-of-order",
@@ -233,7 +235,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    const found = walkCompensations(graph, undoablesOf(["x", "w", "y", "z"]));
+    const found = walkCompensations(graph, undoablesOf(["x", "w", "y", "z"])).findings;
 
     expect(
       found.filter((finding) => finding.kind === CompensationFindingKind.OutOfOrder),
@@ -253,7 +255,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["t"]))).toEqual([]);
+    expect(walkCompensations(graph, undoablesOf(["t"])).findings).toEqual([]);
   });
 
   it("an early undo is forgotten when the newer action is committed: a run of it again is no early undo", () => {
@@ -270,7 +272,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x", "y"], { y: "cy" }))).toEqual([]);
+    expect(walkCompensations(graph, undoablesOf(["x", "y"], { y: "cy" })).findings).toEqual([]);
   });
 
   it("an early undo is forgotten when the older action is committed", () => {
@@ -287,7 +289,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x", "y"], { x: "cx" }))).toEqual([]);
+    expect(walkCompensations(graph, undoablesOf(["x", "y"], { x: "cx" })).findings).toEqual([]);
   });
 
   it("each undone older action is named once for the newer one it ran before", () => {
@@ -304,7 +306,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x", "y", "z"]))).toEqual([
+    expect(walkCompensations(graph, undoablesOf(["x", "y", "z"])).findings).toEqual([
       {
         kind: CompensationFindingKind.OutOfOrder,
         older: "x",
@@ -338,7 +340,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x"]))).toEqual([]);
+    expect(walkCompensations(graph, undoablesOf(["x"])).findings).toEqual([]);
   });
 
   it("an action opened again is open once, newest", () => {
@@ -351,11 +353,12 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x"], { x: "cx" }))).toEqual([
+    expect(walkCompensations(graph, undoablesOf(["x"], { x: "cx" })).findings).toEqual([
       {
         kind: CompensationFindingKind.Uncommitted,
         action: "x",
         finish: "f",
+        isRepeated: false,
         path: path("s", "x", "f"),
       },
     ]);
@@ -370,7 +373,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x"]))).toEqual([]);
+    expect(walkCompensations(graph, undoablesOf(["x"])).findings).toEqual([]);
   });
 
   it("a launch edge is no path: its branches are walked from the join", () => {
@@ -386,7 +389,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x"], { x: "cx" }))).toEqual([]);
+    expect(walkCompensations(graph, undoablesOf(["x"], { x: "cx" })).findings).toEqual([]);
   });
 
   it("a join edge opens the undoable branches, a group of them only its targets; a join error names the join", () => {
@@ -408,7 +411,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
       ],
     );
 
-    expect(walkCompensations(graph, undoablesOf(["x", "y"]))).toEqual([]);
+    expect(walkCompensations(graph, undoablesOf(["x", "y"])).findings).toEqual([]);
     const joined = graphOf(
       ["f"],
       [
@@ -419,11 +422,12 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
         ["m", "f", EdgeKind.Error, { error: boom }],
       ],
     );
-    expect(walkCompensations(joined, undoablesOf(["x", "y"]))).toEqual([
+    expect(walkCompensations(joined, undoablesOf(["x", "y"])).findings).toEqual([
       {
         kind: CompensationFindingKind.Uncompensated,
         sidePath: { label: ".onError(Boom, …) side path after m", node: "m", owed: ["x"] },
         finish: "f",
+        isRepeated: false,
         missing: ["x"],
       },
     ]);
@@ -439,7 +443,7 @@ describe("#1457 the compensation walk keeps what tells two paths apart", () => {
     );
     const undoables = undoablesOf(["x"], { x: "cx" });
 
-    expect(walkCompensations(graph, undoables, 3)).toHaveLength(1);
-    expect(walkCompensations(graph, undoables, 2)).toEqual([]);
+    expect(walkCompensations(graph, undoables, 3).findings).toHaveLength(1);
+    expect(walkCompensations(graph, undoables, 2).findings).toEqual([]);
   });
 });

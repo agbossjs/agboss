@@ -18,6 +18,7 @@ import { LocalDiskFileRepository } from "../../../src/infrastructure/local-disk-
 import { SqliteA2ADirectMessageRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 import { SqliteA2ATaskRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
+import { SqliteReflectionRollupRepository } from "../../../src/infrastructure/sqlite/sqlite-reflection-rollup.repository.js";
 import { SqliteRootExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 import { SqliteExecutionHistoryRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-history.repository.js";
@@ -118,6 +119,7 @@ export const sqliteErasureTarget = (
           executionHistory: new SqliteExecutionHistoryRepository(connection),
           childQueue: new SqliteChildExecutionQueueRepository(connection, clock, application),
           rootQueue: new SqliteRootExecutionQueueRepository(connection, storeClock, application),
+          reflectionRollups: new SqliteReflectionRollupRepository(connection),
           executionStreams: new SqliteExecutionStreamRepository(connection),
           schedules: new SqliteScheduleRepository(connection, storeClock),
           fencedEffects: new SqliteFencedEffectRepository(connection, storeClock),

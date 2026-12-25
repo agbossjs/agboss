@@ -1,4 +1,5 @@
 import type { PauseActor } from "../../channels/pause-contexts.js";
+import { dereferenced } from "./sqlite-pause-notice-actors.js";
 import type { PauseRecipients, PauseScanAfter, PauseSeen } from "../pause-notices.js";
 import {
   claimPollChange,
@@ -93,9 +94,11 @@ export abstract class SqlitePausePollStore extends SqlitePauseQueryRepository {
       const change = plan(current);
       if (change === undefined) return undefined;
       oneRowChanged(this.pauses.write(change.pause, current.status) ? 1 : 0);
-      this.notices.append(change.pause, change.notices);
       // the row as written: an anonymised actor as its pseudonym (#1471), never the plan's raw id
-      return this.pauses.guarded(change.pause);
+      const written = this.pauses.guarded(change.pause);
+      this.notices.append(change.pause, change.notices);
+      dereferenced(this.connection.database, written, change.pause, written);
+      return written;
     });
   }
 }

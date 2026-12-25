@@ -73,11 +73,13 @@ async function outcomesOf(target: ErasureContractTarget): Promise<readonly strin
   return outcomes;
 }
 
-/** A view of the queues without the claimed rows. */
+const UNCLAIMED: readonly string[] = ["queued", "paused"];
+
+/** A view of the queues without the claimed rows: those nobody claimed, parked ones among them (#1890). */
 const waitingOnly = (database: InMemoryDatabase): InMemoryDatabase => {
   const seen = new InMemoryDatabase();
   const view = <TRow extends { readonly status: string }>(rows: ReadonlyMap<string, TRow>) => ({
-    values: () => [...rows.values()].filter((row) => row.status === "queued").values(),
+    values: () => [...rows.values()].filter((row) => UNCLAIMED.includes(row.status)).values(),
   });
   return Object.assign(seen, {
     rootQueue: view(database.rootQueue),
@@ -111,7 +113,7 @@ describe("stores broken on purpose fail the cases of the snapshots of queued wor
     expect(outcomes[3]).toBe(ONE_STEP);
   });
 
-  it("one whose sweep reads the waiting rows only loses the snapshot of a claimed one", async () => {
+  it("one whose sweep reads the unclaimed rows only loses the snapshot of a claimed one", async () => {
     const outcomes = await outcomesOf(inMemory(undefined, waitingOnly));
 
     expect(outcomes).toHaveLength(4);

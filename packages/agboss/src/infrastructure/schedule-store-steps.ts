@@ -18,7 +18,7 @@
  * - reserve: the row, and what the ledger says of `fire.slotAt`;
  * - commit: the row and, with `fired`, the fence of the tree `fired.executionId`, for the reservation's tenant and for the
  *   schedule's: which of them it is of, the row says;
- * - give up, hold, pause, resume: the row.
+ * - give up, hold, pause, resume, name the active run: the row.
  *
  * What is not there cannot be locked: a schedule declared for the first time, the mark of a tenant, the fence of a tree. Take a
  * lock that needs no row, in the erasure too: an advisory lock of the transaction (PostgreSQL), a lock row made first (MySQL),
@@ -32,6 +32,7 @@ export {
   claimStep as claimSchedulesStep,
   commitStep as commitScheduleStep,
   declareStep as declareSchedulesStep,
+  nameActiveStep as nameActiveScheduleStep,
   pauseStep as pauseScheduleStep,
   reserveStep as reserveScheduleStep,
   resumeStep as resumeScheduleStep,

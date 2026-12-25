@@ -68,6 +68,9 @@ const SHARES: Record<keyof typeof WRONG_SHARES, Refusal> = {
   "gives nothing back for a claim put back": inBoth(
     "a claim put back in the queue costs its tenant no turn",
   ),
+  "gives a claim back for a caller that lost it to another at once": inBoth(
+    "a claim put back by two instances at once is given back once",
+  ),
 };
 
 const PAIRS: Record<keyof typeof WRONG_PAIRS, Refusal> = {

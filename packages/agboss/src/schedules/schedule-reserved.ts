@@ -10,7 +10,7 @@ import {
 import { firedSlot } from "./schedule-fire.js";
 import { planPastReserved } from "./schedule-past-reserved.js";
 import { isInTime, isSlotOf, ScheduleSkipReason, type SchedulePlan } from "./schedule-plan.js";
-import { ScheduleCalendarPolicy } from "./schedule-policies.js";
+import { ScheduleCalendarPolicy, ScheduleOverlapPolicy } from "./schedule-policies.js";
 
 /** Why a reserved slot may not fire any more; `undefined` while it may. */
 async function latenessOf(
@@ -47,7 +47,7 @@ const isHeldByPause = (
 /**
  * A fire an instance that died, or lost an answer, left reserved (#1615), whatever became of the schedule since. Its root is in
  * the queue: it is written down. Else the pause that came meanwhile keeps it for whoever lifts it; the schedule fires it
- * while it may; or it is given up. `evaluation`: none when the build no longer declares the schedule.
+ * while it may; or it is given up, and `BufferOne` keeps its slot for the end of a run an operator started meanwhile. `evaluation`: none when the build no longer declares the schedule.
  */
 export async function settledReservation(
   parts: ScheduleFiringParts,
@@ -58,23 +58,22 @@ export async function settledReservation(
   const { record, claimedAt } = claimed;
   const options = record.isEnabled ? evaluation?.plan.options : undefined;
   const plan = await planPastReserved(record, reserved, options, claimedAt.getTime());
-  if (reserved.isGivenUp) {
-    // decided by a claimer that did not get to the end of it: whatever the schedule is now, its execution never fires
-    await givenUp(parts, claimed, evaluation, plan, { reserved, late: ScheduleSkipReason.Dropped });
-    return;
-  }
-  if (await parts.roots.isThere(reserved)) {
+  if (!reserved.isGivenUp && (await parts.roots.isThere(reserved))) {
     await committedFire(parts, claimed, plan, reserved);
     return;
   }
-  if (isHeldByPause(record, reserved)) {
+  if (!reserved.isGivenUp && isHeldByPause(record, reserved)) {
     await parts.store.holdReservation(claimed.claim);
     return;
   }
   await firedOrGivenUp(parts, claimed, evaluation, plan, reserved);
 }
 
-/** Nothing of the reserved slot is in the queue: the schedule fires it while it may, else it is given up. */
+/**
+ * Nothing of the reserved slot is in the queue: the schedule fires it while it may, else it is given up. The active run was looked
+ * at under this claim, and naming another one ends the claim (`nameActive`): `reserveFire` is refused then, so a slot is never
+ * decided on beside a run the look did not see.
+ */
 async function firedOrGivenUp(
   parts: ScheduleFiringParts,
   claimed: ClaimedSchedule,
@@ -83,6 +82,13 @@ async function firedOrGivenUp(
   reserved: OpenReservation,
 ): Promise<void> {
   const { slotAt, executionId } = reserved;
+  if (reserved.isGivenUp) {
+    // decided by a claimer that did not get to the end of it: whatever the schedule is now, its execution never fires, and the
+    // slot is not kept again — whoever gave it up may have kept it already, and that one may run by now
+    const late = ScheduleSkipReason.Dropped;
+    await givenUp(parts, claimed, evaluation, plan, { reserved, late, isKept: false });
+    return;
+  }
   const at = slotAt.getTime();
   const isBufferedCatchUp = claimed.record.bufferedSlotAt?.getTime() === at;
   const firing = firingOf(evaluation, reserved);
@@ -90,13 +96,33 @@ async function firedOrGivenUp(
     firing === undefined
       ? ScheduleSkipReason.Dropped
       : await latenessOf(firing, at, isBufferedCatchUp);
-  if (firing !== undefined && late === undefined)
-    await firedSlot(parts, firing, plan, { slotAt, isBufferedCatchUp, executionId });
-  else
-    await givenUp(parts, claimed, evaluation, plan, {
-      reserved,
-      late: late ?? ScheduleSkipReason.Dropped,
-    });
+  const inTime = late === undefined ? firing : undefined;
+  if (inTime?.plan.isActive === false) {
+    await firedSlot(parts, inTime, plan, { slotAt, isBufferedCatchUp, executionId });
+    return;
+  }
+  await givenUp(parts, claimed, evaluation, plan, {
+    reserved,
+    late: late ?? ScheduleSkipReason.Overlap,
+    isKept: inTime !== undefined && isBuffering(inTime, plan),
+  });
+}
+
+/** Whether the slot waits for the end of the active run; a newer one that waits already goes before it. */
+const isBuffering = (
+  { declared, plan: { isActive } }: Evaluation,
+  { bufferedSlotAt }: SchedulePlan,
+): boolean =>
+  isActive &&
+  declared.meta.overlapPolicy === ScheduleOverlapPolicy.BufferOne &&
+  bufferedSlotAt === undefined;
+
+/** How a reserved slot is given up. */
+interface GivingUp {
+  readonly reserved: OpenReservation;
+  readonly late: ScheduleSkipReason;
+  /** Only its execution is given up: the slot is the buffered one from now on, and fires under another. */
+  readonly isKept: boolean;
 }
 
 /**
@@ -109,10 +135,7 @@ async function givenUp(
   claimed: ClaimedSchedule,
   evaluation: Evaluation | undefined,
   plan: SchedulePlan,
-  {
-    reserved,
-    late: why,
-  }: { readonly reserved: OpenReservation; readonly late: ScheduleSkipReason },
+  { reserved, late: why, isKept }: GivingUp,
 ): Promise<void> {
   const { record } = claimed;
   const { tenantId, executionId, slotAt } = reserved;
@@ -123,12 +146,23 @@ async function givenUp(
     await committedFire(parts, claimed, plan, reserved);
     return;
   }
-  const late = outcome === "erased" ? ScheduleSkipReason.Erased : why;
-  const isWritten = await committed(parts, claimed, withSkipped(plan, late), {
+  const settled = {
     givenUp: { slotAt, executionId },
-    resumed: record.resumed,
     activeExecutionId:
       evaluation === undefined ? record.activeExecutionId : activeAfter(evaluation),
+  };
+  if (isKept && outcome === "given-up") {
+    // the look that reserved it was past a pause lifted without a catch-up, which would drop a buffered slot too
+    const resumed = record.resumed?.catchesUp === true ? record.resumed : undefined;
+    const kept = { ...plan, bufferedSlotAt: slotAt.getTime() };
+    await committed(parts, claimed, kept, { ...settled, resumed });
+    return;
+  }
+  const late = outcome === "erased" ? ScheduleSkipReason.Erased : why;
+  const { resumed } = record;
+  const isWritten = await committed(parts, claimed, withSkipped(plan, late), {
+    ...settled,
+    resumed,
   });
   if (isWritten)
     parts.log.warn(

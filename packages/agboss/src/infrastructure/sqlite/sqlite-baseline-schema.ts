@@ -16,6 +16,7 @@ import {
   TREE_FENCES_SCHEMA,
 } from "./sqlite-lease-schema.js";
 import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/sqlite-actors.js";
+import { REFLECTION_SCHEMA } from "./sqlite-reflection-schema.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { WAKE_REFUSALS_SCHEMA } from "./sqlite-wake-refusals.js";
 import { FILE_REWRITES_SCHEMA, isWithoutDebts, seedRewrites } from "./sqlite-rewrite.js";
@@ -64,6 +65,8 @@ const BASELINE_DDL: readonly string[] = [
   CHILD_QUEUE_SCHEMA,
   ROOT_QUEUE_SCHEMA,
   TENANT_QUEUE_STATE_SCHEMA,
+  // #1664: under the stamp 115, stop-required: an older build's erasure would leave these rows (ADR-0044)
+  REFLECTION_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
   // #1613: under the stamp of #1614 and stop-required with it: 0.1.3 would leave these rows behind an erasure (ADR-0044)
@@ -164,6 +167,11 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
   "agboss_file_rewrites",
+  "agboss_reflection_anomalies",
+  "agboss_reflection_counted_runs",
+  "agboss_reflection_rollups",
+  "agboss_reflection_score_requests",
+  "agboss_reflection_scores",
   "agboss_schedule_erased_tenants",
   "agboss_schedule_fires",
   "agboss_schedules",

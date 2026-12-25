@@ -1,5 +1,5 @@
 import type { RecoverySweep } from "../infrastructure/recovery.js";
-import type { InstanceParts } from "./graceful-stop.js";
+import type { InstanceParts } from "./instance-parts.js";
 
 /** What an instance's sweep says at its stop: it stops the sweep, the claimers and the timers together, within the steps' wait. */
 export const stoppingOf = (

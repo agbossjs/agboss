@@ -16,13 +16,14 @@ import type { StepCapacity } from "../step-slots.js";
 import { childRoomOf, isDepthFull, whenRoomIsLeft } from "./child-room.js";
 import { claimedChild } from "./queue-reads.js";
 import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
+import { reclaimedLease } from "./child-takeover.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeuedClaim, requeueIfStillClaimed } from "./look-pacing.js";
 import { orReleased } from "../lease-guard.js";
 import { inNobodysCall } from "./nobodys-call.js";
-import { childGivenBack, isTreeStill, releasedUnlessUsed } from "./pre-held.js";
+import { childGivenBack, releasedUnlessUsed } from "./pre-held.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 
 /**
@@ -216,10 +217,7 @@ class Workers implements ChildWorkers {
         .findByTenantIdAndExecutionId(tenantId, executionId)
         .catch(() => undefined);
       if (!isSameRunningClaim(current, row)) return;
-      if (await isTreeStill(this.parts, current)) return;
-      const tree = { tenantId, rootExecutionId: executionId };
-      const take = childTakeOf(this.parts.queue, current, true);
-      const lease = await this.parts.leases.tryHold(tree, take);
+      const lease = await reclaimedLease(this.parts, current);
       if (lease === undefined) return;
       // the claim moved on since the take (#520), or its tree ended: the lease goes back, never held unused
       if (!(await orReleased(lease, () => requeuedClaim(this.parts, current)))) {

@@ -25,11 +25,14 @@ export class RequiredInputMissingError extends HeldStepError {
   readonly field: string;
   /** The nodes the analysis expected to write the field's slot (none when the analysis names none). */
   readonly producers: readonly string[];
+  /** The value is there: a list of several classes under a name another locale sorted (#1757). */
+  readonly isStoredOtherwise: boolean;
 
   constructor(site: {
     readonly node: string;
     readonly field: string;
     readonly producers: readonly string[];
+    readonly isStoredOtherwise?: boolean;
   }) {
     const expected =
       site.producers.length === 0 ? "no producer" : `expected from ${site.producers.join(", ")}`;
@@ -40,6 +43,7 @@ export class RequiredInputMissingError extends HeldStepError {
     this.node = site.node;
     this.field = site.field;
     this.producers = site.producers;
+    this.isStoredOtherwise = site.isStoredOtherwise === true;
   }
 }
 

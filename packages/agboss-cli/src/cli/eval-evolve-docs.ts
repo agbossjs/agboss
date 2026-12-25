@@ -109,4 +109,21 @@ export const EVAL_EVOLVE_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.blocked],
     seeAlso: ["agboss eval ui", "agboss eval score-traces", "agboss eval rescore-baseline"],
   },
+  certify: {
+    ...EVAL_BASE,
+    category: "Judges & Calibration",
+    description:
+      "Runs the strict Judge Gate (10 must-pass, 10 must-fail and 10 adversarial fixtures, the signed ones in a project that signs) over the model judges of a suite, each on its production provider and with the settings of the suite's workflow, and writes <judge>.<workflow>.json into --out for each judge found reliable: what scoreSample asks for before a judge scores kept runs. It always calls the models and reads no cached verdict. A judge's older certificate is removed before anything is checked, so a judge that is not reliable, a spend limit or a missing signature leaves none (exit 8, or 7 for fixtures nobody approved). Only a judge declared as @Judge({ model, prompt }) can be certified. agboss build and the start of the application hold the certificates against the judges.",
+    examples: [
+      {
+        command:
+          "agboss eval certify --suite refunds-eval-suite --out src/judges --max-spend 0.50 --json",
+      },
+    ],
+    cost: "llm",
+    network: "online",
+    mutates: "writes-repo",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.gate, EXIT.blocked],
+    seeAlso: ["agboss eval calibrate", "agboss reflect score", "agboss build"],
+  },
 } as const satisfies Record<string, EvolveDoc>;

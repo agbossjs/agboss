@@ -37,6 +37,10 @@ export interface TreeMoveParts {
   readonly business?: Clock;
   /** The audit log, read by a pass that takes a tree over for the passes lost before it (#853). */
   readonly auditLog?: AuditLogReader | undefined;
+  /** Hears the output of every pass, its record included, before its end is observed (#886). */
+  readonly onPassEnded?: ((output: ExecutionOutput) => void) | undefined;
+  /** The build's check of a resume whose answer was recorded without it (#1925); absent: a test's minimal parts. */
+  readonly admitAnswered?: ((state: TreeState) => Promise<void>) | undefined;
 }
 
 /** A pass and the answers it takes (none for a tree's first pass or a recovery from its checkpoint). */
@@ -74,7 +78,7 @@ export interface AdmittedRoot {
   readonly ownerId?: string | undefined;
 }
 
-/** `AdmitUnderLease` of a recovery, with what it read under the lease. */
+/** `AdmitUnderLease` of a recovery, with what it read under the lease: the first read of the tree since the take. */
 export type AdmitRecovery = () => Promise<AdmittedRoot>;
 
 /** What an expiry's move calls once the tree is its own to move: the build's admission, then the look's callback. */
@@ -102,11 +106,13 @@ export interface TreeMoves {
   /**
    * Recovery (#265 S30): an interrupted tree's lease when it is free, then its pass from its last
    * checkpoint (its resolved pause first); `undefined` when another holds it or it ended meanwhile.
+   * `held`: the lease its caller took already, for this move.
    */
   recovered(
     interrupted: InterruptedRun,
     call: TreeCall,
     admit?: AdmitRecovery,
+    held?: HeldExecutionLease,
   ): Promise<ExecutionOutput | undefined>;
   /**
    * A root with a cancel request (#360) or an automatic undo under way (#340 PR 4) is ended without

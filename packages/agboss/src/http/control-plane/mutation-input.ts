@@ -78,6 +78,16 @@ export function numberField(body: Body, name: string): number | undefined {
   return value;
 }
 
+/** A body field read as a number above 0 and up to `max`, or absent. */
+export function positiveField(body: Body, name: string, max = Infinity): number | undefined {
+  const value = body[name];
+  if (value === undefined) return undefined;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0 && value <= max)
+    return value;
+  const bound = max === Infinity ? "" : ` and up to ${String(max)}`;
+  throw invalidBody(`${name} is a number above 0${bound}`);
+}
+
 /** A body field read as one of `values`, or absent. */
 export function choiceField<TValue extends string>(
   body: Body,

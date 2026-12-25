@@ -19,6 +19,7 @@ export async function answerOpenPause(
   app: Pick<App, "resume">,
   paused: ExecutionOutput,
   script: EvalPauseScript,
+  options: { readonly includeRecord?: boolean } = {},
 ): Promise<ExecutionOutput> {
   const target = nameOf(script.target);
   const pending = paused.pending.find((found) => found.target === target);
@@ -28,7 +29,7 @@ export async function answerOpenPause(
         paused.pending.map((found) => found.target).join(", ") || "none is pending"
       }`,
     );
-  const caller = { tenantId: paused.tenantId, ownerId: script.actor?.id };
+  const caller = { tenantId: paused.tenantId, ownerId: script.actor?.id, ...options };
   const { pauseId } = pending;
   return script.reply === undefined
     ? app.resume({ pauseId, decision: script.decision }, caller)

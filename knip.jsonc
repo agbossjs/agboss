@@ -37,8 +37,12 @@
         "src/testing/faults/pod-main.ts",
         // the process of an isolated worker (#1286b), which its supervisor forks by path
         "src/app/remote/isolated-fork-main.ts",
+        // the process of an isolated child of a signed build, which its test starts by path (#1758)
+        "tests/app/isolated-attested-process.ts",
         // the ESLint worker thread tests/helpers/lint.ts starts by path (#1587)
         "tests/helpers/lint-worker.mjs",
+        // the process the locale tests start by path, and the script its fixtures were written with (#1757)
+        "tests/fixtures/locale-order/{process,write}.ts",
         "src/testing/vitest.ts",
         // loaded by path: `--application <file>` (#268)
         "tests/fixtures/loader/**/*.{workflow,application}.ts",

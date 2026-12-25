@@ -23,6 +23,7 @@ vi.mock("@agboss/core/internal", async (original) => ({
     models: [],
     rags: [],
     channels: [],
+    schedules: [],
   }),
 }));
 

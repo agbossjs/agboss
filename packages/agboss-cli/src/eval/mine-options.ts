@@ -1,4 +1,5 @@
 import { tenantOptionOf, usageError } from "../cli/errors.js";
+import { sinceTimeOf } from "../cli/time-options.js";
 import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 
 export const COMMAND = "eval mine-traces";
@@ -11,26 +12,15 @@ export const commandOf = (context: CommandContext): string => {
   const [verb = ""] = context.positionals;
   return READERS.has(verb) ? `eval ${verb}` : COMMAND;
 };
-const DAY = 24 * 60 * 60 * 1000;
-const DEFAULT_SINCE = 30 * DAY;
+const DEFAULT_SINCE = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_LIMIT = 20;
-/** The units of a duration: `7d`, `12h`, `30m`, `2w`. */
-const UNITS: Readonly<Record<string, number>> = { m: 60_000, h: 3_600_000, d: DAY, w: 7 * DAY };
 
-/** `--since`: an ISO 8601 time, or how long ago (`7d`); `fallback` when none was given. */
+/** `--since`: an ISO 8601 time, or how long ago (`7d`); 30 days ago when none was given. */
 export function sinceOf(context: CommandContext, now: Date): Date {
   const given = textOption(context.values, "since");
-  if (given === undefined) return new Date(now.getTime() - DEFAULT_SINCE);
-  const duration = /^(\d+)([mhdw])$/u.exec(given);
-  if (duration !== null)
-    return new Date(now.getTime() - Number(duration[1]) * (UNITS[duration[2] ?? "d"] ?? DAY));
-  const at = new Date(given);
-  if (!Number.isNaN(at.getTime())) return at;
-  throw usageError(
-    commandOf(context),
-    "usage.option-value",
-    `option --since needs an ISO 8601 time or a duration such as 7d, 12h, 30m, 2w, got "${given}"`,
-  );
+  return given === undefined
+    ? new Date(now.getTime() - DEFAULT_SINCE)
+    : sinceTimeOf(commandOf(context), given, now);
 }
 
 /** `--until`: an ISO 8601 time; the end of time without it. */

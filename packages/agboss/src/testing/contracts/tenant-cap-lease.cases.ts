@@ -78,6 +78,24 @@ const CASES: readonly ContractCase<TenantCapStores>[] = [
       expect(await claimRoot(second, cappedAt(3))).toBe("A-last");
     },
   },
+  {
+    name: "tenant cap (#1616): a parked root takes no place though its tree's lease lives: it did not begin (#1890)",
+    probe: LEASES,
+    run: async ({ first, second }) => {
+      await saveRoot(first, "A-1", 0);
+      await saveRoot(first, "A-2", 1);
+      expect(await claimRoot(first)).toBe("A-1");
+      await acquired(first, "A-1");
+      expect(await claimRoot(second)).toBeUndefined();
+      const row = await first.rootQueue.findByTenantIdAndExecutionId("A", "A-1");
+
+      // the worker that parks it still has the lease
+      expect(await first.rootQueue.parkByTenantIdAndExecutionId("A", "A-1", row?.claimedAt)).toBe(
+        true,
+      );
+      expect(await claimRoot(second)).toBe("A-2");
+    },
+  },
   ...CAPPED_RUNS.map((runs): ContractCase<TenantCapStores> => ({
     name: `tenant cap (#1616): a paused ${runs.kind} an answer resumed counts while its lease lives: it goes on at the cap, and no queued one starts`,
     probe: LEASES,

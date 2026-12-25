@@ -69,7 +69,17 @@ export class ShadowProjection {
   constructor(readonly fieldKey: string) {}
 }
 
-export class ShadowCassette {
+/** What answers a boundary's calls: a replay's cassette, or an eval attempt's (#884). A call nothing answers throws, after the tripwire heard it. */
+export interface ShadowAnswers {
+  readonly take: (
+    boundary: ShadowBoundary,
+    name: string,
+    input: unknown,
+    reading?: ShadowReading,
+  ) => ShadowAnswer;
+}
+
+export class ShadowCassette implements ShadowAnswers {
   /** Calls kept with their input, by name key. */
   readonly #kept = new Map<string, ShadowCall[]>();
   /** Calls kept with their input, by name key and projected input, indexed at the name's first take. */

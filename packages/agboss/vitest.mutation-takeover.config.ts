@@ -58,6 +58,10 @@ export default defineConfig({
       // #1611: the link of a recovery to the span the lost pass got to, and the business time of a resumed pause's wait
       "tests/app/takeover-span-link.test.ts",
       "tests/app/recovery-pass-trace-units.test.ts",
+      // #1878: the limit of takeovers without progress
+      "tests/app/takeover-{limit,outage,payload,position,reading,reading-units,slow-effect,streak,unbegun}.test.ts",
+      "tests/app/{fenced-work-time,store-outages}.test.ts",
+      "tests/tracing/takeover-audit.test.ts",
     ],
   },
 });

@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { definedOf } from "../../infrastructure/clock.js";
 import { WorkflowFinishTextDto } from "../../dto/standard/framework.js";
 import {
@@ -108,7 +109,7 @@ const withShape = (
 export function joinGroupsOf(launch: FlowLaunch, nodeOf: NodeLookup): readonly JoinGroup[] {
   return gather(launch, nodeOf)
     .map((gathered) => groupOf(launch, gathered))
-    .sort((first, second) => first.slot.localeCompare(second.slot));
+    .sort((first, second) => byName(first.slot, second.slot));
 }
 
 /** The values a join writes: one per group that can carry one, derived from the branches (#1270). */

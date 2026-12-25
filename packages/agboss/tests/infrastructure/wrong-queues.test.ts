@@ -130,6 +130,12 @@ describe("#1616: the contracts refuse a queue that claims wrongly", () => {
       ],
     },
     {
+      name: "gives back a whole claim, whatever it was charged",
+      Roots: WholeChargeRoots,
+      queue: ["a claim put back by two instances at once is given back once"],
+      shared: [],
+    },
+    {
       name: "deletes every tenant's state in its retention",
       Roots: PruneAllRoots,
       queue: [
@@ -149,9 +155,5 @@ describe("#1616: the contracts refuse a queue that claims wrongly", () => {
       ],
       shared: [],
     });
-  });
-
-  it("a queue that gives back a whole claim is no wrong queue: no start is before the system's time, and that is at the last start already", async () => {
-    expect(await refusedBy(WholeChargeRoots)).toEqual({ queue: [], children: [], shared: [] });
   });
 });

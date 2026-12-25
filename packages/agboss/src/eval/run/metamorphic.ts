@@ -64,7 +64,12 @@ async function variantFailures(
   // a variant is an attempt of its own (#884): its hooks, its instance
   const attempt = attemptOf(
     suiteParts.suite.name,
-    { case: written.name, run: run.number, variant: run.index + 1 },
+    {
+      case: written.name,
+      run: run.number,
+      variant: run.index + 1,
+      seed: written.given?.seed,
+    },
     suiteParts.workerId,
   );
   const before = await runHooks(
@@ -76,7 +81,14 @@ async function variantFailures(
   try {
     found =
       before === undefined
-        ? await withAttemptApp(suiteParts, written, (parts) => variantOn(parts, written, run, base))
+        ? await withAttemptApp(suiteParts, written, {
+            run: (parts) => variantOn(parts, written, run, base),
+            refused: (error, before) => ({
+              failures: [`${label}: ${error.code}: ${error.message}`],
+              spentUsd: before?.spentUsd ?? usd(0),
+              spentTokens: before?.spentTokens ?? 0,
+            }),
+          })
         : { failures: [`${label}: ${before.code}`], spentUsd: usd(0), spentTokens: 0 };
   } finally {
     await runHooks(hooksOf(suiteParts, written, "afterAttempt"), attempt, "afterAttempt");

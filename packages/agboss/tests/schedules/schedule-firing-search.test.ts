@@ -38,6 +38,12 @@ function seeds(): readonly number[] {
   return Array.from({ length: Number(FIRING_SEARCH_TRIALS ?? 25) }, (_, trial) => from + trial);
 }
 
+/**
+ * A seed is hours of virtual time in thousands of turns: how long that takes says how busy the machine is, nothing of the schedule.
+ * Given to each test: vitest's `test.extend`, so `testWith` too, does not take over the limit of a `describe`.
+ */
+const TRIAL_LIMIT = 300_000;
+
 for (const storage of ["memory", "sqlite"] as const)
   describe(`#1615: random crashes and interleavings of a schedule's fires (${storage})`, () => {
     for (const seed of seeds()) {
@@ -46,27 +52,27 @@ for (const storage of ["memory", "sqlite"] as const)
       testWith(scheduledApplication(storage, [scheduleWith(policies)], [RecordingLogger]), {
         storage: "listed",
         instances: workersOf(draws),
-      })(
-        `seed ${String(seed)}`,
-        async ({ apps, clock }) => {
-          const name = `FIRING_SEARCH_SEED=${String(seed)} (${storage}) ${JSON.stringify(policies)}`;
-          const trial = await firingTrialOf(draws, { apps, clock }).catch((error: unknown) => {
+      })(`seed ${String(seed)}`, { timeout: TRIAL_LIMIT }, async ({ apps, clock, signal }) => {
+        const name = `FIRING_SEARCH_SEED=${String(seed)} (${storage}) ${JSON.stringify(policies)}`;
+        const trial = await firingTrialOf(draws, { apps, clock, signal }).catch(
+          (error: unknown) => {
+            // given up at its limit: the records are the next test's by now, a story of them would be false
+            signal.throwIfAborted();
             throw new Error(toldStory(name, [String(error)], []));
-          });
-          const [app] = apps;
-          if (app === undefined) throw new Error("a trial runs three instances");
+          },
+        );
+        const [app] = apps;
+        if (app === undefined) throw new Error("a trial runs three instances");
 
-          const problems = await firingProblemsOf(app, trial, policies);
+        signal.throwIfAborted();
+        const problems = await firingProblemsOf(app, trial, policies);
+        signal.throwIfAborted();
 
-          const story = problems.length === 0 ? "" : toldStory(name, problems, trial.stores.story);
-          if (FIRING_SEARCH_KEEP !== undefined)
-            toldStory(`kept ${name}`, problems, trial.stores.story);
-          expect(problems, story).toEqual([]);
-        },
-        // a seed is hours of virtual time in thousands of turns: how long that takes says how busy the machine is, nothing of the
-        // schedule. On the test itself: a describe's timeout does not reach a test of `testWith`
-        300_000,
-      );
+        const story = problems.length === 0 ? "" : toldStory(name, problems, trial.stores.story);
+        if (FIRING_SEARCH_KEEP !== undefined)
+          toldStory(`kept ${name}`, problems, trial.stores.story);
+        expect(problems, story).toEqual([]);
+      });
     }
   });
 

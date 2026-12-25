@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import {
+  adviceOf,
   endedOrHeld,
   heldUndoOutputOf,
   isFrozenAtRest,
@@ -12,6 +13,7 @@ import {
   undoHeld,
 } from "../../src/app/held-undo.js";
 import { damagedCall } from "../../src/app/hold-reason.js";
+import { RequiredInputMissingError } from "../../src/flow/runtime/hold-errors.js";
 import {
   CANCEL_REQUEST_KEY,
   HELD_STOP_KEY,
@@ -58,6 +60,18 @@ describe("#1763: an undo that cannot go on", () => {
     expect(save).not.toHaveBeenCalled();
     await expect(heldUndoOutputOf(parts, STATE, lost)).rejects.toBe(lost);
     await expect(heldUndoOutputOf(parts, STATE, unreadable)).rejects.toBe(unreadable);
+  });
+
+  it("#1757: only a list stored under another order sends the operator to the earlier release", () => {
+    const missing = { node: "undo-action", field: "notes", producers: [] };
+    const stored = new RequiredInputMissingError({ ...missing, isStoredOtherwise: true });
+    const absent = new RequiredInputMissingError(missing);
+
+    expect(adviceOf(stored)).toMatch(/release that started it, under the same locale.*app\.stop/);
+    expect(adviceOf(new Error("wrapped", { cause: stored }))).toBe(adviceOf(stored));
+    expect(adviceOf(absent)).toMatch(/a lifted hold comes back.*app\.stop/);
+    expect(adviceOf(absent)).not.toMatch(/earlier|release that started it/);
+    expect(adviceOf(locked)).toMatch(/restore the PII secret or the row/);
   });
 
   it("a sweep takes it for done with for now, and rejects with anything else", async () => {

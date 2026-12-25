@@ -6,6 +6,7 @@ import {
   errorOf,
   failure,
   lostOf,
+  remembered,
   timedOut,
   type CallFacts,
   type StoreCallParts,
@@ -13,6 +14,7 @@ import {
 import { limitOf, StoreCallKind } from "./store-call-kind.js";
 import { outsideComponent } from "./component-scope.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
+import { withTimedWork } from "./timed-effect-work.js";
 
 export type { StoreCallCounter, StoreCallGuard, StoreCallParts } from "./store-call-outcome.js";
 export { LONG_CONTRACTS, MAINTENANCE_METHODS } from "./store-call-kind.js";
@@ -203,7 +205,10 @@ function boundedCall(parts: StoreCallParts, facts: CallFacts, apply: () => unkno
   try {
     return boundedResult(parts, facts, apply());
   } catch (error) {
-    if (facts.lease === undefined || !isStoreWithoutVerdict(error)) throw error;
+    if (facts.lease === undefined || !isStoreWithoutVerdict(error)) {
+      remembered(parts, facts, error);
+      throw error;
+    }
     return failure(parts, facts, error).then((handedOver) => Promise.reject(handedOver));
   }
 }
@@ -231,11 +236,13 @@ export function boundedStoreOf<T extends object>(
       const value: unknown = Reflect.get(target, property, target);
       if (typeof value !== "function" || typeof property !== "string") return value;
       if (property === "constructor" || HOOKS.has(property)) return value;
-      return (...args: unknown[]): unknown => {
+      return (...given: unknown[]): unknown => {
+        const args = withTimedWork(contract, property, given, parts);
         const limit = limitOf(contract, property);
         const facts = {
           ...limit,
           contract: contract.name,
+          call: { contract, args },
           store: target.constructor.name,
           operation: property,
         };

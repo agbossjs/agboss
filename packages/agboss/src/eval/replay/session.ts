@@ -102,6 +102,17 @@ export interface ReplaySaved {
   readonly retries?: number;
 }
 
+/** The attempt a value is asked for, as its replay knows it (#884): what it was refused, and what it was answered. */
+export interface ReplayingAttempt {
+  /** The first call the attempt was refused; none while there was none. */
+  readonly refusal: () => unknown;
+  /**
+   * How many calls the suite's cassette or the case's `given` has answered so far. The answers are queues: a replayed
+   * step would leave its own there for a later live step, so a step that took one is never recorded.
+   */
+  readonly answered: () => number;
+}
+
 /** What is asked of the session for one value. */
 export interface ReplayAsk<T> {
   /** What the value is keyed by besides the session's and the manifest; `undefined`: it cannot be keyed, it is live. */
@@ -118,6 +129,8 @@ export interface ReplayAsk<T> {
   readonly costOf: (value: T) => ReplaySaved;
   /** Whether the live value is one worth keeping: a failure of the infrastructure is never recorded. */
   readonly isRecordable: (value: T) => boolean;
+  /** The attempt that asks; one that was refused a call records nothing: the next run would replay past the refusal. */
+  readonly attempt?: ReplayingAttempt | undefined;
   /** What is written for a live value, when it is not the value itself (a step keeps its outcome without its spend). */
   readonly recordOf?: (value: T) => unknown;
 }
@@ -242,7 +255,7 @@ export async function replayedOrLive<T>(
     decide(why);
     return { value, isReplayed: false };
   }
-  if (!ask.isRecordable(value)) {
+  if (ask.attempt?.refusal() !== undefined || !ask.isRecordable(value)) {
     decide({ ...why, reason: "not-recorded" });
     return { value, isReplayed: false };
   }

@@ -13,7 +13,8 @@ export const pollGateOf =
     parts: Pick<AnswerParts, "paused" | "ownBuild" | "current" | "policy" | "rootWorkflow">,
   ): ((pause: PauseRecord) => Promise<boolean>) =>
   async (pause) => {
-    const stored = await parts.paused.find({ tenantId: pause.tenantId, threadId: pause.threadId });
+    const { tenantId, threadId, rootExecutionId: runId } = pause;
+    const stored = await parts.paused.find({ tenantId, threadId }, { runId, isAtRest: true });
     if (stored?.run.runId !== pause.rootExecutionId) return true;
     return mayContinue(parts.ownBuild, {
       tenantId: pause.tenantId,

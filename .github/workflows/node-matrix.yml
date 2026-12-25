@@ -47,3 +47,11 @@ jobs:
           ../../node_modules/.bin/vitest run --project ${{ matrix.part.project }}
           --shard=${{ matrix.part.shard }}/${{ matrix.part.of }}
         working-directory: packages/agboss
+      # the compensation walk against a model with one entry for each visit (#1756): every PR runs 500 graphs, this 20,000
+      - name: The compensation oracle on 20,000 graphs
+        # also when a test of the shard is red: that must not hide this answer
+        if: ${{ !cancelled() && matrix.node == 24 && matrix.part.project == 'unit' && matrix.part.shard == 1 }}
+        env:
+          COMPENSATION_GRAPHS: "20000"
+        run: ../../node_modules/.bin/vitest run --project unit tests/flow/soundness/compensation-oracle.test.ts
+        working-directory: packages/agboss

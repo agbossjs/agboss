@@ -1,8 +1,7 @@
-import { decideResume } from "./resume-gate.js";
-import { restingPointOfRoot } from "./resting-point.js";
+import { rootGateOf } from "./root-build-gate.js";
 import type { Turn } from "../turns/index.js";
 import type { RecoverRootParts } from "./recover-root.js";
-import { withTreeOrigin } from "./tree-origin.js";
+import { treesReadBy } from "./recent-ids.js";
 
 /**
  * Expires the due pauses of one resting root of this workflow (#941): the expiry look found a
@@ -19,31 +18,20 @@ export type ExpireRoot = (
 ) => Promise<void>;
 
 export const expireRootOf =
-  ({ deps, moves, current, policy, ownBuild }: RecoverRootParts): ExpireRoot =>
+  (parts: RecoverRootParts): ExpireRoot =>
   async (record, signal, onTaken) => {
+    const { deps, moves } = parts;
+    const gate = rootGateOf(parts);
     const { runId, threadId, tenantId } = record;
     if (runId === null) return;
     const startedVersion = record.configVersion ?? deps.config.version;
-    const started = {
-      workflowVersion: record.configVersion ?? "",
-      configHash: record.configHash ?? "",
-    };
-    const request = {
-      tenantId,
-      rootExecutionId: runId,
-      threadId,
-      paused: started,
-      current,
-      policy,
-      rootWorkflow: deps.config.name,
-      point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
-    };
-    await decideResume(ownBuild, request, { stamps: false });
+    const root = { ...record, runId };
+    // where it rests is read under the lease the first time (`treesReadBy`)
+    await gate(root, { stamps: false, isPointKnown: treesReadBy(deps).has(runId) });
     const facts = { runId, threadId, tenantId, turnId: record.id, startedVersion };
-    const interrupted = await withTreeOrigin(deps, facts);
     const owner = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
     const call = { signal, ownerId: owner?.owner };
     // the build is written on the tree only under its lease: a holder of another build may still move it
-    const admit = () => decideResume(ownBuild, request);
-    await moves.expired(interrupted, call, { onTaken, admit });
+    const admit = () => gate(root);
+    await moves.expired(facts, call, { onTaken, admit });
   };

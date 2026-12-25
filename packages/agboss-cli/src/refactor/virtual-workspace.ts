@@ -11,6 +11,8 @@ import { isInside } from "./inside.js";
 export class VirtualWorkspace {
   /** The project path → its new text; `null` is a deleted file. */
   private readonly edits = new Map<string, string | null>();
+  /** The permission bits a new file is written with, for the paths that asked for some. */
+  private readonly modes = new Map<string, number>();
 
   constructor(readonly root: string) {}
 
@@ -35,9 +37,16 @@ export class VirtualWorkspace {
       );
   }
 
-  write(path: string, text: string): void {
+  /** `mode`: the permission bits of the file if it is new; one that exists keeps its own. */
+  write(path: string, text: string, mode?: number): void {
     this.inside(path);
     this.edits.set(path, text);
+    if (mode !== undefined) this.modes.set(path, mode);
+  }
+
+  /** The permission bits asked for a new file; none: the process's default. */
+  modeOf(path: string): number | undefined {
+    return this.modes.get(path);
   }
 
   delete(path: string): void {

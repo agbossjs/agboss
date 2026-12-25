@@ -1,9 +1,17 @@
 import type { IncomingMessage } from "node:http";
 import type { SecretRef } from "../../environments/env-ref.js";
 import type { Class } from "../../components/injection.js";
-import type { Bytes } from "../../units/index.js";
+import type { Bytes, Usd } from "../../units/index.js";
 import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
 import type { ControlPlaneRateLimit } from "./rate-limit.js";
+
+/** What `POST /reflections/score-sample` may spend on judges, whoever asks (#1664). */
+export interface ControlPlaneScoringLimits {
+  /** The limit of a request that names no `maxSpendUsd`; without it such a request is refused. */
+  readonly defaultSpendUsd?: Usd | undefined;
+  /** The most a request gets: a larger `maxSpendUsd` is lowered to it. */
+  readonly spendCeilingUsd?: Usd | undefined;
+}
 
 /** `controlPlaneHttpListener(app, options)` (#1626, ADR-0047). */
 export interface ControlPlaneHttpOptions {
@@ -17,6 +25,8 @@ export interface ControlPlaneHttpOptions {
   readonly base?: string | undefined;
   /** The largest JSON request body read: over it `413`, nothing run. By default `kilobytes(256)`. */
   readonly maxBodySize?: Bytes | undefined;
+  /** What one `POST /reflections/score-sample` may spend; by default what its `maxSpendUsd` says, and it must say it. */
+  readonly reflectionScoring?: ControlPlaneScoringLimits | undefined;
   /** A per-caller token bucket; none by default. Over it `429` with `Retry-After`. */
   readonly rateLimit?: ControlPlaneRateLimit | undefined;
   /**
@@ -26,8 +36,8 @@ export interface ControlPlaneHttpOptions {
    */
   readonly clientAddress?: ((req: IncomingMessage) => string) | undefined;
   /**
-   * The key an erasure's audit entry names the operator by: a pseudonym of `(tenant, actor id)`, never the id — what a
-   * request may ask the system to forget. A `secret("…")` read at the start; without one a key made at the start is
+   * The key an erasure's audit entry names the operator by, and an override the assignees it passed over: a pseudonym of
+   * `(tenant, actor id)`, never the id — what a request may ask the system to forget. A `secret("…")` read at the start; without one a key made at the start is
    * used, so entries correlate within one process only (a start warning says so). At least 32 bytes.
    */
   readonly auditKey?: SecretRef | undefined;

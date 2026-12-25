@@ -273,7 +273,7 @@ describe("#807 AC2: a cancel of one execution tree", () => {
     ["at its first look", 2],
     ["once it holds the lease", 3],
   ] as const)(
-    "another run of its thread paused %s: left alone (review #1)",
+    "the thread's paused run another run's %s: this one is ended all the same (#1889), by its own record",
     async ([, from], { apps, mockModel }) => {
       mockModel(Clerk).thenReturn(callTool(Charge, { text: "10 USD" }));
       const [first, second] = await pair(apps);
@@ -302,16 +302,15 @@ describe("#807 AC2: a cancel of one execution tree", () => {
       const outcome = await controlOf(second).cancelExecution(tree());
       vi.restoreAllMocks();
 
-      expect(outcome).toBe(ExecutionCancelOutcome.Requested);
-      // nothing was dropped: the paused run and its pause are still there (an old drop by thread
-      // would have withdrawn them); its own request stops it at the next take of its lease
-      expect(await controlOf(first).executionStateOf(tree())).toMatchObject({
-        status: DurableExecutionStatus.Paused,
-        pending: [{ pauseId: paused.pending[0]?.pauseId }],
+      expect(outcome).toBe(ExecutionCancelOutcome.Ended);
+      // the other run stays as it is: `cancel-without-row.test.ts`, with two real runs on both stores
+      expect(await controlOf(first).executionStateOf(tree())).toEqual({
+        status: DurableExecutionStatus.Cancelled,
       });
-      await expect(first.resume(answerOf(paused, { approved: true }))).resolves.toMatchObject({
-        status: ExecutionStatus.Cancelled,
-      });
+      await expect(first.resume(answerOf(paused, { approved: true }))).rejects.toBeInstanceOf(
+        PauseError.Closed,
+      );
+      expect(seen.charges).toEqual([]);
     },
   );
 

@@ -16,7 +16,9 @@ import {
   withoutCapabilities,
   type FairnessSubject,
   type LeavingRunning,
+  type PutBack,
 } from "./queue-fairness-subject.js";
+import { parkedFairnessCases } from "./root-queue-parked-fairness.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
 
 /**
@@ -27,14 +29,23 @@ import { queuedRoot as root } from "./queued-root.js";
 const START = Date.parse("2026-01-05T09:00:00Z");
 const ENTRY = "items-workflow:items-start";
 
+/** That many seconds after the start. */
+const later = (seconds: number): Date => new Date(START + seconds * 1000);
+
 type Store = RootExecutionQueueRepository;
 
 /** The time of the claim `store` holds on the root; the suite's start for none, which no claim matches. */
 const claimedAtOf = async (store: Store, tenant: string, id: string): Promise<Date> =>
   (await store.findByTenantIdAndExecutionId(tenant, id))?.claimedAt ?? new Date(0);
 
+/** What puts the claim back that `store` reads now. */
+async function putBackOf(store: Store, tenant: string, id: string): Promise<PutBack<Store>> {
+  const claimedAt = await claimedAtOf(store, tenant, id);
+  return (by) => by.requeueIfClaimed(tenant, id, claimedAt);
+}
+
 const putBack = async (store: Store, tenant: string, id: string): Promise<boolean> =>
-  store.requeueIfClaimed(tenant, id, await claimedAtOf(store, tenant, id));
+  (await putBackOf(store, tenant, id))(store);
 
 /** A root's run that ended with `status`, as its worker says it. */
 const ended = (status: ExecutionRecordStatus): LeavingRunning<Store> => ({
@@ -48,7 +59,7 @@ const ROOTS: FairnessSubject<Store> = {
     await store.enqueue(
       root(row.id, {
         tenantId: row.tenant,
-        queuedAt: new Date(START + row.at * 1000),
+        queuedAt: later(row.at),
         tenantWeight: row.weight ?? 1,
       }),
     );
@@ -58,6 +69,7 @@ const ROOTS: FairnessSubject<Store> = {
   end: (store, tenant, id) =>
     store.completeByTenantIdAndExecutionId(tenant, id, ExecutionRecordStatus.Answered),
   putBack,
+  putBackOf,
   markWaiting: (store, { tenant, id, token }, isWaiting) =>
     neededOf(
       "markWaitingForChildren",
@@ -71,6 +83,11 @@ const ROOTS: FairnessSubject<Store> = {
     ended(ExecutionRecordStatus.Failed),
     ended(ExecutionRecordStatus.Cancelled),
     { how: "requeueIfClaimed", leave: putBack },
+    {
+      how: "parkByTenantIdAndExecutionId",
+      leave: async (store, tenant, id) =>
+        store.parkByTenantIdAndExecutionId(tenant, id, await claimedAtOf(store, tenant, id)),
+    },
     {
       how: "completeIfClaimed",
       leave: async (store, tenant, id) =>
@@ -91,15 +108,10 @@ const BUILD: RootClaimEligibility = {
 };
 
 const stamped = (id: string, tenantId: string, at: number, snapshotHash: string) =>
-  root(id, {
-    tenantId,
-    queuedAt: new Date(START + at * 1000),
-    buildId: "v1",
-    snapshotHash,
-    buildSequence: 1,
-  });
+  root(id, { tenantId, queuedAt: later(at), buildId: "v1", snapshotHash, buildSequence: 1 });
 
 const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
+  ...parkedFairnessCases(ROOTS),
   {
     name: "fair claim (#1616): a root the build may not start is skipped and charges no one (#1465 R11)",
     run: async ({ first }) => {
@@ -123,7 +135,7 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
         first.enqueue(
           root(id, {
             tenantId: "A",
-            queuedAt: new Date(START + at * 1000),
+            queuedAt: later(at),
             scheduleSlotKey: "app:daily:1",
             enqueueUntil,
           }),
@@ -162,13 +174,12 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
   {
     name: "fair claim (#1616): a root whose codec the claimer cannot read is skipped and charges no one (#1689)",
     run: async ({ clock, first }) => {
-      const queuedAt = (seconds: number) => new Date(START + seconds * 1000);
       const codecs = {
         known: ["readable@1"],
         giveUpBefore: new Date(clock.now().getTime() - minutes(1)),
       };
       const save = (id: string, tenantId: string, at: number, payloadCodec: string) =>
-        first.enqueue(root(id, { tenantId, threadId: id, queuedAt: queuedAt(at), payloadCodec }));
+        first.enqueue(root(id, { tenantId, threadId: id, queuedAt: later(at), payloadCodec }));
       await save("A-1", "A", 0, "unknown@9");
       await save("A-2", "A", 1, "readable@1");
       await save("B-1", "B", 2, "readable@1");

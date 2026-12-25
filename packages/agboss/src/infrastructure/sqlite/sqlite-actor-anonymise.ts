@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { anonymisingMap } from "../../core/actors/actor-guard.js";
 import { ActorKeyMismatchError } from "../../core/erasure-errors.js";
 import type { ActorKeyring } from "../actor-keys.js";
-import { actorIdsOf, rewrittenActors } from "../../core/actors/actor-shapes.js";
+import { ActorShape, actorIdsOf, rewrittenActors } from "../../core/actors/actor-shapes.js";
 import type {
   ActorAnonymisation,
   ActorOpenPause,
@@ -12,9 +12,11 @@ import type {
 import {
   ACTOR_REWRITES_TABLE,
   NOTICES_ACTORS,
+  PAUSES_ACTORS,
   type ActorTable,
 } from "../../core/actors/actor-tables.js";
 import { actorsOf } from "../../core/actors/sqlite-actors.js";
+import { rewrittenPause } from "./sqlite-pause-notice-actors.js";
 
 /** The anonymisation of one actor in the tables of a SQLite file (#1471): the rows its index names, rewritten in batches. */
 
@@ -37,13 +39,13 @@ const whereOfRow = (table: ActorTable): string =>
  * Rewrites the actor in the rows of one table the index names, `BATCH` rows to a transaction of the caller's: a row
  * is read, its JSON columns mapped by their shapes, written back and re-indexed with the ids it names now. Returns
  * the rows of this call; call again until it returns 0 — the index shrinks with each row done. A mailbox's
- * recipient is rewritten with its notices.
+ * recipient is rewritten with its notices. `onChanged` is told of each row whose text became another.
  */
 export function anonymisedBatch(
   database: DatabaseSync,
   table: ActorTable,
   request: ActorRequest,
-  from: { readonly id?: string; readonly offset?: number } = {},
+  from: { readonly id?: string; readonly offset?: number; readonly onChanged?: () => void } = {},
 ): number {
   const actors = actorsOf(database);
   const { tenantId, actorId } = request;
@@ -57,26 +59,35 @@ export function anonymisedBatch(
       .prepare(`SELECT * FROM ${table.store} WHERE ${whereOfRow(table)}`)
       .all(tenantId, ...key);
     const ids: string[] = [];
-    for (const row of rows) ids.push(...rewrittenRow(database, table, row, map));
+    for (const row of rows) {
+      const rewritten = rewrittenRow(database, table, row, map);
+      ids.push(...rewritten.ids);
+      if (rewritten.isChanged) from.onChanged?.();
+    }
     actors.index(table, tenantId, key, ids);
   }
   return refs.length;
 }
 
-/** One row rewritten in place; the ids it names afterwards. */
+type Row = Record<string, unknown>;
+
+/** One row rewritten in place: the ids it names afterwards, and whether its text became another. */
 function rewrittenRow(
   database: DatabaseSync,
   table: ActorTable,
-  row: Record<string, unknown>,
+  row: Row,
   map: ReturnType<typeof anonymisingMap>,
-): readonly string[] {
+): { readonly ids: readonly string[]; readonly isChanged: boolean } {
   const ids: string[] = [];
   const sets: string[] = [];
   const values: SQLInputValue[] = [];
   for (const column of table.columns) {
     const text = row[column.name];
     if (typeof text !== "string") continue;
-    const next = rewrittenActors(column.shape, JSON.parse(text) as unknown, map);
+    const next =
+      table === PAUSES_ACTORS && column.shape === ActorShape.Pause
+        ? rewrittenPause(database, row, map)
+        : rewrittenActors(column.shape, JSON.parse(text) as unknown, map);
     const nextText = JSON.stringify(next);
     ids.push(...actorIdsOf(column.shape, next));
     if (nextText !== text) {
@@ -84,7 +95,7 @@ function rewrittenRow(
       values.push(nextText);
     }
   }
-  if (sets.length === 0) return ids;
+  if (sets.length === 0) return { ids, isChanged: false };
   // a mailbox is one row of the pause's `pause_notices` rows: the one whose notices were read
   const keyed = table === NOTICES_ACTORS ? [...table.keys, "recipient"] : table.keys;
   const where = ["tenant_id", ...keyed].map((column) => `${column} = ?`).join(" AND ");
@@ -94,7 +105,7 @@ function rewrittenRow(
     .run(...values, ...keyValues);
   if (Number(changes) !== 1)
     throw new Error(`the ${table.store} row of an anonymised actor could not be written`);
-  return ids;
+  return { ids, isChanged: true };
 }
 
 /**
@@ -144,11 +155,14 @@ export interface ActorConnection {
   serve<T>(work: () => T): Promise<T>;
 }
 
-/** The raw id, drained; then — when the organisation is asked for — the pseudonym, once through (the raw id may be gone already). */
-const passesOf = (request: ActorRequest): readonly { id: string; drain: boolean }[] => {
-  const raw = { id: request.actorId, drain: true };
-  return request.anonymiseOrgId ? [raw, { id: request.pseudonym, drain: false }] : [raw];
-};
+/**
+ * The raw id, drained; then the pseudonym, once through: the raw id may be gone already, and a row of an earlier request may
+ * still have an organisation this one asks for, or the reference of a closed pause.
+ */
+const passesOf = (request: ActorRequest): readonly { id: string; drain: boolean }[] => [
+  { id: request.actorId, drain: true },
+  { id: request.pseudonym, drain: false },
+];
 
 /**
  * A store's `anonymiseActor` on its connection: the rewrite recorded, then each table in batches of one transaction
@@ -178,16 +192,21 @@ export async function anonymisedOnSqlite(
   };
   for (const table of tables) {
     counts[table.store] = 0;
-    // the raw id until nothing names it; then, when the organisation is asked for, the pseudonym once through
+    // the raw id until nothing names it, then the pseudonym once through
     for (const pass of passesOf(given))
       for (let offset = 0; ; offset += pass.drain ? 0 : BATCH) {
         const done = await connection.serve(() =>
           connection.transaction(() => {
+            let changed = 0;
             const rows = anonymisedBatch(connection.database, table, given, {
               id: pass.id,
               offset,
+              onChanged: () => {
+                changed += 1;
+              },
             });
-            if (rows > 0) oweRewrite(connection.database);
+            // a row the raw id was indexed under owes one for its index; under the pseudonym only a changed one does
+            if (changed > 0 || (pass.drain && rows > 0)) oweRewrite(connection.database);
             return rows;
           }),
         );

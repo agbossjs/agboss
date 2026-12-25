@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { ExecutionIdentity } from "../execution-lease-contract.js";
 import type { StartKeys } from "../execution-erasure.js";
+import type { WrittenTree } from "../erasure-write.js";
 
 /**
  * The claim of an execution id on a SQLite file (#1471, ADR-0037), in the caller's `BEGIN IMMEDIATE`:
@@ -41,6 +42,29 @@ function fenceOf(database: DatabaseSync, tenantId: string, root: string) {
     )
     .get(tenantId, root);
   return row === undefined ? undefined : FenceRow.parse(row);
+}
+
+/**
+ * Refuses a late write for a tree (`ErasureInProgressError`) while an unfinished erasure blocks the keys the write names or those
+ * its tree was started for: an erasure that already passed the table must not be written behind. Call it in the write's transaction.
+ */
+export function refusedIfBlocked(
+  database: DatabaseSync,
+  tree: WrittenTree,
+  person?: { readonly ownerId?: string | undefined; readonly threadId?: string | undefined },
+): void {
+  const { tenantId } = tree;
+  const fence = fenceOf(database, tenantId, tree.rootExecutionId);
+  const rootKeys = {
+    tenantId,
+    ownerId: fence?.owner_id ?? undefined,
+    threadId: fence?.thread_id ?? undefined,
+  };
+  if (
+    isStartBlocked(database, { tenantId, ownerId: person?.ownerId, threadId: person?.threadId }) ||
+    isStartBlocked(database, rootKeys)
+  )
+    throw new ErasureInProgressError();
 }
 
 /** Whether the records on this file say the thread belongs to another owner (no records here, or no such thread: no). */

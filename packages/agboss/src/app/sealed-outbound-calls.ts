@@ -89,11 +89,16 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     return readable(this.calls.saveIfAbsent(key, { ...intent, request }));
   }
 
-  markPending(
+  async markPending(
     key: EffectKey,
     expected: OutboundCallState,
     claim: OutboundCallClaim,
   ): Promise<boolean> {
+    if (claim.request !== undefined) {
+      const request = await this.#sealedOf(key, "request", claim.request);
+      if (request === undefined) return false;
+      return readable(this.calls.markPending(key, expected, { ...claim, request }));
+    }
     return readable(this.calls.markPending(key, expected, claim));
   }
 
@@ -103,7 +108,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     result: string,
     expiresAt: Date | null,
   ): Promise<boolean> {
-    const sealed = await this.#sealedEnd(key, "result", result);
+    const sealed = await this.#sealedOf(key, "result", result);
     if (sealed === undefined) return false;
     return readable(this.calls.markCompleted(key, attemptOwner, sealed, expiresAt));
   }
@@ -114,7 +119,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     failure: OutboundCallFailure,
     expiresAt: Date | null,
   ): Promise<boolean> {
-    const message = await this.#sealedEnd(key, "failure", failure.message);
+    const message = await this.#sealedOf(key, "failure", failure.message);
     if (message === undefined) return false;
     return readable(this.calls.markFailed(key, attemptOwner, { ...failure, message }, expiresAt));
   }
@@ -169,11 +174,11 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
   }
 
   /**
-   * What an attempt ended with, sealed; `undefined` when no call is recorded under `key`. It is bound to the tree of the
+   * What an attempt starts or ended with, sealed; `undefined` when no call is recorded under `key`. It is bound to the tree of the
    * row, which under a business key another execution may have recorded: read first. A row's tree never changes, and an
    * attempt is owned in one row only, so the store's compare-and-set still decides.
    */
-  async #sealedEnd(
+  async #sealedOf(
     key: EffectKey,
     part: SealSite["part"],
     text: string,

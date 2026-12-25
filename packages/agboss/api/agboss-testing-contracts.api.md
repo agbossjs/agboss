@@ -193,6 +193,8 @@ export interface ErasureStores {
     // (undocumented)
     readonly records?: ExecutionRecordRepository;
     // (undocumented)
+    readonly reflectionRollups?: ReflectionRollupRepository;
+    // (undocumented)
     readonly rootQueue?: RootExecutionQueueRepository;
     // (undocumented)
     readonly schedules?: ScheduleRepository;
@@ -343,6 +345,17 @@ export interface RawRow {
 }
 
 // @public
+export function reflectionRollupContract(target: ReflectionRollupTarget): void;
+
+// @public
+export interface ReflectionRollupTarget extends ContractTarget<ReflectionRollupRepository> {
+    markTreeErased(tree: {
+        readonly tenantId: string;
+        readonly rootExecutionId: string;
+    }): void | Promise<void>;
+}
+
+// @public
 export function rootExecutionQueueContract(target: ContractTarget<RootExecutionQueueRepository>): void;
 
 // @public
@@ -487,6 +500,7 @@ export interface StoreSet {
     readonly pausedExecution?: StoreEntry<PausedExecutionRepository>;
     // (undocumented)
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
+    readonly reflectionRollup?: Omit<ReflectionRollupTarget, "name">;
     readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
     // (undocumented)
     readonly schedule?: StoreEntry<ScheduleRepository>;
@@ -655,6 +669,7 @@ export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<Eras
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionHistory".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "childQueue".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "rootQueue".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "reflectionRollups".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionStreams".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "schedules".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "fencedEffects".

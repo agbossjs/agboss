@@ -8,6 +8,7 @@ import type { AuthModel } from "./openapi-auth.js";
 import type { OperationEffect } from "./openapi-effect.js";
 import { read } from "./project-files.js";
 import { addImport, addProperty } from "./wire.js";
+import { withEnvExample, withTestSecrets } from "./openapi-variables.js";
 import type { FileToWrite } from "./write.js";
 
 /** `testAgent(Agent)` / `testAgent(Agent, { … })` with the client among its `components`. */
@@ -118,48 +119,43 @@ function withMemoryDatabase(file: FileToWrite): FileToWrite {
   return { path: file.path, content };
 }
 
-/**
- * The API's secrets the project's tests run on: a secret comes from the process only (never a profile's
- * override), so `vitest.config.ts` sets a stand-in for each — the real ones are never in a file.
- */
-function withTestSecrets(root: string, variables: readonly string[]): FileToWrite[] {
-  if (variables.length === 0 || !existsSync(join(root, "vitest.config.ts"))) return [];
-  const file = read(root, "vitest.config.ts");
-  const missing = variables.filter((v) => !new RegExp(`\\b${v}\\s*:`).test(file.content));
-  if (missing.length === 0) return [];
-  const lines = missing.map((v) => `      ${v}: "test-only-secret",\n`).join("");
-  const content = /\benv\s*:\s*\{\n/.test(file.content)
-    ? file.content.replace(/(\benv\s*:\s*\{\n)/, `$1${lines}`)
-    : /\benv\s*:/.test(file.content)
-      ? file.content
-      : file.content.replace(/agbossVitest\(\{\n/, `agbossVitest({\n    env: {\n${lines}    },\n`);
-  return content === file.content ? [] : [{ path: file.path, content }];
-}
-
-/** The variables the generated code reads, for the project's `.env.example` (a file that exists only). */
-function withEnvExample(root: string, variables: readonly string[]): FileToWrite[] {
-  if (variables.length === 0 || !existsSync(join(root, ".env.example"))) return [];
-  const file = read(root, ".env.example");
-  const missing = variables.filter((v) => !new RegExp(`^${v}=`, "m").test(file.content));
-  if (missing.length === 0) return [];
-  const body = file.content.endsWith("\n") ? file.content : `${file.content}\n`;
-  return [{ path: file.path, content: `${body}${missing.map((v) => `${v}=\n`).join("")}` }];
+/** The storage file of `agboss create` with the idempotency secret; nothing where there is none or it names one. */
+function withIdempotencySecret(root: string, path: string): FileToWrite[] {
+  if (!existsSync(join(root, path))) return [];
+  const file = read(root, path);
+  const value = 'secret("AGBOSS_IDEMPOTENCY_SECRET")';
+  const content = addProperty(file.content, path, "DatabaseStorage", "idempotencySecret", value);
+  return content === file.content
+    ? []
+    : [{ path, content: addImport(content, path, "secret", "@agboss/core") }];
 }
 
 /**
  * A tool that writes through `Idempotency` needs the application to name an idempotency secret
- * (`[application.idempotency-key-required]`): an application with no `storage` gets one, an application that
- * has its own keeps it (and names the secret itself).
+ * (`[application.idempotency-key-required]`): an application with no `storage` gets one, the storage `agboss
+ * create` wrote gets the secret, an application that has another keeps it (and names the secret itself).
  */
 function storageChanges(
   root: string,
   dir: string,
   application: string | undefined,
-): { readonly create: FileToWrite[]; readonly modify: FileToWrite[]; readonly base?: Names } {
+): {
+  readonly create: FileToWrite[];
+  readonly modify: FileToWrite[];
+  /** A storage written here: its SQLite path joins the environment. */
+  readonly base?: Names;
+  /** The storage names the idempotency secret: its variable joins `.env.example`. */
+  readonly needsSecret: boolean;
+} {
   const { module, className } = applicationGraph(root, application);
-  if (/\bstorage\s*:/.test(module.content)) return { create: [], modify: [] };
   const base = namesOf(className.replace(/Application$/, "") || className);
   const path = `${dir}/storages/${base.kebab}.database-storage.ts`;
+  if (/\bstorage\s*:/.test(module.content))
+    return {
+      create: [],
+      modify: withIdempotencySecret(root, path),
+      needsSecret: existsSync(join(root, path)),
+    };
   const name = `${base.pascal}DatabaseStorage`;
   const from = relative(dirname(module.path), path).replace(/\.ts$/, ".js");
   const withProperty = addProperty(module.content, module.path, "Application", "storage", name);
@@ -170,6 +166,7 @@ function storageChanges(
       withMemoryDatabase(read(root, `${dir}/${TEST_CONFIG}`)),
     ],
     base,
+    needsSecret: true,
   };
 }
 
@@ -195,7 +192,7 @@ export function projectChanges(
   const writes = kinds.has("fenced") || kinds.has("keyed");
   const storage = writes
     ? storageChanges(root, dir, needs.application)
-    : { create: [], modify: [], base: undefined };
+    : { create: [], modify: [], needsSecret: false };
   const envKeys = envKeysOf(auth, storage.base, needs.baseUrl);
   const variables = secretVariablesOf(auth);
   return {
@@ -207,7 +204,7 @@ export function projectChanges(
       ...withTestSecrets(root, variables),
       ...withEnvExample(root, [
         ...variables,
-        ...(storage.base === undefined ? [] : ["AGBOSS_IDEMPOTENCY_SECRET"]),
+        ...(storage.needsSecret ? ["AGBOSS_IDEMPOTENCY_SECRET"] : []),
       ]),
     ],
   };

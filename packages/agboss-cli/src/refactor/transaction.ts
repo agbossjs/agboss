@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type { VirtualWorkspace } from "./virtual-workspace.js";
 
@@ -7,20 +16,29 @@ import type { VirtualWorkspace } from "./virtual-workspace.js";
  * under a temporary name, then each is renamed into place and each deletion done; the original of every file touched
  * is kept in memory, so a failure at any step puts the tree back as it was (a created file is removed, a modified or
  * deleted one restored) before the error is thrown. A crash between the renames leaves temporary files, never a
- * half-written source file.
+ * half-written source file. A file that exists keeps its permission bits, and a file asked to be private (`.env`) is
+ * private from its first byte, its temporary file included.
  */
 
 /** The file operations the transaction uses; a test swaps one to fail at a chosen step. */
 export interface FileOps {
-  readonly write: (file: string, text: string) => void;
+  readonly write: (file: string, text: string, mode?: number) => void;
   readonly rename: (from: string, to: string) => void;
   readonly remove: (file: string) => void;
 }
 
 export const REAL_OPS: FileOps = {
-  write: (file, text) => {
+  write: (file, text, mode) => {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, text);
+    if (mode === undefined) {
+      writeFileSync(file, text);
+      return;
+    }
+    // a file that is there would keep its own bits while the text is written: it is made anew
+    rmSync(file, { force: true });
+    writeFileSync(file, text, { mode });
+    // the bits as asked: the process's umask took some away
+    chmodSync(file, mode);
   },
   rename: (from, to) => {
     mkdirSync(dirname(to), { recursive: true });
@@ -34,6 +52,9 @@ export const REAL_OPS: FileOps = {
 const original = (file: string): string | undefined =>
   existsSync(file) ? readFileSync(file).toString() : undefined;
 
+const modeOfFile = (file: string): number | undefined =>
+  existsSync(file) ? statSync(file).mode & 0o777 : undefined;
+
 /** Writes every edit of `workspace` under `workspace.root`, or none of them. */
 export function applyWorkspace(workspace: VirtualWorkspace, ops: FileOps = REAL_OPS): void {
   const steps: readonly Step[] = workspace.entries().map(([path, text], index) => {
@@ -43,12 +64,13 @@ export function applyWorkspace(workspace: VirtualWorkspace, ops: FileOps = REAL_
       text,
       temp: `${file}.agboss-tmp-${String(process.pid)}-${String(index)}`,
       was: original(file),
+      mode: modeOfFile(file) ?? workspace.modeOf(path),
     };
   });
   // how many steps were renamed or removed into place: only those are put back
   let done = 0;
   try {
-    for (const step of steps) if (step.text !== null) ops.write(step.temp, step.text);
+    for (const step of steps) if (step.text !== null) ops.write(step.temp, step.text, step.mode);
     for (const step of steps) {
       if (step.text === null) ops.remove(step.file);
       else ops.rename(step.temp, step.file);
@@ -59,12 +81,13 @@ export function applyWorkspace(workspace: VirtualWorkspace, ops: FileOps = REAL_
   }
 }
 
-/** A step of the transaction: the file, its new text (`null`: deleted), its temporary file, its text before. */
+/** A step of the transaction: the file, its new text (`null`: deleted), its temporary file, its text before, its permission bits. */
 interface Step {
   readonly file: string;
   readonly text: string | null;
   readonly temp: string;
   readonly was: string | undefined;
+  readonly mode: number | undefined;
 }
 
 /** Runs `undo`; its failure is returned, never thrown, so the next undo still runs. */
@@ -86,7 +109,7 @@ function restore(steps: readonly Step[], done: number, ops: FileOps): readonly u
     ...steps.slice(0, done).flatMap((step) =>
       attempt(() => {
         if (step.was === undefined) ops.remove(step.file);
-        else ops.write(step.file, step.was);
+        else ops.write(step.file, step.was, step.mode);
       }),
     ),
     ...steps.flatMap((step) =>

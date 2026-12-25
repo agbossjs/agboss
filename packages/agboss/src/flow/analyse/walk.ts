@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { ComponentKind } from "../runtime/records.js";
 import { definedOf } from "../../infrastructure/clock.js";
 import type { Class } from "../../components/injection.js";
@@ -165,9 +166,7 @@ class FlowWalker implements LaunchRecorder, BranchRecorder {
 export function walkFlow(flow: readonly FlowPath[], self?: Class): WalkedFlow {
   const walker = new FlowWalker(new NodeTable(self));
   for (const path of flow) walker.walkPath(path);
-  const edges = [...walker.edges].sort((first, second) =>
-    edgeKey(first).localeCompare(edgeKey(second)),
-  );
+  const edges = [...walker.edges].sort((first, second) => byName(edgeKey(first), edgeKey(second)));
   const graph: FlowGraph = {
     nodes: walker.table.nodes,
     edges,

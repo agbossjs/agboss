@@ -83,7 +83,7 @@ export async function passRateOfHidden(
   }
   const built = await buildOf(context, application, undefined);
   try {
-    const report = await runSuiteOn(built, found.suite, runningOf(options, shared));
+    const report = await runSuiteOn(built, found.suite, runningOf(options, shared, found));
     if (isCutShort(report)) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
     return passRateOf(report.summary);
   } finally {

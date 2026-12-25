@@ -1,6 +1,5 @@
-import { runTokensOf } from "./case-result.js";
 import { SequentialIdGenerator } from "../../testing/id-generator.js";
-import { usd, type Usd } from "../../units/index.js";
+import type { Usd } from "../../units/index.js";
 import type { BuiltApplication } from "../../application/create-app.js";
 import type { ChaosOptions } from "../chaos/chaos-failure.js";
 import { modelChaosOf } from "../chaos/model-chaos.js";
@@ -8,31 +7,27 @@ import { requireApplication } from "../../application/application.js";
 import { startsOfApplication } from "../../application/application-starts.js";
 import type { Class } from "../../components/injection.js";
 import { workflowIdentityOf } from "../../flow/runtime/workflow-keys.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
 import { checkEvalSuite } from "../suite/check-suite.js";
-import type { EvalCase } from "../suite/cases.js";
-import { caseHashOf } from "./case-hash.js";
-import { caseExpectationOf } from "./expectation.js";
+import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
+import type { AttemptBoundaries } from "./attempt-boundaries.js";
 import { ranOnOf, type EvalModelUse } from "./ran-on.js";
 import { criterionLoaderOf } from "../judge-gate/judge-world.js";
 import { judgeUseOf } from "./judge-use.js";
 import { budgetFieldOf, meterOfRun, type SpendMeter } from "./spend-meter.js";
-import { EvalWorkers, onWorkers, workersOf } from "./eval-workers.js";
-import { casesOfTier, labelsOf } from "./case-labels.js";
+import { onWorkers, type EvalWorkers } from "./eval-workers.js";
 import { runPolicyOf } from "../suite/policy.js";
 import type { EvalTier } from "../suite/tier.js";
 import type { SuiteRunParts } from "./case-run.js";
 import type { EvalReplay } from "../replay/session.js";
 import { replayFieldOf } from "../replay/report.js";
-import { runCaseOnce } from "./case-once.js";
-import { plannedRunsOf } from "./plan.js";
+import { runScopeOf, type RunScope } from "./run-scope.js";
+import { spendOfCases, suiteCaseReport } from "./suite-case-report.js";
 import {
-  caseReportOf,
-  EvalRunMode,
-  EvalStopReason,
+  type EvalRunMode,
   EVAL_RUN_KIND,
   EVAL_RUN_SCHEMA_VERSION,
   summaryOf,
-  type EvalCaseReport,
   type EvalRunReport,
   type EvalRunResult,
 } from "./report.js";
@@ -42,6 +37,8 @@ import {
  * (`checkEvalSuite`: its rules, its cases' values), then every case run `runs` times, one after the
  * other, each run on a thread of its own — into the run artifact (`EvalRunReport`).
  */
+
+export { refuseLiveRepeats } from "./run-scope.js";
 
 /** How a suite is run. */
 export interface EvalRunOptions {
@@ -99,22 +96,25 @@ export interface EvalRunOptions {
    * judge and everything it was shown are unchanged. Absent: nothing is replayed.
    */
   readonly replay?: EvalReplay;
+  /** Where the suite's file is: the model and tool cassettes are read from beside it; default the working directory. */
+  readonly suiteDir?: string;
 }
 
 /** The parts every run of the suite shares. */
 function partsOf(
   built: BuiltApplication,
-  suite: Class,
   how: {
+    readonly checked: EvalSuiteMeta;
     readonly isMetamorphic: boolean;
     readonly mode: EvalRunMode;
     readonly meter: SpendMeter;
     readonly isIsolated: boolean;
     readonly replay?: EvalReplay | undefined;
+    readonly boundaries: AttemptBoundaries;
   },
 ): SuiteRunParts {
   const { application } = built.assembled;
-  const checked = checkEvalSuite(application, suite);
+  const { checked } = how;
   // a judge's model provider: its own, else the suite's, else the application's — never the candidate's
   const { modelProvider } = requireApplication(application, "runEvalSuite").options;
   const pinned = checked.modelProvider ?? modelProvider;
@@ -134,62 +134,12 @@ function partsOf(
     suite: meta,
     newThreadId,
     isMetamorphic: how.isMetamorphic,
+    boundaries: how.boundaries,
     mode: how.mode,
     meter: how.meter,
     criterionLoader: criterionLoaderOf(built.assembled, workflow.deps.config.name, process.env),
     ...(how.isIsolated ? { isolation: { built, idGenerator: new SequentialIdGenerator() } } : {}),
     ...(how.replay === undefined ? {} : { replay: how.replay }),
-  };
-}
-
-async function caseReport(
-  parts: SuiteRunParts,
-  written: EvalCase,
-  run: { readonly planned: number; readonly onRun?: EvalRunOptions["onRun"] },
-): Promise<EvalCaseReport> {
-  const results: EvalRunResult[] = [];
-  let stopReason: EvalStopReason | undefined;
-  for (let number = 1; number <= run.planned; number += 1) {
-    if (parts.meter?.isExceeded() === true) {
-      stopReason = EvalStopReason.BudgetExceeded;
-      break;
-    }
-    const result = await runCaseOnce(parts, written, number);
-    run.onRun?.(written.name, result);
-    results.push(result);
-    parts.meter?.charge({ usd: result.totalUsd, tokens: runTokensOf(result) });
-    // FastGate: a failed run decides pass^k, the runs left would only spend; the stability measurement runs them
-    if (!result.passed && parts.mode === EvalRunMode.FastGate) {
-      stopReason = EvalStopReason.FastGateFailed;
-      break;
-    }
-  }
-  const isMetamorphic = parts.isMetamorphic === true;
-  const hash = caseHashOf(written, parts.suite, parts.suite.cascade, isMetamorphic);
-  const mask = parts.deps.pii?.observability;
-  const expectation = await caseExpectationOf(written, parts.suite, mask, isMetamorphic);
-  const reported = caseReportOf(
-    {
-      name: written.name,
-      caseHash: hash,
-      planned: run.planned,
-      labels: labelsOf(parts.suite, written),
-    },
-    results,
-    stopReason,
-  );
-  return { ...reported, expectation };
-}
-
-/** What the suite's runs spent: the candidate's executions, the judges, both. */
-function spendOfCases(cases: readonly EvalCaseReport[]): EvalRunReport["spend"] {
-  const results = cases.flatMap((found) => found.runResults);
-  const sumOf = (pick: (result: EvalRunResult) => number): Usd =>
-    usd(results.reduce((sum, result) => sum + pick(result), 0));
-  return {
-    executionUsd: sumOf((result) => result.executionUsd),
-    judgeUsd: sumOf((result) => result.judgeUsd),
-    totalUsd: sumOf((result) => result.totalUsd),
   };
 }
 
@@ -205,31 +155,20 @@ function judgesOf(parts: SuiteRunParts): readonly EvalModelUse[] {
   });
 }
 
-/** Runs a suite on an application instance already built: its artifact (the public `runEvalSuite` builds one). */
-export async function runSuiteOn(
+/** The artifact of a run: what it was asked for, what every case did and what it ran on. */
+function artifactOf(
   built: BuiltApplication,
-  suite: Class,
-  options: EvalRunOptions,
-): Promise<EvalRunReport> {
-  const mode = options.mode ?? EvalRunMode.FastGate;
-  const isMetamorphic = options.metamorphic ?? mode === EvalRunMode.StabilityMeasurement;
-  const meter = meterOfRun(options);
-  const parts = partsOf(built, suite, {
-    isMetamorphic,
-    mode,
-    meter,
-    isIsolated: options.isolateAttempts !== false,
-    replay: options.replay,
-  });
-  const planned = plannedRunsOf(options, parts.suite);
-  const { clock } = built.infrastructure;
-  const startedAt = clock.now();
-  const covered = casesOfTier(parts.suite.cases, options.tier);
-  const cases = await onWorkers(workersOf(options), covered, (written, workerId) =>
-    caseReport({ ...parts, workerId }, written, { planned, onRun: options.onRun }),
-  );
+  parts: SuiteRunParts,
+  ran: {
+    readonly scope: RunScope;
+    readonly options: EvalRunOptions;
+    readonly meter: SpendMeter;
+    readonly startedAt: Date;
+    readonly cases: EvalRunReport["cases"];
+  },
+): EvalRunReport {
   const { config } = parts.deps;
-  const spend = spendOfCases(cases);
+  const { scope, options, meter, cases } = ran;
   return {
     kind: EVAL_RUN_KIND,
     schemaVersion: EVAL_RUN_SCHEMA_VERSION,
@@ -238,21 +177,51 @@ export async function runSuiteOn(
     workflow: { name: config.name, version: config.version },
     configHash: workflowIdentityOf(parts.deps).configHash,
     start: parts.start.name,
-    runs: planned,
-    mode,
+    runs: scope.planned,
+    mode: scope.mode,
     cascade: parts.suite.cascade,
     ...(options.tier === undefined ? {} : { tier: options.tier }),
     policy: runPolicyOf(parts.suite),
-    startedAt,
-    endedAt: clock.now(),
+    startedAt: ran.startedAt,
+    endedAt: built.infrastructure.clock.now(),
     cases,
     summary: summaryOf(cases),
-    spend,
+    spend: spendOfCases(cases),
     ...ranOnOf(parts.bundle, options.profile),
     judges: judgesOf(parts),
     ...(options.chaos === undefined ? {} : { chaos: modelChaosOf(options.chaos).summary() }),
-    ...(isMetamorphic ? { metamorphic: true } : {}),
+    ...(scope.isMetamorphic ? { metamorphic: true } : {}),
     ...budgetFieldOf(options, meter),
     ...replayFieldOf(options.replay, parts.suite.name),
   };
+}
+
+/** Runs a suite on an application instance already built: its artifact (the public `runEvalSuite` builds one). */
+export async function runSuiteOn(
+  built: BuiltApplication,
+  suite: Class,
+  options: EvalRunOptions,
+): Promise<EvalRunReport> {
+  const { application } = built.assembled;
+  const checked = checkEvalSuite(application, suite);
+  const scope = runScopeOf(application, checked, options);
+  const { isMetamorphic, mode, planned } = scope;
+  const meter = meterOfRun(options);
+  const isIsolated = options.isolateAttempts !== false;
+  const { attemptBoundariesOf } = await lazyLoad(import("./attempt-boundaries.js"));
+  const boundaries = attemptBoundariesOf({
+    ...{ suite: checked, built, isIsolated },
+    baseDir: options.suiteDir ?? process.cwd(),
+  });
+  const parts = partsOf(built, {
+    ...{ checked, isMetamorphic, mode, meter, isIsolated, boundaries },
+    replay: options.replay,
+  });
+  const startedAt = built.infrastructure.clock.now();
+  const cases = await boundaries.around(() =>
+    onWorkers(scope.workers, scope.covered, (written, workerId) =>
+      suiteCaseReport({ ...parts, workerId }, written, { planned, onRun: options.onRun }),
+    ),
+  );
+  return artifactOf(built, parts, { scope, options, meter, startedAt, cases });
 }

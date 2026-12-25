@@ -16,6 +16,7 @@ const commandOf = (context: CommandContext): string => {
     verb === "score-traces" ||
     verb === "variants" ||
     verb === "calibrate" ||
+    verb === "certify" ||
     verb === "matrix" ||
     verb === "shadow-replay"
   )

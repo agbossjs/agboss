@@ -5,7 +5,7 @@ const framework = new URL("../agboss/src/", import.meta.url).pathname;
 
 /**
  * The tests Stryker runs on the operator commands (#1624, shard `operator` of `stryker-shards.mjs`): `agboss pauses`,
- * `agboss threads` and `agboss db` in-process (`runCli`) on the headless fixture's stores, and the duration flag's grammar. One process.
+ * `agboss threads`, `agboss reflect` and `agboss db` in-process (`runCli`) on the headless fixture's stores, and the duration flag's grammar. One process.
  */
 export default defineConfig({
   resolve: {
@@ -20,6 +20,8 @@ export default defineConfig({
     include: [
       "tests/cli/pauses-cli.test.ts",
       "tests/cli/threads-cli.test.ts",
+      "tests/cli/reflect-cli.test.ts",
+      "tests/cli/time-options.test.ts",
       "tests/cli/duration-option.test.ts",
       "tests/cli/db-assigned-pauses.test.ts",
       "tests/cli/db-cli.test.ts",

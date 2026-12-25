@@ -469,6 +469,8 @@ describe("the manifest file start reads", () => {
       entry,
     });
     expect(started.status).toBe(BuildStatus.Attested);
+    const manifestPath = path.join(built.directory, MANIFEST_FILE);
+    expect(started.manifestPath).toBe(manifestPath);
     expect(started.models).toStrictEqual(built.manifest.profiles.dev?.models);
     expect(Object.keys(started.models ?? {})).toEqual(["help-workflow/agent:support-agent"]);
 
@@ -484,6 +486,78 @@ describe("the manifest file start reads", () => {
       status: BuildStatus.Overridden,
       reason: "hotfix",
       problems: ["unexpected dist/extra.js, dist/extra2.js"],
+      manifestPath,
+    });
+  });
+});
+
+describe("the manifest a started build names (#1758)", () => {
+  const overridden = { [OVERRIDE_VARIABLE]: "hotfix" };
+
+  it("is the one it was held to, also when it starts on purpose under a profile that manifest does not attest", async () => {
+    const assembled = await assembledHelp();
+    const built = await builtDirectory(assembled, { attested: ["prod"] });
+    const started = await checkBuildAtStart({
+      assembled,
+      env: { ...built.pin, ...overridden },
+      cwd: built.directory,
+    });
+    expect(started.status).toBe(BuildStatus.Overridden);
+    expect(started.manifestPath).toBe(path.join(built.directory, MANIFEST_FILE));
+  });
+
+  it("is absolute when the variable names it by a relative path", async () => {
+    const assembled = await assembledHelp();
+    const built = await builtDirectory(assembled);
+    const started = await checkBuildAtStart({
+      assembled,
+      env: { ...built.pin, AGBOSS_MANIFEST_PATH: path.join("..", MANIFEST_FILE) },
+      cwd: path.join(built.directory, "dist"),
+      entry: "main.js",
+    });
+    expect(started.manifestPath).toBe(path.join(built.directory, MANIFEST_FILE));
+  });
+
+  it("is none where no manifest was found", async () => {
+    const started = await checkBuildAtStart({
+      assembled: await assembledHelp(),
+      env: { AGBOSS_SIGNERS_ROOT: "x", ...overridden },
+      cwd: "/nonexistent-agboss-dir",
+    });
+    expect(started.status).toBe(BuildStatus.Overridden);
+    expect(started).not.toHaveProperty("manifestPath");
+  });
+});
+
+describe("a start told that its parent was held to no manifest (#1758)", () => {
+  /** The start in a sealed build, which every search and the variable would find. */
+  const toldNone = async (pins: boolean, env: NodeJS.ProcessEnv = {}) => {
+    const assembled = await assembledHelp();
+    const built = await builtDirectory(assembled);
+    return checkBuildAtStart({
+      assembled,
+      env: {
+        ...(pins ? built.pin : {}),
+        AGBOSS_MANIFEST_PATH: path.join(built.directory, MANIFEST_FILE),
+        ...env,
+      },
+      cwd: built.directory,
+      entry: path.join(built.directory, "dist", "main.js"),
+      hasNoManifest: true,
+    });
+  };
+
+  it("looks for none, and starts as its parent did", async () => {
+    expect(await toldNone(false)).toBe(UNATTESTED_BUILD);
+  });
+
+  it("is refused where the signers are pinned: the word lets no build through", async () => {
+    await expect(toldNone(true)).rejects.toThrow(BuildNotAttestedError);
+    await expect(toldNone(true)).rejects.toThrow(`${MANIFEST_FILE} is missing`);
+    expect(await toldNone(true, { [OVERRIDE_VARIABLE]: "hotfix" })).toStrictEqual({
+      status: BuildStatus.Overridden,
+      reason: "hotfix",
+      problems: [`${MANIFEST_FILE} is missing while AGBOSS_SIGNERS_ROOT is set`],
     });
   });
 });

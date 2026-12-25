@@ -259,6 +259,57 @@ describe("#533: the moves of a call, told to its lease", () => {
   });
 });
 
+describe("#1910: the request an attempt is recorded with", () => {
+  /** What each lookup read as the recorded request, and a call of `name` whose recovery keeps it. */
+  function lookedUp(options: ReturnType<typeof provider>["options"]) {
+    const stored: unknown[] = [];
+    const reconcile = (lookup: { readonly storedRequest: string }) => {
+      stored.push(JSON.parse(lookup.storedRequest));
+      return Reconciliation.notExecuted();
+    };
+    const callOf = (signedBy: string) => ({
+      ...options,
+      request: { orderId: "order-7", signedBy },
+      recovery: OutboundRecovery.lookupWithin<{ chargeId: string }>(hours(1), reconcile),
+    });
+    return { stored, callOf };
+  }
+
+  it("after an attempt that failed for certain: the request of the attempt that went out last", async () => {
+    const { send, frameIn } = callsInFrame();
+    const { sent, state, options } = provider();
+    const { stored, callOf } = lookedUp(options);
+    const frame = await frameIn("execution-1");
+    state.failNext = true;
+    await expect(send(frame, callOf("old-name"))).rejects.toThrow("declined");
+    state.failNext = true;
+    state.timesOut = true;
+    await expect(send(frame, callOf("new-name"))).rejects.toThrow("gateway timeout");
+
+    await send(frame, callOf("old-name"));
+
+    expect(sent).toEqual([1, 2, 3]);
+    expect(stored).toEqual([{ orderId: "order-7", signedBy: "new-name" }]);
+  });
+
+  it("while it is unknown whether an earlier attempt arrived: the request of that one stays", async () => {
+    const { send, frameIn } = callsInFrame();
+    const { state, options } = provider();
+    const { stored, callOf } = lookedUp(options);
+    const frame = await frameIn("execution-1");
+    state.timesOut = true;
+    for (const name of ["first-name", "second-name"]) {
+      state.failNext = true;
+      await expect(send(frame, callOf(name))).rejects.toThrow("gateway timeout");
+    }
+
+    await send(frame, callOf("third-name"));
+
+    const first = { orderId: "order-7", signedBy: "first-name" };
+    expect(stored).toEqual([first, first]);
+  });
+});
+
 describe("#533: which replay names the step that made the call", () => {
   it("a step's own replay names none: neither the outcome nor the told move has replayedFrom", async () => {
     const { send, reports, frameIn } = callsInFrame();

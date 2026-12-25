@@ -1,0 +1,17 @@
+import { testWith } from "@agboss/core/testing";
+import { expect } from "vitest";
+import { {{pascal}}DigestAction } from "{{actionFrom}}";
+import { TextWorkflowFinish } from "{{finishFrom}}";
+import { TextWorkflowStart } from "{{startFrom}}";
+import { {{application}} } from "{{applicationFrom}}";
+
+const test = testWith({{application}});
+
+test("an application that ran nothing has no hotspot, and the digest calls no model", async ({
+  app,
+}) => {
+  const result = await app.execute(TextWorkflowStart, { text: "weekly digest" });
+
+  expect(result).toFollowPath([TextWorkflowStart, {{pascal}}DigestAction, TextWorkflowFinish]);
+  expect(result).toFinishWith(TextWorkflowFinish, { text: "No hotspot." });
+});

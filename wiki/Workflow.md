@@ -437,7 +437,9 @@ path that can catch a limit reaches no model (`[graph.limit-handler-uses-model]`
 compensation (#339, [Rollback](Rollback#what-agboss-check-proves)): `compensateWith` / `committedBy`
 name `@Action`s that are not themselves and undo nothing (`[action.compensator-not-an-action]`,
 `[action.committer-not-an-action]`, `[action.self-compensation]`, `[action.compensator-compensates]`),
-the undo reads what is on the path right after its action (`[action.invalid-compensator-input]`), a
+the undo reads what is on the path right after its action — for a launch branch, what the launch
+gave it and what it returned, never a sibling branch or the join; after `.join().onError(…)`, a
+non-list branch output may be missing and needs `optional(…)` (`[action.invalid-compensator-input]`), a
 side path runs the open undo actions newest first (`[flow.uncompensated-action]`,
 `[flow.compensation-out-of-order]`) and, with `committedBy`, every path runs the committer or the
 undo (`[flow.uncommitted-action]`); `committedBy` without `compensateWith` has no effect

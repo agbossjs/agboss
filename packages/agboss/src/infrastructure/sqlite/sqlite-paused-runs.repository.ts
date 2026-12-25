@@ -52,7 +52,7 @@ export abstract class SqlitePausedRunRepository extends PausedExecutionRepositor
       // a worker that rests its tree after the tree was erased keeps nothing of it (#1471)
       const tree = { tenantId, rootExecutionId: runId };
       refusedIfGone(this.connection.database, tree, "savePausedRun");
-      this.runs.save(paused, this.clock.now());
+      if (!this.runs.isLate(paused)) this.runs.save(paused, this.clock.now());
     });
     return Promise.resolve();
   }

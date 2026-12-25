@@ -14,7 +14,7 @@ import {
   type PauseAnswer,
 } from "../../src/infrastructure/pause-record.js";
 import { removeClosedPauses, REPAIR_PAGE } from "../../src/infrastructure/pause-log-repair.js";
-import { removeExpired } from "../../src/infrastructure/recovery.js";
+import { removeExpired } from "../../src/infrastructure/retention-sweep.js";
 import { APPROVED_BY_MANAGER, pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { logPauseAnswer, logPauseNotTaken } from "../../src/infrastructure/pause-answer-log.js";

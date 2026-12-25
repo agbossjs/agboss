@@ -149,9 +149,25 @@ export const SABOTAGES: readonly Sabotage[] = [
   {
     id: "uncompensated-action-not-reported",
     attacks: "S6",
-    file: `${R}compensation.ts`,
-    from: 'return violation("flow.uncompensated-action", message, [sidePath.node, ...missing, finish]);',
-    to: 'return violation("flow.committer-unreachable", message, [sidePath.node, ...missing, finish]);',
+    file: `${R}compensation-findings.ts`,
+    from: 'return [violation("flow.uncompensated-action", message, [sidePath.node, ...missing, finish])];',
+    to: 'return [violation("flow.committer-unreachable", message, [sidePath.node, ...missing, finish])];',
+    witnesses: ANALYSE,
+  },
+  {
+    id: "compensation-walk-stops-silently",
+    attacks: "S6",
+    file: `${A}compensation-walk.ts`,
+    from: "return { findings: withoutDoubled(found), isTooLarge: true, states: seen.size };",
+    to: "return { findings: withoutDoubled(found), isTooLarge: false, states: seen.size };",
+    witnesses: ANALYSE,
+  },
+  {
+    id: "repeated-action-counted-once",
+    attacks: "S6",
+    file: `${A}compensation-state.ts`,
+    from: "const isSeveral = isSeveralAtOnce || stillOpen(state).includes(action);",
+    to: "const isSeveral = false as boolean;",
     witnesses: ANALYSE,
   },
   // S7: a limit's side path cannot spend

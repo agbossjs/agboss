@@ -149,7 +149,8 @@ npm install
 Then, in the new project:
 
 ```bash
-cp .env.example .env && npx agboss chat
+# put your OPENROUTER_API_KEY in .env: agboss create wrote the file, with a random AGBOSS_PII_SECRET
+npx agboss chat
 # every name is the full one, as in `name` (#268): the CLI never adds a suffix for you
 npx agboss g tool refund-tool --workflow my-app-workflow --agent my-app-assistant-agent
 # one tool per OpenAPI 3 operation (DTOs, a client in services/, tests), wired into the agent

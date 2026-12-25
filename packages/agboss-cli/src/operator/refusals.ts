@@ -47,6 +47,21 @@ const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   ["execution.externally-paused", conflict("pause.externally-paused")],
   ["execution.erasure-in-progress", conflict("erasure.in-progress")],
   ["execution.erased", conflict("thread.refused")],
+  // no judge is certified for what was asked: the exit code of a judge that may not score
+  [
+    "reflection.judge-refused",
+    (message) =>
+      new CliError("eval-blocked", "reflection.judge-refused", message, {
+        hint: "name the judge in Reflection.periodic({ judges }) with the certificate of its calibration",
+      }),
+  ],
+  ["reflection.score-key-in-use", conflict("reflection.score-key-in-use")],
+  [
+    "history.not-configured",
+    usage("history.not-configured", {
+      hint: "set retention.executionRecords, and a historyTtl other than Ttl.None",
+    }),
+  ],
 ]);
 
 /** In the message, not only in the hint: a terminal shows no hint. */

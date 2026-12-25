@@ -96,6 +96,7 @@ export {
   type ExecutionContextRecord,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
+  type ExecutionFailedStep,
   type ExecutionTreeSummary,
 } from "../infrastructure/execution-history.repository.js";
 export {

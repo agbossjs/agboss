@@ -16,7 +16,8 @@ import type { LeftoverParts } from "./root-leftovers.js";
 import type { StuckRootParts } from "./root-stuck.js";
 
 /** What the root workers of one instance claim with, run and tell (`root-workers.ts`). */
-export interface RootWorkerParts extends Pick<HoldBackParts, "heldRoots"> {
+export interface RootWorkerParts
+  extends Pick<HoldBackParts, "heldRoots">, Pick<StuckRootParts, "leases"> {
   readonly queue: RootExecutionQueueRepository;
   /** Where the children wait: a root is claimed only while none waits that may run now (#1616: a cap holds the others). */
   readonly childQueue: Pick<ChildExecutionQueueRepository, "countByStatus" | "hasQueuedUnderCap">;

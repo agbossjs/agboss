@@ -3,8 +3,17 @@
  * its workflow assembles — right after `create` and after each `generate`. Generated inside the monorepo
  * (its installed dependencies); a real `npm install` is the manual check M1.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { readJudgeFixtures } from "@agboss/core/eval";
 import { applicationOf } from "@agboss/core/internal";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkApplicationModels } from "../../src/cli/check-models.js";
@@ -16,7 +25,15 @@ import type { WorkflowSpec } from "../../src/scaffold/plan.js";
 import { planProject } from "../../src/scaffold/project.js";
 import { linkProjectSkills } from "../../src/scaffold/skills-files.js";
 import { applyChanges } from "../../src/scaffold/write.js";
-import { expectStaticChecks, agbossIn, lintOf, vitestOf } from "./project-checks.js";
+import {
+  expectStaticChecks,
+  agbossIn,
+  lintOf,
+  shellOf,
+  sourceFiles,
+  startedOf,
+  vitestOf,
+} from "./project-checks.js";
 
 const tmp = new URL("../../.scaffold-tmp", import.meta.url).pathname;
 const project = join(tmp, `desk-${String(process.pid)}`);
@@ -164,6 +181,42 @@ describe("agboss create / agboss generate end to end", () => {
     expect((await vitestOf(project, ["--project", "integration"])).ok).toBe(true);
     expect((await vitestOf(project, ["--project", "suites"])).ok).toBe(true);
     expect(scripts().test).toBe("vitest run --project unit --project integration");
+    // #998: the language and the gate say nothing on a fresh project — no in-memory ledger, no warning, but that its
+    // models are aliases (#1461): a pull request is warned, and only the project can pin or allow them
+    for (const args of [["check"], ["gate", "check", "pull-request"]]) {
+      const clean = await agbossIn(project, [...args, "--json"]);
+      expect(clean.ok, clean.out).toBe(true);
+      expect(JSON.parse(clean.stdout)).toMatchObject({ ok: true });
+      const { warnings = [] } = JSON.parse(clean.stdout) as { warnings?: string[] };
+      expect(
+        warnings.filter((one) => !one.startsWith("[model.unpinned-alias] ")),
+        clean.out,
+      ).toEqual([]);
+    }
+    // #998: a fresh clone and the CI workflow have no .env (it is git-ignored): the check and the gate need none
+    const env = join(project, ".env");
+    const kept = readFileSync(env, "utf8");
+    rmSync(env);
+    for (const args of [["check"], ["gate", "run", "pull-request"]]) {
+      const cloned = await agbossIn(project, args);
+      expect(cloned.ok, cloned.out).toBe(true);
+    }
+    writeFileSync(env, kept, { mode: 0o600 });
+    // #998: `npm run build` compiles src/ into dist/ with the prompt files beside their agents
+    const build = await shellOf(project, scripts().build ?? "");
+    expect(build.ok, build.out).toBe(true);
+    for (const file of [
+      "desk.application.js",
+      "agents/answerer/answerer.agent.js",
+      "agents/answerer/answerer.prompt.md",
+    ])
+      expect(existsSync(join(project, "dist", file)), file).toBe(true);
+    expect(sourceFiles(project, ["dist"]).filter((file) => file.endsWith(".ts"))).toEqual([]);
+    // #998: the compiled application starts on its SQLite file: no store of it is in memory
+    const started = await startedOf(project);
+    expect(started.ok, started.out).toBe(true);
+    expect(started.out).not.toContain("in-memory");
+    expect(existsSync(join(project, ".agboss/desk.sqlite"))).toBe(true);
     // `check --models` on a fresh project, against a listing of chat models only (offline): the
     // router's Jev model is the decisions provider's, no chat provider is asked for it
     const { DeskApplication } = (await import(join(project, "src/desk.application.ts"))) as {
@@ -205,6 +258,8 @@ describe("agboss create / agboss generate end to end", () => {
         ),
       () => planGenerate("router", "escalation-router", { workflow }, project),
       () => planGenerate("workflow", "onboarding-workflow", {}, project),
+      // #1664: the workflow that reads the application's own hotspots
+      () => planGenerate("workflow", "ops-reflect-workflow", { template: "reflection" }, project),
       // #998: the components written beside a workflow, each with its draft test
       () => planGenerate("action", "close-order-action", { workflow }, project),
       () => planGenerate("service", "order-book-service", { workflow }, project),
@@ -215,6 +270,21 @@ describe("agboss create / agboss generate end to end", () => {
     ]) {
       await applyChanges(project, await plan());
     }
+
+    // #998: a judge comes with drafts of its fixtures, each a fixture as the gate reads one — and nothing signed
+    const judges = join(project, "src/eval-suites/judges");
+    const drafts = readJudgeFixtures(
+      readFileSync(join(judges, "polite-judge.fixture-drafts.jsonl"), "utf8"),
+    );
+    expect(drafts).toMatchObject({
+      kind: "read",
+      fixtures: [
+        { kind: "mustPass", finish: "desk-text-workflow-finish" },
+        { kind: "mustFail" },
+        { kind: "adversarial" },
+      ],
+    });
+    expect(existsSync(join(judges, "polite-judge.fixtures.jsonl"))).toBe(false);
 
     // #998: what `generate` writes is compiled, linted and run — and drafted: its tests are todos, which
     // the project gate counts as no test until they assert something (#997)
@@ -252,8 +322,9 @@ describe("agboss create / agboss generate end to end", () => {
     );
     // #268 AC8: the new workflow is one more of the application, its files next to the first's
     expect(out).toContain("onboarding-workflow 0.1.0");
+    expect(out).toContain("ops-reflect-workflow 0.1.0");
     expect(readFileSync(join(project, "src/desk.application.ts"), "utf8")).toContain(
-      "workflows: [DeskWorkflow, OnboardingWorkflow]",
+      "workflows: [DeskWorkflow, OnboardingWorkflow, OpsReflectWorkflow]",
     );
     expect(
       existsSync(join(project, "tests/workflows/onboarding/onboarding.workflow.test.ts")),

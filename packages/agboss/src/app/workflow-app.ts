@@ -1,5 +1,6 @@
 import type { BuildCommands } from "./build-types.js";
 import type { EraseCommands } from "./erase-types.js";
+import type { ScheduleCommands } from "./schedule-control-types.js";
 import type { HoldCommands } from "./hold-types.js";
 import type { SettleCommands } from "./settle-types.js";
 import type { AnyTenantApp } from "./types.js";
@@ -15,6 +16,7 @@ export type WorkflowApp = Omit<
   | "readClusterDemand"
   | "listExecutions"
   | "recordFeedback"
+  | "reflection"
   | "fork"
   | "checkLiveness"
   | "checkReadiness"
@@ -31,4 +33,5 @@ export type WorkflowApp = Omit<
   | keyof EraseCommands
   | keyof SettleCommands<unknown>
   | keyof BuildCommands
+  | keyof ScheduleCommands
 >;

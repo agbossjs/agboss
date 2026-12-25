@@ -1,11 +1,12 @@
 import type {
   ControlPlaneCapability,
+  ControlPlaneGrant,
   ControlPlanePrincipal,
   ControlPlaneRole,
   ControlPlaneTenants,
 } from "./types.js";
 
-/** What each role is given (ADR-0047): `eraser` reads and erases, it never operates; `admin` holds all. */
+/** What each role is given (ADR-0047): `eraser` reads and erases, it never operates; `admin` holds all but the grants. */
 const CAPABILITIES_OF_ROLE: Readonly<Record<ControlPlaneRole, readonly ControlPlaneCapability[]>> =
   {
     viewer: ["read"],
@@ -23,6 +24,13 @@ export const CONTROL_PLANE_ROLES: readonly ControlPlaneRole[] = Object.keys(
 export const isControlPlaneRole = (value: unknown): value is ControlPlaneRole =>
   typeof value === "string" && Object.hasOwn(CAPABILITIES_OF_ROLE, value);
 
+/** The capabilities no role gives: each is granted by name. */
+export const CONTROL_PLANE_GRANTS: readonly ControlPlaneGrant[] = ["override-assignee"];
+
+/** Whether `value` names a grant. */
+export const isControlPlaneGrant = (value: unknown): value is ControlPlaneGrant =>
+  CONTROL_PLANE_GRANTS.some((grant) => grant === value);
+
 /** The capabilities a set of roles holds together: the union of each role's. */
 export function effectiveCapabilitiesOf(
   roles: ReadonlySet<ControlPlaneRole>,
@@ -33,11 +41,14 @@ export function effectiveCapabilitiesOf(
   return held;
 }
 
-/** Whether `principal` holds `capability`. */
+/** Whether `principal` holds `capability`: by a role, or granted by name. */
 export const holdsCapability = (
   principal: ControlPlanePrincipal,
   capability: ControlPlaneCapability,
-): boolean => effectiveCapabilitiesOf(principal.roles).has(capability);
+): boolean =>
+  isControlPlaneGrant(capability)
+    ? principal.grants?.has(capability) === true
+    : effectiveCapabilitiesOf(principal.roles).has(capability);
 
 /** Whether `tenants` reaches `tenantId`: every tenant, or a member of the set. */
 export const reachesTenant = (tenants: ControlPlaneTenants, tenantId: string): boolean =>

@@ -5,7 +5,7 @@ import { usd } from "../../units/index.js";
 import { CheckStatus } from "../suite/checks.js";
 import { EvalCheckKind, type EvalCheckResult } from "../run/report.js";
 import type { JudgedArtifacts } from "../run/judged-snapshot.js";
-import type { EvalReplay } from "./session.js";
+import type { EvalReplay, ReplayingAttempt } from "./session.js";
 import { replayedOrLive } from "./session.js";
 
 /**
@@ -24,6 +24,8 @@ export interface JudgeReplayAsk {
   readonly caseName: string;
   readonly run: number;
   readonly variantIndex?: number;
+  /** The attempt the verdict is of, when it has boundaries of its own (#884). */
+  readonly attempt?: ReplayingAttempt | undefined;
 }
 
 /** The value as JSON keeps it: a DTO instance is its fields, a date its text — what a judge was shown, as plain data. */
@@ -149,6 +151,7 @@ export async function judgeThroughReplay(
       payloadOf: storedVerdictOf,
       costOf: (value) => ({ usd: Number(value.spentUsd ?? 0), tokens: value.spentTokens ?? 0 }),
       isRecordable: (value) => verdicts.has(value),
+      attempt: ask.attempt,
     },
     live,
   );

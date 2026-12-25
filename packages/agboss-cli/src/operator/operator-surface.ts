@@ -8,6 +8,7 @@ import type {
   ExecutionsQuery,
   ExecutionTreeQuery,
   HealthReport,
+  HotspotReport,
   OutboundCallPage,
   OutboundCallRecord,
   PendingOutboundCallsQuery,
@@ -21,6 +22,14 @@ import type {
   PauseTimeoutChangeResult,
   PauseAssignment,
   ReassignPauseRequest,
+  ReflectionAnomalyEntry,
+  ReflectionAnomalyRequest,
+  ReflectionSampleReport,
+  ReflectionSampleRequest,
+  ReflectionScoreReport,
+  ReflectionScoreRequest,
+  ReflectionSummary,
+  ReflectionSummaryRequest,
   ResumeOptions,
   ResumeRequest,
   SetPauseTimeoutRequest,
@@ -29,6 +38,7 @@ import type {
   StopOutput,
   ThreadStatusTransition,
   UnpauseExecutionOptions,
+  UnpauseOutput,
 } from "@agboss/core";
 
 /**
@@ -42,6 +52,22 @@ import type {
 export interface TenantScope {
   readonly tenantId?: string | undefined;
   readonly allTenants?: true | undefined;
+}
+
+/** The runs a read of the reflections covers: the slices are what the experiment named makes them. */
+export type ReflectionWindow = Omit<ReflectionSummaryRequest, "scope">;
+
+/** The calls of `agboss reflect` (#1664): reads, and `scoreSample`, whose judges spend money. */
+export interface ReflectionCalls {
+  summarize(request: ReflectionWindow): Promise<ReflectionSummary>;
+  detectHotspots(request: ReflectionWindow): Promise<HotspotReport>;
+  listAnomalies(
+    request: Omit<ReflectionAnomalyRequest, "scope">,
+  ): Promise<readonly ReflectionAnomalyEntry[]>;
+  getSample(request: ReflectionSampleRequest): Promise<ReflectionSampleReport | undefined>;
+  scoreSample(
+    request: Omit<ReflectionScoreRequest, "judges" | "signal">,
+  ): Promise<ReflectionScoreReport>;
 }
 
 /** What `--dry-run` of a pause change reports: the open pause as it is, and what the call would change. */
@@ -85,7 +111,7 @@ export interface OperatorSurface {
     options: StopOptions & { readonly dryRun?: boolean },
   ): Promise<StopOutput | ThreadInterruptDryRunResult>;
   pauseThread(threadId: string, options: PauseExecutionOptions): Promise<PauseOutput>;
-  unpauseThread(threadId: string, options: UnpauseExecutionOptions): Promise<ExecutionOutput>;
+  unpauseThread(threadId: string, options: UnpauseExecutionOptions): Promise<UnpauseOutput>;
   getThreadHistory(
     threadId: string,
     options: { readonly tenantId?: string | undefined },
@@ -106,6 +132,8 @@ export interface OperatorSurface {
     },
   ): Promise<OutboundCallRecord>;
   recordFeedback(request: ExecutionFeedbackRequest): Promise<boolean>;
+  /** What the ended runs add up to (#1664). */
+  readonly reflection: ReflectionCalls;
   checkHealth(probe: "readiness" | "liveness"): Promise<HealthReport>;
   /**
    * The stores that stop the GC of ended trees' fence rows (#1689): each one an erasure reaches with no `holdsDataOf`, as

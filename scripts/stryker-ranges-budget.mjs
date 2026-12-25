@@ -105,7 +105,7 @@ export function channelAnswersShard() {
  * The `assembly-rules` shard (#1366, round 4 of acceptance X; split in four by #1356 after its cold run hit the 4 h
  * limit of a CI job): the assembly's rules on a limit or a price — the limits of the application and its providers'
  * timeouts and prices, the count limits of a flow and of a question tool, a question's deadline and working time, a
- * tool's expiry — and the list that wires them in. Every file is mutated whole. Its parts: `assembly-flow` (a flow's
+ * tool's expiry, a workflow's own history retention (#1318) — and the list that wires them in. Every file is mutated whole. Its parts: `assembly-flow` (a flow's
  * step and concurrency limits), `assembly-infra` (storage, tenants, providers, health) and `assembly-options` (the
  * option lists of the decorators).
  */
@@ -115,8 +115,10 @@ export function assemblyRulesShard() {
     mutate: [
       "src/application/application-rules.ts",
       "src/application/limit-rules.ts",
+      "src/application/recovery-options.ts",
       "src/application/limit-fields.ts",
       "src/application/run-ttl.ts",
+      "src/application/history-ttl.ts",
       "src/channels/channel-rules.ts",
       "src/channels/pause-target-rules.ts",
       "src/channels/pause-setting-rules.ts",

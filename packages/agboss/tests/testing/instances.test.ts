@@ -5,7 +5,7 @@
  */
 import type { MeterProvider } from "@opentelemetry/api";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { ExecutionRole } from "../../src/app/execution-role.js";
+import { ExecutionRole } from "../../src/app/execution-role.js";
 import { testInstancesOf } from "../../src/testing/instances.js";
 import {
   callTool,
@@ -17,6 +17,7 @@ import {
 import { seconds } from "../../src/units/index.js";
 import { Clock } from "../../src/infrastructure/clock.js";
 import { execute } from "../helpers/flow.js";
+import { collect, instanceMeter } from "../metrics/support/metric-reader.js";
 import {
   Charge,
   Clerk,
@@ -73,6 +74,41 @@ describe("#831 AC3: instances: [{ clockSkew, meterProvider }] — one entry per 
       expect(second?.resolve(Clock).now().getTime()).toBe(clock.now().getTime() + 300_000);
     },
   );
+
+  const meter = instanceMeter();
+  const settled = testWith(LeaseApplication, {
+    storage: "listed",
+    instances: [
+      { role: ExecutionRole.Api },
+      {
+        role: ExecutionRole.Worker,
+        clockSkew: ClockSkew.ahead(seconds(300)),
+        meterProvider: meter.provider,
+      },
+    ],
+  });
+
+  settled("instances[i] is apps[i]'s, whichever starts first", async ({ apps, clock }) => {
+    const [first, second] = apps;
+
+    await second?.ready();
+    const measuredOnSecond = await collect(meter);
+    await first?.ready();
+
+    expect(apps.map((one) => one.role)).toEqual([ExecutionRole.Api, ExecutionRole.Worker]);
+    expect(first?.resolve(Clock).now().getTime()).toBe(clock.now().getTime());
+    expect(second?.resolve(Clock).now().getTime()).toBe(clock.now().getTime() + 300_000);
+    expect(measuredOnSecond.size).toBeGreaterThan(0);
+  });
+
+  settled("recoverApp() starts apps[0] again, with instances[0]", async ({ apps, recoverApp }) => {
+    await apps[0]?.ready();
+
+    const recovered = await recoverApp();
+    await recovered.ready();
+
+    expect(recovered.role).toBe(ExecutionRole.Api);
+  });
 
   it("an empty list, a non-object, an unknown key or a clockSkew that is no ClockSkew is refused", () => {
     const refused = [

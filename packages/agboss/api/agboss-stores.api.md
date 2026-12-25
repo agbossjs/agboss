@@ -294,6 +294,7 @@ export class ActorKeyMissingError extends AGBossError {
 export interface ActorMap {
     // (undocumented)
     readonly id: (id: string) => string;
+    readonly isErased: (id: string) => boolean;
     readonly org: (orgId: string, actorId: string) => string;
 }
 
@@ -308,6 +309,9 @@ export enum ActorShape {
     PausedRun = "paused-run",
     Transition = "transition"
 }
+
+// @public
+export function addedMetrics(kept: ReflectionBucketMetrics, delta: ReflectionBucketMetrics): ReflectionBucketMetrics;
 
 // @public
 export class AGBossError extends Error {
@@ -366,6 +370,9 @@ export interface AgentExecutionOutput {
 }
 
 // @public
+export type AnomalyBucketKind = "judge-human-disagreement" | "negative-feedback" | "tool-approval-intervention" | "tool-spin" | "cycle-saturation" | "incident-or-abandoned-pause";
+
+// @public
 export function anonymisingMap(ring: ActorGuardKeys, tenantId: string, actor: {
     readonly id: string;
 } & RewriteRow): ActorMap;
@@ -405,6 +412,24 @@ export function assertPauseAnswerInstants(answer: Pick<PauseAnswerRecord, "asked
 
 // @public
 export function assertPauseInstants(pause: PauseRecord): void;
+
+// @public
+export function assertReflectionLimit(limit: number): void;
+
+// @public
+export function assertReflectionScoreClaim(claim: ReflectionScoreClaim): void;
+
+// @public
+export function assertReflectionScoreRequestClaim(claim: ReflectionScoreRequestClaim): void;
+
+// @public
+export function assertReflectionScoreRequestUpdate(update: ReflectionScoreRequestUpdate): void;
+
+// @public
+export function assertReflectionScoreSettlement(settlement: ReflectionScoreSettlement): void;
+
+// @public
+export function assertReflectionWrite(delta: ReflectionRollupDelta | ReflectionFeedbackDelta, sample?: ReflectionAnomalySample): void;
 
 // @public
 export const assertValidInstant: (at: Date | undefined, field: string, record?: string) => void;
@@ -1016,8 +1041,7 @@ export const DATABASE_SETTINGS: InjectionToken<ResolvedSettings | undefined>;
 
 // @public
 export interface DatabaseAuthContext {
-    // (undocumented)
-    readonly clock: Clock;
+    readonly clock?: Clock | undefined;
     readonly environment: NodeJS.ProcessEnv;
     readonly fetch?: typeof fetch;
     readonly url: string;
@@ -1228,6 +1252,10 @@ export type EnqueueRootOutcome = {
     readonly kind: "late";
 } | {
     readonly kind: "erased";
+}
+/** The root of this very id ran and is over (#1689): its lease was removed after its end, or its tree is being or was collected. Nothing was written. */
+| {
+    readonly kind: "ended";
 };
 
 // @public
@@ -1242,6 +1270,9 @@ export const erasedOnSqlite: (connection: {
     transaction<T>(work: () => T): T;
     serve<T>(work: () => T): Promise<Awaited<T>>;
 }, map: DataMap, target: ErasureTarget) => Promise<StoreErasure>;
+
+// @public
+export function erasedReferencesOf(before: object, kept: object): ReadonlySet<unknown>;
 
 // @public
 export function erasedScheduleRow(input: ScheduleRow, tenantId: string, erasedAt: Date): ScheduleRow | undefined;
@@ -1354,6 +1385,14 @@ export interface ExecutionData {
 }
 
 // @public
+export interface ExecutionFailedStep {
+    // (undocumented)
+    readonly nodeId: string;
+    // (undocumented)
+    readonly visitNumber: number;
+}
+
+// @public
 export interface ExecutionFeedbackEntry {
     readonly comment?: string;
     readonly kind: string;
@@ -1390,6 +1429,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly error?: ErrorRecord;
     // (undocumented)
     readonly executionId: string;
+    readonly failedStep?: ExecutionFailedStep | undefined;
     readonly feedback: readonly ExecutionFeedbackEntry[];
     readonly finish?: ComponentRecord;
     // (undocumented)
@@ -1422,7 +1462,7 @@ export const executionHistoryRecordOfJson: (value: unknown) => ExecutionHistoryR
 export abstract class ExecutionHistoryRepository {
     abstract appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
     abstract compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number>;
-    abstract deleteExpired(cutoff: Date): Promise<number>;
+    abstract deleteExpired(cutoff: Date, cutoffsByWorkflow?: ReadonlyMap<string, Date>): Promise<number>;
     abstract deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
     abstract findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
     abstract findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
@@ -1432,6 +1472,7 @@ export abstract class ExecutionHistoryRepository {
     abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     abstract recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
+    static readonly store: StoreDescriptor;
 }
 
 // @public
@@ -1813,6 +1854,9 @@ export enum ExpiryProblem {
 }
 
 // @public
+export const feedbackAsBucketDelta: (delta: ReflectionFeedbackDelta) => ReflectionBucketDelta;
+
+// @public
 export interface FencedEffectOrigin {
     // (undocumented)
     readonly executionId: string;
@@ -2163,6 +2207,19 @@ export type JsonValue<T> = T extends JsonPrimitive ? T : T extends (...args: nev
 export type JudgeMetrics = Readonly<Record<string, number | string | boolean>>;
 
 // @public
+export interface JudgeSpendMetrics {
+    readonly estimatedJudgeCalls: number;
+    readonly estimatedJudgeSpendMicros: number;
+    // (undocumented)
+    readonly estimatedJudgeTokens: number;
+    readonly judgeCalls: number;
+    // (undocumented)
+    readonly judgeSpendMicros: number;
+    // (undocumented)
+    readonly judgeTokens: number;
+}
+
+// @public
 export interface JudgeVerdictRecord {
     readonly attempt: number;
     readonly isCallFailure?: true;
@@ -2186,6 +2243,12 @@ export interface KeptRoot {
 
 // @public
 export const KNOWN_HOLD_WORDS: readonly string[];
+
+// @public
+export const LATENCY_BOUNDS_MS: readonly number[];
+
+// @public
+export type LatencyBuckets = readonly number[];
 
 // @public
 export interface LatestByStepCheckpointSaver extends BaseCheckpointSaver {
@@ -2424,6 +2487,9 @@ export interface MongoOidcAuth extends Pick<DatabaseTokenProvider, "describes" |
 }
 
 // @public
+export function nameActiveScheduleStep(tables: ScheduleTables, key: ScheduleKey, run: RunToName): boolean;
+
+// @public
 export function narrowedLimits(pause: PauseLimits, offer?: PauseLimitsOffer): PauseLimits;
 
 // @public
@@ -2482,10 +2548,47 @@ export interface NewThread {
 export type NewTurn = Omit<Turn, "id" | "createdAt">;
 
 // @public
+export const NO_METRICS: ReflectionBucketMetrics;
+
+// @public
 export const NO_RECIPIENTS: PauseRecipients;
 
 // @public
 export const NO_STEP = -2;
+
+// @public
+export interface NodeRollupMetrics {
+    // (undocumented)
+    readonly cachedInputTokens: number;
+    // (undocumented)
+    readonly errors: number;
+    // (undocumented)
+    readonly guardrailBlocks: number;
+    // (undocumented)
+    readonly inputTokens: number;
+    // (undocumented)
+    readonly judgeFailures: number;
+    // (undocumented)
+    readonly judgeRetries: number;
+    // (undocumented)
+    readonly latencyBuckets: LatencyBuckets;
+    // (undocumented)
+    readonly maxVisitsHits: number;
+    // (undocumented)
+    readonly outputTokens: number;
+    // (undocumented)
+    readonly pauseExpiredOrAbandoned: number;
+    // (undocumented)
+    readonly pauseOpened: number;
+    // (undocumented)
+    readonly spendMicros: number;
+    // (undocumented)
+    readonly toolApprovalsDeclinedOrEdited: number;
+    // (undocumented)
+    readonly toolSpins: number;
+    // (undocumented)
+    readonly visits: number;
+}
 
 // @public
 export const OBJECT_SETTINGS: InjectionToken<ResolvedSettings | undefined>;
@@ -2547,6 +2650,7 @@ export interface OutboundCallClaim {
     readonly attempt: number;
     // (undocumented)
     readonly attemptOwner: string;
+    readonly request?: string;
     readonly timeout?: number;
     readonly ttl?: number | null;
 }
@@ -3585,6 +3689,337 @@ export type RedisIamOptions = {
 };
 
 // @public
+export interface ReflectionAnomalyFilter {
+    // (undocumented)
+    readonly bucketKind?: AnomalyBucketKind | undefined;
+    readonly experimentId?: string | undefined;
+    readonly limit: number;
+    readonly scope?: ReflectionScope | undefined;
+    readonly sinceMs?: number | undefined;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly variantId?: string | undefined;
+    // (undocumented)
+    readonly workflow?: string | undefined;
+}
+
+// @public
+export interface ReflectionAnomalySample {
+    // (undocumented)
+    readonly anomalyId: string;
+    // (undocumented)
+    readonly bucketKind: AnomalyBucketKind;
+    // (undocumented)
+    readonly buildId: string;
+    // (undocumented)
+    readonly durationMs: number;
+    // (undocumented)
+    readonly errorCode?: string | undefined;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly experimentId?: string | undefined;
+    // (undocumented)
+    readonly expiresAt: Date;
+    readonly isShadowDryRun?: boolean | undefined;
+    readonly maskedPreviewPayload: string | null;
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly primaryNode?: string | undefined;
+    // (undocumented)
+    readonly profile: string;
+    // (undocumented)
+    readonly recordedAt: Date;
+    // (undocumented)
+    readonly spendMicros: number;
+    // (undocumented)
+    readonly spinPattern?: "identical-calls" | "ping-pong" | "consecutive-errors" | undefined;
+    // (undocumented)
+    readonly structuralSummaryJson: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+    // (undocumented)
+    readonly variantId?: string | undefined;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface ReflectionBucketDelta extends ReflectionBucketKey {
+    readonly anomalyReservoirPerBucket: number;
+    // (undocumented)
+    readonly expiresAt: Date;
+    // (undocumented)
+    readonly metrics: ReflectionBucketMetrics;
+    readonly rootExecutionId: string;
+}
+
+// @public
+export interface ReflectionBucketKey {
+    // (undocumented)
+    readonly bucketStartMs: number;
+    readonly bucketWidthMs: number;
+    // (undocumented)
+    readonly buildId: string;
+    // (undocumented)
+    readonly experimentId: string;
+    // (undocumented)
+    readonly isShadowDryRun: boolean;
+    // (undocumented)
+    readonly profile: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly variantId: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface ReflectionBucketMetrics extends JudgeSpendMetrics {
+    // (undocumented)
+    readonly cancelledRuns: number;
+    // (undocumented)
+    readonly cycleSaturatedRuns: number;
+    readonly durationBuckets: LatencyBuckets;
+    readonly errorCodeCounts: Readonly<Record<string, number>>;
+    // (undocumented)
+    readonly failedRuns: number;
+    // (undocumented)
+    readonly feedbackNegative: number;
+    // (undocumented)
+    readonly feedbackPositive: number;
+    // (undocumented)
+    readonly guardrailBlockedRuns: number;
+    // (undocumented)
+    readonly heldRuns: number;
+    readonly judgeFailedRuns: number;
+    // (undocumented)
+    readonly judgeHumanDisagreements: number;
+    readonly judgePassedRuns: number;
+    readonly nodes: Readonly<Record<string, NodeRollupMetrics>>;
+    readonly pausesClosed: number;
+    readonly pausesOpened: number;
+    readonly queueWaitBuckets: LatencyBuckets;
+    readonly stalledPauseRuns: number;
+    // (undocumented)
+    readonly succeededRuns: number;
+    // (undocumented)
+    readonly toolSpinRuns: number;
+    // (undocumented)
+    readonly totalCachedInputTokens: number;
+    // (undocumented)
+    readonly totalInputTokens: number;
+    // (undocumented)
+    readonly totalOutputTokens: number;
+    // (undocumented)
+    readonly totalRuns: number;
+    readonly totalSpendMicros: number;
+}
+
+// @public
+export class ReflectionDeltaInvalidError extends AGBossError {
+    constructor(options: ReflectionDeltaInvalidErrorOptions);
+    // (undocumented)
+    static readonly code: "reflection.invalid-delta";
+    // (undocumented)
+    readonly code: typeof ReflectionDeltaInvalidError.code;
+    // (undocumented)
+    name: string;
+    readonly reason: string;
+}
+
+// @public
+export interface ReflectionDeltaInvalidErrorOptions {
+    // (undocumented)
+    readonly cause?: unknown;
+    readonly reason: string;
+}
+
+// @public
+export interface ReflectionFeedbackDelta extends ReflectionBucketKey {
+    // (undocumented)
+    readonly anomalyReservoirPerBucket: number;
+    // (undocumented)
+    readonly expiresAt: Date;
+    // (undocumented)
+    readonly feedbackNegative: number;
+    // (undocumented)
+    readonly feedbackPositive: number;
+    // (undocumented)
+    readonly judgeHumanDisagreements: number;
+    readonly rootExecutionId: string;
+}
+
+// @public
+export const reflectionMetricsOfText: (text: string, ids: Readonly<Record<string, string>>) => ReflectionBucketMetrics;
+
+// @public
+export type ReflectionPausePhase = "pause-opened" | "pause-stalled" | "pause-closed";
+
+// @public
+export interface ReflectionQueryFilter {
+    // (undocumented)
+    readonly buildId?: string | undefined;
+    readonly experimentId?: string | undefined;
+    // (undocumented)
+    readonly scope: ReflectionScope;
+    readonly sinceMs?: number | undefined;
+    readonly tenantId?: string | undefined;
+    readonly untilMs?: number | undefined;
+    // (undocumented)
+    readonly variantId?: string | undefined;
+    // (undocumented)
+    readonly workflow?: string | undefined;
+}
+
+// @public
+export interface ReflectionRollupBucket extends ReflectionBucketKey, ReflectionBucketMetrics {
+    readonly expiresAt: Date;
+}
+
+// @public
+export interface ReflectionRollupDelta extends ReflectionBucketDelta {
+    readonly countedUntil: Date;
+    // (undocumented)
+    readonly runPhase: ReflectionRunPhase;
+}
+
+// @public
+export abstract class ReflectionRollupRepository {
+    abstract claimScore(claim: ReflectionScoreClaim): Promise<ReflectionScoreClaimed>;
+    abstract claimScoreRequest(claim: ReflectionScoreRequestClaim): Promise<ReflectionScoreRequestClaimed>;
+    abstract deleteExpiredBefore(now: Date, limit: number): Promise<number>;
+    abstract findAnomalyByExecutionId(tenantId: string, executionId: string): Promise<ReflectionAnomalySample | undefined>;
+    abstract listAnomalies(filter: ReflectionAnomalyFilter): Promise<readonly ReflectionAnomalySample[]>;
+    abstract ping(): Promise<void>;
+    abstract queryBuckets(filter: ReflectionQueryFilter): Promise<readonly ReflectionRollupBucket[]>;
+    abstract recordFeedbackDelta(delta: ReflectionFeedbackDelta, anomaly?: ReflectionAnomalySample): Promise<void>;
+    abstract recordRunDelta(delta: ReflectionRollupDelta, anomaly?: ReflectionAnomalySample): Promise<void>;
+    abstract settleScore(settlement: ReflectionScoreSettlement): Promise<boolean>;
+    abstract updateScoreRequest(update: ReflectionScoreRequestUpdate): Promise<boolean>;
+}
+
+// @public
+export type ReflectionRunPhase = "held" | "ended" | `${ReflectionPausePhase}:${string}`;
+
+// @public
+export type ReflectionScope = "primary" | "include-canaries" | "shadow-only";
+
+// @public
+export interface ReflectionScoreClaim extends ReflectionScoreKey {
+    // (undocumented)
+    readonly claimedAt: Date;
+    readonly claimedUntil: Date;
+    readonly claimId: string;
+    readonly expiresAt: Date;
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    readonly threadId: string;
+}
+
+// @public
+export type ReflectionScoreClaimed = {
+    readonly isClaimed: true;
+    readonly lostAttempts: number;
+} | {
+    readonly isClaimed: false;
+    readonly state: ReflectionScoreState;
+};
+
+// @public
+export function reflectionScoreClaimed(kept: Pick<ReflectionScoreRow, "claimId" | "state" | "attempts" | "claimedUntil"> | undefined, claim: Pick<ReflectionScoreClaim, "claimId" | "claimedAt">): ReflectionScoreClaimed;
+
+// @public
+export interface ReflectionScoreKey {
+    readonly judgeHash: string;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export interface ReflectionScoreRequestClaim {
+    // (undocumented)
+    readonly claimedAt: Date;
+    readonly claimedUntil: Date;
+    readonly claimId: string;
+    readonly expiresAt: Date;
+    readonly requestHash: string;
+    readonly requestKey: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export type ReflectionScoreRequestClaimed = {
+    readonly isClaimed: true;
+    readonly spendMicros: number;
+    readonly tokens: number;
+} | {
+    readonly isClaimed: false;
+    readonly requestHash: string;
+    readonly report?: string | undefined;
+};
+
+// @public
+export function reflectionScoreRequestClaimed(kept: Pick<ReflectionScoreRequestRow, "requestHash" | "claimedUntil" | "spendMicros" | "tokens" | "report"> | undefined, claim: Pick<ReflectionScoreRequestClaim, "requestHash" | "claimedAt">): ReflectionScoreRequestClaimed;
+
+// @public
+export type ReflectionScoreRequestRow = ReflectionScoreRequestClaim & Pick<ReflectionScoreRequestUpdate, "spendMicros" | "tokens" | "report">;
+
+// @public
+export interface ReflectionScoreRequestUpdate {
+    // (undocumented)
+    readonly claimedUntil: Date;
+    // (undocumented)
+    readonly claimId: string;
+    // (undocumented)
+    readonly report?: string | undefined;
+    // (undocumented)
+    readonly requestKey: string;
+    readonly spendMicros: number;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly tokens: number;
+}
+
+// @public
+export interface ReflectionScoreRow extends ReflectionScoreClaim {
+    readonly attempts: number;
+    // (undocumented)
+    readonly passed?: boolean | undefined;
+    // (undocumented)
+    readonly spendMicros: number;
+    // (undocumented)
+    readonly state: ReflectionScoreState;
+    // (undocumented)
+    readonly tokens: number;
+}
+
+// @public
+export interface ReflectionScoreSettlement extends ReflectionScoreKey {
+    // (undocumented)
+    readonly claimId: string;
+    readonly delta?: ReflectionBucketDelta | undefined;
+    readonly passed?: boolean | undefined;
+    // (undocumented)
+    readonly spendMicros: number;
+    readonly state: "scored" | "failed" | "released";
+    // (undocumented)
+    readonly tokens: number;
+}
+
+// @public
+export type ReflectionScoreState = "claimed" | "scored" | "failed";
+
+// @public
 export interface RefusalWait {
     // (undocumented)
     readonly first: Milliseconds;
@@ -3748,6 +4183,7 @@ export function rootExecutionIdOf(configurable: Readonly<Record<string, unknown>
 // @public
 export interface RootExecutionQueueCounts {
     readonly oldestQueuedAt: Date | undefined;
+    readonly parked: number;
     readonly queued: number;
     readonly running: number;
 }
@@ -3765,14 +4201,17 @@ export abstract class RootExecutionQueueRepository {
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
+    abstract findParked(limit: number, after?: string): Promise<RunningRootPage>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
     markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     notifyWorkAvailable?(): Promise<void>;
+    abstract parkByTenantIdAndExecutionId(tenantId: string, executionId: string, claimedAt?: Date): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
+    abstract unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
 }
@@ -3792,6 +4231,14 @@ export interface RunningRootPage {
 
 // @public
 export const RUNTIME_CLOCK: InjectionToken<Clock>;
+
+// @public
+export interface RunToName {
+    // (undocumented)
+    readonly executionId: string;
+    readonly instead: string | undefined;
+    readonly tenantId: string;
+}
 
 // @public
 export const sameInstant: (a: Date | undefined, b: Date | undefined) => boolean;
@@ -3942,6 +4389,7 @@ export abstract class ScheduleRepository {
     abstract giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome>;
     abstract holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
     abstract list(application: string): Promise<readonly ScheduleRecord[]>;
+    abstract nameActive(key: ScheduleKey, run: RunToName): Promise<boolean>;
     abstract pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
     abstract ping(): Promise<void>;
     abstract readmitTenant(tenantId: string): Promise<boolean>;
@@ -4074,6 +4522,12 @@ export interface SlotTaken {
     // (undocumented)
     readonly kind: "slot-taken";
 }
+
+// @public
+export const SLOW_WORK_SHARE = 0.5;
+
+// @public
+export const SLOW_WORK_TEXT = "took at least half of the limit";
 
 // @public
 export const SQLITE_HOLD_CAP: Milliseconds;
@@ -4257,6 +4711,36 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
 }
 
 // @public
+export class SqliteReflectionRollupRepository extends ReflectionRollupRepository {
+    constructor(connection: SqliteConnection);
+    // (undocumented)
+    claimScore(claim: ReflectionScoreClaim): Promise<ReflectionScoreClaimed>;
+    // (undocumented)
+    claimScoreRequest(claim: ReflectionScoreRequestClaim): Promise<ReflectionScoreRequestClaimed>;
+    static readonly dataMap: DataMap;
+    // (undocumented)
+    deleteExpiredBefore(now: Date, limit: number): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    // (undocumented)
+    findAnomalyByExecutionId(tenantId: string, executionId: string): Promise<ReflectionAnomalySample | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
+    // (undocumented)
+    listAnomalies(filter: ReflectionAnomalyFilter): Promise<readonly ReflectionAnomalySample[]>;
+    // (undocumented)
+    ping(): Promise<void>;
+    // (undocumented)
+    queryBuckets(filter: ReflectionQueryFilter): Promise<readonly ReflectionRollupBucket[]>;
+    // (undocumented)
+    recordFeedbackDelta(delta: ReflectionFeedbackDelta, anomaly?: ReflectionAnomalySample): Promise<void>;
+    // (undocumented)
+    recordRunDelta(delta: ReflectionRollupDelta, anomaly?: ReflectionAnomalySample): Promise<void>;
+    // (undocumented)
+    settleScore(settlement: ReflectionScoreSettlement): Promise<boolean>;
+    // (undocumented)
+    updateScoreRequest(update: ReflectionScoreRequestUpdate): Promise<boolean>;
+}
+
+// @public
 export interface SqliteTransactionHandle {
     // (undocumented)
     exec(sql: string): void;
@@ -4414,6 +4898,8 @@ export interface StorageSchemaReport {
 
 // @public
 export type StoreDescriptor = {
+    readonly sweepsByWorkflow?: true;
+} & ({
     readonly backend: string | undefined;
     readonly leaseCheck?: LeaseCheck.Atomic;
     readonly leaseCheckReason?: never;
@@ -4421,7 +4907,7 @@ export type StoreDescriptor = {
     readonly backend: string | undefined;
     readonly leaseCheck: LeaseCheck.WithoutDoubleChargeProtection;
     readonly leaseCheckReason: string;
-};
+});
 
 // @public
 export interface StoredKeyFacts {
@@ -4988,6 +5474,11 @@ export type WholeScheduleNext = {
 export const withoutPoll: (pause: PauseRecord) => PauseRecord;
 
 // @public
+export function withoutReferences<TNotice extends {
+    readonly previousExternalRef?: string;
+}>(notices: readonly TNotice[], erased: ReadonlySet<unknown>): readonly TNotice[];
+
+// @public
 export interface WorkflowRecord {
     readonly configHash: string;
     // (undocumented)
@@ -5029,7 +5520,6 @@ export interface WrittenTree {
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "expiresAt".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "externalRef".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "reason".
-// src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "clock".
 // src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "DatabaseAuthSource".
 // src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "kind".
 // src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "requiresTls".
@@ -5295,6 +5785,8 @@ export interface WrittenTree {
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "instanceId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenant".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "execution".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "nodeId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -5430,6 +5922,104 @@ export interface WrittenTree {
 // src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "buildSequence".
 // src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "entryKey".
+// src/infrastructure/reflection-rollup-check.ts - (ae-undocumented) Missing documentation for "cause".
+// src/infrastructure/reflection-rollup-check.ts - (ae-undocumented) Missing documentation for "code".
+// src/infrastructure/reflection-rollup-check.ts - (ae-undocumented) Missing documentation for "code".
+// src/infrastructure/reflection-rollup-check.ts - (ae-undocumented) Missing documentation for "name".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "visits".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "errors".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "judgeRetries".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "judgeFailures".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "maxVisitsHits".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "toolSpins".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "guardrailBlocks".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "pauseOpened".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "pauseExpiredOrAbandoned".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "toolApprovalsDeclinedOrEdited".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "inputTokens".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "cachedInputTokens".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "outputTokens".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "spendMicros".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "latencyBuckets".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "bucketStartMs".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "profile".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "judgeSpendMicros".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "judgeTokens".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "estimatedJudgeTokens".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "totalRuns".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "succeededRuns".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "failedRuns".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "cancelledRuns".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "heldRuns".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "toolSpinRuns".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "cycleSaturatedRuns".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "guardrailBlockedRuns".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "feedbackPositive".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "feedbackNegative".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "judgeHumanDisagreements".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "totalInputTokens".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "totalCachedInputTokens".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "totalOutputTokens".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "metrics".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "expiresAt".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "runPhase".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "feedbackPositive".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "feedbackNegative".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "judgeHumanDisagreements".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "expiresAt".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "anomalyReservoirPerBucket".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "anomalyId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "profile".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "bucketKind".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "recordedAt".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "primaryNode".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "errorCode".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "spinPattern".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "spendMicros".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "durationMs".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "structuralSummaryJson".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "expiresAt".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "scope".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "bucketKind".
+// src/infrastructure/reflection-rollup-types.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "claimedAt".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "claimId".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "spendMicros".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "tokens".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "state".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "passed".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "spendMicros".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "tokens".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "claimedAt".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "requestKey".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "claimId".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "claimedUntil".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "tokens".
+// src/infrastructure/reflection-score-types.ts - (ae-undocumented) Missing documentation for "report".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "entries".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "count".
@@ -5503,6 +6093,7 @@ export interface WrittenTree {
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "activeExecutionId".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "bufferedSlotAt".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "CommitEvaluationOutcome".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "PauseScheduleOutcome".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "ping".
@@ -5559,6 +6150,17 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "claimSteer".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clearSteer".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "ping".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "recordRunDelta".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "recordFeedbackDelta".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "queryBuckets".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "listAnomalies".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "findAnomalyByExecutionId".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "claimScore".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "settleScore".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "claimScoreRequest".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "updateScoreRequest".
+// src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "changes".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "lastInsertRowid".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "run".

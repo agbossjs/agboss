@@ -1,5 +1,5 @@
 /** The $0 triage (#1558) without a project: the precheck order, the clusters, the closed questions, the answers and the drafts they make. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   FailureAttribution,
   parseIntentChange,
@@ -93,6 +93,23 @@ describe("the $0 precheck", () => {
 });
 
 describe("clusters", () => {
+  it("#1757: the cases of a cluster are in one order whatever the locale of the process, for the plan's hash covers it", () => {
+    const danish = new Intl.Collator("da");
+    const inDanish = vi.spyOn(String.prototype, "localeCompare").mockImplementation(function (
+      this: string,
+      other: string,
+    ) {
+      return danish.compare(this, other);
+    });
+    const [group] = groupCases([facts("z-last"), facts("aa-first")], new Set());
+    inDanish.mockRestore();
+
+    expect(group?.cases.map((one) => one.caseId)).toEqual([
+      "case:refunds/aa-first",
+      "case:refunds/z-last",
+    ]);
+  });
+
   it("50 cases with 2 causes are 2 clusters; a case alone, or all of them, can be split", () => {
     const cases = Array.from({ length: 50 }, (_, n) =>
       facts(`c${String(n).padStart(2, "0")}`, { diff: diff([n < 30 ? "trajectory" : "tone"]) }),

@@ -114,6 +114,9 @@ async function shown(backend: ActorBackend, tenantId: string): Promise<string> {
   return JSON.stringify([found, threads]);
 }
 
+/** The reference of an answered pause, as the answer log and the history show it. */
+const REFERENCE = ',"externalRef":"JIRA-17"';
+
 describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "#1471: erasing an actor (%s)",
   (_name, make) => {
@@ -132,8 +135,14 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const after = await shown(backend, "acme");
       expect(after).not.toContain(ACTOR);
       expect(after).toContain(pseudonym);
-      // the decisions, the times and the other actors are as they were
-      expect(after.replaceAll(pseudonym, ACTOR)).toBe(before);
+      // the decisions, the times and the other actors are as they were; of the three references — its answer's and emp-8's in
+      // the history, its own in the log — only emp-8's stays (#1867)
+      const parts = before.split(REFERENCE);
+      expect(parts).toHaveLength(4);
+      const [head, betweenAnswers, untilLog, rest] = parts;
+      expect(after.replaceAll(pseudonym, ACTOR)).toBe(
+        [head, betweenAnswers, REFERENCE, untilLog, rest].join(""),
+      );
       // another tenant is untouched
       expect(await shown(backend, "other")).toContain(ACTOR);
     });

@@ -1,6 +1,9 @@
 import type { OverlaidBudgets } from "../budgets/budget-overlay.js";
 import { ExecutionContext } from "../flow/context/execution-context.js";
 import { TenantContext } from "../flow/context/tenant-context.js";
+import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
+import type { RuleViolation } from "../graph/rule-error.js";
+import { reflectionPolicyViolations } from "../reflection/policy.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import type { ApplicationOptions } from "./application.js";
 import { budgetsOfApplication } from "./application-rules.js";
@@ -36,3 +39,11 @@ export const hasPiiPolicies = (
 ): boolean =>
   (options.piiPolicies ?? []).length > 0 ||
   workflows.some((workflow) => (workflow.pii?.observability ?? []).length > 0);
+
+/** The rules of the application's reflection policy (#1664), read against every workflow it runs. */
+export const reflectionViolationsOf = ({
+  name,
+  reflection,
+  workflows,
+}: ApplicationOptions): readonly RuleViolation[] =>
+  reflectionPolicyViolations(name, reflection, withChildWorkflows(workflows));

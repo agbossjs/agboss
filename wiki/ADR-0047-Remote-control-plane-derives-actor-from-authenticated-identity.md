@@ -29,7 +29,7 @@ operator's attribution (`PauseActor`) and the actor guard of #1471 — and a pri
    digest of every configured service token with `timingSafeEqual`, all of them, whatever matches.
    Every refusal of a credential says the same thing (`the credentials are not valid`): the caller learns nothing of the token, its
    claims or the key it named, and nothing of it reaches a log.
-4. **Four roles, five capabilities, one lattice.**
+4. **Four roles, five capabilities, one lattice, and one grant beside it.**
 
    | Role       | Capabilities                                            |
    | ---------- | ------------------------------------------------------- |
@@ -38,9 +38,12 @@ operator's attribution (`PauseActor`) and the actor guard of #1471 — and a pri
    | `eraser`   | `read`, `erase`                                         |
    | `admin`    | `read`, `pause:capability`, `operate`, `erase`, `admin` |
 
-   An `eraser` reads and erases and never operates (a data-protection officer cannot steer a thread); `admin` holds all; roles
+   An `eraser` reads and erases and never operates (a data-protection officer cannot steer a thread); `admin` holds all five; roles
    add up. `pause:capability` is what `includePauseIds=true` needs: a `viewer` lists pauses without their ids (`403
 control.capability-forbidden` otherwise), because a pause id is a capability token.
+
+   A sixth capability, `override-assignee`, comes with no role, `admin` included. A principal holds it only when its `grants` name it: a
+   service token's `grants: ["override-assignee"]`, or an OIDC token whose role claim holds a name of the authenticator's `grantMap`.
 
 5. **The server derives the actor.** Every mutating route takes `actor` from the principal, never from the request body; a client
    that types `--actor` sends it as `X-AGBoss-Expected-Actor` (percent-encoded: a header holds no text outside Latin-1), and a mismatch is `403 control.actor-mismatch` before anything
@@ -49,9 +52,13 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
    `allTenants` needs `"all"`.
 7. **A pause's change is the operator's, never its owner's.** The routes take no `ownerId`: answering an owner's pause "as its owner" would
    record the end user. An operator answers a pause of the channel's kind; for an owner's, a later decision is needed (an override path in the
-   application that records both). The plane passes the application the principal's actor and the tenant and nothing else: whatever rule the
-   application has for a pause's assignees and organisation holds for an operator too, an `admin` included. An override or a membership
-   named in a body is an unknown field, `400`. No role grants an override today; one that did would be a capability of its own, audited.
+   application that records both). The plane passes the application the principal's actor and the tenant: whatever rule the
+   application has for a pause's assignees and organisation holds for an operator too, an `admin` included. The one override is
+   `anyAssignee: true` in the body. It needs `operate` and `override-assignee` (else `403 control.capability-forbidden`, a dry run's too), and
+   both audit entries say `anyAssignee` and whom it passed over, as the pause was assigned when the request was read: the persons by
+   keyed pseudonyms of the ids as they are stored (`bypassedAssignees`), because no erasure reaches a log, the groups, the organisation and
+   the pause's channel by their ids. When that cannot be read, nothing is changed. The override also passes over the organisation the pause
+   names and the one its channel serves, so an operator of another organisation may act with it: `bypassedOrgId` and `bypassedChannel` tell. `anyOrg`, which drops the pause's organisation in a reassignment, and a membership named in a body stay unknown fields, `400`.
 8. **A change is audited before it runs, and again when it is over; it does not run unaudited.** A changing route reads and checks its whole
    request first, then writes a `control.audit` entry `attempted`, then asks the application, and writes `outcome` once the answer is sent or
    the client is gone. Both carry the request's id (`x-request-id`), the action, the operator, the tenant the request named, the ids of what

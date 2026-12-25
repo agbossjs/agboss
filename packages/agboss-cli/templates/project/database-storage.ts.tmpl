@@ -1,0 +1,19 @@
+import { DatabaseStorage, SqliteDriver, secret } from "@agboss/core";
+import { days } from "@agboss/core/units";
+import { appEnv } from "../config/app.env.js";
+
+/**
+ * Where the application's rows go: the spend its budgets count, its pauses, checkpoints and records —
+ * SQLite in the file `AGBOSS_SQLITE_PATH` names (`:memory:` in the tests, `config/test.config.ts`), so a
+ * restart forgets neither a budget's spend nor a paused run. Several instances share a
+ * `PostgresDriver({ url })` here. `piiSecret` is the key of the tokens that stand for personal data: the
+ * same on every instance, never in git (`agboss create` wrote a random one to `.env`).
+ */
+@DatabaseStorage({
+  name: "{{kebab}}-database-storage",
+  driver: SqliteDriver({ path: appEnv.sqlitePath }),
+  auditLogTtl: days(30),
+  ledgerEntriesTtl: days(30),
+  piiSecret: secret("AGBOSS_PII_SECRET"),
+})
+export class {{pascal}}DatabaseStorage {}

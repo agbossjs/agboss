@@ -73,6 +73,11 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
    * Keeps a paused execution (one per thread of its `run.tenantId`: a later pause replaces it). It throws
    * `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(run.tenantId, run.runId)` has `erased_at`
    * (#1471): the fence row seeded, locked by its key alone, then tested, first in the write's own transaction.
+   *
+   * It writes nothing, and says nothing, for an instance that came late (#1889), read from the records in the same
+   * transaction: the record of the root `run.runId` has ended (neither queued, running nor paused), or the thread's row
+   * is of another run whose record has not ended and was appended after this one's. With no record of the root, or with
+   * the records in another database, it keeps the run.
    */
   abstract save(paused: PausedExecution): Promise<void>;
 

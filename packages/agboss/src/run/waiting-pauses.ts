@@ -172,3 +172,20 @@ export async function openPausesOf(
     return live !== undefined && open.has(live.pauseId);
   };
 }
+
+/**
+ * Whether an interrupt's value names a pause that has no answer yet (#1616). LangGraph lists the interrupt until its step ends: a step that
+ * went on with its answer shows it still, and works. A value that names no pause waits.
+ */
+export async function pendingPausesOf(
+  pauses: PausedExecutionRepository,
+  tree: { readonly tenantId: string; readonly runId: string },
+): Promise<(interruptValue: unknown) => boolean> {
+  const records = await pauses.findAllByTenantIdAndRootExecutionId(tree.tenantId, tree.runId);
+  const byId = new Map(records.map((record) => [record.pauseId, record]));
+  return (interruptValue) => {
+    const carried = PauseInterrupt.safeParse(interruptValue);
+    if (!carried.success) return true;
+    return livePauseOf(byId, carried.data.pauseId)?.status === PauseStatus.Pending;
+  };
+}

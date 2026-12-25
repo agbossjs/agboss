@@ -15,6 +15,8 @@ export type {
   UnreadableHoldPolicy,
   UnrecognisedHoldPolicy,
 } from "../application/hold-policy.js";
+/** The `@Application({ recovery })` options (#1878): when an execution taken over again and again is held. */
+export type { ApplicationRecoveryOptions } from "../application/recovery-options.js";
 export type { ApplicationQueueFairnessOptions } from "../application/queue-fairness.js";
 /** Why a tree is held, as this build reads the word the store has (#1851). */
 export type { ReadHoldReason } from "../infrastructure/execution-hold.js";

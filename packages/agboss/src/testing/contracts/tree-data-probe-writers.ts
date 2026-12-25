@@ -8,6 +8,7 @@ import { streamDelta } from "./execution-stream-data.js";
 import { answerOf } from "./pause-answer-data.js";
 import { pauseOf } from "./paused-execution-data.js";
 import { queuedChild } from "./queued-child.js";
+import { claimOf, deltaOf, recordFeedbackSample, sampleOf } from "./reflection-rollup-data.js";
 
 /**
  * The rows the payload writers of a tree keep (#1689): a write of a tree that is erased, or marked as being collected, is
@@ -51,6 +52,38 @@ const checkpointConfig = (keys: RowKeys, checkpointId?: string) => ({
     ...(checkpointId === undefined ? {} : { checkpoint_id: checkpointId }),
   },
 });
+
+/** A reflection sample of the tree, brought by a feedback: a run's delta would leave its counted row beside it. */
+function plantSample({ reflectionRollups }: ErasureStores, keys: RowKeys): Promise<void> {
+  if (reflectionRollups === undefined) return Promise.resolve();
+  const { tenantId, ownerId, threadId, root } = keys;
+  const person = { tenantId, ownerId, threadId, executionId: root };
+  return recordFeedbackSample(reflectionRollups, sampleOf("sample-1", 0, person));
+}
+
+/** The reflection store's writes of a tree (#1664). */
+const REFLECTION_WRITES: readonly PlantedRow[] = [
+  {
+    ...{ store: "reflectionRollups", collection: "agboss_reflection_counted_runs" },
+    foundBy: ["root"],
+    plant: (stores, { tenantId, root }) =>
+      stores.reflectionRollups?.recordRunDelta(deltaOf({ tenantId, rootExecutionId: root })) ??
+      Promise.resolve(),
+  },
+  {
+    ...{ store: "reflectionRollups", collection: "agboss_reflection_anomalies" },
+    foundBy: ["root", "thread"],
+    plant: (stores, keys) => plantSample(stores, keys),
+  },
+  {
+    ...{ store: "reflectionRollups", collection: "agboss_reflection_scores" },
+    foundBy: ["root", "thread"],
+    plant: ({ reflectionRollups }, { tenantId, ownerId, threadId, root }) =>
+      reflectionRollups?.claimScore(
+        claimOf({ tenantId, ownerId, threadId, rootExecutionId: root }),
+      ) ?? Promise.resolve(),
+  },
+];
 
 /** The writes a tree marked as being collected refuses: the payload writers of a tree. */
 export const MARKED_WRITES: readonly PlantedRow[] = [
@@ -123,6 +156,7 @@ export const MARKED_WRITES: readonly PlantedRow[] = [
         answerOf("clerk", true, `${keys.child}:clerk-agent:1:call-1`),
       ) ?? Promise.resolve(),
   },
+  ...REFLECTION_WRITES,
 ];
 
 /** The writes the tree data probe contract makes under the mark: each row's writer, and a second one of the pause answers. */

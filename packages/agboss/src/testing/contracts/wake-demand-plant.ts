@@ -84,6 +84,9 @@ async function plantRecord({ records }: FullStores, tree: TreePlan): Promise<voi
   );
 }
 
+/** A row that was claimed a while ago: its claimer died, it was parked by `app.pause` (#1890), or it ended. */
+const CLAIMED_ONCE: readonly TreePlan["rootRow"][] = ["stuck", "parked", "ended"];
+
 /** A claimed root row; claimed at once, so that no other row waits when it is. */
 async function plantClaimedRoot(stores: FullStores, tree: TreePlan): Promise<void> {
   const { tenantId, id, build } = tree;
@@ -91,6 +94,8 @@ async function plantClaimedRoot(stores: FullStores, tree: TreePlan): Promise<voi
   const eligibility = { selfBuildId: build, buildSequence: 1, entries: [] };
   const claimed = await stores.rootQueue.claimNextQueued(eligibility);
   if (claimed?.executionId !== id) throw new Error(`the root ${id} was not claimed`);
+  if (tree.rootRow === "parked")
+    await stores.rootQueue.parkByTenantIdAndExecutionId(tenantId, id, claimed.claimedAt);
   if (tree.rootRow === "ended")
     await stores.rootQueue.completeByTenantIdAndExecutionId(
       tenantId,
@@ -169,7 +174,7 @@ async function plantMarks({ leases }: FullStores, tree: TreePlan): Promise<void>
 async function plantOld(stores: FullStores, tree: TreePlan): Promise<void> {
   await plantRecord(stores, tree);
   if (tree.pause !== undefined) await plantPause(stores, tree, tree.pause);
-  if (tree.rootRow === "stuck" || tree.rootRow === "ended") await plantClaimedRoot(stores, tree);
+  if (CLAIMED_ONCE.includes(tree.rootRow)) await plantClaimedRoot(stores, tree);
   if (tree.childRow !== "none" && tree.childRow !== "queued") await plantClaimedChild(stores, tree);
   await plantLease(stores, tree);
 }

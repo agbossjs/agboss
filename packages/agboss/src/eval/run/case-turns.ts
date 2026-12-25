@@ -83,6 +83,7 @@ async function runTurn(
             turn: options.turn,
             toolEvalMode: parts.suite.toolEvalMode,
             readOnlyTools: readOnlyToolsOf(parts.bundle.graph),
+            attempt: parts.world,
           }),
         }),
   });
@@ -95,7 +96,7 @@ async function runTurn(
       if (passed.output === undefined) throw passed.error;
       last = passed.output;
     } else if (isReassign(script)) last = await afterReassigned(parts, last, script);
-    else last = await answerOpenPause(parts.app, last, script);
+    else last = await answerOpenPause(parts.app, last, script, { includeRecord: options.isLast });
     outputs.push(last);
   }
   return { outputs };

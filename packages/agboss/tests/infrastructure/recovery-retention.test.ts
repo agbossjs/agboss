@@ -7,8 +7,8 @@ import {
   startRecoverySweep,
   SWEEP_EVERY,
   type RecoverySweep,
-  type RetentionSources,
 } from "../../src/infrastructure/recovery.js";
+import type { RetentionSources } from "../../src/infrastructure/retention-sweep.js";
 import { untriedFailure } from "../../src/infrastructure/unreadable-records.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import type { Turn } from "../../src/turns/index.js";

@@ -10,6 +10,7 @@ import { agboss, envelope } from "./agboss.js";
 const NEW: Readonly<Record<string, readonly string[]>> = {
   pauses: ["list", "answer", "reassign", "timeout"],
   threads: ["cancel", "stop", "pause", "unpause", "history"],
+  reflect: ["summary", "hotspots", "anomalies", "sample", "score"],
   executions: [
     "list",
     "get",

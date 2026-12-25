@@ -41,6 +41,8 @@ export interface ScheduleSyncParts {
   readonly definitions: () => Promise<readonly ScheduleDefinition[]>;
   readonly clock: Clock;
   readonly log: FrameworkLog;
+  /** Told how many slots of a schedule a declaration dropped, when that is known. */
+  readonly onDropped?: ((schedule: string, count: number) => void) | undefined;
 }
 
 const named = ({ buildId, buildSequence }: ScheduleBuild): string =>
@@ -50,7 +52,11 @@ const isBuiltBy = ({ build }: ScheduleRecord, own: ScheduleBuild): boolean =>
   build?.buildId === own.buildId && build.buildSequence === own.buildSequence;
 
 /** Slots a declaration dropped: the first by name, those after it by their number, or by their span when that is not known. */
-function toldDropped(log: FrameworkLog, slots: DroppedSlot, own: ScheduleBuild): void {
+function toldDropped(
+  { log, onDropped }: Pick<ScheduleSyncParts, "log" | "onDropped">,
+  slots: DroppedSlot,
+  own: ScheduleBuild,
+): void {
   const { schedule, tenantId, slotAt, rest } = slots;
   const after = countOfRest(slotAt, rest);
   const until = rest?.until.toISOString() ?? "";
@@ -65,6 +71,7 @@ function toldDropped(log: FrameworkLog, slots: DroppedSlot, own: ScheduleBuild):
     `${schedule}: its slot of ${slotAt.toISOString()}${others} for tenant ${tenantId} had come and does not fire: build ${named(own)} disabled the schedule, moved it or gave it other slots or another policy before anyone looked`,
     { tenantId, attributes: { schedule, ...(after === undefined ? {} : { dropped: after + 1 }) } },
   );
+  if (after !== undefined) onDropped?.(schedule, after + 1);
 }
 
 /** Whether something waits on the row for its build: a schedule that runs, or a fire to settle. */
@@ -110,11 +117,18 @@ export class ScheduleSync {
   /**
    * Whether a row is not as this build would have it: undeclared by it yet, missing, or another build's. A live row of
    * another build counts whether this one declares the schedule or not: only the row's build claims it, and that one may be gone.
+   * One whose tenant was erased since is asked for again like one the store refused: the tenant may have been readmitted.
    */
   #isStale(rows: readonly ScheduleRecord[], own: ScheduleBuild): boolean {
     if (this.#declaredFor !== named(own)) return true;
+    const isErased = rows.some(
+      (row) =>
+        row.erasedAt !== undefined &&
+        isBuiltBy(row, own) &&
+        this.parts.names.includes(row.schedule),
+    );
     const isRetryDue =
-      this.#refused.size > 0 &&
+      (this.#refused.size > 0 || isErased) &&
       this.parts.clock.now().getTime() - this.#refusedAt >= RETRY_REFUSED_EVERY;
     if (isRetryDue || rows.some((row) => isLive(row) && !isBuiltBy(row, own))) return true;
     const expected = this.parts.names.filter((name) => !this.#refused.has(name));
@@ -137,7 +151,7 @@ export class ScheduleSync {
         "schedule.build-rollback-takeover",
         `${schedule}: build ${named(from)} has no live worker left; build ${named(own)} runs the schedule again, as it declares it`,
       );
-    for (const dropped of outcome.dropped) toldDropped(log, dropped, own);
+    for (const dropped of outcome.dropped) toldDropped(this.parts, dropped, own);
     for (const schedule of outcome.refused)
       if (!this.#refused.has(schedule))
         log.warn(

@@ -2872,18 +2872,18 @@ export class TripWorkflow {}
 
 What the check proves, and the codes:
 
-| Code                                     | When                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `[action.compensator-not-an-action]`     | `compensateWith` names something that is not an `@Action`                                   |
-| `[action.committer-not-an-action]`       | `committedBy` names something that is not an `@Action`                                      |
-| `[action.self-compensation]`             | an action undoes itself                                                                     |
-| `[action.compensator-compensates]`       | an undo action declares its own `compensateWith` (no chains)                                |
-| `[action.invalid-compensator-input]`     | the undo reads a field not on the path right after its action                               |
-| `[action.committer-without-compensator]` | `committedBy` without `compensateWith` — it has no effect                                   |
-| `[flow.uncompensated-action]`            | a side path after an undoable action reaches a finish without its undo                      |
-| `[flow.compensation-out-of-order]`       | a side path undoes an older action before a newer one                                       |
-| `[flow.uncommitted-action]`              | with `committedBy`, a path from the action reaches a finish with neither committer nor undo |
-| `[flow.committer-unreachable]`           | no path from the action reaches its committer                                               |
+| Code                                     | When                                                                                                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `[action.compensator-not-an-action]`     | `compensateWith` names something that is not an `@Action`                                                                                                                            |
+| `[action.committer-not-an-action]`       | `committedBy` names something that is not an `@Action`                                                                                                                               |
+| `[action.self-compensation]`             | an action undoes itself, or names itself or its undo action in `committedBy`                                                                                                         |
+| `[action.compensator-compensates]`       | an undo action declares its own `compensateWith` (no chains)                                                                                                                         |
+| `[action.invalid-compensator-input]`     | the undo reads a required field not on the path right after its action (for a launch branch: launch scope + its own return; after `.join().onError(…)`, a value that may be missing) |
+| `[action.committer-without-compensator]` | `committedBy` without `compensateWith` — it has no effect                                                                                                                            |
+| `[flow.uncompensated-action]`            | a side path after an undoable action reaches a finish without its undo, or with a run of a repeated one open                                                                         |
+| `[flow.compensation-out-of-order]`       | a side path undoes an older action before a newer one                                                                                                                                |
+| `[flow.uncommitted-action]`              | with `committedBy`, a path from the action reaches a finish with neither committer nor undo                                                                                          |
+| `[flow.committer-unreachable]`           | no path from the action reaches its committer                                                                                                                                        |
 
 At run time `result.compensations` lists every undo that ran — `CompensationRecord { compensated,
 compensator, reason, status, error?, startedAt, endedAt }` with `CompensationReason` (`SidePath`,
@@ -2892,6 +2892,40 @@ compensator, reason, status, error?, startedAt, endedAt }` with `CompensationRea
 assert with `expect(result).toHaveCompensated(BookFlightAction, { by: CancelFlightAction, reason:
 CompensationReason.JoinFailed })` (reference 10). `npx agboss describe` prints
 `charge-order-card-action  compensateWith refund-card-action · committedBy confirm-order-action`.
+
+### A booking that can be open several times
+
+An undoable action opens one record each time it runs, and one visit of its undo action closes the **newest only**. So where
+the action can run several times — in a loop, in `.forEachItem`, as copies in `.inParallel` — a side path that runs the undo
+once leaves the other runs open. `npx agboss check` refuses such a flow: `[flow.uncompensated-action]` or
+`[flow.uncommitted-action]` with "can be open several times". The ways out differ for the business, so the person chooses.
+
+1. **Stop and ask one closed question**, in the form of `references/00-quiz-protocol.md`. Name the action, its undo action,
+   where it repeats (the loop, the `forEachItem`, the `inParallel`) and the side path. Offer only the ways out that fit this
+   flow, each with its price:
+
+   | Way out                                             | What the person gets                                                                                                                        | Price                                                                                                                          | Offer it when                                           |
+   | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+   | Remove this `.onError`                              | the framework undoes every run, newest first                                                                                                | the execution fails with the error: it does not end in the side path's finish, and the other steps of the side path do not run | always, for `[flow.uncompensated-action]`               |
+   | A child workflow for each booking                   | the framework undoes every booking before the side path starts; the side path keeps its finish and its other steps, without the undo action | one workflow more                                                                                                              | the side path does not try again with the bookings kept |
+   | Commit each booking before the next (`committedBy`) | a loop goes on with nothing open                                                                                                            | a committed booking is never undone, also when a later step fails                                                              | the repeat is a loop, not `forEachItem` or `inParallel` |
+
+2. **Apply the answer and run `npx agboss check` again.** While the finding stays, ask again with the ways out that are left.
+   The task is not done before exit 0.
+3. **Never reach exit 0 another way**: not by removing `compensateWith`, not by moving the undoable call into an action
+   without one, not by catching the error inside the action. The check would be silent and the booking still open.
+4. **With no person to ask, stop** and report the finding with the ways out. Do not pick one.
+
+`[flow.analysis-too-large]` about "the undo of its actions" comes when many actions that a router runs or skips share **one** undo
+action: only those are checked together. It is asked the same way. Its ways out, in this order:
+
+1. **Give each action an undo action of its own.** Price: more classes; nothing changes at run time.
+2. **Decide inside the action.** The step always runs and does nothing when there is nothing to book; its undo accepts that.
+   Price: the router that skipped it goes away, and the action holds the condition.
+3. **Commit earlier.** `committedBy` closes a group of actions when the business allows it. Price: that group is never undone.
+4. **Move a group into a child workflow.** Its actions are not part of the parent's analysis; when a later step of the parent
+   fails, the framework undoes what the finished child left open before the side path starts. Price: one workflow more. Not
+   for a side path that tries again and keeps the bookings, and a `committedBy` stands in the same child as its action.
 
 ## 9. Errors: what `.onError` can catch
 
@@ -2939,7 +2973,8 @@ leads only to actions and finishes (`[graph.limit-handler-uses-model]`): nothing
   (`[graph.cycle-without-max-visits]`).
 - A path nested more than four branches deep warns `[flow.path-too-deep]`; a node reached with too
   many scopes is `[flow.analysis-too-large]` — move a branch into a child workflow
-  (`npx agboss generate workflow <name>-workflow`).
+  (`npx agboss generate workflow <name>-workflow`). The same code refuses a flow whose undo has more than 20,000
+  combinations of open actions to check (section 8).
 
 ## Pitfalls
 

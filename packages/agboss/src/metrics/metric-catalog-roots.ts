@@ -7,6 +7,11 @@ export const ROOT_METRICS = {
     "{execution}",
     "Root executions accepted by app.enqueue on any instance and waiting for a worker, over the whole application (aggregate with max)",
   ),
+  rootsPaused: gauge(
+    "agboss.cluster.roots.paused",
+    "{execution}",
+    "Root executions accepted by app.enqueue and paused by app.pause before they began, over the whole application: they wait for app.unpause, not for a worker; 0 when none (aggregate with max)",
+  ),
   rootsCodecSkipped: gauge(
     "agboss.instance.roots.codec_skipped",
     "{execution}",

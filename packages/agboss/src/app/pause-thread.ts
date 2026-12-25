@@ -10,6 +10,7 @@ import type { ExecutionTree } from "../infrastructure/execution-tree.repository.
 import { isAtBusinessPause } from "./answered-wake.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
+import { pausedQueued, type QueuedPause } from "./pause-queued.js";
 import { requestChecksOf } from "./request-checks.js";
 import {
   InterruptMode,
@@ -25,7 +26,7 @@ import {
  * tree's token, `AfterStep`, the default, lets the step finish and starts none); one on another
  * instance gets the mark its holder reads at its next renewal; one that rests at a business pause
  * (`@ExternalTask`, `@ToolApproval`) is `dual_paused`: no answer, expiry or channel decision moves it
- * before `app.unpause`. The mark is the lease row's, with its history row in one transaction, and is
+ * before `app.unpause`; a root still in the durable queue is parked, and no worker starts it (#1890). The mark is the lease row's, with its history row in one transaction, and is
  * written again by every call: an operator's retry completes one that died half way. `Cancel > Stop >
  * Pause`: a thread with a cancel or stop request refuses (`ExecutionError.AlreadyTerminal`), one that
  * ended or never ran answers `NotRunning`.
@@ -70,10 +71,20 @@ export async function pauseThread(
   for (const tree of trees) await mark(tree, ThreadStatus.Pausing);
   if (trees.length > 0) {
     await requestChecksOf(live).checked(thread);
-    return { state: PauseRequestState.Pausing };
   }
-  return { state: await storedRootsMarked(parts, thread, mark) };
+  // the roots that did not begin (#1890): no worker starts them until the unpause
+  const queued = await orWithinChange(marked, () =>
+    pausedQueued(parts, accessOf(thread, caller), mark),
+  );
+  if (trees.length > 0) return { state: PauseRequestState.Pausing };
+  return {
+    state: await orWithinChange(marked, () => storedRootsMarked(parts, thread, mark, queued)),
+  };
 }
+
+/** `step`, told as part of a change when a tree is marked already. */
+const orWithinChange = <T>(marked: number, step: () => Promise<T>): Promise<T> =>
+  marked === 0 ? step() : withinChange(step);
 
 type Mark = (tree: ExecutionTree, status: ThreadStatus) => Promise<void>;
 
@@ -85,12 +96,13 @@ async function storedRootsMarked(
   parts: CancelThreadParts,
   thread: { readonly tenantId: string; readonly threadId: string },
   mark: Mark,
+  queued: QueuedPause,
 ): Promise<PauseRequestState> {
   const records = await parts.deps.turns.lastTurns(thread.tenantId, thread.threadId, 20);
   const own = records.filter((record) => record.workflow === parts.deps.config.name);
-  let state: PauseRequestState = PauseRequestState.NotRunning;
+  let state = queued.state;
   for (const record of own) {
-    if (record.runId === null) continue;
+    if (record.runId === null || queued.executionIds.has(record.runId)) continue;
     const tree = { tenantId: thread.tenantId, rootExecutionId: record.runId };
     if (record.status === "running") {
       await mark(tree, ThreadStatus.Pausing);

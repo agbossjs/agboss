@@ -6,7 +6,7 @@ import type { QueuedChildExecution } from "../../infrastructure/child-execution-
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
-import { isLeftToSweep, stopIfRootEnded, watchRunningChild } from "./child-watch.js";
+import { isLeftToSweep, parkedAtStart, stopIfRootEnded, watchRunningChild } from "./child-watch.js";
 import { completedChild } from "./child-completion.js";
 import { announcePass } from "./child-end-event.js";
 import type { ChildWorkerParts } from "./child-workers.js";
@@ -25,6 +25,8 @@ export async function executeClaimed(
   const { queue, interruption, log } = parts;
   const stop = new AbortController();
   const signal = AbortSignal.any([stop.signal, interruption, lease.signal]);
+  // its row stays `Running`, as that of a child the watch parks
+  if (await parkedAtStart(parts, row, { stop, lease })) return lease.release();
   const watching = watchRunningChild(parts, row, stop, lease);
   // a write of the child refused by its root's cancel stops it at once (#909)
   lease.whenCancelFound((cause) => {

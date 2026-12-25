@@ -140,8 +140,10 @@ export interface WorkflowOptions<
   /** The paths; a workflow launches itself with `toWorkflow(() => ItsOwnClass)` (#1287). */
   readonly flow: TFlow;
   /**
-   * How long the history of this workflow's finished executions is kept (#1318): a duration,
-   * `Ttl.Forever` (never swept) or `Ttl.None` (no history is kept at all). Required — a workflow that
+   * How long the history of this workflow's finished executions is kept (#1318), where the application keeps one
+   * (`retention.executionRecords`): a duration — the shorter of the two applies —, `Ttl.Forever` (no limit of its own: the
+   * application's retention still applies) or `Ttl.None` (no history is kept at all). A child's records lie in its
+   * root's and go by the root workflow's value; a thread's `@Memory({ ttl })` is not shortened. Required — a workflow that
    * leaves it out is `[limits.history-ttl-required]`. A profile may change it
    * (`workflows.<name>.historyTtl`); every reader asks the assembly's `ComponentOptions`.
    */

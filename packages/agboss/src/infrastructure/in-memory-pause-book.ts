@@ -102,7 +102,7 @@ export class InMemoryPauseBook {
     this.#pauses.set(key, { ...stored, pause: copiedPause(change.pause) });
     this.#append(change.pause, change.notices);
     if (change.inserted !== undefined) this.insert(change.inserted);
-    return copiedPause(change.pause);
+    return copiedPause(rows.dereferenced(this.#mailboxes, planned.pause, change.pause));
   }
 
   /** Appends the planned notices to their mailboxes, created when absent. */
@@ -147,7 +147,7 @@ export class InMemoryPauseBook {
 
   /** The tenant's pauses and mailboxes with `map` applied to their actors; the rows changed, by kind. */
   anonymised(at: rows.ActorAt, map: rows.ActorMap): { pauses: number; mailboxes: number } {
-    return rows.anonymised(this.#pauses, this.#mailboxes, at, map);
+    return rows.anonymised({ pauses: this.#pauses, mailboxes: this.#mailboxes }, at, map);
   }
 
   /** Removes pauses and their mailboxes. */

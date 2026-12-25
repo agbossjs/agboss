@@ -652,7 +652,8 @@ same on every attempt, replay and holder.
   caller mints when it claims the attempt (records the intent, or moves it on). A new attempt
   (after `notExecuted()` or a failure) is a compare-and-set — `markPending(key, expected, claim)` moves
   the intent only while its status, attempt and attempt owner are as the caller read them, in the
-  fenced transaction with the caller's lease check. A caller that loses it sends nothing and reads
+  fenced transaction with the caller's lease check. It takes the
+  attempt's own request with it (#1910), unless an earlier attempt may have arrived. A caller that loses it sends nothing and reads
   the intent again: completed → the winner's result (`Replayed`), pending → the winner is sending
   (`OutboundCallError.InFlight`, `outbound-call.in-flight`), at most three
   reads, then in flight. An attempt ends only for its owner: `markCompleted` / `markFailed` take the
@@ -1166,6 +1167,62 @@ limit, after)`, page by page);
 An instance that caps its steps (`@Application({ executionLimits: { maxConcurrentSteps } })`, #332) starts at most as
 many recoveries per look as it has free step slots, and none while it is full
 ([An instance's cap on steps](#an-instances-cap-on-steps-332)).
+
+**A step that takes its process down each time is not started without end** (#1878). `@Application({ recovery: { maxTakeovers } })` (default
+`3`, a whole number from 1, else `[limits.max-takeovers-invalid]`; `false`: no limit) is the number of takeovers without progress at which the
+tree is **held** (`HoldReason.TakeoverLimit`, [Held executions](Held-executions)) before the step starts once more, never failed: its last step
+may have taken effect. With the default a step that kills its process starts three times. From the second such takeover on the log warns
+(`execution.taken-over-again`): how many times, and in which step.
+
+- **What counts**: a holder that died, or hung until its lease ran out — a `SIGKILL` and a lost lease are one takeover, written down before
+  anything runs again. An orderly stop, a drain, a rolling deployment that stops its instances in order, `app.pause` and `app.liftHold` do not.
+- **What is progress**: anything finished since the last takeover — a step, one branch of several, a turn of an agent's loop, a step of a child
+  in the same process. The count then begins anew. `app.liftHold` begins it anew for the whole tree.
+- **A child on another worker or in a process of its own** has a count of its own, at its own position: when its worker dies there too often
+  the whole tree is held, and the child starts again only after the lift. The takeover of its waiting parent is not counted for it.
+- **In a rolling deployment** the instance that finds the dead holder may be of a build that may not continue the tree. It writes the death
+  down before it gives the lease back, and the next instance that may continue counts it.
+- **An undo counts like a step**: when the process dies again and again while it finishes the undo of a tree that failed or was cancelled, the
+  tree is held with the undos it still owes, never given up and never ended as cancelled. Each finished undo begins the count anew. After the
+  lift the undos left are run; `app.stop` ends such a tree and undoes nothing more.
+- **A process that dies while it reads the tree** — a checkpoint too large for its memory, a codec that takes it down — counts as well: a take
+  over a dead holder writes down that it is about to read, before it reads. At the limit the tree is held without another read, so the held
+  output names no step and no cost. `app.stop` ends such a tree unread, with a record that has its header only; `app.cancel` is refused
+  (`ExecutionError.HoldUndoBlocked`) until the lift, for its undo cannot be read.
+- **What the hold says**: `detail` of `app.listHeld` and `agboss holds list` name the step (or the undo) and the number of deaths.
+- **Several trees held at about the same time may have one culprit.** A process that dies takes every tree it moved with it, and each of them
+  counts the death unless it finished something since its last one. A tree whose steps are long is held beside the one that kills the process:
+  look at the step each `detail` names, repair the one that takes the process down, and lift the others. Where long steps share a process with one
+  that may take it down, raise `maxTakeovers`, or give that step a process of its own (a child with `placement: ChildPlacement.IsolatedWorker`).
+- **The limit is a count, not a lock**: a store that fails between the count and the hold gives the step one more start, and the next death
+  holds the tree. A step that calls a sibling on another worker counts a takeover anew when that sibling's status changes meanwhile, which
+  happens at most a few times for each sibling. A step that blocks the event loop so long that the calls of other trees run out of time is
+  taken for an outage by that same instance when it takes the tree back; it is held at ten times the limit then. A longer limit does not help there, isolation does.
+- **An outage of a store does not count** (#1878). A lease store or a database that cannot be reached ends the leases of healthy holders, so an
+  instance that could not reach a store itself in the last minute (a lease and a look), on a call that was not for this tree, takes it over
+  without counting and logs `execution.takeover-spared`. What says so: any error of the lease store as it takes, renews, yields
+  or gives back a lease, but its refusals (an error of its other calls, such as a count for an autoscaler, ends no holder), a call that was not
+  answered (`StoreError.CallTimeout`, `StoreError.OutcomeUnknown`), and `StoreError.Unavailable` unless the store itself answered it (a
+  deadlock, a failover). A failed call for the tree itself says nothing to the instance that takes it over. Its holder may say so, though: one
+  that gives the tree up while it lives, because a store could not be reached (the same errors), writes that down with the token of its lease,
+  and the takeover of exactly that lease is not counted, so a single root waits through an outage of its checkpoint store. A process that died
+  has written nothing and counts, and so does one that could not write it down, or that stood still itself: a step that blocks the event loop,
+  or a host that was suspended, lets the same calls run out of time, and that is no outage. Nor is a fenced effect whose own work took half of
+  the call's time limit or more (a model asked inside `Idempotency.runOnce`): it would outrun the limit under every holder, so it counts. So **a long work
+  during an outage counts once per lease**: three such takeovers in a row hold the tree though the store was down, and `detail` of the hold says
+  that the work took at least half of the limit. When the framework's bound ends the call, a statement of the work that hangs is counted as the
+  work's time. Do the slow call before the effect, or raise the store's command timeout, and lift. A timeout
+  with a `cause`, the store's own statement that ran out of time, is an outage, and so is a lost connection, however long the work took. At
+  **ten times** `maxTakeovers` in all, counted or not, the tree is held (`HoldReason.TakeoverCeiling`): the step may be what brings the store down.
+- **A root of the durable queue whose worker dies before its first checkpoint** counts too (#1878): it is started by a claim each time, never
+  recovered. While it is held its row stays claimed, so no worker starts it; after the lift the next sweep puts it back in the queue. The
+  worker takes the lease before it opens the payload (#1895), so a payload that ends its worker as it is decoded or validated is held as well,
+  and stays closed until the lift; when its ingress died before it had written the record, the history shows it with an empty task line until then.
+  A payload that this worker cannot read (no key, an unknown codec) goes back to the queue and never counts.
+- **A tree that only waits** — for a person, an external task, a child on another worker — is never held for it, however often its instances
+  die. A step that already took its answer works, and counts. A position that cannot be read counts as progress.
+- **What it writes**: up to three keys of the tree per takeover, at most ten times `maxTakeovers` takeovers at one position, and one per lift, removed with the tree's other keys. A takeover takes at least a
+  lease length, so a tree that lives a year and loses its process once a day has about a thousand.
 
 Each recovery of an execution somebody lost is logged (`execution.recovered`, a warning in the application's
 [log](Observability#the-frameworks-log) with its `executionId` and `tenantId`; a worker that takes a recorded answer
@@ -1799,6 +1856,12 @@ own implementations are tested across instances. A test runs on those whatever t
 ([Stores in a test](Testing#stores-in-a-test)); with `storage: "listed"` it runs on the listed ones (against
 Testcontainers, or with their injected client replaced by `mockService(…)`).
 
+**Settings of one instance** (#831): `instances` also takes a list, one entry per instance —
+`instances: [{ role: ExecutionRole.Api }, { role: ExecutionRole.Worker, clockSkew: ClockSkew.ahead(seconds(300)) }]`
+(`role`, `clockSkew`, `meterProvider`, each optional). `instances[i]` is `apps[i]`'s, whichever instance the test
+starts first. Instance ids are given in the order they start. The first one to start creates the shared in-memory stores, and
+its clock dates their records: start an instance without a `clockSkew` first. `recoverApp()` starts `apps[0]` again, with `instances[0]`.
+
 **With `storage: "listed"`, SQLite stores are shared only through a file** (#458). Each instance opens its own connection
 ([above](#sqlite--several-instances-on-one-machine)), and SQLite's `:memory:` is one database per connection: with
 `SqliteDriver.inMemory()` or `:memory:` the two instances of
@@ -2115,8 +2178,11 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `StoreError.CallTimeout`: the root is marked cancelled unless it was accepted (`details.wasAccepted`), but one whose save landed
   late and that a worker started before the mark was written runs beside your retry. Use a key where a second run costs. The other
   exception is a refusal with `details.wasAccepted`, with a key or without: the call stood still for so long that its root was
-  accepted and may have run. `ExecutionError.AlreadyTerminal` knows that the root has ended and is no longer kept,
-  `StoreError.OutcomeUnknown` does not know what became of it. Do not repeat either: that could be a second execution.
+  accepted and may have run. `ExecutionError.AlreadyTerminal` knows that the root has ended and is no longer kept, or that a
+  cancel withdrew it while the answer to its save was lost; `StoreError.OutcomeUnknown` does not know what became of it. Do not simply repeat either.
+  With a key, the key stays used: while it is kept (`idempotencyTtl`), a call under it is answered that same root with its status
+  (`cancelled` after a cancel) and starts nothing, so a new execution needs a new key. Without a key, every call is a new execution
+  and nothing tells it from the first: make one only when you know that a cancel withdrew the root, or when a second run is harmless.
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
   `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
   An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its
@@ -2127,6 +2193,13 @@ waiting for `AnyWorker` children never deadlocks behind roots.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).
+- **Pausing a queued root** (`app.pause`, #1890) parks its row: no worker claims it, it asks for no worker, and it answers
+  `{ state: "paused" }`. `pausing` means that a worker had just claimed it: that worker parks it before its first step, or, when the
+  root began meanwhile, freezes it at the next step boundary. `app.unpause` queues it again in its first place and answers at once with
+  `{ status: "queued", executionId, threadId, tenantId, queuedAt }`, so read `status` before you use the other fields. It does not
+  wait for a worker to start the root; only a worker that is parking it at that moment is waited for. A cancel, a stop and an erasure take a paused root as a queued one, its business key and its schedule's
+  slot stay taken, and retention does not remove it. An `app.unpause` that died half way leaves
+  the root queued and still paused: it asks for a worker, which parks it again, and a repeat of the call starts it.
 - **Whose queued roots a cancel reaches.** The caller's own: of its owner (or, with none, those of no owner) and of the thread's workflow.
   Two owners may queue under one thread id before the thread is there; neither reaches the other's root. An operator's `anyOwner`
   reaches every owner's of the workflow. While there is no thread, a caller with no root under the id gets
@@ -2134,7 +2207,7 @@ waiting for `AnyWorker` children never deadlocks behind roots.
 - **Builds.** A worker claims a root only when its own build may start it (the gate of [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)).
 - **A2A.** On an `Ingress` instance `a2aHttpListener` queues each `A2AReply.Task` skill's task under the task's id and a follow-up through
   `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).
-- **Metrics.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` ([Metrics](Metrics)).
+- **Metrics.** `agboss.cluster.roots.queued`, `agboss.cluster.roots.paused` and `agboss.cluster.roots.oldest_queued.age` ([Metrics](Metrics)).
 - **Tenants.** What a worker claims first between tenants, and the cap on what one runs: [Fair claiming between tenants](#fair-claiming-between-tenants-1616).
 - **The CLI.** `agboss run --enqueue` queues and exits; `agboss dev --role worker` runs a worker on the project's stores ([CLI](CLI)).
 

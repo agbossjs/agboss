@@ -44,6 +44,8 @@ export interface RemoteCall {
   readonly expectedActor?: { readonly id: string; readonly orgId?: string | undefined } | undefined;
   /** The read-only command that shows what this change did, when its answer is lost. */
   readonly check?: CommandWords;
+  /** The command that asks for this change again, when its key makes a second one the same request: named instead of `check`. */
+  readonly repeat?: CommandWords;
   /** The command that words some of the application's refusals its own way. */
   readonly command?: RefusedCommand;
   /** The application's codes the command words itself: they reach it as an `ApplicationRefusal`. */

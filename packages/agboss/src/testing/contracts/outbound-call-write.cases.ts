@@ -141,6 +141,23 @@ const claimedWithItsDeadlines: OutboundCallCase = {
   },
 };
 
+const claimedWithItsRequest: OutboundCallCase = {
+  name: "#1910 markPending keeps the claim's own request; left out of it, the one recorded before stays",
+  run: async ({ first }) => {
+    const key = keyOf(await leaseOf(first));
+    await recorded(first, key);
+    await first.calls.markFailed(key, "owner-1", FAILURE, null);
+    const request = JSON.stringify({ orderId: "order-7", amountUsd: 10, signedBy: "new-name" });
+    const failed = { status: OutboundCallStatus.Failed, attempt: 1, attemptOwner: "owner-1" };
+    const sent = { status: OutboundCallStatus.Pending, attempt: 2, attemptOwner: "owner-2" };
+
+    await first.calls.markPending(key, failed, { attempt: 2, attemptOwner: "owner-2", request });
+    expect(await first.calls.findByKey(key)).toMatchObject({ ...sent, request });
+    await first.calls.markPending(key, sent, { attempt: 3, attemptOwner: "owner-3" });
+    expect(await first.calls.findByKey(key)).toMatchObject({ attempt: 3, request });
+  },
+};
+
 const newerHolderReads: OutboundCallCase = {
   name: "the holder of a newer lease reads the intent recorded under the older token, and its writes carry the newer token",
   run: async ({ clock, first, second }) => {
@@ -199,6 +216,7 @@ export const outboundWriteCases = (): ContractGroup<OutboundCallTarget> => ({
     failed,
     pendingAgain,
     claimedWithItsDeadlines,
+    claimedWithItsRequest,
     newerHolderReads,
     namesApart,
     raceOneSave,

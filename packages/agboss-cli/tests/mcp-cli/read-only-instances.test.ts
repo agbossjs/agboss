@@ -100,6 +100,10 @@ const STARTING: Readonly<Record<string, Tried>> = {
   "threads history": { args: ["t1"] },
   "snapshots export": { args: [] },
   "erase status": { args: ["j1"], code: "erase.unknown-job" },
+  "reflect summary": { args: [] },
+  "reflect hotspots": { args: [] },
+  "reflect anomalies": { args: [] },
+  "reflect sample": { args: ["e1"], code: "records.not-found" },
 };
 
 /** It starts one on a database of this build only, for the open pauses that name assignees (#1520); it reads any other without one. */

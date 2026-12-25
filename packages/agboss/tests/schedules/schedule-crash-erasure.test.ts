@@ -58,7 +58,7 @@ describe.each(STORE_KINDS)("#1615: an erasure meets a fire (%s)", (kind) => {
   });
 
   it.each(["after enqueue", undefined] as const)(
-    "a root erased while it waits takes its slot key along, the slot stays used (its instance died %s): it fires no second time",
+    "a root erased while it waits, the slot stays used (its instance died %s): it fires no second time",
     async (died) => {
       const { world, first } = await dueWorld(kind, {
         misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,

@@ -1,5 +1,8 @@
 import { expect } from "vitest";
-import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionHistoryRepository,
+} from "../../infrastructure/execution-history.repository.js";
 import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
 import { recordOf } from "./execution-history-data.js";
@@ -40,6 +43,25 @@ export const HISTORY_SUMMARY_CASES: readonly ContractCase<ExecutionHistoryReposi
       expect(
         (await first.findByTenantIdAndExecutionId("acme", "ts2"))?.treeSummary,
       ).toBeUndefined();
+    },
+  },
+  {
+    name: "a record's failedStep (#1664) is kept, as saved, by the store and by a payload compaction",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      const failedStep = { nodeId: "desk-agent", visitNumber: 2 };
+      const status = ExecutionHistoryStatus.Failed;
+      await first.save(recordOf("fs1", { status, failedStep }));
+      await first.save(recordOf("fs2", { status }));
+
+      expect((await second.findByTenantIdAndExecutionId("acme", "fs1"))?.failedStep).toEqual(
+        failedStep,
+      );
+      await second.compactPayloadsBefore(AFTER);
+
+      const compacted = await first.findByTenantIdAndExecutionId("acme", "fs1");
+      expect(compacted).toMatchObject({ payloadCompacted: true, failedStep });
+      const without = await first.findByTenantIdAndExecutionId("acme", "fs2");
+      expect(without?.failedStep).toBeUndefined();
     },
   },
 ];

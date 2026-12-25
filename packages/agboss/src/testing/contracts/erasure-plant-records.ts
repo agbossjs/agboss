@@ -94,8 +94,8 @@ async function plantTurn(
   });
 }
 
-/** The paused run, the pause (assigned to two actors, answered by one), and the notices of `subject`. */
-export async function plantPauses(
+/** The paused run of `subject`, planted before its record: a store refuses one whose record has ended (#1889). */
+export async function plantPausedRun(
   stores: ErasureStores,
   subject: Subject,
   ledger: CanaryLedger,
@@ -114,7 +114,6 @@ export async function plantPauses(
       pending: [pendingOf(subject, ledger)],
     },
   });
-  await plantPause(stores, subject, ledger);
 }
 
 /** The pause a paused run waits for, assigned to two actors (what the run's `pending` carries). */
@@ -141,7 +140,7 @@ const pendingOf = (subject: Subject, ledger: CanaryLedger): WaitingPause => ({
 });
 
 /** The pause (assigned to two actors, answered by one) and its notices. */
-async function plantPause(
+export async function plantPauses(
   stores: ErasureStores,
   subject: Subject,
   ledger: CanaryLedger,

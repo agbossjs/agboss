@@ -5,6 +5,7 @@ import type { PausedExecution } from "../app/paused-runs.js";
 import { threadMapKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { assertPausedRunInstants } from "./paused-run-instants.js";
+import { isLatePausedRun } from "./late-paused-run.js";
 import { PausedExecutionRepository } from "./paused-execution.repository.js";
 import { InMemoryActors } from "./in-memory-actors.js";
 import {
@@ -56,10 +57,22 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
+    if (this.#isLate(paused)) return Promise.resolve();
     // an anonymised actor never comes back under its id (#1471)
     const run = this.actors.guard.value(paused.run.tenantId, ActorShape.PausedRun, paused.run);
     this.#paused.set(threadMapKeyOf(paused.run), run === paused.run ? paused : { ...paused, run });
     return Promise.resolve();
+  }
+
+  /** Whether its tree is over, or a newer run rests on its thread (#1889). */
+  #isLate({ run }: PausedExecution): boolean {
+    const records = this.database?.demandRecords;
+    const recordOf = (runId: string) =>
+      records?.recordOf({ tenantId: run.tenantId, rootExecutionId: runId });
+    const own = recordOf(run.runId);
+    if (own === undefined) return false;
+    const kept = this.#paused.get(threadMapKeyOf(run));
+    return isLatePausedRun(own, kept === undefined ? undefined : recordOf(kept.run.runId));
   }
 
   /** The tenant's paused runs with `map` applied to the actors of their pending pauses; how many changed. */

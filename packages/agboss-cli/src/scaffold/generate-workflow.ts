@@ -4,6 +4,7 @@ import { ScaffoldConflictError } from "./errors.js";
 import { defaultAgentOf } from "./flags.js";
 import type { GenerateOptions } from "./generate.js";
 import { withScripts } from "./generate-parts.js";
+import { planReflectionWorkflow } from "./reflection-files.js";
 import { fullNameOf } from "./names.js";
 import { workflowScripts } from "./project.js";
 import { wire } from "./wire.js";
@@ -15,7 +16,8 @@ import type { Changes } from "./write.js";
  * `agboss generate workflow <name>-workflow` (#268 AC8): a new workflow of the application — its
  * files in `<application folder>/<name>/`, its class listed in `@Application({ workflows })`, its
  * `chat:<name>` / `run:<name>` scripts by its start's full name. A workflow of that name already
- * in the application is a conflict; nothing is written.
+ * in the application is a conflict; nothing is written. `--template reflection` (#1664) writes the workflow that reads the
+ * application's own hotspots instead of the one with an agent.
  */
 export function planNewWorkflow(root: string, name: string, o: GenerateOptions): Changes {
   const workflow = fullNameOf(name, "workflow");
@@ -32,15 +34,14 @@ export function planNewWorkflow(root: string, name: string, o: GenerateOptions):
     agents: [defaultAgentOf(workflow)],
     mcp: { kind: "none" },
   } as const;
+  const listedIn = { className: application.className, path: application.module.path };
   const module = `${dir}/${workflow.kebab}.workflow.ts`;
   const className = `${workflow.pascal}Workflow`;
   return {
-    create: planWorkflow(spec, {
-      dir,
-      srcDir,
-      routerName,
-      application: { className: application.className, path: application.module.path },
-    }),
+    create:
+      o.template === "reflection"
+        ? planReflectionWorkflow(workflow.full, { dir, srcDir, application: listedIn })
+        : planWorkflow(spec, { dir, srcDir, routerName, application: listedIn }),
     modify: [
       wire(
         application.module,

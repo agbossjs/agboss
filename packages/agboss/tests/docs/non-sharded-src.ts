@@ -289,6 +289,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/wake-refusal-data-map.ts",
       "src/infrastructure/store-data-maps.ts",
       "src/infrastructure/service-data-maps.ts",
+      "src/infrastructure/reflection-data-map.ts",
       "src/infrastructure/queue-state-data-map.ts",
       "src/infrastructure/execution-stream-data-map.ts",
       "src/infrastructure/schedule-data-map.ts",
@@ -322,7 +323,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/run-parts.ts"],
   ),
   ...reviewed(
-    "the application's rules read off its assembled workflows (#1661): only lists the three families — the `runTtl` rules (run-ttl, assembly-rules), the idempotency-key rule and the carrier rules — each decided in its own file; covered by tests/flow/analyse/run-ttl-rules.test.ts and the assembly tests of the other two",
+    "the application's rules read off its assembled workflows (#1661): only lists the four families — the `runTtl` rules (run-ttl, assembly-rules), the history store rule of `historyTtl` (history-ttl, assembly-rules; #1318), the idempotency-key rule and the carrier rules — each decided in its own file; covered by tests/flow/analyse/run-ttl-rules.test.ts, tests/application/history-ttl.test.ts and the assembly tests of the other two",
     ["src/application/assembled-rules.ts"],
   ),
   ...reviewed(
@@ -406,7 +407,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "assembles the dependencies of a workflow app and passes budgets and the ledger through to the others",
-    ["src/app/app-deps.ts"],
+    ["src/app/app-deps.ts", "src/app/instance-listeners.ts"],
   ),
   ...reviewed(
     "writes takeover, hand-over and fenced-effect events to the audit log; it records what happened and enforces nothing",
@@ -439,8 +440,13 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/app/remote/isolated-fork-main.ts",
       "src/app/remote/child-target-worker.ts",
       "src/application/instance-workers.ts",
+      "src/application/isolated-supervisor-of.ts",
       "src/application/idle-looks.ts",
     ],
+  ),
+  ...reviewed(
+    "the leases of the child workers put together from the instance's own parts (#471, #1616, #1878): no decision of its own; the holder's word it keeps is `src/app/holder-word.ts`, mutated by the shard `recovery`, the mark of a waiting row `src/app/waiting-mark.ts` by `queue-fairness`; covered by tests/app/takeover-limit.test.ts",
+    ["src/application/worker-leases.ts"],
   ),
   ...reviewed(
     "the rule on an application's isolated worker (#1286b): the entry's form, the child queue it needs and the workflows that run isolated — no number, price or deadline; covered by tests/application/isolated-worker-rules.test.ts",
@@ -472,6 +478,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/application/assembled-keys.ts",
       "src/application/assembly-options.ts",
       "src/application/compose-app.ts",
+      "src/application/composed-app.ts",
       "src/application/execution-history-store.ts",
       "src/application/idempotency-key.ts",
       "src/application/instance-seams.ts",
@@ -505,7 +512,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "builds the application instance and its workflows and starts the components; wiring only",
-    ["src/application/create-app.ts", "src/application/instance-lifecycle.ts"],
+    [
+      "src/application/create-app.ts",
+      "src/application/instance-budgets.ts",
+      "src/application/instance-lifecycle.ts",
+    ],
   ),
   ...reviewed("creates the observer manager, the metrics and the audit writer of an application", [
     "src/application/observers.ts",
@@ -630,6 +641,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/core/error-families/limit-errors.ts",
       "src/core/error-families/outbound-call-errors.ts",
       "src/core/error-families/pause-errors.ts",
+      "src/core/error-families/schedule-errors.ts",
       "src/core/error-families/time-text.ts",
       "src/core/error-families/remote-errors.ts",
       "src/core/error-families/pause-error-messages.ts",
@@ -1049,6 +1061,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("default store implementations per contract and the Infrastructure type; DI wiring", [
     "src/infrastructure/contracts.ts",
+    "src/infrastructure/core-services.ts",
     "src/infrastructure/reusable-infrastructure.ts",
   ]),
   ...reviewed("audit event record types, enums and an in-memory audit log repository", [
@@ -1098,6 +1111,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/infrastructure/execution-lease-contract.ts"],
   ),
   ...reviewed(
+    "types only, split out as they were (#1664) to keep their files under the line limit: what a store class declares about its rows, and the rows of the in-memory fenced effects; what reads them is sharded (`store-descriptor.ts`, `in-memory-database.ts`)",
+    ["src/infrastructure/store-descriptor-types.ts"],
+  ),
+  ...reviewed(
     "the observer manager's audit hooks (#1341b): one-line delegations of events to `each`, moved out of the manager for its size bound — an observer's hook is exercised by the app tests that fire it",
     ["src/core/observer-audit-hooks.ts"],
   ),
@@ -1135,6 +1152,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/sqlite/sqlite-execution-history.repository.ts",
       "src/infrastructure/sqlite/sqlite-history-columns.ts",
       "src/infrastructure/sqlite/sqlite-history-compaction.ts",
+      "src/infrastructure/sqlite/sqlite-history-expiry.ts",
       "src/infrastructure/sqlite/sqlite-read-only.ts",
       "src/infrastructure/sqlite/sqlite-read-only-refusals.ts",
     ],
@@ -1164,6 +1182,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/channel-transport.ts",
     "src/internal-a2a.ts",
     "src/internal-cancel.ts",
+    "src/internal-reflection.ts",
     "src/internal-proofs.ts",
     "src/internal-routers.ts",
     "src/internal-run.ts",
@@ -1262,6 +1281,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     // #1552: the shape of a metric and its builders, and the hold policy's metrics, split out for the line limit
     "src/metrics/metric-spec.ts",
     "src/metrics/metric-catalog-holds.ts",
+    "src/metrics/metric-catalog-schedules.ts",
     "src/metrics/metric-catalog-calls.ts",
     "src/metrics/metric-catalog-roots.ts",
   ]),
@@ -1384,6 +1404,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/build-store-types.ts",
     "src/public/ended-trees.ts",
     "src/public/execution-roles.ts",
+    "src/public/reflection.ts",
     "src/public/root-queue.ts",
     "src/public/outbound-calls.ts",
     "src/public/wake-demand.ts",
@@ -1453,6 +1474,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/run/pii-snapshot.ts",
     "src/run/policy-snapshots.ts",
     "src/run/prompt-snapshot.ts",
+    "src/app/current-versions.ts",
     "src/run/resume-guard.ts",
     "src/run/resume-map.ts",
     "src/run/stream-config.ts",
@@ -1466,7 +1488,9 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the store assemblies: wiring", [
     "src/stores/a2a-contract-types.ts",
     "src/stores/contract-types.ts",
+    "src/stores/actor-contract-types.ts",
     "src/stores/pause-contract-types.ts",
+    "src/stores/reflection-contract-types.ts",
     "src/stores/schema-setup.ts",
   ]),
   ...reviewed(
@@ -1564,9 +1588,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/start-at.ts",
       "src/testing/test-agent.ts",
       "src/testing/test-app-erase.ts",
+      "src/testing/test-app-schedules.ts",
       "src/testing/test-app-expectations.ts",
       "src/testing/test-app-intake.ts",
       "src/testing/test-app-parts.ts",
+      "src/testing/test-app-reflection.ts",
       "src/testing/suite-tenant.ts",
       "src/testing/test-app-simulate.ts",
       "src/testing/test-app-watch.ts",
@@ -1642,6 +1668,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "tracing: read-only (the files that decide where a trace begins, #1611, are in the shard `tracing`)",
     [
       "src/tracing/app-trace.ts",
+      "src/tracing/export-scope.ts",
       "src/tracing/index.ts",
       "src/tracing/otel-handler.ts",
       "src/tracing/internal-spans.ts",
@@ -1721,7 +1748,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/outbound-call-parts.ts", "src/app/outbound-call-span.ts"],
   ),
   ...reviewed(
-    "which workflows keep their history (#1318): a workflow whose `historyTtl` under the profiles is `Ttl.None` gets no history store, so no record of its trees is saved; a retention choice that decides no spend, lease, fence or cancel (the sweep that removes the kept rows is sharded with the retention); covered by tests/config/workflow-limits-shelf.test.ts",
+    "which workflows keep their history (#1318): a workflow whose `historyTtl` under the profiles is `Ttl.None` gets no history store, so no record of its trees is saved, and a row an earlier version kept of a run that was paused gets its end when the run ends; a retention choice that decides no spend, lease, fence or cancel (the sweep that removes the kept rows is sharded with the retention); covered by tests/config/workflow-limits-shelf.test.ts and tests/application/history-ttl-earlier-rows.test.ts",
     ["src/app/history-sources.ts"],
   ),
   ...reviewed(
@@ -1766,7 +1793,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (shutdown grace max; shutdown until 0) - not mutated: covered by tests/channels/quorum-pauses.test.ts, tests/application/shutdown.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/application/graceful-stop.ts", "src/application/shutdown-grace.ts"],
+    [
+      "src/application/graceful-stop.ts",
+      "src/application/instance-parts.ts",
+      "src/application/shutdown-grace.ts",
+    ],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (outbound page limit over) - not mutated: covered by tests/app/pending-calls-paging.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
@@ -2279,6 +2310,16 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "the types and the abstract contract of the reflection rollups (#1664): interfaces, type aliases, an abstract class whose methods have no body, and the tables' DDL; no logic — the compiler checks every use, and the contract suites run on both stores (shard `reflection` mutates the stores and the arithmetic); the primary key of the DDL is pinned by tests/infrastructure/reflection-rollup-sqlite.test.ts",
+    [
+      "src/infrastructure/reflection-rollup-types.ts",
+      "src/infrastructure/reflection-score-types.ts",
+      "src/infrastructure/reflection-rollup.repository.ts",
+      "src/infrastructure/sqlite/sqlite-reflection-schema.ts",
+      "src/reflection/run-facts.ts",
+    ],
+  ),
+  ...reviewed(
     "the type of a queued child (#333): one interface, moved out of `child-execution-queue.repository.ts` as it was to keep it under the line limit and re-exported there; no logic — the compiler checks every use, and the contract suites run on both stores",
     ["src/infrastructure/queued-child-execution.ts"],
   ),
@@ -2297,6 +2338,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the types of the schedules' store (#1615): what its rows, claims, reservations and commits look like; the store, its transitions and its rows are mutated by the shard `schedules`; covered by the schedule contract of tests/infrastructure/store-conformance.sqlite.test.ts",
     ["src/infrastructure/schedule-store-types.ts"],
+  ),
+  ...reviewed(
+    "the types of the operator's calls on the schedules (#1615): what they take and answer; the calls themselves are mutated by the shard `schedules`; covered by tests/schedules/schedule-controls.test.ts, tests/schedules/schedule-trigger.test.ts",
+    ["src/app/schedule-control-types.ts"],
   ),
   ...reviewed(
     "the store authors' entry to the rules of a schedule's row (#1615): exports under their public names, no code; the steps and transitions behind it are mutated by the shard `schedules`; covered by tests/infrastructure/schedule-store-steps.test.ts",

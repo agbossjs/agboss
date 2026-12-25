@@ -17,7 +17,8 @@ async function versionWith(value: unknown): Promise<string | undefined> {
     meterProvider: meter.provider,
     queue: { countByStatus: () => Promise.resolve({ queued: 0, running: 0 }) } as never,
     rootQueue: {
-      countByStatus: () => Promise.resolve({ queued: 0, running: 0, oldestQueuedAt: undefined }),
+      countByStatus: () =>
+        Promise.resolve({ queued: 0, running: 0, parked: 0, oldestQueuedAt: undefined }),
     },
     pauses: { countNotices: () => Promise.resolve({ live: 0, dead: 0 }) },
     clock: { now: () => new Date(0) } as never,

@@ -2,7 +2,12 @@ import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import { ErasureKind, type ActorRewriteRecord } from "../infrastructure/execution-erasure.js";
 import { actorDryReport } from "./erase-actor-report.js";
 import { changedNothing, duringChange, withinChange } from "../core/made-change.js";
-import { openPausesOf, type OpenPause } from "./erase-actor-pauses.js";
+import {
+  keptReferencesNotices,
+  keptReferencesOf,
+  openPausesOf,
+  type OpenPause,
+} from "./erase-actor-pauses.js";
 import { actorJobRun, isOrgRequested, noKey } from "./erase-actor-run.js";
 import { census, ErasureBlockedByPausesError, ErasureError } from "./erase-scope.js";
 import type { ActorSelection, EraseOptions, EraseReport } from "./erase-types.js";
@@ -158,6 +163,10 @@ export async function eraseActorIn(
   if (options.dryRun === true)
     return actorDryReport(surface, { tenantId, pseudonym: rewrite.pseudonym }, [
       soleNoticeOf(sole.length, options),
+      ...keptReferencesNotices(
+        await keptReferencesOf(surface, tenantId, new Set([actorId, rewrite.pseudonym])),
+        open,
+      ),
       await ownerNoticeOf(surface, { tenantId, actorId }),
     ]);
   const moved = await movedOrRefused(surface, { tenantId, sole }, options.reassignOpenPausesTo);

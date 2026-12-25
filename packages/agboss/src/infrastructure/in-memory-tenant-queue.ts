@@ -3,6 +3,7 @@ import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { compareText } from "./in-memory-erase.js";
 import { chargedIn, levelOfRow, startIn } from "./in-memory-queue-levels.js";
+import { isParkedRoot } from "./root-queue-results.js";
 import {
   ROOT_LEVEL,
   fairlyFirst,
@@ -24,6 +25,7 @@ interface CountedRow {
   readonly rootExecutionId?: string | undefined;
   readonly status: ExecutionRecordStatus;
   readonly claimedAt?: Date | undefined;
+  readonly endedAt?: Date | undefined;
   readonly isWaiting?: boolean | undefined;
 }
 
@@ -38,6 +40,9 @@ const isHeld = (database: InMemoryDatabase, row: CountedRow): boolean =>
   database.treeFences.get(treeKeyOf(row.tenantId, row.rootExecutionId ?? row.executionId))?.hold !==
   undefined;
 
+/** Whether nothing of the row runs, whoever holds its lease: it waits for its remote children, or is a parked root (#1890). */
+const isResting = (row: CountedRow): boolean => row.isWaiting === true || isParkedRoot(row);
+
 /**
  * Whether a row is at work now: moved under a live lease — a claimed one, or a paused one an answer resumed — and neither waiting for
  * its remote children nor in a held tree. A claim is at work before its worker took the lease, for a lease's length: one with no
@@ -48,7 +53,7 @@ function isAtWork(
   row: CountedRow,
   { now, areLeasesElsewhere }: { readonly now: number; readonly areLeasesElsewhere: boolean },
 ): boolean {
-  if (row.isWaiting === true || isHeld(database, row)) return false;
+  if (isResting(row) || isHeld(database, row)) return false;
   const leased = isLeased(database, row, now);
   if (row.status === ExecutionRecordStatus.Paused) return leased === true;
   if (row.status !== ExecutionRecordStatus.Running) return false;

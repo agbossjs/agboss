@@ -7,7 +7,10 @@ import { compensationRecordsOf } from "../flow/compensation.js";
 import { traceUrlFieldOf } from "../tracing/trace-url.js";
 import type { AppDeps } from "./app-deps.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
+import { EMPTY_STATE } from "./execution-history.js";
 import { holdReasonOf, isUnsealedCall, UNSEALED_CALL_ADVICE } from "./hold-reason.js";
+import { isHeldUnread } from "./takeover-limit.js";
+import { isOfTakeovers } from "./takeover-streak.js";
 import { parkedRecord } from "./parked-output.js";
 import { executionEventAt } from "./run-events.js";
 import { checkpointOf } from "./cancelled-output.js";
@@ -51,9 +54,12 @@ export async function raisedHold(
     holdTransitionOf(state, reason),
   );
   const advice = isUnsealedCall(error) ? UNSEALED_CALL_ADVICE : "fix the cause, then lift the hold";
+  const why = isOfTakeovers(hold.reason)
+    ? "its process died again and again, and what it did last may have taken effect"
+    : "no further step or undo runs, and what ran before stays as it is";
   deps.log.warn(
     "execution.held",
-    `execution ${state.runId} is held by the framework (${hold.reason}): no further step or undo runs, and what ran before stays as it is — ${advice}`,
+    `execution ${state.runId} is held by the framework (${hold.reason}): ${why} — ${advice}`,
     { executionId: state.runId, tenantId: state.tenantId },
   );
   return hold;
@@ -61,14 +67,16 @@ export async function raisedHold(
 
 /**
  * The paused output of a held tree: built from its last checkpoint when it can be read (a checkpoint that
- * cannot is a warning and an empty one, `checkpointOf`), `isHeld` and the reason on it.
+ * cannot is a warning and an empty one, `checkpointOf`), `isHeld` and the reason on it. `isUnread` (#1878): the tree takes down whoever
+ * reads it, so the output is that of an empty checkpoint.
  */
 export async function heldOutputOf(
   deps: AppDeps,
   state: TreeState,
   hold: Pick<FrameworkHold, "reason">,
+  isUnread = false,
 ): Promise<PausedExecutionOutput> {
-  const values = await checkpointOf(deps, state);
+  const values = isUnread ? EMPTY_STATE : await checkpointOf(deps, state);
   return {
     status: ExecutionStatus.Paused,
     isExternallyPaused: false,
@@ -95,6 +103,24 @@ export async function heldOutputOf(
   };
 }
 
+/** The hold raised and told to the observers, the metrics among them. */
+export async function raisedAndToldHold(
+  parts: Pick<TreeMoveParts, "deps" | "leases">,
+  state: TreeState,
+  reason: HoldReason,
+  error: unknown,
+): Promise<FrameworkHold> {
+  const hold = await raisedHold(parts, state, reason, error);
+  await parts.deps.observer.onExecutionPause({
+    ...executionEventAt(state, parts.deps),
+    pending: [],
+    isExternallyPaused: false,
+    isHeld: true,
+    holdReason: hold.reason,
+  });
+  return hold;
+}
+
 /** The hold raised and told, and the root's record rested `paused` as `Held`, under the tree's `lease`; the held output. */
 export async function heldNow(
   parts: Pick<TreeMoveParts, "deps" | "leases">,
@@ -103,15 +129,8 @@ export async function heldNow(
   reason: HoldReason,
   error: unknown,
 ): Promise<PausedExecutionOutput> {
-  const hold = await raisedHold(parts, state, reason, error);
-  const output = await heldOutputOf(parts.deps, state, hold);
-  await parts.deps.observer.onExecutionPause({
-    ...executionEventAt(state, parts.deps),
-    pending: [],
-    isExternallyPaused: false,
-    isHeld: true,
-    holdReason: hold.reason,
-  });
+  const hold = await raisedAndToldHold(parts, state, reason, error);
+  const output = await heldOutputOf(parts.deps, state, hold, isHeldUnread(error));
   await parkedRecord(parts, state, output, lease);
   return output;
 }

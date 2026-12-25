@@ -4,13 +4,15 @@
  * provider and guardrail beside it, the workflow `<project>-workflow` in `src/<project>/` — and the
  * code follows the conventions (#280). The end-to-end checks (tsc, lint, tests) are e2e.test.ts's.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 import { specFromFlags } from "../../src/scaffold/flags.js";
 import type { WorkflowSpec } from "../../src/scaffold/plan.js";
 import { planProject } from "../../src/scaffold/project.js";
+import { applyChanges } from "../../src/scaffold/write.js";
 import { DEFAULT_TEST_PATTERNS, testPatterns } from "../../src/scaffold/test-location.js";
 import { agbossFiles } from "../skills/agboss-skill.js";
 
@@ -133,6 +135,73 @@ describe("#268 AC8: agboss create", () => {
       "export class ExecutionBudget implements BudgetHandler {",
     );
     expect(content("src/budgets/execution.budget.ts")).toContain("maxSpend(): Usd {");
+  });
+});
+
+describe("#998: the project's storage, secret, build and gate", () => {
+  it("the application names a SQLite storage with a PII secret, in memory under the test profile", () => {
+    expect(content("src/desk.application.ts")).toContain("storage: DeskDatabaseStorage,");
+    const storage = content("src/storages/desk.database-storage.ts");
+    expect(storage).toContain("driver: SqliteDriver({ path: appEnv.sqlitePath }),");
+    expect(storage).toContain('piiSecret: secret("AGBOSS_PII_SECRET"),');
+    expect(content("src/config/app.env.ts")).toContain(
+      'sqlitePath: env("AGBOSS_SQLITE_PATH", { default: ".agboss/desk.sqlite" }),',
+    );
+    expect(content("src/config/test.config.ts")).toContain('sqlitePath: ":memory:",');
+  });
+
+  it("a random secret of its own in the git-ignored .env, none in .env.example", () => {
+    const secretOf = (plan: typeof files): string | undefined =>
+      /^AGBOSS_PII_SECRET=(.*)$/mu.exec(plan.find((f) => f.path === ".env")?.content ?? "")?.[1];
+    const other = planProject(specFromFlags("desk", { yes: true }) as WorkflowSpec);
+
+    expect(secretOf(files)).toMatch(/^[0-9a-f]{64}$/u);
+    expect(secretOf(other)).not.toBe(secretOf(files));
+    expect(content(".env.example")).toMatch(/^AGBOSS_PII_SECRET=$/mu);
+    expect(content(".gitignore").split("\n")).toEqual(expect.arrayContaining([".env", ".agboss"]));
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "the .env on the disk is the person's alone, and --force leaves one that is there as it is",
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), "agboss-998-"));
+      const env = join(root, ".env");
+      const plan = { create: files.filter(({ path }) => path.startsWith(".env")), modify: [] };
+      try {
+        const written = await applyChanges(root, plan);
+
+        expect(written).toEqual([".env.example", ".env"]);
+        expect(statSync(env).mode & 0o777).toBe(0o600);
+        expect(statSync(join(root, ".env.example")).mode & 0o044).not.toBe(0);
+
+        writeFileSync(env, "AGBOSS_PII_SECRET=mine\n");
+        await expect(applyChanges(root, plan)).rejects.toThrow("Already exists");
+        for (const options of [{ force: true }, { force: true, reset: true }])
+          expect(await applyChanges(root, plan, options)).toEqual([".env.example"]);
+
+        expect(readFileSync(env, "utf8")).toBe("AGBOSS_PII_SECRET=mine\n");
+        expect(statSync(env).mode & 0o777).toBe(0o600);
+      } finally {
+        rmSync(root, { recursive: true });
+      }
+    },
+  );
+
+  it("gates.yaml is the whole Day-0 policy, and npm run build writes what its build names", () => {
+    expect(parseYaml(content("gates.yaml"))).toEqual({
+      language: { warnings: "error" },
+      tests: { required: true, command: "npm test" },
+      build: { command: "npm run build", outputDirectory: "dist" },
+      skills: "warn",
+      signing: { mode: "hardware" },
+      gates: { "pull-request": {}, protected: {}, release: {}, schedule: {} },
+    });
+    const { scripts } = JSON.parse(content("package.json")) as { scripts: Record<string, string> };
+    expect(scripts.build).toContain("tsc -p tsconfig.build.json");
+    expect(JSON.parse(content("tsconfig.build.json"))).toMatchObject({
+      extends: "./tsconfig.json",
+      compilerOptions: { noEmit: false, rootDir: "src", outDir: "dist" },
+    });
   });
 });
 

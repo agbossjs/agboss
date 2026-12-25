@@ -1,8 +1,13 @@
 import { keyTextRuleOf } from "../../core/key-text-rule.js";
 import { ControlPlaneAuthResult } from "./auth-result.js";
 import { invalidToken } from "./bearer-header.js";
-import { isControlPlaneRole } from "./rbac.js";
-import type { ControlPlanePrincipal, ControlPlaneRole, ControlPlaneTenants } from "./types.js";
+import { isControlPlaneGrant, isControlPlaneRole } from "./rbac.js";
+import type {
+  ControlPlaneGrant,
+  ControlPlanePrincipal,
+  ControlPlaneRole,
+  ControlPlaneTenants,
+} from "./types.js";
 
 /** What a verified token's claims are read against (#1626): the issuer's, ours, and where the principal is in them. */
 export interface ClaimsPolicy {
@@ -15,6 +20,8 @@ export interface ClaimsPolicy {
   readonly authorizedParty: string | undefined;
   readonly roleMap:
     Readonly<Record<string, ControlPlaneRole | readonly ControlPlaneRole[]>> | undefined;
+  /** The issuer's role names that grant a capability no role gives. */
+  readonly grantMap: Readonly<Record<string, ControlPlaneGrant>> | undefined;
   readonly tenantsClaim: string;
   readonly defaultAllowedTenants: "all" | readonly string[] | undefined;
   /** Seconds a clock may differ by. */
@@ -54,6 +61,15 @@ const rolesOf = (claims: Claims, policy: ClaimsPolicy): ReadonlySet<ControlPlane
   return roles;
 };
 
+/** What the role claim grants beside the roles: by the `grantMap` alone, never by a capability's own name. */
+function grantsOf(claims: Claims, { grantMap = {}, rolesClaim }: ClaimsPolicy) {
+  const named = listOf(claims[rolesClaim]).filter(
+    (one): one is string => typeof one === "string" && Object.hasOwn(grantMap, one),
+  );
+  const grants = new Set(named.map((one) => grantMap[one]).filter(isControlPlaneGrant));
+  return grants.size === 0 ? {} : { grants };
+}
+
 /** The tenants of the claim, else the default; `undefined` when a name is no key, or none is named. */
 function tenantsOf(claims: Claims, policy: ClaimsPolicy): ControlPlaneTenants | undefined {
   const named = claims[policy.tenantsClaim];
@@ -81,6 +97,11 @@ export function principalOf(
   if (allowedTenants === undefined)
     return ControlPlaneAuthResult.forbidden("the token grants no tenant");
   const actor = orgId === undefined ? { id } : { id, orgId };
-  const principal: ControlPlanePrincipal = { actor, roles, allowedTenants };
+  const principal: ControlPlanePrincipal = {
+    actor,
+    roles,
+    ...grantsOf(claims, policy),
+    allowedTenants,
+  };
   return ControlPlaneAuthResult.authenticated(principal);
 }

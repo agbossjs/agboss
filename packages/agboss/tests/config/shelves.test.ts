@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
-import { budgetsOf } from "../../src/application/create-app.js";
+import { budgetsOf } from "../../src/application/instance-budgets.js";
 import { configJsonSchemaOf } from "../../src/config/config-json-schema.js";
 import type { Class } from "../../src/components/injection.js";
 import { BudgetScope } from "../../src/index.js";

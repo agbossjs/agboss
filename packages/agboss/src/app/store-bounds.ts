@@ -4,6 +4,7 @@ import { boundedContractOf } from "../infrastructure/contracts.js";
 import { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import { FileRepository, type NewFile } from "../infrastructure/file.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
+import { StoreOutages } from "./store-outages.js";
 import { boundedStoreOf, type StoreCallGuard, type StoreCallParts } from "./store-call-bound.js";
 
 /**
@@ -16,10 +17,15 @@ export class StoreBounds implements StoreCallParts {
   /** Set for the application's own stores: a dry run (#1620) answers them from overlays. */
   routesDryRun = false;
 
+  /** What its calls failed at lately (#1878): why a tree may have lost its holder. */
+  readonly outages: StoreOutages;
+
   /** The application's lease store: what says whether a tree still takes a file. */
   #leases: ExecutionLeaseRepository | undefined;
 
-  constructor(readonly clock: Clock) {}
+  constructor(readonly clock: Clock) {
+    this.outages = new StoreOutages(clock);
+  }
 
   /** A file's save looks at its tree's marks once it landed (#1689, `file-save-guard.ts`); every other call is as it is. */
   readonly guardOf = (contract: Class, operation: string): StoreCallGuard | undefined => {

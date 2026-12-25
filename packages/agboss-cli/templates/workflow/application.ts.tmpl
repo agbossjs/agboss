@@ -7,20 +7,22 @@ import {
   DecisionsModelProvider,
   OpenRouterModelProvider,
 } from "./model-providers/openrouter.model-provider.js";
+import { {{pascal}}DatabaseStorage } from "./storages/{{kebab}}.database-storage.js";
 import { {{pascal}}Workflow } from "./workflows/{{kebab}}/{{kebab}}.workflow.js";
 
 /**
  * The application — what `createApp`, `testWith` and every `agboss` command take (its path is
  * `"agboss": { "application" }` in package.json): its workflows (`agboss generate workflow
  * <name>-workflow` adds one here), its infrastructure (`providers`: its model providers — every
- * model of a workflow reaches one of them through `modelProvider`; no repository listed → the built-in
- * in-memory defaults) and every budget; its settings are the profiles' (`config/` next to this file).
+ * model of a workflow reaches one of them through `modelProvider`), its `storage` (the rows of its runs
+ * and of its budgets' spend, `storages/`) and every budget; its settings are the profiles' (`config/` next to this file).
  */
 @Application({
   name: "{{kebab}}-application",
   version: "0.1.0",
   workflows: [{{pascal}}Workflow],
   modelProvider: OpenRouterModelProvider,
+  storage: {{pascal}}DatabaseStorage,
   providers: [OpenRouterModelProvider, DecisionsModelProvider],
   budgets: [ApplicationDailyBudget, TenantDailyBudget, ExecutionBudget],
   // checked before every model of every workflow reads its input (a workflow's own add up with it)

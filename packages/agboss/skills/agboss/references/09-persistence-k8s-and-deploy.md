@@ -371,7 +371,9 @@ Autoscaling.
 - **Recovery.** Every instance looks for `running` roots at start and every 30 s, takes the lease of
   one whose holder died or stopped, and continues it from its last checkpoint — only the interrupted
   step runs again (`onExecutionResume` with `ResumeReason.Recovered`; the log's
-  `execution.recovered`). An interrupted automatic undo is finished the same way.
+  `execution.recovered`). An interrupted automatic undo is finished the same way. A step that takes its
+  process down each time is held at the third takeover without progress (`takeover-limit`;
+  `@Application({ recovery: { maxTakeovers } })`, `false`: no limit; those during an outage of a store do not count, up to ten times the limit: `takeover-ceiling`) — before a lift, find out whether it took effect.
 - **At least once.** A step can run twice (a crash after its side effect, before its checkpoint):
   pass `executionContext.step.idempotencyKey` —
   `${executionId}:${nodeId}:${visitNumber}[:${itemIndex}][:${callId}]`, the same on a rerun — to
@@ -532,7 +534,8 @@ Nothing of an execution is kept beyond its thread's turns unless the application
 `ExecutionHistoryRecord` is saved in the `ExecutionHistoryRepository` — when its tree rests at a
 pause (`ExecutionHistoryStatus.Paused`, no `endedAt`) and when it ends (`Finished`, `Failed` or
 `Cancelled`, with its `error`) — and the recovery sweep removes it once it ended longer ago than the
-retention (a paused one is never removed). A record is the execution's `ExecutionRecord` (path,
+retention (a paused one is never removed), or than its workflow's `historyTtl` when that is a shorter duration
+(`Ttl.Forever` sets no limit of its own, `Ttl.None` keeps no record). A record is the execution's `ExecutionRecord` (path,
 scope, spend, children, pauses and who answered them, undo actions, `toolCalls`, `steps`, `origin`)
 with who and what it was: `executionId`, `rootExecutionId`, `threadId`, `tenantId`, `application`
 (name, version, instance), `workflow` (with its `configHash`), `start` and `input`, `finish` and

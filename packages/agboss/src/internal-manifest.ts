@@ -53,3 +53,4 @@ export {
   overrideReasonOf,
   type BuildCheckInput,
 } from "./manifest/start-check.js";
+export * from "./internal-reflection.js";

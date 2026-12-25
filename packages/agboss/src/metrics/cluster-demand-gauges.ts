@@ -51,7 +51,7 @@ function unregisteredWarningOf(log: FrameworkLog): (count: number) => void {
 export type DemandReads = Pick<DemandGaugeSources, "demand" | "unclaimable" | "refused">;
 
 /**
- * The unleased roots and the wake demand (#786): one read per collection for both. A read that fails observes neither — a
+ * The unleased roots, the schedules that are due and the wake demand (#786): one read per collection. A read that fails observes none — a
  * gap in the series, never a 0 an autoscaler would take for an idle cluster — and warns once per streak.
  */
 export function demandGaugesOf(
@@ -63,6 +63,7 @@ export function demandGaugesOf(
   const unleased = gaugeOf(METRICS.rootsUnleased);
   const wake = gaugeOf(METRICS.wakeDemand);
   const pinned = gaugeOf(METRICS.rootsUnclaimable);
+  const due = gaugeOf(METRICS.schedulesDue);
   const refused = gaugeOf(METRICS.workRefused);
   const toldOf = unregisteredWarningOf(sources.log);
   let isFailing = false;
@@ -82,6 +83,7 @@ export function demandGaugesOf(
       const demand = await sources.demand();
       isFailing = false;
       result.observe(unleased, demand.unleasedRunningRoots);
+      result.observe(due, demand.dueSchedules);
       for (const [queue, count] of Object.entries(demandByQueue(demand)))
         result.observe(wake, count, { queue, tier: TIER });
       await observeWaiting(result);
@@ -93,5 +95,5 @@ export function demandGaugesOf(
       isFailing = true;
     }
   };
-  return { callback, observables: [unleased, wake, pinned, refused] };
+  return { callback, observables: [unleased, wake, due, pinned, refused] };
 }

@@ -23,10 +23,14 @@ import {
 } from "../../src/eval/run-matrix.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
-const core = { runSuiteOn: vi.fn<(...args: unknown[]) => unknown>() };
+const core = {
+  runSuiteOn: vi.fn<(...args: unknown[]) => unknown>(),
+  refuseLiveRepeats: vi.fn<(...args: unknown[]) => unknown>(),
+};
 vi.mock("@agboss/core/internal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agboss/core/internal")>()),
   runSuiteOn: (...args: unknown[]) => core.runSuiteOn(...args),
+  refuseLiveRepeats: (...args: unknown[]) => core.refuseLiveRepeats(...args),
 }));
 const buildOf = vi.fn<(...args: unknown[]) => unknown>();
 vi.mock("../../src/eval/run-shared.js", async (importOriginal) => ({
@@ -162,6 +166,17 @@ describe("buildProfiles", () => {
 });
 
 describe("runMatrix under one cap", () => {
+  it("a live suite whose effects every profile would repeat is refused before the first run (#884)", async () => {
+    core.refuseLiveRepeats.mockImplementation(() => {
+      throw new Error("eval.live-repeats-effect");
+    });
+    const input = inputOf({}, [buildOfProfile("base"), buildOfProfile("next")], ["s1"]);
+
+    await expect(runMatrix(input)).rejects.toThrow("eval.live-repeats-effect");
+    expect(core.refuseLiveRepeats.mock.calls).toEqual([[Object, Object, 2]]);
+    expect(core.runSuiteOn).not.toHaveBeenCalled();
+  });
+
   it("every profile draws on one meter and one pool of workers, each run under its own profile", async () => {
     core.runSuiteOn.mockImplementation(spending(0.1));
 

@@ -31,6 +31,11 @@ export interface HeldExecution {
   /** Its thread; absent when its record is gone. */
   readonly threadId?: string | undefined;
   readonly reason: HoldReason;
+  /**
+   * What the framework saw, in one line of names and numbers, for a hold of `HoldReason.TakeoverLimit` or `HoldReason.TakeoverCeiling`: the
+   * step (or the undo) its process died in, and how often. Absent for the other reasons, and once a lift began.
+   */
+  readonly detail?: string | undefined;
   /** The word a newer build recorded, when this one does not know it (`HoldReason.Unrecognised`). */
   readonly recordedReason?: string | undefined;
   readonly heldByBuildId?: string | undefined;

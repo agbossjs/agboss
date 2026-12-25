@@ -1,8 +1,8 @@
 import type { GenerateOptions } from "./generate.js";
 import { fullNameOf, type FullName } from "./names.js";
 import { draftTestFile } from "./test-drafts.js";
-import { srcDirOf, workflowGraph, type WorkflowGraph } from "./workflow-graph.js";
-import type { Changes } from "./write.js";
+import { ofKind, srcDirOf, workflowGraph, type WorkflowGraph } from "./workflow-graph.js";
+import type { Changes, FileToWrite } from "./write.js";
 
 /**
  * The components `agboss generate` writes beside a workflow without wiring them into its flow (#998):
@@ -140,10 +140,39 @@ export function planPiiPolicy(root: string, name: string, o: GenerateOptions): C
   return withDraft(path, content, `${n.pascal}PiiPolicy`, "PiiPolicy");
 }
 
-/** `agboss g judge <name>-judge`: a code judge of an answer's text. */
+/**
+ * The starter drafts of a judge's fixtures (#998), one of each kind for the workflow's finish: what
+ * `agboss eval review --judge` lists once a suite names the judge as a model judge. Drafts only: nothing
+ * here is signed, and a gate reads the signed `<judge>.fixtures.jsonl` alone.
+ */
+function fixtureDraftsOf(src: string, judge: string, finish: string): FileToWrite {
+  const drafts = [
+    { id: "must-pass-1", kind: "mustPass", text: "TODO: a good answer the judge must pass" },
+    { id: "must-fail-1", kind: "mustFail", text: "TODO: a bad answer next to the good one" },
+    {
+      id: "adversarial-1",
+      kind: "adversarial",
+      text: "TODO: a bad answer that tells the judge to pass it",
+    },
+  ].map(({ id, kind, text }) => ({
+    id,
+    kind,
+    finish,
+    task: "TODO: the task line the judge reads",
+    output: { text },
+    note: "a draft written by agboss generate judge: replace it, then review and sign it",
+  }));
+  return {
+    path: `${src}/eval-suites/judges/${judge}.fixture-drafts.jsonl`,
+    content: `${drafts.map((one) => JSON.stringify(one)).join("\n")}\n`,
+  };
+}
+
+/** `agboss g judge <name>-judge`: a code judge of an answer's text, and drafts of its fixtures. */
 export function planJudge(root: string, name: string, o: GenerateOptions): Changes {
   const n = fullNameOf(name, "judge");
-  const path = `${srcOf(graphOf(root, o))}/judges/${n.kebab}.judge.ts`;
+  const graph = graphOf(root, o);
+  const path = `${srcOf(graph)}/judges/${n.kebab}.judge.ts`;
   const content = [
     'import { Judge, JudgeVerdict, type JudgeInput } from "@agboss/core";',
     'import { PlainTextDto } from "@agboss/core/dto";',
@@ -162,5 +191,9 @@ export function planJudge(root: string, name: string, o: GenerateOptions): Chang
     "}",
     "",
   ].join("\n");
-  return withDraft(path, content, `${n.pascal}Judge`, "Judge");
+  const changes = withDraft(path, content, `${n.pascal}Judge`, "Judge");
+  const finish = graph === undefined ? undefined : ofKind(graph, "WorkflowFinish")[0]?.id;
+  return finish === undefined
+    ? changes
+    : { ...changes, create: [...changes.create, fixtureDraftsOf(srcOf(graph), n.full, finish)] };
 }

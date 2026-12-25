@@ -157,6 +157,7 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   steers: z.array(StoredSteer).optional(),
   payloadCompacted: z.literal(true).optional(),
   treeSummary: StoredTreeSummary.optional(),
+  failedStep: z.object({ nodeId: text, visitNumber: count }).optional(),
   children: z.array(Child),
 });
 

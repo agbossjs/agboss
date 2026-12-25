@@ -1,8 +1,11 @@
 import { expect, vi, type TestAPI } from "vitest";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
+import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { Logger } from "../../src/infrastructure/logger.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import type { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { replyWith, type WorkflowFixtures } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { collectedTreesOf } from "./support/collected-trees.js";
@@ -26,6 +29,27 @@ const instancesOf = ({ apps }: Pick<Fixtures, "apps">) => {
   if (ingress === undefined || worker === undefined) throw new Error("the cases run two instances");
   return { ingress, worker };
 };
+
+/** The status of a root's row changed in the store itself, by no call of the queue. */
+function writeStatus(
+  queue: RootExecutionQueueRepository,
+  executionId: string,
+  status: ExecutionRecordStatus,
+): void {
+  const memory: unknown = Reflect.get(queue, "database");
+  if (memory instanceof InMemoryDatabase) {
+    const key = treeKeyOf("default", executionId);
+    const row = memory.rootQueue.get(key);
+    if (row === undefined) throw new Error("the root has no row");
+    memory.rootQueue.set(key, { ...row, status });
+    return;
+  }
+  const { database } = Reflect.get(queue, "connection") as SqliteConnection;
+  const { changes } = database
+    .prepare("UPDATE root_execution_queue SET status = ? WHERE execution_id = ?")
+    .run(status, executionId);
+  if (Number(changes) !== 1) throw new Error("the root has no row");
+}
 
 export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures>): void {
   makeTest()(
@@ -201,7 +225,7 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
   );
 
   makeTest()(
-    "#1689: a row whose tree was collected is claimed once and ends: no worker could ever run it",
+    "#1689: a row that waits though its tree was collected is claimed once and ends: no worker could ever run it",
     async ({ apps, clock }) => {
       const { ingress, worker } = instancesOf({ apps });
       await ingress.ready();
@@ -210,8 +234,12 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
       const lease = await leases.acquire("default", root.executionId, seconds(30));
       if (lease === undefined) throw new Error("the lease is free");
       await leases.release(lease);
-      expect(await collectedTreesOf(ingress)).toEqual([root.executionId]);
       const queue = ingress.resolve(RootExecutionQueueRepository);
+      // no sweep collects the tree of a row that waits, so the row is made to look over while they run
+      expect(await collectedTreesOf(ingress)).toEqual([]);
+      writeStatus(queue, root.executionId, ExecutionRecordStatus.Answered);
+      expect(await collectedTreesOf(ingress)).toEqual([root.executionId]);
+      writeStatus(queue, root.executionId, ExecutionRecordStatus.Queued);
       const claims = vi.spyOn(
         Object.getPrototypeOf(queue) as RootExecutionQueueRepository,
         "claimNextQueued",

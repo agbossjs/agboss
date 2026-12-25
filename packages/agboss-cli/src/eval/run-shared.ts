@@ -41,10 +41,15 @@ export interface Shared {
   readonly replay?: EvalReplay | undefined;
 }
 
-/** The options of `runSuiteOn` / `runNodeSuite`: how the suite runs, and the meter and the workers it shares. */
-export const runningOf = (options: EvalRunOptions, shared: Shared): EvalRunOptions => ({
+/** The options of `runSuiteOn`: how the suite runs, where its cassettes are, and the meter and the workers it shares. */
+export const runningOf = (
+  options: EvalRunOptions,
+  shared: Shared,
+  found: FoundEvalSuite,
+): EvalRunOptions => ({
   // the limits are the shared meter's: it wins over the ones given beside it
   ...options,
+  suiteDir: suiteDirOf(found.file),
   workers: shared.workers,
   ...(shared.meter === undefined ? {} : { meter: shared.meter }),
   ...(shared.replay === undefined ? {} : { replay: shared.replay }),

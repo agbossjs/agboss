@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import type { AssembledApplication } from "../application/assemble.js";
 import { depsOf } from "../a2a/a2a-effect-reach.js";
 import { allowancesOf, type AllowanceKind } from "../components/allowances.js";
@@ -76,8 +77,7 @@ export function describedAllowancesOf(
   };
   for (const root of rootsOf(assembled)) visit(root);
   return found.sort(
-    (left, right) =>
-      left.component.localeCompare(right.component) || left.kind.localeCompare(right.kind),
+    (left, right) => byName(left.component, right.component) || byName(left.kind, right.kind),
   );
 }
 

@@ -1,6 +1,7 @@
 import {
   EvalWorkers,
   ProfileError,
+  refuseLiveRepeats,
   runSuiteOn,
   type BuiltApplication,
   type EvalRunOptions,
@@ -131,7 +132,7 @@ async function runProfile(
     const report = await runSuiteOn(
       build.built,
       found.suite,
-      runningOf(options, { ...shared, replay }),
+      runningOf(options, { ...shared, replay }, found),
     );
     reports.push(report);
     warnings.push(...familyWarningsOf(build.profile, report));
@@ -149,6 +150,9 @@ async function runProfile(
  * meter is reached no profile starts and no suite starts — the profiles left are `Skipped`, never run on what is left.
  */
 export async function runMatrix(input: MatrixInput): Promise<MatrixRan> {
+  // a live suite runs once per profile: its effects would happen for real as many times (#884)
+  for (const { suite } of input.suites)
+    refuseLiveRepeats(input.loaded.application, suite, input.builds.length);
   const meter = meterOf(runOptionsOf(input.context, runsOf(input.context), undefined));
   const shared = { meter, workers: new EvalWorkers(input.concurrency) };
   const runs: ProfileRun[] = [];

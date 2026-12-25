@@ -13,6 +13,7 @@ import {
 const map: ActorMap = {
   id: (id) => (id === "emp-7" ? "anon-1" : id),
   org: (org, id) => (id === "emp-7" ? `${org}!` : org),
+  isErased: (id) => id === "emp-7" || id === "anon-1",
 };
 
 const entry = {

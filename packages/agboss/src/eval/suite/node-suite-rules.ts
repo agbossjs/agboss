@@ -1,12 +1,12 @@
 import { ComponentKind } from "../../flow/runtime/records.js";
-import { componentOf } from "../../components/metadata.js";
 import { declarationOf } from "../../flow/decorators/declaration.js";
-import { effectsOf } from "../../a2a/a2a-effect-reach.js";
 import type { Class } from "../../components/injection.js";
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { EvalRuleCode } from "./eval-rule-codes.js";
 import type { EvalCase } from "./cases.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
+import { attachedEffectsOf } from "./attached-effects.js";
+import { effectfulToolsOf, isRepeated, writtenRepeatsOf, type Repeats } from "./live-effects.js";
 import { ToolEvalMode } from "./node-case.js";
 import { VariantRelationKind } from "./variant-relation.js";
 
@@ -38,22 +38,6 @@ export function nodeOf(
 export const nodeKindOf = (
   meta: EvalSuiteMeta,
 ): ComponentKind.Agent | ComponentKind.Router | undefined => nodeOf(meta)?.kind;
-
-/**
- * The tools of an agent target a repeat would repeat for real, by name (#884, #1459): one that is not
- * `read-only`, and one that says it is and reaches — through its `deps` — a service, an MCP server or an
- * A2A agent that writes or says nothing of what it does (an unstated one counts as `writes-external`).
- */
-function effectfulToolsOf(meta: EvalSuiteMeta, bound: readonly Class[]): readonly string[] {
-  const declaration = meta.target === undefined ? undefined : declarationOf(meta.target);
-  if (declaration?.kind !== ComponentKind.Agent) return [];
-  return (declaration.options.tools ?? []).flatMap((tool) => {
-    const component = componentOf(tool);
-    if (component?.kind !== "tool") return [];
-    const { effect, name } = component.meta as { effect?: string; name: string };
-    return effect === "read-only" && effectsOf(tool, bound).length === 0 ? [] : [name];
-  });
-}
 
 const bad = (meta: EvalSuiteMeta, code: EvalRuleCode, what: string): RuleViolation =>
   violation(code, `${meta.name}: ${what}`, [meta.name]);
@@ -91,12 +75,18 @@ function modeOptionProblems(meta: EvalSuiteMeta, mode: ToolEvalMode): readonly s
   ];
 }
 
-/** A live run that repeats (runs, variants) would repeat its effectful tools for real. */
-function liveRepeatViolations(meta: EvalSuiteMeta, bound: readonly Class[]): RuleViolation[] {
-  const isRepeated = (meta.runs ?? 1) > 1 || meta.cases.some((c) => (c.variants?.length ?? 0) > 0);
-  const effectful = effectfulToolsOf(meta, bound);
-  if (!isRepeated || effectful.length === 0) return [];
-  const what = `ToolEvalMode.Live with repeated runs or variants would repeat ${effectful.join(", ")} for real — only read-only tools that reach no write (a service, an MCP server or an A2A agent that writes or says nothing of itself) may be repeated live`;
+/** A live run that repeats (runs, variants, cases at once) would repeat its effectful tools for real; `repeats`: the suite's own, or the run's. */
+export function nodeLiveRepeatViolations(
+  meta: EvalSuiteMeta,
+  bound: readonly Class[],
+  repeats: Repeats = writtenRepeatsOf(meta),
+): RuleViolation[] {
+  if (meta.target === undefined || meta.toolEvalMode !== ToolEvalMode.Live) return [];
+  const effectful = [
+    ...new Set([...effectfulToolsOf(meta.target, bound), ...attachedEffectsOf(meta.target, bound)]),
+  ];
+  if (!isRepeated(repeats) || effectful.length === 0) return [];
+  const what = `ToolEvalMode.Live with repeated runs, variants or profiles would repeat ${effectful.join(", ")} for real — only read-only tools that reach no write (a service, an MCP server or an A2A agent that writes or says nothing of itself) may be repeated live`;
   return [bad(meta, "eval.live-repeats-effect", what)];
 }
 
@@ -105,7 +95,7 @@ function modeViolations(meta: EvalSuiteMeta, bound: readonly Class[]): RuleViola
   const options = modeOptionProblems(meta, mode).map((text) =>
     bad(meta, "eval.tool-eval-mode-options", text),
   );
-  return [...options, ...(mode === ToolEvalMode.Live ? liveRepeatViolations(meta, bound) : [])];
+  return [...options, ...nodeLiveRepeatViolations(meta, bound)];
 }
 
 /** What a variant's relation cannot show on this kind of node. */

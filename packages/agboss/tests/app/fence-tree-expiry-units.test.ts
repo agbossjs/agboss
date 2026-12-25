@@ -367,9 +367,9 @@ describe("#1366: the expiry look's move", () => {
 
   it("#1611: the lease the move took (its token and the one before) is what the pass's takeover link names", async () => {
     const { parts, tryHold } = partsOf({ turns: [record(ExecutionRecordStatus.Paused)] });
-    tryHold.mockImplementation((_tree: unknown, take: unknown) => {
-      (take as { onTaken: (at: unknown) => void }).onTaken({ token: 4, previousToken: 3 });
-      return Promise.resolve({ release: vi.fn(() => Promise.resolve()) });
+    tryHold.mockResolvedValue({
+      taken: { token: 4, previousToken: 3 },
+      release: vi.fn(() => Promise.resolve()),
     });
     mocks.duePausesOf.mockResolvedValue([{ pauseId: "p-1" }]);
     mocks.recoveryPassOf.mockResolvedValue({ pass: "rest" });

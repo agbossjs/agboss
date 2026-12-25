@@ -290,6 +290,34 @@ describe("#1615 r3: the schedules of the highest build alive", () => {
     });
   });
 
+  it("a tenant erased while its worker is up, and readmitted: that worker declares the schedule again within a minute, with no restart", async () => {
+    const { clock, store, codes, declarations, workerOf } = world();
+    const worker = workerOf(1, [OLD]);
+    await worker.run();
+    await store.eraseData({
+      scope: { kind: ErasureKind.Tenant, tenantId: "t-1" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
+    });
+    await worker.run();
+    await clock.advance(RETRY_REFUSED_EVERY);
+    await worker.run();
+    await worker.run();
+    expect(codes()).toEqual(["schedule.tenant-erased"]);
+    expect(declarations).toHaveLength(2);
+
+    await store.readmitTenant("t-1");
+    await clock.advance(RETRY_REFUSED_EVERY);
+    await worker.run();
+
+    const row = await recordIn(store);
+    expect(row.erasedAt).toBeUndefined();
+    expect(row.isPaused).toBe(false);
+    expect(declarations).toHaveLength(3);
+    await clock.advance(RETRY_REFUSED_EVERY);
+    await worker.run();
+    expect(declarations).toHaveLength(3);
+  });
+
   it("a schedule of an erased tenant is asked for once a minute and warned of once; readmitted, it runs", async () => {
     const { clock, store, codes, declarations, workerOf } = world();
     await store.eraseData({

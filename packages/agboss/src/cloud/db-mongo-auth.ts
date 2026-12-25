@@ -1,3 +1,4 @@
+import { systemClock } from "../infrastructure/clock.js";
 import type { TextSetting } from "../models/model-driver.js";
 import { AwsAuth } from "./auth-descriptors.js";
 import { awsSettingsOf } from "./auth-settings.js";
@@ -74,12 +75,13 @@ function awsSourceOf(
   resolved: Readonly<Record<string, string | undefined>>,
   context: DatabaseAuthContext,
 ): MongoAwsSource {
+  const { clock = systemClock } = context;
   const keys = new AwsCredentialSource({
     auth: resolvedAwsOf(auth, resolved),
     region: regionOf(resolved),
     environment: context.environment,
     fetch: context.fetch ?? globalThis.fetch,
-    clock: context.clock,
+    clock,
   });
   let last: { readonly accessKeyId: string; readonly endsAt: number | undefined } | undefined;
   const credentials = () =>
@@ -93,9 +95,7 @@ function awsSourceOf(
       };
     });
   const remainingMs = (): number | undefined =>
-    last?.endsAt === undefined
-      ? undefined
-      : Math.max(0, last.endsAt - context.clock.now().getTime());
+    last?.endsAt === undefined ? undefined : Math.max(0, last.endsAt - clock.now().getTime());
   return {
     credentials,
     warm: credentials,

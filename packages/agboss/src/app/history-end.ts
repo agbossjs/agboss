@@ -9,7 +9,7 @@ import {
 } from "../flow/runtime/carried-records.js";
 import { executionScopeOf } from "../flow/runtime/carried-scope.js";
 import { takeSpend } from "../flow/runtime/carried-spend.js";
-import { ExecutionHistoryStatus } from "../infrastructure/execution-history.repository.js";
+import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import { ExecutionStoppedError } from "./lease-stopped.js";
 import type { RecordedState } from "./recorded-state.js";
 import { ExecutionStatus } from "./types.js";

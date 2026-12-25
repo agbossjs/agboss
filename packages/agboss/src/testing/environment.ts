@@ -87,7 +87,8 @@ export interface TestWithOptions extends TestWithSeams {
    * with its own container and instance id, over one set of stores and one clock — so a lease, a
    * pause resumed on the other instance or a rate-limit slot is tested across instances. A number
    * of plain instances, or one `TestInstanceOptions` per instance (#831: `instances: [{}, {
-   * clockSkew: ClockSkew.ahead(seconds(300)) }]`), each instance's settings in its own entry.
+   * clockSkew: ClockSkew.ahead(seconds(300)) }]`): `instances[i]` is `apps[i]`'s, whichever instance starts first.
+   * `recoverApp()` starts `apps[0]` again, with `instances[0]`.
    */
   readonly instances?: number | readonly TestInstanceOptions[];
   /**
@@ -234,17 +235,17 @@ export class TestEnvironment {
 
   /**
    * A new app instance over this test's state: the real container and graphs, models and MCP
-   * servers scripted, the infrastructure of the first app kept.
+   * servers scripted, the infrastructure of the first app kept. `at` is its place in the test's `apps`: its settings
+   * are `instances[at]`, whatever the order the instances start in.
    */
-  newApp(leaseGate?: ExecutionLeaseGate): Promise<BuiltApplication> {
+  newApp(leaseGate?: ExecutionLeaseGate, at = 0): Promise<BuiltApplication> {
     this.mocks.started();
     const building = this.#building.then(async () => {
-      const index = this.#apps.length;
       const seams = {
         reused: this.#reused,
         instanceId: `instance-${String(this.#apps.length + 1)}`,
         database: this.database,
-        clock: this.#instanceClock(this.#apps.length),
+        clock: this.#instanceClock(at),
         // the stores' time is the test's own, unskewed: a database's clock (#533)
         storeClock: new StoreClock(StoreTimeSource.Test, this.clock),
         idGenerator: this.idGenerator,
@@ -257,7 +258,7 @@ export class TestEnvironment {
         observers: [this.mocks.actions, ...(this.hooks.observers ?? [])],
         ...(leaseGate === undefined ? {} : { leaseGate }),
       };
-      const built = await buildApplication(this.assembled, this.#optionsOf(index), seams);
+      const built = await buildApplication(this.assembled, this.#optionsOf(at), seams);
       if (this.#apps.length === 0) this.#reused = reusableInfrastructure(built.infrastructure);
       this.#apps.push(built);
       return built;
@@ -266,14 +267,14 @@ export class TestEnvironment {
     return building;
   }
 
-  /** The build options of the instance built `index`-th: its meter provider (#485) and role (#1614), if any. */
-  #optionsOf(index: number): BuildOptions {
-    return { ...this.#options, ...runtimeOptionsOf(this.#instances[index]) };
+  /** The build options of `apps[at]`: its meter provider (#485) and role (#1614), if any. */
+  #optionsOf(at: number): BuildOptions {
+    return { ...this.#options, ...runtimeOptionsOf(this.#instances[at]) };
   }
 
-  /** The clock of the instance built `index`-th: the test's, skewed as its `clockSkew` says (#533). */
-  #instanceClock(index: number): Clock {
-    const skew = this.#instances[index]?.clockSkew;
+  /** The clock of `apps[at]`: the test's, skewed as its `clockSkew` says (#533). */
+  #instanceClock(at: number): Clock {
+    const skew = this.#instances[at]?.clockSkew;
     return skew === undefined ? this.clock : new SkewedClock(this.clock, skew);
   }
 

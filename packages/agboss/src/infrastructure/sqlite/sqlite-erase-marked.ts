@@ -13,15 +13,15 @@ import { TreeRow } from "./sqlite-execution-stream-rows.js";
 /** The rows, or the streams, one transaction erases. */
 export const MARKED_BATCH = 200;
 
-/** The queued roots of erased trees not erased yet, with a business key or without one. */
-const rootsOf = (key: "IS NULL" | "IS NOT NULL"): string =>
+/** The queued roots of erased trees not erased yet: those that leave a tombstone, for a business key or a schedule's slot, or the others. */
+const rootsOf = (isKept: boolean): string =>
   `SELECT q.rowid FROM root_execution_queue q JOIN agboss_tree_fences f
      ON f.tenant_id = q.tenant_id AND f.root_execution_id = q.execution_id AND f.erased_at IS NOT NULL
-   WHERE q.erased = 0 AND q.idempotency_key_digest ${key} LIMIT ?`;
+   WHERE q.erased = 0 AND (q.idempotency_key_digest IS NOT NULL OR q.schedule_slot_key IS NOT NULL) = ${isKept ? "1" : "0"} LIMIT ?`;
 
-const DELETE_PLAIN = `DELETE FROM root_execution_queue WHERE rowid IN (${rootsOf("IS NULL")})`;
+const DELETE_PLAIN = `DELETE FROM root_execution_queue WHERE rowid IN (${rootsOf(false)})`;
 const TOMBSTONE_KEYED = `UPDATE root_execution_queue SET ${tombstoneOf("root_execution_queue")}
-  WHERE rowid IN (${rootsOf("IS NOT NULL")})`;
+  WHERE rowid IN (${rootsOf(true)})`;
 
 // CROSS JOIN: from the stored streams to each one's fence by its key, never through the fences: an erased tree's row stays for good
 const MARKED_STREAMS = `SELECT h.tenant_id, h.root_execution_id, h.thread_id, h.owner_id

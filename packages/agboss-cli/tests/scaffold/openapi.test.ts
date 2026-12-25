@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { envNotesOf } from "../../src/cli/generate.js";
 import { helpFor } from "../../src/cli/usage.js";
 import { ScaffoldUsageError } from "../../src/scaffold/errors.js";
 import { specFromFlags } from "../../src/scaffold/flags.js";
@@ -50,6 +51,10 @@ describe("agboss generate openapi", async () => {
       { workflow, agent: "keeper-agent", url: spec },
       project,
     );
+    // the person's own .env is never written: they are told what it lacks
+    expect(envNotesOf(project, plan).join("\n")).toMatch(
+      /^set .*AGBOSS_IDEMPOTENCY_SECRET.* in your \.env/,
+    );
     const written = await applyChanges(project, plan);
     writeFileSync(join(project, "tests/workflows/zoo/pets-openapi.test.ts"), ZOO_CHECK);
 
@@ -87,9 +92,7 @@ describe("agboss generate openapi", async () => {
       [
         ".env.example",
         "src/config/app.env.ts",
-        "src/config/test.config.ts",
         "src/storages/zoo.database-storage.ts",
-        "src/zoo.application.ts",
         "tests/agents/keeper/keeper.agent.test.ts",
         "src/services/pets-api.service.ts",
         "src/dto/create-pet-body-owner.dto.ts",
@@ -141,6 +144,35 @@ describe("agboss generate openapi", async () => {
     );
     expect(file("tools/get-pet.tool.ts")).not.toContain("implements ToolHandler");
   }, 300_000);
+
+  it("an application with no storage (a project of before #998) gets one, in memory under the test profile", async () => {
+    const old = join(tmp, `zoo-old-${String(process.pid)}`);
+    const flags = { yes: true, agents: "keeper-agent:Looks after pets", mcp: "none", rag: "none" };
+    const files = planProject(specFromFlags("zoo", flags) as WorkflowSpec)
+      .filter(({ path }) => !path.includes("/storages/"))
+      .map((one) => ({
+        ...one,
+        content: one.content.replace(/^.*(DatabaseStorage|sqlitePath).*\n/gmu, ""),
+      }));
+    try {
+      await applyChanges(old, { create: files, modify: [] });
+      const plan = await planGenerate(
+        "openapi",
+        "pets",
+        { workflow, agent: "keeper-agent", url: spec },
+        old,
+      );
+      const changed = (path: string): string | undefined =>
+        plan.modify.find((one) => one.path === path)?.content;
+
+      expect(plan.create.map(({ path }) => path)).toContain("src/storages/zoo.database-storage.ts");
+      expect(changed("src/zoo.application.ts")).toContain("storage: ZooDatabaseStorage");
+      expect(changed("src/config/test.config.ts")).toContain('sqlitePath: ":memory:"');
+      expect(changed("src/config/app.env.ts")).toContain("sqlitePath: env(");
+    } finally {
+      rmSync(old, { recursive: true, force: true });
+    }
+  });
 
   it("--operations picks operations; a missing --url, an unknown operation and Swagger 2 are errors", async () => {
     const plan = await planGenerate(

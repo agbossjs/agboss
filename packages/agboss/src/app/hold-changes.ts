@@ -12,6 +12,7 @@ import {
   PauseStatus,
   type PauseRecord,
 } from "../infrastructure/pause-record.js";
+import { forgottenTakeovers } from "./takeover-streak.js";
 import type { HeldCancelBinding } from "./cancel-paused.js";
 import {
   HeldChangeOutcome,
@@ -96,6 +97,8 @@ export async function liftedTree(
   if (auditOf(command) !== HOLD_POLICY_ACTOR)
     await markSpentAsks(surface, tenantOfTree, pauses, latched.holdEpoch);
   const record = await surface.records.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
+  // before the hold is cleared (#1616): a holder may take the tree at once
+  await forgottenTakeovers(surface.trees, tenantOfTree, latched.holdEpoch);
   await surface.leases.clearFrameworkHold(
     tenantOfTree,
     record === undefined

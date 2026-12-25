@@ -23,7 +23,7 @@ const FRAMEWORK_FIELDS: ReadonlySet<string> = new Set(
     "maxExtensions maxReassignments maxTotalTimeout mediaType message messages mode model name " +
     "next nextActionAt node nodeId nodes observed operation orgId origin outdated outdatedValues output " +
     "outputTokens overrideInput ownerId parentExecutionId parts path pauseId pauseKey pauses " +
-    "pending probability problem producer promptHash provider queryVector reason reassignedFrom " +
+    "pending probability problem producer promptHash provider queryVector queuedAt reason reassignedFrom " +
     "reassignedTo record recordedReason remindAt rerank resolution resolvedAt respondent results retrieval " +
     "retrievalMode retrievals retrieve role rootExecutionId route run schemaHash scope scopeId " +
     "sequence servedBy sha256 shiftedHoldEpoch side signal sizeBytes skipped slot source spend " +

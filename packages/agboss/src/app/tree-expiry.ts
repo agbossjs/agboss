@@ -1,5 +1,5 @@
 import { releasedWith } from "./lease-guard.js";
-import type { LeaseTaken } from "./head-checkpoint.js";
+import { heldUnread } from "./takeover-hold.js";
 import type { TakeoverFacts } from "../tracing/takeover-link.js";
 import { isExternallyPaused } from "./external-pause.js";
 import { ResumeReason } from "../core/observability.js";
@@ -47,7 +47,7 @@ export async function expiredPassOf(
   },
 ): Promise<PlannedPass | undefined> {
   const { deps, paused, clock } = parts;
-  const stored = await paused.find(state);
+  const stored = await paused.find(state, { runId: state.runId });
   if (stored?.run.runId !== state.runId) return undefined;
   const due = (await duePausesOf(parts, state, (parts.business ?? clock).now())).filter(
     (pause) => !track.tried.has(pause.pauseId),
@@ -179,12 +179,9 @@ export async function expiredMove(
 ): Promise<void> {
   const { runId, threadId, tenantId, startedVersion } = interrupted;
   const state = { runId, threadId, tenantId, startedVersion };
-  const taken: { at?: LeaseTaken } = {};
   const take = {
     ...rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Expired),
-    onTaken: (at: LeaseTaken) => {
-      taken.at = at;
-    },
+    isReading: true,
   };
   const lease = await parts.leases.tryHold(treeOf(state), take);
   if (lease === undefined) return;
@@ -195,16 +192,18 @@ export async function expiredMove(
       await lease.release();
       return;
     }
+    if ((await heldUnread(parts, state, lease)) !== undefined) return;
     const planned = (await isTakenAtRest(parts, state, interrupted.turnId, taking))
       ? await expiredPassOf(parts, state, call, {
           tried: new Set(),
-          takeover: { reason: LeaseTakeoverReason.Expired, ...taken.at },
+          takeover: { reason: LeaseTakeoverReason.Expired, ...lease.taken },
         })
       : undefined;
     if (planned === undefined) {
       await lease.release();
       return;
     }
+    await lease.reading?.read();
     await hooks.announce(planned.resume, state);
     await drainedAfterExpiry(parts, hooks, { state, lease, planned }, interrupted.turnId);
   } catch (error) {

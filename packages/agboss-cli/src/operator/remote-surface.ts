@@ -1,6 +1,8 @@
 import { Timeout, type ExecutionTreeQuery } from "@agboss/core";
 import { CliError } from "../cli/errors.js";
 import type { OperatorSurface } from "./operator-surface.js";
+import { encoded, foundOr404, type Calls } from "./remote-calls.js";
+import { reflectionCalls } from "./remote-reflection.js";
 import type { RemoteCall, RemoteClient } from "./remote-client.js";
 import { bodyOf, paramsOf } from "./remote-values.js";
 
@@ -14,24 +16,18 @@ type Expected = { readonly id: string; readonly orgId?: string | undefined } | u
 
 const actorOf = (caller: { readonly actor?: Expected }): Expected => caller.actor;
 
-/** What would override a pause's assignees or its organisation (#1520), and the option that says it. */
-const OVERRIDES = [
-  ["anyAssignee", "--any-assignee"],
-  ["anyOrg", "--any-org"],
-] as const;
-
 /**
- * A pause is changed as the operator: a remote call names no owner to answer it as, and no override. The control plane
- * takes neither; an override is refused here and not dropped, so nobody thinks that it was passed on.
+ * A pause is changed as the operator: a remote call names no owner to answer it as. `--any-assignee` goes with the call, and the
+ * control plane takes it from a token that was granted `override-assignee`. `--any-org` it takes from nobody: refused here and not
+ * dropped, so nobody thinks that it was passed on.
  */
 function asOperator(request: object, caller: { readonly ownerId?: string | undefined }): void {
-  for (const [name, option] of OVERRIDES)
-    if (Reflect.get(caller, name) === true || Reflect.get(request, name) === true)
-      throw new CliError(
-        "usage",
-        "remote.option-unsupported",
-        `${option} is not taken remotely: the control plane holds an operator to the pause's assignees and organisation`,
-      );
+  if (Reflect.get(request, "anyOrg") === true)
+    throw new CliError(
+      "usage",
+      "remote.option-unsupported",
+      "--any-org is not taken remotely: the control plane holds a reassignment to the pause's organisation",
+    );
   if (caller.ownerId !== undefined)
     throw new CliError(
       "usage",
@@ -40,16 +36,16 @@ function asOperator(request: object, caller: { readonly ownerId?: string | undef
     );
 }
 
-/** `GET /executions/:id` for an id that holds nothing is `404 records.not-found`: the local surface says `undefined`. */
-const isAbsent = (error: unknown): boolean =>
-  typeof error === "object" &&
-  error !== null &&
-  JSON.stringify(Reflect.get(error, "advice") ?? {}).includes("records.not-found");
+/** What every change of a pause says of its caller: the tenant, and the override when it asks for one. */
+const callerFields = (caller: {
+  readonly tenantId?: string | undefined;
+  readonly anyAssignee?: boolean | undefined;
+}) => ({
+  tenantId: caller.tenantId,
+  ...(caller.anyAssignee === true ? { anyAssignee: true } : {}),
+});
 
-const encoded = encodeURIComponent;
 const pause = (pauseId: string, verb: string) => `/pauses/${encoded(pauseId)}/${verb}`;
-
-type Calls<TName extends keyof OperatorSurface> = Pick<OperatorSurface, TName>;
 
 const pauseCalls = (
   client: RemoteClient,
@@ -63,7 +59,7 @@ const pauseCalls = (
       path: pause(pauseId, "answer"),
       expectedActor: actorOf(caller),
       body: bodyOf({
-        tenantId: caller.tenantId,
+        ...callerFields(caller),
         includeRecord: Reflect.get(caller, "includeRecord"),
         ...answer,
       }),
@@ -76,7 +72,7 @@ const pauseCalls = (
       method: "POST",
       path: pause(pauseId, "reassign"),
       expectedActor: actorOf(caller),
-      body: bodyOf({ tenantId: caller.tenantId, ...change }),
+      body: bodyOf({ ...callerFields(caller), ...change }),
     });
   },
   setPauseTimeout: (request, caller) => {
@@ -87,7 +83,7 @@ const pauseCalls = (
       path: pause(pauseId, "timeout"),
       expectedActor: actorOf(caller),
       body: bodyOf({
-        tenantId: caller.tenantId,
+        ...callerFields(caller),
         ...rest,
         ...(timeout === Timeout.None ? { clear: true } : { timeout }),
       }),
@@ -126,18 +122,12 @@ const executionCalls = (
       path: "/executions",
       query: paramsOf({ ...query, compact: false }),
     }),
-  getExecution: async (executionId, options) => {
-    try {
-      return await client.call({
-        method: "GET",
-        path: `/executions/${encoded(executionId)}`,
-        query: paramsOf(options),
-      });
-    } catch (error) {
-      if (isAbsent(error)) return undefined;
-      throw error;
-    }
-  },
+  getExecution: (executionId, options) =>
+    foundOr404(client, {
+      method: "GET",
+      path: `/executions/${encoded(executionId)}`,
+      query: paramsOf(options),
+    }),
   recordFeedback: (request) => {
     const { executionId, ...feedback } = request;
     return client.call({
@@ -178,6 +168,7 @@ export const remoteSurfaceOf = (client: RemoteClient): OperatorSurface => ({
   ...threadCalls(client),
   ...executionCalls(client),
   ...recordedCalls(client),
+  reflection: reflectionCalls(client),
   checkHealth: (probe) => client.call({ method: "GET", path: "/health", query: { probe } }),
   close: () => Promise.resolve(),
 });

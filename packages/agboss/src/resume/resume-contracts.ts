@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import type { AssembledApplication } from "../application/assemble.js";
 import type { DescribedWorkflow } from "../describe/describe-data.js";
 
@@ -125,7 +126,7 @@ export function resumeContractOf(
   const elements = elementFingerprintsOf(bundle);
   const edges = graph.edges
     .map(edgeOf)
-    .sort((left, right) => versionOf(left).localeCompare(versionOf(right)));
+    .sort((left, right) => byName(versionOf(left), versionOf(right)));
   const schemas = Object.fromEntries(
     Object.entries(described.schemas.dtos).map(([name, dto]) => [name, dto.jsonSchema]),
   );
@@ -175,7 +176,7 @@ export function resumeSnapshotOf(
     application,
     workflows: Object.fromEntries(
       [...workflows]
-        .sort((left, right) => left.name.localeCompare(right.name))
+        .sort((left, right) => byName(left.name, right.name))
         .map((workflow) => [workflow.name, workflow.resumeContracts]),
     ),
   };

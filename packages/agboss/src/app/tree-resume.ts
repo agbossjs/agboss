@@ -1,4 +1,9 @@
 import type * as LostPassesAtTake from "./lost-passes-at-take.js";
+import type { AppDeps } from "./app-deps.js";
+import { executionEventAt } from "./run-events.js";
+import type { TreeState } from "./tree-move-types.js";
+import { treeOf } from "./tree-ends.js";
+import { inPassOf } from "../flow/runtime/outside-step.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { pauseKeyOf } from "../infrastructure/pause-record.js";
 import { ResumeReason } from "../core/observability.js";
@@ -114,6 +119,22 @@ export async function announceResume(
     await observer.onExecutionResume({ ...event, ...told });
   }
 }
+
+/** Announces that an operator's pause was lifted, with the reason given: a hook of the pass it announces (#1894), so it cannot wait for its lease. */
+export const announceUnpause = async (
+  deps: AppDeps,
+  state: TreeState,
+  unpauseReason: string | undefined,
+): Promise<void> =>
+  inPassOf(treeOf(state), async () =>
+    deps.observer.onExecutionResume({
+      ...executionEventAt(state, deps),
+      reason: ResumeReason.Unpaused,
+      decision: undefined,
+      actor: undefined,
+      ...(unpauseReason === undefined ? {} : { unpauseReason }),
+    }),
+  );
 
 /** `call` with the passes a takeover's previous holders lost (#853), its reader loaded on first use. */
 export const callWithLostPasses: typeof LostPassesAtTake.callWithLostPasses = async (...args) =>

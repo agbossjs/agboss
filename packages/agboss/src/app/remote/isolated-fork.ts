@@ -22,13 +22,23 @@ const Spec = z.object({
   executionId: z.string().min(1),
   profile: z.union([z.string(), z.array(z.string())]).optional(),
   databasePath: z.string().min(1).optional(),
+  manifestPath: z.string().min(1).nullable().optional(),
 });
+
+/** The JSON of the variable. `JSON.parse` quotes its text in the error, and the text holds paths. */
+function parsedOf(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`${FORK_ENV} is not readable JSON`);
+  }
+}
 
 /** The spec of the fork a process was started for; `undefined` when it was started for none. */
 export function forkSpecOf(env: NodeJS.ProcessEnv): ForkSpec | undefined {
   const raw = env[FORK_ENV];
   if (raw === undefined) return undefined;
-  return Spec.parse(JSON.parse(raw));
+  return Spec.parse(parsedOf(raw));
 }
 
 /** The fork's main module, next to this one. */

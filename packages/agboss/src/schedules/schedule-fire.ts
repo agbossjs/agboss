@@ -35,12 +35,13 @@ async function openedFor(
   const tick = {
     scheduleName: meta.name,
     ...{ scheduledFor: slotAt, firedAt: claimedAt },
-    ...{ timeZone: zoneOf(meta), isBufferedCatchUp },
+    ...{ timeZone: zoneOf(meta), isBufferedCatchUp, isManual: false },
   };
   const input = await time.run(() => declared.inputOf(tick));
   return roots.open({
     ...{ start: meta.start, input, tenant: meta.tenant, executionId, enqueueUntil },
     slotKey: slotKeyOf(parts.application, meta.name, slotAt),
+    isKeptSlot: isBufferedCatchUp,
   });
 }
 
@@ -66,6 +67,10 @@ export async function firedSlot(
     await erasedSlot(parts, evaluation, plan, { slotAt, executionId: opening.executionId });
     return;
   }
+  if (opening.kind === "queued") {
+    await committedFire(parts, evaluation, plan, { slotAt, executionId: opening.executionId });
+    return;
+  }
   const { root } = opening;
   const { executionId } = root;
   const opened = { roots, root, slotAt };
@@ -77,7 +82,9 @@ export async function firedSlot(
     await queued(parts, evaluation, plan, opened);
     return;
   }
-  await roots.drop(root);
+  // fired under this very id: it is no longer this call's own, and a closed id would refuse what still runs under it
+  const isItsOwn = outcome.kind !== "already-fired" || outcome.executionId !== executionId;
+  if (isItsOwn) await roots.drop(root);
   if (outcome.kind === "already-fired")
     await firedElsewhere(parts, evaluation, plan, opened, outcome.executionId);
   // paused or disabled meanwhile: whoever lifts that decides on the slot

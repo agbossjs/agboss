@@ -11,12 +11,13 @@ import type {
   RootExecutionQueueRepository,
 } from "../../infrastructure/root-execution-queue.repository.js";
 import { START_WAIT } from "../../infrastructure/wake-demand-waits.js";
+import { unparkedLeftRoots, type ParkedLookParts } from "./root-parked.js";
 
 /** How many `Running` rows one sweep's look reads. */
 const STUCK_PAGE = 100;
 
 /** What the look at stuck roots reads. */
-export interface StuckRootParts {
+export interface StuckRootParts extends Pick<ParkedLookParts, "leases"> {
   readonly queue: RootExecutionQueueRepository;
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">;
   readonly clock: Clock;
@@ -61,6 +62,20 @@ async function settledIfAbandoned(
     await parts.queue.completeIfClaimed(row.tenantId, row.executionId, claimedAt, ended);
 }
 
+/** The look at the `Running` rows: one older than the lease whose worker never began the root goes back to the queue. */
+async function settledRunningRows(
+  parts: StuckRootParts,
+  running: ReadonlySet<string>,
+): Promise<void> {
+  const cutoff = parts.clock.now().getTime() - START_WAIT;
+  let page = await parts.queue.findRunningByStatus(STUCK_PAGE);
+  for (;;) {
+    for (const row of page.items) await settledIfAbandoned(parts, row, cutoff, running);
+    if (page.nextCursor === undefined) return;
+    page = await parts.queue.findRunningByStatus(STUCK_PAGE, page.nextCursor);
+  }
+}
+
 /** A root claimed while its workers were being stopped (#1865) goes back to the queue, never begun; one that cannot is left to a sweep. */
 export async function rootGivenBack(
   { queue, log }: Pick<StuckRootParts, "queue" | "log">,
@@ -78,27 +93,19 @@ export async function rootGivenBack(
 }
 
 /**
- * The sweep's look at the `Running` rows (#1614): one older than the lease whose worker never began the root — the claimer
- * died between the claim and the record's move — goes back to the queue. A root at work in this instance (`running`, by tree
- * key) is left alone, and so is one whose record moved on (the recovery sweep continues it).
+ * The sweep's looks at the rows something left behind, each made whatever became of the other: the `Running` rows (#1614) whose claimer
+ * died between the claim and the record's move — a root at work in this instance (`running`, by tree key) is left alone, and so
+ * is one whose record moved on (the recovery sweep continues it) — and the parked rows (#1890) whose tree is not paused any more.
  */
 export async function requeuedStuckRoots(
   parts: StuckRootParts,
   running: ReadonlySet<string>,
 ): Promise<void> {
   try {
-    const cutoff = parts.clock.now().getTime() - START_WAIT;
-    let page = await parts.queue.findRunningByStatus(STUCK_PAGE);
-    for (;;) {
-      for (const row of page.items) await settledIfAbandoned(parts, row, cutoff, running);
-      if (page.nextCursor === undefined) return;
-      page = await parts.queue.findRunningByStatus(STUCK_PAGE, page.nextCursor);
-    }
+    await settledRunningRows(parts, running);
   } catch (error) {
-    parts.log.warn(
-      "root-queue.failed",
-      `the running roots could not be read: ${String(error)}`,
-      {},
-    );
+    const text = `the running roots could not be read: ${String(error)}`;
+    parts.log.warn("root-queue.failed", text, {});
   }
+  await unparkedLeftRoots(parts);
 }

@@ -21,6 +21,10 @@ export enum HoldReason {
   ModelSnapshotMismatch = "model-snapshot-mismatch",
   /** A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the answer is kept, a lift tries it once more. */
   AnswerNotTaken = "answer-not-taken",
+  /** Its process died or hung `recovery.maxTakeovers` times without a finished step in between (#1878): find out why and whether the step took effect, then lift. */
+  TakeoverLimit = "takeover-limit",
+  /** Its process died or hung ten times that number at one step, most of them while a store could not be reached (#1878): look at the stores and at the step, then lift. */
+  TakeoverCeiling = "takeover-ceiling",
   /** A newer build raised it for a reason this build does not know (#1851): held like the others, `recordedReason` has the word. Never raised itself. */
   Unrecognised = "unrecognised",
 }

@@ -63,7 +63,8 @@ describe("#198 AC1: every command has --help and a --json description", () => {
     // and eval mine-traces' --workflow is the workflow whose kept executions are mined (#1030);
     // executions list's --workflow filters the kept executions to one workflow (#1624)
     // and inspect's --workflow picks the workflow a component is placed in (#1625)
-    expect(taking("--workflow")).toEqual(["eval", "executions", "generate", "inspect"]);
+    // and reflect's --workflow takes the runs of one workflow (#1664)
+    expect(taking("--workflow")).toEqual(["eval", "executions", "reflect", "generate", "inspect"]);
   });
 
   it("agboss describe --json: every workflow of the application as data, only the envelope on stdout", async () => {

@@ -2,6 +2,7 @@ import type { BuiltApplication } from "../../application/create-app.js";
 import type { IdGenerator } from "../../infrastructure/clock.js";
 import type { AttemptTime } from "./attempt-time.js";
 import type { SpendMeter } from "./spend-meter.js";
+import type { AttemptBoundaries, AttemptWorld } from "./attempt-boundaries.js";
 import type { AppDeps } from "../../app/app-deps.js";
 import type { AssembledWorkflow } from "../../workflow.js";
 import { ExecutionStatus, type AnyTenantApp } from "../../app/types.js";
@@ -74,6 +75,10 @@ export interface SuiteRunParts {
   readonly mode: EvalRunMode;
   /** Every attempt (a run, a variant) runs on an instance of its own built from this one (#884); absent: on `app`. */
   readonly isolation?: { readonly built: BuiltApplication; readonly idGenerator?: IdGenerator };
+  /** How the suite's attempts meet what lies outside the process (#884). */
+  readonly boundaries?: AttemptBoundaries;
+  /** The attempt's own world, made of them. */
+  readonly world?: AttemptWorld;
   /** The attempt's virtual business clock and what its executions did meanwhile, when the case scripts time (#886). */
   readonly time?: AttemptTime;
   /** The suite's spend meter (#884). */
@@ -119,6 +124,7 @@ async function runCheck(
             suite: parts.suite.name,
             caseName: written.name,
             run,
+            attempt: parts.world,
           },
     );
   if (isRetrievalCheck(check)) {

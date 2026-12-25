@@ -107,7 +107,7 @@ deployment is what the policy could not prove — inspect it as below, by group.
 ```bash
 npx agboss holds list --all-tenants --json
 # `groups`: one per (reason, heldByBuildId) with count, oldest age, recommendedAction and recommendedCommand
-# Filter by build, reason (all five), execution, thread, or tenant:
+# Filter by build, reason (all seven), execution, thread, or tenant:
 npx agboss holds list --tenant acme --reason no-compatible-build --limit 50 --json
 ```
 

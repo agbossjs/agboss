@@ -6,7 +6,9 @@ import {
   type ExecutionRecordRepository,
 } from "../infrastructure/execution-record.repository.js";
 import type { Turn } from "../turns/index.js";
-import { rootTakeOf } from "./execution-leases.js";
+import { rootTakeOf, type HeldExecutionLease } from "./execution-leases.js";
+import { treesReadBy } from "./recent-ids.js";
+import { heldUnread } from "./takeover-hold.js";
 import { closeLeftAnswers } from "./left-answers.js";
 import { runningOutcome } from "../run/execute.js";
 import { treeResumeNow, type TreeRun } from "./tree-resume.js";
@@ -38,24 +40,32 @@ export type WakeAnswered = (record: Turn) => Promise<boolean>;
 /** The status of a root that rests (a record's status is text: it may be compared with this). */
 const RESTING: string = ExecutionRecordStatus.Paused;
 
+const stateOf = (deps: AppDeps, record: Turn, runId: string): TreeState => ({
+  runId,
+  threadId: record.threadId,
+  tenantId: record.tenantId,
+  startedVersion: record.configVersion ?? deps.config.version,
+});
+
 export const wakeAnsweredOf =
-  (parts: Pick<TreeMoveParts, "deps" | "leases" | "clock">): WakeAnswered =>
+  (parts: Pick<TreeMoveParts, "deps" | "leases" | "trees" | "clock">): WakeAnswered =>
   async (record) => {
-    const { runId, threadId, tenantId } = record;
+    const { runId, tenantId } = record;
     if (runId === null || record.status !== RESTING) return false;
     const { deps, leases } = parts;
-    const startedVersion = record.configVersion ?? deps.config.version;
-    const state = { runId, threadId, tenantId, startedVersion };
+    const state = stateOf(deps, record, runId);
     const take = {
       ...rootTakeOf(deps.pause, { runId, tenantId }, LeaseTakeoverReason.Recovered, true),
       isOver: async (): Promise<boolean> =>
         (await deps.turns.byIds([record.id]))[0]?.status !== RESTING,
+      isReading: true,
     };
     const lease = await leases.tryHold(treeOf(state), take);
     if (lease === undefined) return false;
     try {
       // frozen from outside (#1341c): an answered pause does not wake it before `app.unpause`
       if (await isExternallyPaused(leases, treeOf(state))) return false;
+      if ((await heldUnread(parts, state, lease)) !== undefined) return false;
       if ((await treeResumeNow(deps, state)) === undefined) {
         await closeLeftAnswers(deps, state, parts.clock.now());
         return false;
@@ -107,14 +117,38 @@ const isUnpausing = (last: ThreadStatusTransition | undefined): boolean =>
 
 /**
  * Whether the tree was at work beside an open question when a hold met it: a branch of it was cut short, which no answer continues
- * (`app.unpause` looks at the same itself). The checkpoint is read only of a tree whose hold was lifted last.
+ * (`app.unpause` looks at the same itself).
  */
 const wasLiftedAtWork = async (
   deps: AppDeps,
   tree: Pick<TreeState, "tenantId" | "runId">,
+): Promise<boolean> => {
+  const isCutShort = await hasTreeCutShort(readingGraphOf(deps), tree);
+  treesReadBy(deps).add(tree.runId);
+  return isCutShort;
+};
+
+/** Whether such a tree may be one, before its lease is taken: its checkpoint is read then only when this process has read it before (`treesReadBy`). */
+const mayBeCutShort = async (
+  deps: AppDeps,
+  tree: Pick<TreeState, "tenantId" | "runId">,
   last: ThreadStatusTransition | undefined,
 ): Promise<boolean> =>
-  last?.trigger === StatusTrigger.LiftHold && (await hasTreeCutShort(readingGraphOf(deps), tree));
+  last?.trigger === StatusTrigger.LiftHold &&
+  (!treesReadBy(deps).has(tree.runId) || (await wasLiftedAtWork(deps, tree)));
+
+/** Whether it still is one under the lease, the one place the mark is written under. One whose readers died one after another is held (#1878). */
+const isToWake = async (
+  parts: Pick<TreeMoveParts, "deps" | "leases" | "trees">,
+  state: TreeState,
+  lease: HeldExecutionLease,
+  isResting: boolean,
+): Promise<boolean> => {
+  if (await isFrozenAtRest(parts, treeOf(state))) return false;
+  if (!isResting) return true;
+  if ((await heldUnread(parts, state, lease)) !== undefined) return false;
+  return wasLiftedAtWork(parts.deps, state);
+};
 
 export const wakeParkedOf =
   (
@@ -135,17 +169,17 @@ export const wakeParkedOf =
     const last = (await records.statusHistory(tenantId, threadId)).at(-1);
     // only a tree the history says an operator parked and began to unpause: a `paused` record with no
     // pause rows is no proof (a restarted application with in-memory pauses has none of anyone's)
-    if (!(isResting ? await wasLiftedAtWork(deps, state, last) : isUnpausing(last))) return false;
+    if (!(isResting ? await mayBeCutShort(deps, state, last) : isUnpausing(last))) return false;
     const take = {
       ...rootTakeOf(deps.pause, { runId, tenantId }, LeaseTakeoverReason.Recovered, true),
       isOver: async (): Promise<boolean> =>
         (await deps.turns.byIds([record.id]))[0]?.status !== RESTING,
+      isReading: true,
     };
     const lease = await leases.tryHold(tree, take);
     if (lease === undefined) return false;
     try {
-      // the lease is the one place the mark is written under: asked again now that it is held
-      if (await isFrozenAtRest(parts, tree)) return false;
+      if (!(await isToWake(parts, stateOf(deps, record, runId), lease, isResting))) return false;
       const outcome = runningOutcome(record.route, record.costUsd);
       return await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, outcome, {
         toStatus: ThreadStatus.Running,

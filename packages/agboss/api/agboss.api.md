@@ -674,14 +674,15 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
     setPauseTimeout(request: SetPauseTimeoutRequest, ...options: TenantPointArgs<TApp, PauseCallerOptions>): Promise<PauseTimeoutChangeResult>;
     stop(threadId: string, ...options: TenantPointArgs<TApp, StopOptions>): Promise<StopOutput>;
     readonly textStart: Class | undefined;
-    unpause(threadId: string, ...options: TenantPointArgs<TApp, UnpauseExecutionOptions>): Promise<ExecutionOutput>;
+    unpause(threadId: string, ...options: TenantPointArgs<TApp, UnpauseExecutionOptions>): Promise<UnpauseOutput>;
     // (undocumented)
     readonly version: string;
     readonly warnings: readonly string[];
 }
 
 // @public
-export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, SettleCommands<TApp>, BuildCommands, ClusterDemandRead, OperatorCommands<TApp>, EnqueueCommands<TApp> {
+export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, SettleCommands<TApp>, BuildCommands, ClusterDemandRead, ScheduleCommands, OperatorCommands<TApp>, EnqueueCommands<TApp> {
+    readonly reflection: ReflectionReads;
 }
 
 // @public (undocumented)
@@ -751,6 +752,8 @@ export interface ApplicationOptions {
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
     readonly queueFairness?: ApplicationQueueFairnessOptions;
+    readonly recovery?: ApplicationRecoveryOptions;
+    readonly reflection?: ReflectionPolicyConfig;
     readonly retention?: RetentionOptions;
     readonly schedules?: readonly Class[];
     readonly secrets?: SecretsOption;
@@ -778,6 +781,11 @@ export interface ApplicationRecord {
     readonly name: string;
     // (undocumented)
     readonly version: string;
+}
+
+// @public
+export interface ApplicationRecoveryOptions {
+    readonly maxTakeovers?: number | false;
 }
 
 // @public
@@ -2687,7 +2695,10 @@ export const ControlPlaneAuthResult: {
 };
 
 // @public
-export type ControlPlaneCapability = "read" | "pause:capability" | "operate" | "erase" | "admin";
+export type ControlPlaneCapability = "read" | "pause:capability" | "operate" | "erase" | "admin" | ControlPlaneGrant;
+
+// @public
+export type ControlPlaneGrant = "override-assignee";
 
 // @public
 export function controlPlaneHttpListener(app: AnyTenantApp, options: ControlPlaneHttpOptions): (req: IncomingMessage, res: ServerResponse) => void;
@@ -2703,6 +2714,7 @@ export interface ControlPlaneHttpOptions {
     readonly maxBodySize?: Bytes | undefined;
     readonly onError?: ((error: unknown, req: IncomingMessage) => void) | undefined;
     readonly rateLimit?: ControlPlaneRateLimit | undefined;
+    readonly reflectionScoring?: ControlPlaneScoringLimits | undefined;
 }
 
 // @public
@@ -2710,6 +2722,7 @@ export interface ControlPlanePrincipal {
     readonly actor: PauseActor;
     // (undocumented)
     readonly allowedTenants: ControlPlaneTenants;
+    readonly grants?: ReadonlySet<ControlPlaneGrant> | undefined;
     readonly rateLimitKey?: string | undefined;
     // (undocumented)
     readonly roles: ReadonlySet<ControlPlaneRole>;
@@ -2723,6 +2736,12 @@ export interface ControlPlaneRateLimit {
 
 // @public
 export type ControlPlaneRole = "viewer" | "operator" | "eraser" | "admin";
+
+// @public
+export interface ControlPlaneScoringLimits {
+    readonly defaultSpendUsd?: Usd | undefined;
+    readonly spendCeilingUsd?: Usd | undefined;
+}
 
 // @public
 export type ControlPlaneTenants = "all" | ReadonlySet<string>;
@@ -3371,6 +3390,10 @@ export type EnqueueRootOutcome = {
     readonly kind: "late";
 } | {
     readonly kind: "erased";
+}
+/** The root of this very id ran and is over (#1689): its lease was removed after its end, or its tree is being or was collected. Nothing was written. */
+| {
+    readonly kind: "ended";
 };
 
 // @public
@@ -4045,6 +4068,14 @@ export interface ExecutionEvent {
 }
 
 // @public
+export interface ExecutionFailedStep {
+    // (undocumented)
+    readonly nodeId: string;
+    // (undocumented)
+    readonly visitNumber: number;
+}
+
+// @public
 export interface ExecutionFeedbackEntry {
     readonly comment?: string;
     readonly kind: string;
@@ -4078,6 +4109,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly error?: ErrorRecord;
     // (undocumented)
     readonly executionId: string;
+    readonly failedStep?: ExecutionFailedStep | undefined;
     readonly feedback: readonly ExecutionFeedbackEntry[];
     readonly finish?: ComponentRecord;
     // (undocumented)
@@ -4107,7 +4139,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
 export abstract class ExecutionHistoryRepository {
     abstract appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
     abstract compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number>;
-    abstract deleteExpired(cutoff: Date): Promise<number>;
+    abstract deleteExpired(cutoff: Date, cutoffsByWorkflow?: ReadonlyMap<string, Date>): Promise<number>;
     abstract deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
     abstract findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
     abstract findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
@@ -4117,6 +4149,7 @@ export abstract class ExecutionHistoryRepository {
     abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     abstract recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
+    static readonly store: StoreDescriptor;
 }
 
 // @public
@@ -4928,7 +4961,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "limits.max-takeovers-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | ReflectionRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -6077,6 +6110,7 @@ export function heldCursorParsed(cursor: string | undefined): {
 
 // @public
 export interface HeldExecution {
+    readonly detail?: string | undefined;
     // (undocumented)
     readonly executionId: string;
     readonly heldAt: Date;
@@ -6170,7 +6204,7 @@ export interface HistoryOptions {
 }
 
 // @public
-export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history-ttl-invalid";
+export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history-ttl-invalid" | "store.history-ttl-unsupported" | "retention.history-not-kept";
 
 // @public
 export interface HistoryTurn {
@@ -6311,6 +6345,8 @@ export interface HoldPolicy {
     readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
     readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
     readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
+    readonly [HoldReason.TakeoverCeiling]?: HoldReasonPolicy;
+    readonly [HoldReason.TakeoverLimit]?: HoldReasonPolicy;
     readonly escalation?: HoldEscalationPolicy;
     readonly [HoldReason.Unrecognised]?: UnrecognisedHoldPolicy;
 }
@@ -6323,6 +6359,8 @@ export enum HoldReason {
     NoCompatibleBuild = "no-compatible-build",
     RequiredInputMissing = "required-input-missing",
     RestoredValueInvalid = "restored-value-invalid",
+    TakeoverCeiling = "takeover-ceiling",
+    TakeoverLimit = "takeover-limit",
     Unrecognised = "unrecognised"
 }
 
@@ -6354,6 +6392,63 @@ export interface HostContext {
     readonly pid: number;
     readonly platform: string;
     readonly runtimeVersion: string;
+}
+
+// @public
+export interface HotspotEvidence {
+    // (undocumented)
+    readonly observedRuns: number;
+    // (undocumented)
+    readonly requiredRuns: number;
+    // (undocumented)
+    readonly status: "assessed" | "insufficient-data";
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export type HotspotKind = "judge-human-drift" | "tool-spin-hotspot" | "cycle-max-visits-saturation" | "cost-pareto-hotspot" | "latency-bottleneck" | "prompt-cache-miss" | "abandoned-pause-hotspot";
+
+// @public
+export interface HotspotReport {
+    // (undocumented)
+    readonly hotspots: readonly ReflectionHotspot[];
+    // (undocumented)
+    readonly workflows: readonly HotspotEvidence[];
+}
+
+// @public (undocumented)
+export type HotspotSeverity = "critical" | "high" | "medium";
+
+// @public
+export interface HotspotThresholds {
+    readonly affectedRate: number;
+    // (undocumented)
+    readonly affectedRateHigh: number;
+    // (undocumented)
+    readonly cachedShare: number;
+    readonly cacheInputTokens: number;
+    // (undocumented)
+    readonly costRetryRate: number;
+    readonly costShare: number;
+    // (undocumented)
+    readonly costShareHigh: number;
+    readonly costShareHighWithRetries: number;
+    readonly growth: number;
+    // (undocumented)
+    readonly growthHigh: number;
+    readonly judgeRetriesPerVisit: number;
+    // (undocumented)
+    readonly latencyFloorHighMs: number;
+    // (undocumented)
+    readonly latencyFloorMs: number;
+    readonly latencyP95Ms: number;
+    readonly latencyShare: number;
+    readonly latencyShareHigh: number;
+    readonly minRuns: number;
+    // (undocumented)
+    readonly pauseAbandonedRate: number;
+    readonly pausesOpened: number;
 }
 
 // @public
@@ -6740,6 +6835,7 @@ export type IncompatibleResumeVariant = ErrorVariant<ExecutionErrorKind.Incompat
     readonly paused: ResumeVersions;
     readonly current: ResumeVersions;
     readonly problems?: readonly string[];
+    readonly isAnswerRecorded?: true;
 };
 
 // @public
@@ -6912,6 +7008,13 @@ export enum InterruptReason {
 }
 
 // @public
+export interface InvalidJudgeCertificate {
+    readonly file: string;
+    // (undocumented)
+    readonly invalid: "missing" | "unreadable" | "damaged";
+}
+
+// @public
 export type InvalidMintedIdVariant = ErrorVariant<ExecutionErrorKind.InvalidMintedId, "execution.invalid-minted-id"> & {
     readonly generator: string;
     readonly method: "newThreadId" | "newExecutionId";
@@ -7037,6 +7140,18 @@ export function Judge<const TOutput extends JudgeOutputShape>(options: ModelJudg
 export function Judge<const TOutput extends JudgeOutputShape, const TDeps extends readonly Token[] = []>(options: CodeJudgeOptions<TOutput, TDeps> & HybridJudgeModelOptions<TDeps>): <C extends new (...args: ResolvedAll<TDeps>) => JudgeMethod<TOutput>>(value: C) => C;
 
 // @public
+export interface JudgeCertificate {
+    readonly agreementScore: number;
+    readonly calibratedAt: string;
+    readonly judgeId: string;
+    readonly model: string;
+    readonly promptCriteriaHash: string;
+}
+
+// @public
+export function judgeCertificateIn(file: string | URL): JudgeCertificate | InvalidJudgeCertificate;
+
+// @public
 export abstract class JudgeChatModel {
     abstract invoke(input: string | readonly ModelMessage[]): Promise<string>;
     abstract readonly model: string;
@@ -7119,6 +7234,19 @@ export interface JudgeOwnModelFields {
     readonly model?: string;
     // (undocumented)
     readonly modelProvider?: Class;
+}
+
+// @public
+export enum JudgeRefusal {
+    InvalidCertificate = "invalid-certificate",
+    LowAgreement = "low-agreement",
+    NoCertificate = "no-certificate",
+    NotCertifiable = "not-certifiable",
+    NotDeclared = "not-declared",
+    OtherCriteria = "other-criteria",
+    OtherJudge = "other-judge",
+    OtherModel = "other-model",
+    TooOld = "too-old"
 }
 
 // @public
@@ -8250,6 +8378,12 @@ export interface NodeEvent extends ExecutionEvent {
 }
 
 // @public
+export interface NodeSummary extends NodeRollupMetrics {
+    // (undocumented)
+    readonly latencyMs: Percentiles;
+}
+
+// @public
 export interface NodeValue {
     readonly finish?: string;
     // (undocumented)
@@ -8362,6 +8496,7 @@ export interface OidcJwtControlPlaneOptions {
     readonly defaultAllowedTenants?: "all" | readonly string[];
     readonly env?: NodeJS.ProcessEnv;
     readonly fetch?: typeof fetch;
+    readonly grantMap?: Readonly<Record<string, ControlPlaneGrant>>;
     // (undocumented)
     readonly issuer: string | EnvRef<string>;
     readonly jwksCacheTtl?: Milliseconds;
@@ -9528,6 +9663,11 @@ export enum PauseRespondent {
 }
 
 // @public (undocumented)
+export interface PauseScheduleOptions extends ScheduleCallOptions {
+    readonly reason?: string | undefined;
+}
+
+// @public (undocumented)
 export type PauseScheduleOutcome = "updated" | "unknown" | "erased";
 
 // @public
@@ -9690,6 +9830,14 @@ export interface PendingSteer {
     readonly sealedInstruction?: string | undefined;
     readonly steerId: string;
     readonly targetAgent?: string | undefined;
+}
+
+// @public
+export interface Percentiles {
+    // (undocumented)
+    readonly p50: number;
+    // (undocumented)
+    readonly p95: number;
 }
 
 // @public
@@ -10146,6 +10294,19 @@ export interface QueuedRootsOfThread {
 }
 
 // @public
+export interface QueuedUnpauseOutput {
+    // (undocumented)
+    readonly executionId: string;
+    readonly queuedAt: Date;
+    // (undocumented)
+    readonly status: "queued";
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+}
+
+// @public
 export type QueueFairnessOverlay = ApplicationQueueFairnessOptions;
 
 // @public (undocumented)
@@ -10479,6 +10640,236 @@ export interface RedactOptions {
     readonly values: readonly string[];
 }
 
+// @public (undocumented)
+export const Reflection: {
+    readonly periodic: (options?: Omit<ReflectionPolicyConfig, "enabled">) => ReflectionPolicyConfig;
+    readonly disabled: () => ReflectionPolicyConfig;
+};
+
+// @public
+export interface ReflectionAllTenantsRequest extends ReflectionWindowRequest {
+    // (undocumented)
+    readonly allTenants: true;
+    // (undocumented)
+    readonly tenantId?: undefined;
+}
+
+// @public
+export type ReflectionAnomalyEntry = Omit<ReflectionAnomalySample, "structuralSummaryJson" | "maskedPreviewPayload" | "expiresAt" | "ownerId">;
+
+// @public
+export interface ReflectionAnomalyRequest {
+    // (undocumented)
+    readonly bucketKind?: AnomalyBucketKind | undefined;
+    // (undocumented)
+    readonly limit: number;
+    readonly scope?: ReflectionScope | undefined;
+    // (undocumented)
+    readonly sinceMs?: number | undefined;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow?: string | undefined;
+}
+
+// @public
+export type ReflectionBucketWindow = "1h" | "1d";
+
+// @public
+export interface ReflectionHotspot {
+    // (undocumented)
+    readonly buildId?: string | undefined;
+    readonly discussionPrompts: readonly string[];
+    readonly id: string;
+    readonly judgeFirstBlocked: boolean;
+    // (undocumented)
+    readonly kind: HotspotKind;
+    // (undocumented)
+    readonly metrics: Readonly<Record<string, number>>;
+    // (undocumented)
+    readonly node?: string | undefined;
+    // (undocumented)
+    readonly sampleExecutionIds: readonly string[];
+    // (undocumented)
+    readonly severity: HotspotSeverity;
+    // (undocumented)
+    readonly verificationCommands: readonly string[];
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export class ReflectionJudgeRefusedError extends AGBossError {
+    constructor(options: ReflectionJudgeRefusedErrorOptions);
+    // (undocumented)
+    static readonly code: "reflection.judge-refused";
+    // (undocumented)
+    readonly code: typeof ReflectionJudgeRefusedError.code;
+    // (undocumented)
+    readonly judge: string | undefined;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly refusal: JudgeRefusal;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface ReflectionJudgeRefusedErrorOptions {
+    // (undocumented)
+    readonly cause?: unknown;
+    readonly detail?: string | undefined;
+    readonly judge?: string | undefined;
+    // (undocumented)
+    readonly refusal: JudgeRefusal;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface ReflectionLiveJudge {
+    readonly certificate?: JudgeCertificate | InvalidJudgeCertificate | undefined;
+    readonly judge: Class<object>;
+    readonly workflow: Class;
+}
+
+// @public
+export interface ReflectionPolicyConfig {
+    readonly anomalyReservoirPerBucket?: number | undefined;
+    readonly anomalyTtl?: Milliseconds | undefined;
+    readonly bucketWindow?: ReflectionBucketWindow | undefined;
+    // (undocumented)
+    readonly enabled: boolean;
+    readonly judges?: readonly ReflectionLiveJudge[] | undefined;
+    readonly maxCertificateAge?: Milliseconds | undefined;
+    readonly repeatAfter?: Milliseconds | undefined;
+    readonly rollupTtl?: Milliseconds | Ttl.None | undefined;
+    readonly scoreLease?: Milliseconds | undefined;
+    readonly stalledPauseAfter?: Milliseconds | undefined;
+}
+
+// @public
+export type ReflectionReads = Pick<ReflectionService, keyof ReflectionService>;
+
+// @public
+export type ReflectionRuleCode = "reflection.unbounded-ttl" | "reflection.invalid-reservoir" | "reflection.invalid-window" | "reflection.invalid-duration" | "reflection.invalid-judge";
+
+// @public
+export interface ReflectionSampleReport extends ReflectionAnomalyEntry {
+    // (undocumented)
+    readonly structure: unknown;
+}
+
+// @public
+export interface ReflectionSampleRequest {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export class ReflectionScoreKeyError extends AGBossError {
+    constructor(input: ReflectionScoreKeyErrorOptions);
+    // (undocumented)
+    static readonly code: "reflection.score-key-in-use";
+    // (undocumented)
+    readonly code: typeof ReflectionScoreKeyError.code;
+    // (undocumented)
+    readonly isRunning: boolean;
+    // (undocumented)
+    name: string;
+}
+
+// @public
+export interface ReflectionScoreKeyErrorOptions {
+    // (undocumented)
+    readonly cause?: unknown;
+    readonly isRunning: boolean;
+}
+
+// @public
+export interface ReflectionScoreReport {
+    readonly alreadyClaimed: number;
+    readonly discarded: number;
+    readonly failed: number;
+    readonly noVerdict: number;
+    readonly passed: number;
+    // (undocumented)
+    readonly spentTokens: number;
+    readonly spentUsd: number;
+    // (undocumented)
+    readonly stoppedBy?: ReflectionScoreStop | undefined;
+}
+
+// @public
+export interface ReflectionScoreRequest {
+    readonly idempotencyKey?: string | undefined;
+    readonly judges?: readonly (Class | string)[] | undefined;
+    readonly maxSpendUsd?: Usd | undefined;
+    readonly maxTokens?: number | undefined;
+    readonly sampleRate?: number | undefined;
+    readonly signal?: AbortSignal | undefined;
+    readonly sinceMs?: number | undefined;
+    // (undocumented)
+    readonly tenantId: string;
+    readonly workflow: string;
+}
+
+// @public
+export type ReflectionScoreStop = "spend" | "tokens" | "unpriced" | "unknown-cost" | "signal" | "taken-over" | "dry-run";
+
+// @public
+export class ReflectionService {
+    detectHotspots(request: ReflectionSummaryRequest, thresholds?: Partial<HotspotThresholds>): Promise<HotspotReport>;
+    getSample(request: ReflectionSampleRequest): Promise<ReflectionSampleReport | undefined>;
+    listAnomalies(request: ReflectionAnomalyRequest): Promise<readonly ReflectionAnomalyEntry[]>;
+    scoreSample(request: ReflectionScoreRequest): Promise<ReflectionScoreReport>;
+    summarize(request: ReflectionSummaryRequest | ReflectionAllTenantsRequest): Promise<ReflectionSummary>;
+}
+
+// @public
+export interface ReflectionSummary {
+    // (undocumented)
+    readonly durationMs: Percentiles;
+    // (undocumented)
+    readonly errorCodeCounts: Readonly<Record<string, number>>;
+    // (undocumented)
+    readonly queueWaitMs: Percentiles;
+    // (undocumented)
+    readonly scope: ReflectionScope;
+    // (undocumented)
+    readonly totals: ReflectionBucketMetrics;
+    readonly window: {
+        readonly sinceMs?: number | undefined;
+        readonly untilMs?: number | undefined;
+    };
+    // (undocumented)
+    readonly workflows: readonly WorkflowSummary[];
+}
+
+// @public
+export interface ReflectionSummaryRequest extends ReflectionWindowRequest {
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export interface ReflectionWindowRequest {
+    // (undocumented)
+    readonly buildId?: string | undefined;
+    // (undocumented)
+    readonly experimentId?: string | undefined;
+    readonly scope?: ReflectionScope | undefined;
+    readonly sinceMs?: number | undefined;
+    readonly untilMs?: number | undefined;
+    // (undocumented)
+    readonly variantId?: string | undefined;
+    // (undocumented)
+    readonly workflow?: string | undefined;
+}
+
 // @public
 export interface RegisteredBuild extends BuildRef {
     readonly drift: readonly BuildDrift[];
@@ -10742,6 +11133,11 @@ export enum ResumeReason {
 // @public
 export type ResumeRequest = DecisionResumeRequest | ReplyResumeRequest;
 
+// @public (undocumented)
+export interface ResumeScheduleOptions extends ScheduleCallOptions {
+    readonly catchUp?: boolean | undefined;
+}
+
 // @public
 export interface ResumeVersions {
     // (undocumented)
@@ -10802,6 +11198,7 @@ export interface RootClaimEntry {
 // @public
 export interface RootExecutionQueueCounts {
     readonly oldestQueuedAt: Date | undefined;
+    readonly parked: number;
     readonly queued: number;
     readonly running: number;
 }
@@ -10819,14 +11216,17 @@ export abstract class RootExecutionQueueRepository {
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
+    abstract findParked(limit: number, after?: string): Promise<RunningRootPage>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
     markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     notifyWorkAvailable?(): Promise<void>;
+    abstract parkByTenantIdAndExecutionId(tenantId: string, executionId: string, claimedAt?: Date): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
+    abstract unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
 }
@@ -10988,6 +11388,12 @@ export enum ScheduleCalendarPolicy {
 }
 
 // @public
+export interface ScheduleCallOptions {
+    // (undocumented)
+    readonly actor?: PauseActor | undefined;
+}
+
+// @public
 export interface ScheduleClaim extends ScheduleKey {
     // (undocumented)
     readonly token: number;
@@ -11009,6 +11415,15 @@ export type ScheduleClassOf<TStart extends Class> = ScheduleInputBuilder<TStart>
 };
 
 // @public
+export interface ScheduleCommands {
+    listSchedules(): Promise<readonly ScheduleStatusRecord[]>;
+    pauseSchedule(name: string, options?: PauseScheduleOptions): Promise<void>;
+    readmitTenant(tenantId: string, options?: ScheduleCallOptions): Promise<boolean>;
+    resumeSchedule(name: string, options?: ResumeScheduleOptions): Promise<void>;
+    triggerScheduleNow(name: string, options?: TriggerScheduleOptions): Promise<EnqueuedExecution>;
+}
+
+// @public
 export interface ScheduleDefinition extends ScheduleNext {
     readonly cadence: string;
     readonly calendar: string;
@@ -11026,6 +11441,52 @@ export interface ScheduleDefinition extends ScheduleNext {
     readonly timeZone: string;
     // (undocumented)
     readonly workflow: string;
+}
+
+// @public
+export type ScheduleError = ScheduleError.Unknown | ScheduleError.TenantErased | ScheduleError.Disabled | ScheduleError.NotDeclared | ScheduleError.ReasonNotMaskable;
+
+// @public
+export namespace ScheduleError {
+    export type Disabled = ErrorVariant<ScheduleErrorKind.Disabled, "schedule.disabled"> & {
+        readonly schedule: string;
+    };
+    export type NotDeclared = ErrorVariant<ScheduleErrorKind.NotDeclared, "schedule.not-declared"> & {
+        readonly schedule: string;
+    };
+    export type ReasonNotMaskable = ErrorVariant<ScheduleErrorKind.ReasonNotMaskable, "schedule.reason-not-maskable"> & {
+        readonly schedule: string;
+        readonly workflow: string;
+    };
+    export type TenantErased = ErrorVariant<ScheduleErrorKind.TenantErased, "schedule.tenant-erased"> & {
+        readonly schedule: string;
+    };
+    export type Unknown = ErrorVariant<ScheduleErrorKind.Unknown, "schedule.unknown"> & {
+        readonly schedule: string;
+    };
+}
+
+// @public
+export const ScheduleError: FamilyConstructor<ScheduleError, {
+    Unknown: ScheduleError.Unknown;
+    TenantErased: ScheduleError.TenantErased;
+    Disabled: ScheduleError.Disabled;
+    NotDeclared: ScheduleError.NotDeclared;
+    ReasonNotMaskable: ScheduleError.ReasonNotMaskable;
+}>;
+
+// @public
+export enum ScheduleErrorKind {
+    // (undocumented)
+    Disabled = "disabled",
+    // (undocumented)
+    NotDeclared = "not-declared",
+    // (undocumented)
+    ReasonNotMaskable = "reason-not-maskable",
+    // (undocumented)
+    TenantErased = "tenant-erased",
+    // (undocumented)
+    Unknown = "unknown"
 }
 
 // @public
@@ -11150,6 +11611,7 @@ export abstract class ScheduleRepository {
     abstract giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome>;
     abstract holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
     abstract list(application: string): Promise<readonly ScheduleRecord[]>;
+    abstract nameActive(key: ScheduleKey, run: RunToName): Promise<boolean>;
     abstract pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
     abstract ping(): Promise<void>;
     abstract readmitTenant(tenantId: string): Promise<boolean>;
@@ -11161,6 +11623,39 @@ export abstract class ScheduleRepository {
 export type ScheduleRuleCode = "schedule.not-a-schedule" | "schedule.duplicate-name" | "schedule.start-unlisted" | "schedule.cron-invalid" | "schedule.cron-unreachable" | "schedule.timezone-required" | "schedule.timezone-invalid" | "schedule.interval-invalid" | "schedule.input-missing" | "schedule.input-conflict" | "schedule.input-invalid" | "schedule.misfire-grace-invalid" | "schedule.calendar-search-window-invalid" | "schedule.option-invalid" | "schedule.misfire-grace-too-short-for-scale-to-zero";
 
 // @public
+export interface ScheduleStatusRecord {
+    readonly activeExecutionId?: string | undefined;
+    readonly cadence: string;
+    readonly droppedSlotAt?: Date | undefined;
+    readonly enabled: boolean;
+    readonly hasBufferedRun: boolean;
+    readonly isDormant: boolean;
+    readonly isErased: boolean;
+    // (undocumented)
+    readonly isPaused: boolean;
+    // (undocumented)
+    readonly lastFiredAt?: Date | undefined;
+    readonly lastSlotAt?: Date | undefined;
+    // (undocumented)
+    readonly name: string;
+    readonly nextFireAt: Date | undefined;
+    readonly pauseReason?: string | undefined;
+    readonly reservedExecutionId?: string | undefined;
+    // (undocumented)
+    readonly start: string;
+    readonly takeover?: {
+        readonly fromBuildId: string;
+        readonly at: Date;
+    } | undefined;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly timeZone: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
 export type ScheduleTenantOf<TInstance> = [StartTenantOf<TInstance>] extends [never] ? TenantValues : ContextValues<StartTenantOf<TInstance>>;
 
 // @public
@@ -11168,6 +11663,7 @@ export interface ScheduleTick {
     // (undocumented)
     readonly firedAt: Date;
     readonly isBufferedCatchUp: boolean;
+    readonly isManual: boolean;
     readonly scheduledFor: Date;
     // (undocumented)
     readonly scheduleName: string;
@@ -11749,7 +12245,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number>;
     static readonly dataMap: DataMap;
     // (undocumented)
-    deleteExpired(cutoff: Date): Promise<number>;
+    deleteExpired(cutoff: Date, cutoffsByWorkflow?: ReadonlyMap<string, Date>): Promise<number>;
     // (undocumented)
     deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
@@ -11773,6 +12269,8 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     readonly scrubStorage: (asked?: {
         readonly erasure: object;
     }) => Promise<StorageScrub>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
 }
 
 // @public
@@ -12167,12 +12665,16 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     // (undocumented)
+    findParked(limit: number, after?: string): Promise<RunningRootPage>;
+    // (undocumented)
     findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
     // (undocumented)
     hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
+    // (undocumented)
+    parkByTenantIdAndExecutionId(tenantId: string, executionId: string, claimedAt?: Date): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -12186,6 +12688,8 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     }) => Promise<StorageScrub>;
     // (undocumented)
     static readonly store: StoreDescriptor;
+    // (undocumented)
+    unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean>;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
@@ -12215,6 +12719,8 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     list(application: string): Promise<readonly ScheduleRecord[]>;
+    // (undocumented)
+    nameActive(key: ScheduleKey, run: RunToName): Promise<boolean>;
     // (undocumented)
     pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
     // (undocumented)
@@ -12320,6 +12826,7 @@ export interface StaticBearerToken {
     readonly actor: PauseActor;
     // (undocumented)
     readonly allowedTenants: "all" | readonly string[];
+    readonly grants?: readonly ControlPlaneGrant[];
     // (undocumented)
     readonly roles: readonly ControlPlaneRole[];
     // (undocumented)
@@ -12780,6 +13287,8 @@ export class StoreClock {
 
 // @public
 export type StoreDescriptor = {
+    readonly sweepsByWorkflow?: true;
+} & ({
     readonly backend: string | undefined;
     readonly leaseCheck?: LeaseCheck.Atomic;
     readonly leaseCheckReason?: never;
@@ -12787,7 +13296,7 @@ export type StoreDescriptor = {
     readonly backend: string | undefined;
     readonly leaseCheck: LeaseCheck.WithoutDoubleChargeProtection;
     readonly leaseCheckReason: string;
-};
+});
 
 // @public
 export interface StoredSnapshot {
@@ -13563,6 +14072,11 @@ export interface TreeMarks extends PauseMarks {
     readonly stop?: StopMark;
 }
 
+// @public (undocumented)
+export interface TriggerScheduleOptions extends ScheduleCallOptions {
+    readonly idempotencyKey?: string | undefined;
+}
+
 // @public
 export type TryOutcome<T, E> = [T] extends [never] ? Result<never, E> : T extends PromiseLike<infer U> ? Promise<Result<U, E>> : Result<T, E>;
 
@@ -13698,6 +14212,9 @@ export interface UnpauseExecutionOptions extends CallOptions {
     // (undocumented)
     readonly tenantId?: string | undefined;
 }
+
+// @public
+export type UnpauseOutput<TOutput = unknown> = ExecutionOutput<TOutput> | QueuedUnpauseOutput;
 
 // @public
 export interface UnprotectedWriteFacts {
@@ -14081,6 +14598,20 @@ export interface WorkflowStartOptions {
 }
 
 // @public
+export interface WorkflowSummary {
+    // (undocumented)
+    readonly durationMs: Percentiles;
+    // (undocumented)
+    readonly nodes: Readonly<Record<string, NodeSummary>>;
+    // (undocumented)
+    readonly queueWaitMs: Percentiles;
+    // (undocumented)
+    readonly totals: ReflectionBucketMetrics;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
 export function WorkingCalendar(options: DeclarativeWorkingCalendarOptions): <TClass extends new () => {
     resolveSchedule?: never;
     addWorkingTime?: never;
@@ -14273,6 +14804,10 @@ export interface ZlibCodecOptions {
 // src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "state".
 // src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "state".
 // src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/lease-lost.ts - (ae-undocumented) Missing documentation for "cause".
@@ -14299,6 +14834,17 @@ export interface ZlibCodecOptions {
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "kind".
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "reconcile".
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "name".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "start".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "timeZone".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "isPaused".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "lastFiredAt".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "actor".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "PauseScheduleOptions".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "ResumeScheduleOptions".
+// src/app/schedule-control-types.ts - (ae-undocumented) Missing documentation for "TriggerScheduleOptions".
 // src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "kind".
 // src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "step".
 // src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "component".
@@ -14779,6 +15325,11 @@ export interface ZlibCodecOptions {
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "NothingToRecover".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "RemoteChildLost".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "RoleForbidden".
+// src/core/error-families/schedule-errors.ts - (ae-undocumented) Missing documentation for "Unknown".
+// src/core/error-families/schedule-errors.ts - (ae-undocumented) Missing documentation for "TenantErased".
+// src/core/error-families/schedule-errors.ts - (ae-undocumented) Missing documentation for "Disabled".
+// src/core/error-families/schedule-errors.ts - (ae-undocumented) Missing documentation for "NotDeclared".
+// src/core/error-families/schedule-errors.ts - (ae-undocumented) Missing documentation for "ReasonNotMaskable".
 // src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "UnstubbedWrite".
 // src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "InvalidMock".
 // src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "Refused".
@@ -15450,6 +16001,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "steerId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "consumedByExecutionId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "nodeId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -15652,6 +16205,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "save".
 // src/infrastructure/sqlite/sqlite-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndRootExecutionIdOrderByOccurredAt".
 // src/infrastructure/sqlite/sqlite-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "save".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "appendFeedback".
@@ -15806,6 +16360,9 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "parkByTenantIdAndExecutionId".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "unparkByTenantIdAndExecutionId".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findParked".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByExecutionId".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findOpenByThread".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releaseKey".
@@ -15821,6 +16378,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "giveUpReservation".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "holdReservation".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "pause".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "nameActive".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "resume".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "readmitTenant".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "countDue".
@@ -16006,6 +16564,78 @@ export interface ZlibCodecOptions {
 // src/rag/dto.ts - (ae-undocumented) Missing documentation for "url".
 // src/rag/dto.ts - (ae-undocumented) Missing documentation for "metadata".
 // src/rag/reranker.decorator.ts - (ae-undocumented) Missing documentation for "description".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "kind".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "severity".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "node".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "metrics".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "verificationCommands".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "sampleExecutionIds".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "status".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "observedRuns".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "requiredRuns".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "hotspots".
+// src/reflection/hotspot-detector.ts - (ae-undocumented) Missing documentation for "workflows".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "HotspotSeverity".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "costShareHigh".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "costRetryRate".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "latencyFloorMs".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "latencyFloorHighMs".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "growthHigh".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "affectedRateHigh".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "cachedShare".
+// src/reflection/hotspot-rules.ts - (ae-undocumented) Missing documentation for "pauseAbandonedRate".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "invalid".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "refusal".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "cause".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "code".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "code".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "name".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "judge".
+// src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "refusal".
+// src/reflection/policy.ts - (ae-undocumented) Missing documentation for "enabled".
+// src/reflection/policy.ts - (ae-undocumented) Missing documentation for "Reflection".
+// src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "spentTokens".
+// src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "stoppedBy".
+// src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "cause".
+// src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "code".
+// src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "code".
+// src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "name".
+// src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "isRunning".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "allTenants".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "scope".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "totals".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "durationMs".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "queueWaitMs".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "errorCodeCounts".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "workflows".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "bucketKind".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "sinceMs".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "limit".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "structure".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/reflection/service.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/reflection/summary.ts - (ae-undocumented) Missing documentation for "p50".
+// src/reflection/summary.ts - (ae-undocumented) Missing documentation for "p95".
+// src/reflection/summary.ts - (ae-undocumented) Missing documentation for "latencyMs".
+// src/reflection/summary.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/reflection/summary.ts - (ae-undocumented) Missing documentation for "totals".
+// src/reflection/summary.ts - (ae-undocumented) Missing documentation for "durationMs".
+// src/reflection/summary.ts - (ae-undocumented) Missing documentation for "queueWaitMs".
+// src/reflection/summary.ts - (ae-undocumented) Missing documentation for "nodes".
 // src/run/compaction.ts - (ae-undocumented) Missing documentation for "toTurn".
 // src/run/resume-agent.ts - (ae-undocumented) Missing documentation for "code".
 // src/run/resume-agent.ts - (ae-undocumented) Missing documentation for "code".

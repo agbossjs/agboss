@@ -49,7 +49,10 @@ describe("#1492 pollGateOf", () => {
 
     await check(pauseOf("p1"));
 
-    expect(find).toHaveBeenCalledWith({ tenantId: "default", threadId: "thread-1" });
+    expect(find).toHaveBeenCalledWith(
+      { tenantId: "default", threadId: "thread-1" },
+      { runId: "run-1", isAtRest: true },
+    );
   });
 
   it("a tree that does not rest yet (no run, or another run's) is polled", async () => {

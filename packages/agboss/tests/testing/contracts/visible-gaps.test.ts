@@ -93,6 +93,7 @@ describe("#799 AC5: what a set does not check is skipped, never passed", () => {
         "checkpointSaver",
         "childExecutionQueue",
         "rootExecutionQueue",
+        "reflectionRollup",
         "costLedger",
         "executionHistory",
         "executionAuditLog",

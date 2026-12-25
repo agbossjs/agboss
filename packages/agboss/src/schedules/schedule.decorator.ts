@@ -32,6 +32,8 @@ export interface ScheduleTick {
   readonly timeZone: string;
   /** Whether the slot waited for the previous execution to end (`ScheduleOverlapPolicy.BufferOne`). */
   readonly isBufferedCatchUp: boolean;
+  /** Whether an operator started the run (`app.triggerScheduleNow`): it is of no slot, and `scheduledFor` is `firedAt`. */
+  readonly isManual: boolean;
 }
 
 /** When a schedule fires: a 5-field cron in a time zone, or an interval counted from 1970-01-01T00:00Z. */

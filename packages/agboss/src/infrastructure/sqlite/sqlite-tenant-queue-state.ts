@@ -45,11 +45,14 @@ const claimedSql = (table: string, rootColumn: string, unleased: string): string
    WHERE q.status = 'running' AND ${movedSql(rootColumn)}
      AND (${unleased}(l.released = 0 AND l.expires_at > ?) OR q.claimed_at > ?)`;
 
-/** The paused rows an answer resumed, found by the live leases (`?` now): the many that rest are never read. */
+/**
+ * The paused rows an answer resumed, found by the live leases (`?` now): the many that rest are never read. A parked root (#1890, no
+ * end) is none of them: it did not begin, whoever holds its tree's lease.
+ */
 const resumedSql = (table: string, rootColumn: string): string =>
   `SELECT q.tenant_id FROM execution_leases l INDEXED BY execution_leases_live
      CROSS JOIN ${table} q ON q.tenant_id = l.tenant_id AND q.execution_id = l.root_execution_id
-   WHERE l.released = 0 AND l.expires_at > ? AND q.status = 'paused' AND ${movedSql(rootColumn)}`;
+   WHERE l.released = 0 AND l.expires_at > ? AND q.status = 'paused' AND q.ended_at IS NOT NULL AND ${movedSql(rootColumn)}`;
 
 /**
  * The common table `active (tenant_id, n)`: each tenant's rows at work in both queues. A row is at work while its lease lives — a

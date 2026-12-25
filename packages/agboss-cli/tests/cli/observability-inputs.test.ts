@@ -31,6 +31,7 @@ const withMetrics = (names: readonly string[]): ObservabilityArtifactInputs => (
   models: [],
   rags: [],
   channels: [],
+  schedules: [],
   metrics: Object.fromEntries(names.map((name, index) => [`k${String(index)}`, spec(name)])),
 });
 
@@ -108,6 +109,7 @@ describe("#1612 AC3: the inputs of an application", () => {
     models: [],
     rags: [],
     channels: [],
+    schedules: [],
   };
 
   it("are its facts and the catalog; the datasource is there only when one was given", () => {

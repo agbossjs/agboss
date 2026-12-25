@@ -1,4 +1,5 @@
 import type { PauseActor } from "../channels/pause-contexts.js";
+import type { ExecutionOutput } from "./execution-output.js";
 import type { CallOptions } from "./types.js";
 
 /**
@@ -79,13 +80,26 @@ export interface PauseExecutionOptions {
 
 /** Where a pause request stands (#1341c). */
 export enum PauseRequestState {
-  /** The thread's execution is frozen before the call returned: it rested already (a business pause, or an earlier pause). */
+  /** The thread's execution is frozen before the call returned: it rested already (a business pause, or an earlier pause), or waits in the durable queue and never began. */
   Paused = "paused",
   /** The pause is durable and the holder is parking: its execution call resolves paused at the step boundary (or at once, `Immediate`). */
   Pausing = "pausing",
-  /** There is nothing to pause: no running or resting execution, or one already ended. */
+  /** There is nothing to pause: no running, resting or queued execution, or one already ended. */
   NotRunning = "not-running",
 }
+
+/** What `app.unpause` answers for a root that waits in the durable queue (#1890): it is queued again, a worker starts it in its turn. */
+export interface QueuedUnpauseOutput {
+  readonly status: "queued";
+  readonly executionId: string;
+  readonly threadId: string;
+  readonly tenantId: string;
+  /** When `app.enqueue` accepted the root: the pause cost it no place in the queue. */
+  readonly queuedAt: Date;
+}
+
+/** What `app.unpause` resolves with: the continued execution's output, or, for a root that never began, that it is queued again. */
+export type UnpauseOutput<TOutput = unknown> = ExecutionOutput<TOutput> | QueuedUnpauseOutput;
 
 /** What `app.pause(thread)` did. */
 export interface PauseOutput {

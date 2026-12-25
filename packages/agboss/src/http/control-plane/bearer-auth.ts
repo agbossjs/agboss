@@ -7,7 +7,7 @@ import type { HttpAuthRequest } from "../http-auth.js";
 import { ControlPlaneAuthResult, type ControlPlaneAuthenticatorHandler } from "./auth-result.js";
 import { bearerTokenOf, invalidToken, missingToken } from "./bearer-header.js";
 import { secretTextOf } from "./config-value.js";
-import type { ControlPlaneRole, ControlPlaneTenants } from "./types.js";
+import type { ControlPlaneGrant, ControlPlaneRole, ControlPlaneTenants } from "./types.js";
 
 /**
  * `StaticBearerControlPlaneAuthenticator` (#1626, ADR-0047): service tokens held in the environment,
@@ -21,6 +21,8 @@ export interface StaticBearerToken {
   readonly token: SecretRef;
   readonly actor: PauseActor;
   readonly roles: readonly ControlPlaneRole[];
+  /** The capabilities no role gives (`"override-assignee"`), each by name; none by default. */
+  readonly grants?: readonly ControlPlaneGrant[];
   readonly allowedTenants: "all" | readonly string[];
 }
 
@@ -75,6 +77,7 @@ export class StaticBearerControlPlaneAuthenticator implements ControlPlaneAuthen
       principal: ControlPlaneAuthResult.authenticated({
         actor: entry.actor,
         roles: new Set(entry.roles),
+        ...(entry.grants === undefined ? {} : { grants: new Set(entry.grants) }),
         allowedTenants: tenantsOf(entry.allowedTenants, index),
       }),
     }));

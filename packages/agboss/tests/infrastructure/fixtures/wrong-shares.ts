@@ -185,13 +185,14 @@ function levelsIn(rows: InMemoryDatabase): [string, QueueLevelState][] {
   return [...rows.queueLevels];
 }
 
-/** A pair whose claim put back changes `change`'s way what the right one leaves. */
-function givingBack(
-  change: (
-    rows: InMemoryDatabase,
-    was: { readonly key: string; readonly row: Row; readonly state: TenantQueueState | undefined },
-  ) => void,
-): WrongPair {
+/** Changes the levels around a give-back, from what was there before it. */
+type GiveBackChange = (
+  rows: InMemoryDatabase,
+  was: { readonly key: string; readonly row: Row; readonly state: TenantQueueState | undefined },
+) => void;
+
+/** A pair whose claim put back changes `change`'s way what the right one leaves; `lost`'s, for a caller that came too late. */
+function givingBack(change: GiveBackChange, lost: GiveBackChange = () => undefined): WrongPair {
   /** The levels as they are before the give-back, and what is changed after it. */
   const around = async (
     rows: InMemoryDatabase,
@@ -202,8 +203,10 @@ function givingBack(
     if (row?.status !== ExecutionRecordStatus.Running) return run();
     const key = keyOf(at.queue, row);
     const state = rows.queueLevels.get(key)?.tenants.get(row.tenantId);
+    // callers at once all look before the first of them puts the claim back
+    await Promise.resolve();
     const isBack = await run();
-    if (isBack) change(rows, { key, row, state });
+    (isBack ? change : lost)(rows, { key, row, state });
     return isBack;
   };
   return {
@@ -320,4 +323,16 @@ export const WRONG_SHARES = {
   "gives nothing back for a claim put back": givingBack((rows, { key, row, state }) => {
     if (state !== undefined) rows.queueLevels.get(key)?.tenants.set(row.tenantId, state);
   }),
+  "gives a claim back for a caller that lost it to another at once": givingBack(
+    () => undefined,
+    (rows, { key, row }) => {
+      const tenants = rows.queueLevels.get(key)?.tenants;
+      const state = tenants?.get(row.tenantId);
+      if (state !== undefined)
+        tenants?.set(row.tenantId, {
+          ...state,
+          virtualTime: state.virtualTime - (row.fairCharge ?? 0),
+        });
+    },
+  ),
 } as const satisfies Record<string, WrongPair>;

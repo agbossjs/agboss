@@ -480,7 +480,11 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     const [tree, noTake, take] = firstOf(leases.hold.mock.calls);
     expect(tree).toStrictEqual({ tenantId: "acme", rootExecutionId: "root-1" });
     expect(noTake).toBeUndefined();
-    expect(take).toStrictEqual({ reason: LeaseTakeoverReason.Cancelled, isTakeover: false });
+    expect(take).toStrictEqual({
+      reason: LeaseTakeoverReason.Cancelled,
+      isTakeover: false,
+      isReading: true,
+    });
     expect(ended.end.mock.calls.at(-1)?.[1]).toStrictEqual({
       runId: "root-1",
       threadId: "thread-1",
@@ -698,7 +702,11 @@ describe("#1694: a holder whose token a pause or a hold fenced", () => {
     expect(order).toEqual(["released", "taken"]);
     expect(leases.pauseOf).toHaveBeenCalledWith(TREE);
     const [, , take] = firstOf(leases.hold.mock.calls);
-    expect(take).toStrictEqual({ reason: LeaseTakeoverReason.Cancelled, isTakeover: false });
+    expect(take).toStrictEqual({
+      reason: LeaseTakeoverReason.Cancelled,
+      isTakeover: false,
+      isReading: true,
+    });
     const [, , end] = ended.end.mock.calls.at(-1) as [unknown, unknown, Record<string, unknown>];
     expect(end.lease).toBe(lease);
     expect(end.undo).toBe(undo);

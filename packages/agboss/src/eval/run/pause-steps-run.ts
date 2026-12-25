@@ -1,5 +1,6 @@
 import { SystemClock } from "../../infrastructure/clock.js";
 import type { ExecutionOutput, PausedExecutionOutput } from "../../app/types.js";
+import { withPauseAnswers } from "../../app/result.js";
 import { ExecutionStatus } from "../../app/types.js";
 import { nameOf } from "../../components/name-of.js";
 import { PauseKind, type PendingPause } from "../../pause/index.js";
@@ -47,6 +48,7 @@ const baseOf = (output: ExecutionOutput) => ({
   compensations: output.compensations,
   toolCalls: output.toolCalls,
   retrievals: output.retrievals,
+  ...(output.record === undefined ? {} : { record: output.record }),
 });
 
 /** The pauses the execution waits for now, from the application's own listing. */
@@ -78,11 +80,16 @@ async function pausedAgain(
   return { ...before, pending: await pendingOf(parts, before) };
 }
 
-/** What an ending is, as the output of the execution it ended; `failed` is the run's error, not an output. */
+/**
+ * What an ending is, as the output of the execution it ended; `failed` is the run's error, not an output.
+ * `before` is what the execution did up to its last pass: the calls made after the deadline are in it.
+ */
 function outputOf(
   ending: Exclude<Ending, { readonly kind: "failed" | "paused" }>,
   before: ExecutionOutput,
 ): ExecutionOutput {
+  // the pass that ended the execution gave its whole output: the real values, not the event's masked ones
+  if (before.status === ExecutionStatus.Finished) return before;
   const base = { ...baseOf(before), ...("spend" in ending ? { spend: ending.spend } : {}) };
   if (ending.kind === "finished")
     return {
@@ -139,6 +146,24 @@ async function endingAfter(
   return undefined;
 }
 
+const noOutcome = (what: string): EvalScriptError =>
+  new EvalScriptError("eval.time-no-outcome", what);
+
+/** The output the passed time left: the ending's own, or the pauses the execution waits at now. */
+async function outputAfter(
+  parts: SuiteRunParts,
+  paused: PausedExecutionOutput,
+  ending: Exclude<Ending, { readonly kind: "failed" }> | undefined,
+  passed: ExecutionOutput | undefined,
+): Promise<ExecutionOutput> {
+  const now = passed === undefined ? paused : await withPauseAnswers(passed, parts.deps);
+  if (ending === undefined || ending.kind === "paused")
+    return pausedAgain(parts, now.status === ExecutionStatus.Paused ? now : paused);
+  if (ending.kind === "finished" && now.status !== ExecutionStatus.Finished)
+    throw noOutcome("the execution finished after a deadline, and what it did there is not known");
+  return outputOf(ending, now);
+}
+
 /**
  * Time passes (`passTime`): the business clock jumps, every timer due within it fires, and the execution
  * is read again — finished, failed or paused again with its pauses now. No real time passes but what the
@@ -162,14 +187,11 @@ export async function afterTimePassed(
     ? await endingAfter(time, paused, after)
     : time.endings.since(paused.executionId, after);
   if (mustEnd && ending === undefined)
-    throw new EvalScriptError(
-      "eval.time-no-outcome",
-      "a pause's deadline passed, and the execution neither moved on nor ended",
-    );
-  if (ending === undefined || ending.kind === "paused")
-    return { output: await pausedAgain(parts, paused) };
-  if (ending.kind === "failed") return { error: ending.error };
-  return { output: outputOf(ending, paused) };
+    throw noOutcome("a pause's deadline passed, and the execution neither moved on nor ended");
+  if (ending?.kind === "failed") return { error: ending.error };
+  // the pass the deadline started returned to nobody: its output holds the calls made after the deadline
+  const passed = time.endings.passSince(paused.executionId, after);
+  return { output: await outputAfter(parts, paused, ending, passed) };
 }
 
 /** Moves the open pause of the step's target, then reads what the execution waits for. */

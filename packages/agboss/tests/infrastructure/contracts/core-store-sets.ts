@@ -38,6 +38,7 @@ import { SqliteRateLimitRepository } from "../../../src/infrastructure/sqlite/sq
 import { StoreCapability, type StoreSet } from "../../../src/testing/contracts/index.js";
 import { inMemoryFencedEffects, sqliteFencedEffects } from "./fenced-effect-stores.js";
 import { inMemoryOutboundCalls, sqliteOutboundCalls } from "./outbound-call-stores.js";
+import { inMemoryReflection, sqliteReflection } from "./reflection-targets.js";
 import { inMemoryTarget, sharedInMemory, sqliteTarget } from "./store-kinds.js";
 
 /**
@@ -71,6 +72,7 @@ export const inMemoryStores = (): StoreSet => ({
     ),
     capabilities: [StoreCapability.WatchQueued],
   },
+  reflectionRollup: inMemoryReflection(),
   costLedger: inMemoryTarget((seam) =>
     sharedInMemory(seam, "ledger", () => new InMemoryCostLedgerRepository()),
   ),
@@ -140,6 +142,7 @@ export const sqliteStores = (): StoreSet => ({
     ),
     capabilities: [StoreCapability.WatchQueued],
   },
+  reflectionRollup: sqliteReflection(),
   costLedger: sqliteTarget(({ connection }) => new SqliteCostLedgerRepository(connection())),
   executionHistory: sqliteTarget(
     ({ connection }) => new SqliteExecutionHistoryRepository(connection()),

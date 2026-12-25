@@ -14,6 +14,10 @@ export interface FileToWrite {
   readonly skipped?: readonly string[];
   /** Written as is, never formatted (the project skills, whose hashes `agboss check` compares). */
   readonly isVerbatim?: boolean;
+  /** The permission bits of the file when it is new (`0o600`: a secret is in it); one that exists keeps its own. */
+  readonly mode?: number;
+  /** A file of the person's own once it is there (`.env`): `--force` leaves it as it is, `--reset` too. */
+  readonly isOwn?: boolean;
 }
 
 /** What a command changes: new files (must not exist) and existing files it rewires. */
@@ -93,7 +97,14 @@ export async function apply(
   options: ApplyOptions = {},
 ): Promise<Applied> {
   conflicts(root, planned, options.force === true);
-  const { changes, kept } = keepingWiring(root, planned, options);
+  const own = planned.create.filter(
+    (file) => file.isOwn === true && existsSync(join(root, file.path)),
+  );
+  const { changes, kept } = keepingWiring(
+    root,
+    { ...planned, create: planned.create.filter((file) => !own.includes(file)) },
+    options,
+  );
   const missing = changes.modify
     .filter((file) => !existsSync(join(root, file.path)))
     .map((file) => file.path);
@@ -104,7 +115,7 @@ export async function apply(
   const modified = formatted.slice(changes.create.length).filter((f) => !unchanged(root, f));
   // all or nothing: every file is written beside its place first and moved in, and a failure puts them all back
   const workspace = new VirtualWorkspace(root);
-  for (const file of [...created, ...modified]) workspace.write(file.path, file.content);
+  for (const file of [...created, ...modified]) workspace.write(file.path, file.content, file.mode);
   const deleted = (changes.delete ?? []).filter((path) => existsSync(join(root, path)));
   for (const path of deleted) workspace.delete(path);
   applyWorkspace(workspace);
@@ -113,7 +124,7 @@ export async function apply(
     modified: modified.map((file) => file.path),
     deleted,
     skipped: skippedOf(changes),
-    kept,
+    kept: [...kept, ...own.map((file) => `${file.path}: left as it is`)],
   };
 }
 

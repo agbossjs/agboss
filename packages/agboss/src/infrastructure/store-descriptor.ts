@@ -21,6 +21,9 @@ function descriptorIn(declared: unknown): StoreDescriptor {
     backend: typeof backend === "string" ? backend : undefined,
     ...(isLeaseCheck(leaseCheck) ? { leaseCheck } : {}),
     ...(typeof reason === "string" ? { leaseCheckReason: reason } : {}),
+    ...(Reflect.get(declared as object, "sweepsByWorkflow") === true
+      ? { sweepsByWorkflow: true }
+      : {}),
   } as StoreDescriptor;
 }
 

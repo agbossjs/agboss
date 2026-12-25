@@ -23,7 +23,9 @@ import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { JudgeEvalCheck } from "./checks.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
 import { boundClassesOf } from "../../a2a/a2a-effect-reach.js";
-import { nodeSuiteViolations } from "./node-suite-rules.js";
+import { nodeLiveRepeatViolations, nodeSuiteViolations } from "./node-suite-rules.js";
+import { workflowLiveViolations, workflowModeViolations } from "./workflow-suite-rules.js";
+import type { OpenedStart, Repeats } from "./live-effects.js";
 import { policyViolations } from "./policy-rules.js";
 
 /**
@@ -85,23 +87,18 @@ function runsViolations(meta: EvalSuiteMeta): RuleViolation[] {
 }
 
 /** The workflow the start opens, walked: its graph and the start's node; undefined for none. */
-function openedBy(workflows: readonly Class[], start: Class) {
+function openedBy(workflows: readonly Class[], start: Class): OpenedStart | undefined {
   for (const workflow of withChildWorkflows(workflows)) {
     const child = childWorkflowOf(workflow);
     const entry = child?.starts.find((found) => found.component === start);
     if (entry === undefined) continue;
-    return { entry: entry.name, graph: checkWorkflow(workflow).analysis?.graph };
+    return { entry: entry.name, graph: checkWorkflow(workflow).analysis?.graph, workflow };
   }
   return undefined;
 }
 
 /** The output classes of the finishes the start reaches, in the workflow it opens. */
-function reachedOutputs(
-  workflows: readonly Class[],
-  start: Class,
-): readonly DtoClass[] | undefined {
-  const opened = openedBy(workflows, start);
-  if (opened === undefined) return undefined;
+function reachedOutputs(opened: OpenedStart): readonly DtoClass[] {
   const { graph } = opened;
   if (graph === undefined) return [];
   return [...reachableFrom([opened.entry], graph.edges)].flatMap((name) => {
@@ -173,9 +170,6 @@ function missingProviders(application: Class, meta: EvalSuiteMeta): RuleViolatio
   });
 }
 
-/** The keys of a `given` only a node suite has: all but the clock. */
-const nodeGivenKeys = (given: object): string[] => Object.keys(given).filter((k) => k !== "now");
-
 /** What only a node suite has, on a suite of a workflow's start (fail closed: it would be ignored). */
 function startSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
   const only = (field: string): RuleViolation =>
@@ -184,22 +178,12 @@ function startSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
       `${meta.name}: ${field} belongs to a suite of one node (@EvalSuite({ target })), and this suite runs a workflow's start`,
       [meta.name],
     );
-  const options = Object.entries({
-    toolEvalMode: meta.toolEvalMode,
-    toolCassette: meta.toolCassette,
-    sandbox: meta.sandbox,
-    modelCassette: meta.modelCassette,
-  })
-    .filter(([, value]) => value !== undefined)
-    .map(([key]) => key);
-  const cases = meta.cases.flatMap((c) => [
-    // the clock of a workflow's case is its own (#886); what the boundaries of a node answer is a node's
-    ...(c.given === undefined
-      ? []
-      : nodeGivenKeys(c.given).map((key) => only(`case "${c.name}": given.${key}`))),
-    ...(c.expected === undefined ? [] : [only(`case "${c.name}": expected`)]),
-  ]);
-  return [...options.map(only), ...cases];
+  return [
+    ...(meta.modelCassette === undefined ? [] : [only("modelCassette")]),
+    ...meta.cases.flatMap((c) =>
+      c.expected === undefined ? [] : [only(`case "${c.name}": expected`)],
+    ),
+  ];
 }
 
 /** Every rule violation of a suite on its application. */
@@ -218,16 +202,35 @@ export function evalSuiteViolations(
   const { options } = requireApplication(application, "checkEvalSuite");
   const { start } = meta;
   if (start === undefined) return [...found, ...nodeSuiteViolations(meta, boundClassesOf(options))];
-  const outputs = reachedOutputs(options.workflows, start);
-  if (outputs === undefined) {
+  const opened = openedBy(options.workflows, start);
+  if (opened === undefined) {
     const starts = startsOfApplication(application).map((start) => start.name);
     const message = `${meta.name}: ${startNameOf(start)} is not a start of ${application.name} — its starts: ${starts.join(", ")}`;
     return [...found, violation("eval.unknown-start", message, [meta.name])];
   }
+  const outputs = reachedOutputs(opened);
   return [
     ...found,
     ...startSuiteViolations(meta),
+    ...workflowModeViolations(meta),
+    ...workflowLiveViolations(options, meta, opened),
     ...judgesOf(meta).flatMap((check) => wrongOutput(meta, start, check, outputs)),
     ...missingProviders(application, meta),
   ];
+}
+
+/**
+ * `[eval.live-repeats-effect]` of one run (#884): what the run was asked for — `--runs`, the variants it runs too,
+ * `--concurrency` — read as the suite's own `runs` and variants are.
+ */
+export function liveRunViolations(
+  application: Class,
+  meta: EvalSuiteMeta,
+  repeats: Repeats,
+): RuleViolation[] {
+  const { options } = requireApplication(application, "checkEvalSuite");
+  if (meta.start === undefined)
+    return nodeLiveRepeatViolations(meta, boundClassesOf(options), repeats);
+  const opened = openedBy(options.workflows, meta.start);
+  return opened === undefined ? [] : workflowLiveViolations(options, meta, opened, repeats);
 }

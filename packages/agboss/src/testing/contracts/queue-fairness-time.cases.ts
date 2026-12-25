@@ -4,7 +4,13 @@ import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.
 import { hours, minutes } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
-import { ROUND_ROBIN, rowsOf, type FairnessSubject, type Queue } from "./queue-fairness-subject.js";
+import {
+  GIVE_BACK,
+  ROUND_ROBIN,
+  rowsOf,
+  type FairnessSubject,
+  type Queue,
+} from "./queue-fairness-subject.js";
 
 /** #1616: the tenants' turns over time — no case may turn on the clock, only on the claims made. */
 
@@ -89,8 +95,29 @@ function returnCases<TStore>(
   ];
 }
 
+/** One claim put back by several callers at once: a store that locks rows may repay the charge for one that lost, too. */
+const putBackRace = <TStore>(
+  subject: FairnessSubject<TStore>,
+  queue: Queue<TStore>,
+): ContractCase<TStore> => ({
+  name: "fair claim (#1616): a claim put back by two instances at once is given back once",
+  run: async ({ first, second }) => {
+    expect(await GIVE_BACK.claimed(queue, first)).toBe("A-1 A-2");
+    const putBack = await subject.putBackOf(first, "A", "A-1");
+
+    const wins = await Promise.all([first, second, first, second].map(putBack));
+    expect(wins.filter((isBack) => isBack)).toHaveLength(1);
+
+    expect(await GIVE_BACK.next(queue, first)).toBe(GIVE_BACK.once);
+  },
+});
+
 /** Every case of the turns over time, over the queue `subject` gives. */
 export const queueFairnessTimeCases = <TStore>(
   subject: FairnessSubject<TStore>,
   queue: Queue<TStore>,
-): readonly ContractCase<TStore>[] => [...spacedCases(queue), ...returnCases(subject, queue)];
+): readonly ContractCase<TStore>[] => [
+  ...spacedCases(queue),
+  ...returnCases(subject, queue),
+  putBackRace(subject, queue),
+];

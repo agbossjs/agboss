@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import type { FlowNodeKind } from "../flow/ast.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { ComponentOptions } from "../components/component-options.js";
@@ -56,7 +57,7 @@ class Dtos {
   }
 
   schemas(): ApplicationContracts["schemas"] {
-    const sorted = [...this.#byName.entries()].sort(([left], [right]) => left.localeCompare(right));
+    const sorted = [...this.#byName.entries()].sort(([left], [right]) => byName(left, right));
     return Object.fromEntries(
       sorted.map(([name, dto]) => [
         name,

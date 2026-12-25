@@ -74,6 +74,10 @@ function notJudged(meta: JudgeRecord, output: DtoClass | undefined, finish: stri
   return `the run ended at ${finish}, whose output ${meta.name} does not judge`;
 }
 
+/** Whether the judge judges what the finish of this name gives: asked before anything is spent on it. */
+export const judgesFinish = (deps: AppDeps, meta: JudgeRecord, finish: string): boolean =>
+  notJudged(meta, finishOutputOf(deps, finish), finish) === undefined;
+
 /** What binding an eval judge's model reads of the application: its config and the evaluation's gateway and pricing. */
 export interface JudgeBindingDeps {
   readonly config: AppDeps["config"];
@@ -88,7 +92,9 @@ export type JudgeModelUse = Pick<
 
 /** The model and provider a judge is asked on in these dependencies. */
 export const judgeModelSpecOf = (
-  deps: JudgeBindingDeps,
+  deps: Pick<JudgeBindingDeps, "config"> & {
+    readonly evaluation: Pick<JudgeBindingDeps["evaluation"], "judgeLevels">;
+  },
   meta: JudgeModelUse,
   suiteProvider: Class | undefined,
 ): JudgeModel =>
@@ -155,12 +161,13 @@ export async function judgeVerdictOn(
   turn: JudgedTurn,
   suiteProvider?: Class,
   loader?: PromptLoader,
+  /** Where the calls are recorded as they are made: what a judge that throws has cost is known to who gave it. */
+  spent: UsageRecord[] = [],
 ): Promise<JudgedVerdict> {
   const { meta } = checkedJudgeOf(`eval judge`, judge);
   const output = turn.finish === undefined ? undefined : finishOutputOf(deps, turn.finish.name);
   const why = notJudged(meta, output, turn.finish?.name);
   if (why !== undefined || output === undefined) throw new JudgeGaveNoVerdict(why ?? "no output");
-  const spent: UsageRecord[] = [];
   const binding = bindingOf(deps, meta, suiteProvider);
   // a judge's calls are the yardstick's, not the candidate's: recorded as `judgeUsd`, never billed
   // to the application's budgets (#1328)

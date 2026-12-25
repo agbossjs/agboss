@@ -4,6 +4,7 @@ import {
 } from "../../infrastructure/execution-record.repository.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
+import { isParkedRoot } from "../../infrastructure/root-queue-results.js";
 import type { Turn } from "../../turns/index.js";
 import { usd } from "../../units/index.js";
 import { cancelledRecordOutcome } from "../cancelled-run.js";
@@ -18,7 +19,7 @@ export interface LeftoverParts {
   readonly log: FrameworkLog;
 }
 
-/** The rows that still have a claim or an end to come; any other row, or none, leaves its record to nobody. */
+/** The rows that still have a claim or an end to come, beside a parked one (#1890); any other row, or none, leaves its record to nobody. */
 const OPEN: readonly string[] = [ExecutionRecordStatus.Queued, ExecutionRecordStatus.Running];
 
 /** What a record left behind ends as. */
@@ -74,7 +75,7 @@ export class QueuedLeftovers {
   async #leftAs({ tenantId, runId }: Turn): Promise<LeftAs | undefined> {
     if (runId === null) return undefined;
     const row = await this.parts.queue.findByTenantIdAndExecutionId(tenantId, runId);
-    if (row !== undefined && OPEN.includes(row.status)) return undefined;
+    if (row !== undefined && (OPEN.includes(row.status) || isParkedRoot(row))) return undefined;
     return row?.status === ExecutionRecordStatus.Failed ? "failed" : "cancelled";
   }
 

@@ -7,12 +7,13 @@ import { hours, seconds } from "../../src/units/index.js";
 const options = (rest: Partial<ApplicationOptions>) => rest as ApplicationOptions;
 
 describe("limitFieldsOf", () => {
-  it("defaults: a stop waits 25 s, an undo 15 s, a look for its erasures 10 s, a retried erasure 6 hours, steps are not capped", () => {
+  it("defaults: a stop waits 25 s, an undo 15 s, a look for its erasures 10 s, a retried erasure 6 hours, steps are not capped, a tree is held at its third takeover", () => {
     expect(limitFieldsOf(options({}))).toEqual({
       shutdownTimeout: seconds(25),
       compensationTimeout: seconds(15),
       erasureLookTimeout: seconds(10),
       maxErasureRetryPause: hours(6),
+      maxTakeovers: 3,
     });
   });
 
@@ -36,7 +37,16 @@ describe("limitFieldsOf", () => {
       erasureLookTimeout: seconds(3),
       maxErasureRetryPause: hours(1),
       maxConcurrentSteps: 3,
+      maxTakeovers: 3,
       maxAnswerTakes: 4,
     });
+  });
+
+  it("the takeovers without progress (#1878): the application's own limit, or none with false", () => {
+    expect(limitFieldsOf(options({ recovery: {} })).maxTakeovers).toBe(3);
+    expect(limitFieldsOf(options({ recovery: { maxTakeovers: 1 } })).maxTakeovers).toBe(1);
+    expect(limitFieldsOf(options({ recovery: { maxTakeovers: false } }))).not.toHaveProperty(
+      "maxTakeovers",
+    );
   });
 });

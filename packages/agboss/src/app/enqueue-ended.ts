@@ -30,6 +30,14 @@ const unknownEnd = (root: AcceptedRoot, cause: unknown): StoreError.OutcomeUnkno
     cause,
   });
 
+/** The root was accepted by an earlier save and is over, it ran or a cancel withdrew it first: what the queue's own `ended` says for certain (#1689). */
+export const endedRefusal = (root: AcceptedRoot, cause?: Error): ExecutionError.AlreadyTerminal =>
+  new ExecutionError.AlreadyTerminal({
+    message: `root ${root.executionId} was accepted and its execution has ended; its record may no longer be kept. ${REPEATED}`,
+    details: factsOf(root),
+    ...(cause === undefined ? {} : { cause }),
+  });
+
 /**
  * What `app.enqueue` answers once its root was accepted and a store refused a later write of it (#1689). The store refuses an
  * erased tree and one that ended and was collected alike (`ExecutionError.Erased`), and only the first was erased: a call that
@@ -52,9 +60,5 @@ export async function refusalOfAccepted<TError>(
   }
   if (gone === undefined) return unknownEnd(root, error);
   if (gone === TreeGone.Erased) return error;
-  return new ExecutionError.AlreadyTerminal({
-    message: `root ${executionId} was accepted and its execution has ended; its record is no longer kept. ${REPEATED}`,
-    details: factsOf(root),
-    cause: error,
-  });
+  return endedRefusal(root, error);
 }

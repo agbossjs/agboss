@@ -280,6 +280,8 @@ A suite is assembled on its application before anything runs — every rule viol
 | `[eval.duplicate-case]`    | two cases share a `name`                                                           |
 | `[eval.runs-invalid]`      | `runs` is not a whole number from 1                                                |
 | `[eval.judge-wrong-reply]` | a judge judges no finish output the start reaches, or judges a list               |
+| `[eval.tool-eval-mode-options]` | `toolEvalMode` is given an option it does not read (`toolCassette`, `sandbox`, a case's `given`), or misses the one it needs |
+| `[eval.live-repeats-effect]` | a `ToolEvalMode.Live` run would repeat a call that is not read-only                |
 | `[eval.tier-invalid]`      | a case's `tier` is neither `core` nor `full`                                       |
 | `[eval.slice-invalid]`     | a `slices` dimension is not a word, or its path is not `input.` / `tenant.` / `execution.` and a dotted path of fields |
 | `[eval.slice-empty]`       | no case has a value at a slice's path: it would slice nothing, and never fail      |
@@ -363,7 +365,8 @@ agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --report .a
   tool needs a call in any turn that the tool ran (`Succeeded`, `Failed` or `TimedOut`) whose input matches the
   partial; a `forbidden` one fails on any call in any turn, even one that never ran; an invariant must hold on
   every call of every turn with checked arguments (not `InvalidArguments`); a turn's own `tools`
-  (`turn(input, { tools })`) are read on its calls alone and named `turn N:`. Turns count from 0. Every broken expectation is named in
+  (`turn(input, { tools })`) are read on its calls alone and named `turn N:`. The calls an agent makes after a pause's
+  deadline, when the case moves the time past it, belong to the turn that paused. Turns count from 0. Every broken expectation is named in
   the reason: `get-order-tool not called with {"orderId":"7"} (required; 0 call(s)); delete-order-tool
   called (forbidden)`.
 - **A judge** (one of `judges`, the suite's or the case's) is created by the application's container
@@ -381,6 +384,35 @@ agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --report .a
   every one ran and passed (n = k). A case with passes and failures is **unstable** — a candidate for
   deterministic code ([above](#the-cascade-cheapest-check-first)).
 - **Isolated attempts** (#884). Each run of a case, and each variant, runs on an instance of the application built for it: fresh in-memory stores (cost ledger, execution records and history, leases, pauses, checkpoints, fenced effects, child queue, audit log, A2A rows) and, with an `@ObjectStorage`, a fresh `InMemoryObjectDriver`. The application's `@DatabaseStorage` / `@ClusterStorage` drivers are never opened, so a suite needs no PostgreSQL, MongoDB or Redis, never writes to the durable history, and a `$2` day budget does not trip across cases. `piiSecret` and `idempotencySecret` are inherited (a suite with no `piiSecret` tokenizes under a fixed key of its own); a provider's `RateLimitPolicy` stays one for the whole suite. A hook is told `{ case, run, variant?, workerId, attemptId }` (`attemptId` = `<suite>/<case>/<run>[/v<variant>]`, stable across runs) and also runs around each variant. `maxSpendUsd` / `maxTokens` (`runEvalSuite`, `runSuiteOn`) stop the whole run at a suite-wide atomic meter: the runs left are skipped (`stopReason: "budget-exceeded"`, pass@k / pass^k `"unknown"`) and the artifact's `budget` says which limit was reached. `isolateAttempts: false` runs every attempt on the instance given.
+- **What an attempt may reach** (#884). A suite of a workflow takes `toolEvalMode`, `toolCassette` and `sandbox` as a
+  suite of [one node](#a-suite-of-one-node) does. With a `toolCassette` its mode is `ToolEvalMode.Cassette`, otherwise
+  `ToolEvalMode.Sandbox`: **no attempt reaches the real world unless its suite says `ToolEvalMode.Live`**.
+  - `Sandbox` — the real tools and actions run over the attempt's own stores and over the `sandbox` classes, each in place of
+    the service it stands for (the same `injectAs`, or the class it extends; one that fits two is
+    `eval.sandbox-ambiguous`). Only a `@ModelProvider`'s calls and the trace export leave the process; no MCP server is
+    connected. `given.seed` reaches `beforeAttempt` as `attempt.seed`.
+  - `Cassette` — tools, MCP servers, knowledge bases, A2A agents and every action that is not `effect: "read-only"`,
+    or whose `deps` reach a service that writes, answer from the file, matched by `boundary` (`"tool"`, `"mcp"`, `"rag"`, `"action"`,
+    `"a2a"`, `"channel"`), `name` and `input`; equal calls in the order recorded. An MCP tool is named
+    `<server>__<tool>`, a call of an A2A agent `<agent>.execute`, a channel's `<channel>.send`. A read-only action runs for
+    real; a channel nothing was recorded of delivers nothing, and its pause waits for the case.
+  - `Mock` — the same boundaries answer from the case's `given`; an answer no call took fails a run that passed
+    (`eval.given-unused`).
+  - `Live` — everything is real, the MCP servers included. Something that changes the world may not happen twice:
+    `runs` above 1 (the suite's or `--runs`), variants, `--concurrency` above 1 and a comparison (`compareEvalSuite`,
+    `agboss eval matrix`) are `[eval.live-repeats-effect]` when the start reaches a tool, action, MCP server, A2A agent or
+    channel that is not read-only, or a component attached to them (a guardrail, an interceptor, a memory, a knowledge base,
+    a PII policy, a judge, an observer) that reaches a write.
+
+  A refused call — `eval.network-blocked`, `eval.cassette-miss`, `eval.boundary-unstubbed` — **fails the run even when the
+  component caught the error**, and `--replay-unchanged` records nothing of that run from there on (nor
+  ever a step that took an answer of the cassette or of `given`). The hooks run outside the boundaries, so a `beforeAttempt` may fill a service over the
+  network. An option its mode does not read is `[eval.tool-eval-mode-options]`. The instance the attempts are made
+  from starts once per command, outside the boundaries: with its services' start hooks and without its MCP servers (#1907). The
+  export of spans is let through: the framework's, and that of the application's own spans where the OpenTelemetry SDK's
+  context manager is registered. The SDK marks an export by suppressing tracing, so **any** request the application makes
+  inside `suppressTracing` leaves the process too, in every mode and in a shadow replay, and nothing tells of it. The network block is a guard over Node's own
+  modules, not a sandbox ([below](#production-traffic-through-a-candidate-agboss-eval-shadow-replay-1477)). With `isolateAttempts: false` only a plain `Sandbox` runs.
 - **Two modes** (#864). `--mode fast-gate` (default, for a local or pull-request run) stops a case at
   its first failed run: pass^k is decided, the runs left are **skipped**, and so are all the variants of
   a failed case (under any cascade) and the variants after the first one that breaks its relation.

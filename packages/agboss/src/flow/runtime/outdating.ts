@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { definedOf } from "../../infrastructure/clock.js";
 import { twinSlotsOf } from "../analyse/slices.js";
 import type { SlotKey } from "../analyse/scope.js";
@@ -47,7 +48,7 @@ function reachedFrom(root: ScopeValueRecord, rest: readonly ScopeValueRecord[]):
 }
 
 const byValueId = (first: ScopeValueRecord, second: ScopeValueRecord): number =>
-  first.valueId.localeCompare(second.valueId);
+  byName(first.valueId, second.valueId);
 
 /** The replaced values first, then the rest of the cascade, each by `valueId`. */
 const inReportOrder = (first: OutdatedValueRecord, second: OutdatedValueRecord): number => {

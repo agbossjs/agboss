@@ -4,6 +4,7 @@ import type { ExecutionTree } from "./execution-tree.repository.js";
 import { forgetTreeRefusalsIn } from "./in-memory-wake-refusals.js";
 import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
 import { compareText } from "./in-memory-erase.js";
+import { isOpenRoot } from "./root-queue-results.js";
 import { inMemoryTreeOfLease, markedInMemoryLeaseEnded } from "./in-memory-erasure-reach.js";
 
 /**
@@ -24,11 +25,18 @@ function plainTreeOf(
   return fence?.erasedAt === undefined && fence?.hold === undefined ? tree : undefined;
 }
 
+/** Whether a worker may still take the tree's root: its queue row waits, is parked (#1890) or runs. A save may land after `isEnded` was asked. */
+function isQueued(database: InMemoryDatabase, tree: ExecutionTree): boolean {
+  const row = database.rootQueue.get(treeKeyOf(tree.tenantId, tree.rootExecutionId));
+  return row !== undefined && isOpenRoot(row);
+}
+
 /** The lease row removed, only while it is still what the look found; whether it was. */
 function removed(database: InMemoryDatabase, key: string, row: ExecutionLeaseRow): boolean {
   // the look took time: the row must still be what it was
   if (database.executionLeases.get(key) !== row) return false;
-  if (plainTreeOf(database, row) === undefined) return false;
+  const tree = plainTreeOf(database, row);
+  if (tree === undefined || isQueued(database, tree)) return false;
   // #1689 review: the last token is kept first, so the key is never taken again — else the lease row stays
   if (!markedInMemoryLeaseEnded(database, row.lease, row.lease.token)) return false;
   database.executionLeases.delete(key);

@@ -188,6 +188,52 @@ describe("#1626 F6: a change whose answer was lost", () => {
   });
 });
 
+describe("#1664: a scoring whose answer was lost", () => {
+  const SCORE = [
+    ...["reflect", "score", "--tenant", "acme", "--workflow", "support", "--max-spend", "0.5"],
+    ...["--max-tokens", "900", "--sample", "0.2", "--since", "7d"],
+  ];
+  /** Every call runs into the time limit; the bodies that were sent. */
+  const timedOut = () => {
+    const sent: unknown[] = [];
+    const fetcher: typeof fetch = (_url, init) => {
+      sent.push(typeof init?.body === "string" ? JSON.parse(init.body) : undefined);
+      return Promise.reject(new DOMException("timed out", "TimeoutError"));
+    };
+    return { sent, fetcher };
+  };
+
+  it("names the command that asks for the same request again, under the key it made", async () => {
+    const { sent, fetcher } = timedOut();
+
+    const { exit, error } = await run(SCORE, fetcher);
+    const next = (error?.nextCommand ?? "").split(" ").slice(1);
+    await agboss(next, empty, { AGBOSS_REMOTE_TOKEN: TOKEN }, false, { fetch: fetcher });
+
+    expect([exit, error?.code]).toEqual([9, "remote.outcome-unknown"]);
+    expect(error?.hint).toContain("within the same limits");
+    expect(next.slice(0, 2)).toEqual(["reflect", "score"]);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({
+      ...{ tenantId: "acme", workflow: "support", maxSpendUsd: 0.5, maxTokens: 900 },
+      ...{ sampleRate: 0.2, idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u) },
+    });
+    // the start too: a duration counted again would be another request
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("keeps the key it was given, and names no option that was not", async () => {
+    const { fetcher } = timedOut();
+    const asked = ["reflect", "score", "--workflow", "support", "--idempotency-key=-n24"];
+
+    const { error } = await run(asked, fetcher);
+
+    expect(error?.nextCommand).toBe(
+      `agboss reflect score --workflow support --idempotency-key=-n24 --remote ${origin}/control/v1 --tenant default`,
+    );
+  });
+});
+
 describe("#1626 F6: what surely changed nothing keeps its own code", () => {
   it.each([
     ["a read", ["threads", "history", "t1"]],

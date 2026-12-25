@@ -1,0 +1,6 @@
+---
+section: Fixed
+issue: 1927
+---
+
+**`[action.invalid-compensator-input]` now checks launch branches and values that may be missing after a failed join** (#1927): an undoable action placed as a branch of `.inParallel(…)` or `.forEachItem(…)` leaves by no edge of its own, so the rule skipped it and let the application assemble even when its undo read a required value that neither reached the branch nor was returned by the action (such as a sibling branch's output or a value added after the join). In addition, a non-list branch output on a `.join().onError(…)` side path may be absent when the outer join fails (`SlotStatus.Maybe`), but the rule accepted it as a required undo input on both ordinary steps and inner launch branches, causing the undo to be held at run time (`required-input-missing`). The rule now checks the scope the launch gave the branch together with the action's own return (including a list and its typed slices for `listOf(…)`), whether or not the branch is repeated, skipped, or chosen by a router, and rejects required undo inputs whose value may be missing after a failed join. This refuses flows that were accepted before. Remedy: for a launch branch, read only what reached the launch (or the item, for `.forEachItem(…)`) and what the branch action returned; for a value from a failed join, declare `optional(…)` on the undo's input field.

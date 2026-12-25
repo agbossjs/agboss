@@ -174,7 +174,7 @@ const SPLIT = [
   { role: ExecutionRole.Worker },
 ];
 
-/** Starts them in the order listed: `testWith` gives `instances[i]` to the i-th instance that starts, not to `apps[i]`. */
+/** Starts all of them, each in its role. */
 async function startedAsNamed(apps: readonly TestApp[]): Promise<void> {
   for (const app of apps) await app.ready();
   expect(apps.map((app) => app.role)).toEqual(SPLIT.map(({ role }) => role));

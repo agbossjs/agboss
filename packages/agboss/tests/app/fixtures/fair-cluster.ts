@@ -109,6 +109,7 @@ export function cluster(
           findByTenantIdAndRunId: () => Promise.resolve(undefined),
           ...records,
         },
+        leases: { markedOf: () => Promise.resolve({ isCancelRequested: false }) },
         eligibility,
         clock,
         log,

@@ -26,6 +26,7 @@ const authenticator = (): StaticBearerControlPlaneAuthenticator =>
         token: secret("OPS_TOKEN"),
         actor: { id: "sre-alice", orgId: "ops" },
         roles: ["operator"],
+        grants: ["override-assignee"],
         allowedTenants: ["acme"],
       },
       {
@@ -50,6 +51,7 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
       principal: {
         actor: { id: "sre-alice", orgId: "ops" },
         roles: new Set(["operator"]),
+        grants: new Set(["override-assignee"]),
         allowedTenants: new Set(["acme"]),
       },
     });
@@ -57,6 +59,7 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
       kind: ControlPlaneAuthKind.Authenticated,
       principal: { actor: { id: "dpo-bob" }, roles: new Set(["eraser"]), allowedTenants: "all" },
     });
+    expect(second).not.toHaveProperty("principal.grants");
   });
 
   it("answers a request with no credentials 401 with a challenge and nothing else", () => {

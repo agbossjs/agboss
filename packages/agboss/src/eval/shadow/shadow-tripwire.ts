@@ -9,7 +9,12 @@ import type { ShadowBoundaryMiss } from "./shadow-kinds.js";
 export class ShadowTripwire {
   #first: ShadowBoundaryMiss | undefined;
 
-  constructor(private readonly onTrip: () => void = () => undefined) {}
+  /** `errorOf`: what a leak is told as; default the replay's own error (an eval attempt has its own, #884). */
+  constructor(
+    private readonly onTrip: () => void = () => undefined,
+    private readonly errorOf: (miss: ShadowBoundaryMiss) => ShadowBoundaryError = (miss) =>
+      new ShadowBoundaryError({ miss }),
+  ) {}
 
   /** The first leak; `undefined` while there was none. */
   get first(): ShadowBoundaryMiss | undefined {
@@ -22,6 +27,6 @@ export class ShadowTripwire {
       this.#first = miss;
       this.onTrip();
     }
-    return new ShadowBoundaryError({ miss });
+    return this.errorOf(miss);
   }
 }

@@ -31,6 +31,7 @@ describe("#1552 AC1: the defaults", () => {
     [HoldReason.CheckpointUnreadable, false],
     [HoldReason.RequiredInputMissing, false],
     [HoldReason.AnswerNotTaken, false],
+    [HoldReason.TakeoverLimit, false],
     [HoldReason.Unrecognised, false],
   ])("%s: auto-lift %s, escalated after 4 hours, never cancelled", (reason, lifts) => {
     const policy = resolvedHoldPolicy(reason, undefined, undefined);

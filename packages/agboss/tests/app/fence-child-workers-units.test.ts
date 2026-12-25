@@ -13,6 +13,7 @@ import {
   ExecutionPausedError,
   ExecutionStoppedError,
 } from "../../src/app/lease-stopped.js";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { startChildWorkers, type ChildWorkers } from "../../src/app/remote/child-workers.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   completedChild: vi.fn(),
   announcePass: vi.fn(),
   watchRunningChild: vi.fn(),
+  parkedAtStart: vi.fn(() => Promise.resolve(false)),
   isRootOver: vi.fn(),
   childTakeOf: vi.fn(),
   isSameRunningClaim: vi.fn(),
@@ -35,8 +37,11 @@ vi.mock("../../src/app/remote/child-completion.js", () => ({
   completedChild: mocks.completedChild,
 }));
 vi.mock("../../src/app/remote/child-end-event.js", () => ({ announcePass: mocks.announcePass }));
-vi.mock("../../src/app/remote/child-watch.js", () => ({
+vi.mock("../../src/app/remote/child-watch.js", async (actual) => ({
+  isFrozenAtOnce: (await actual<typeof import("../../src/app/remote/child-watch.js")>())
+    .isFrozenAtOnce,
   watchRunningChild: mocks.watchRunningChild,
+  parkedAtStart: mocks.parkedAtStart,
   stopIfRootEnded: () => Promise.resolve(),
   isRootOver: mocks.isRootOver,
   isLeftToSweep: () => false,
@@ -231,6 +236,26 @@ describe("#1366: the claims of a worker", () => {
     expect(
       s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mock.calls.length,
     ).toBeGreaterThanOrEqual(4);
+  });
+
+  it("#1878: a child of a tree that is held or paused at once does not begin: its lease goes back, not retired", async () => {
+    const held = lease();
+    const s = setup({ held: [held] });
+    mocks.parkedAtStart.mockResolvedValueOnce(true);
+    const claimed = row("child-1", { rootExecutionId: "root-1" });
+    s.rows.push(claimed);
+    s.start();
+
+    await until(() => held.release.mock.calls.length === 1);
+
+    expect(mocks.parkedAtStart).toHaveBeenCalledWith(
+      expect.objectContaining({ leases: s.leases }),
+      claimed,
+      { stop: expect.any(AbortController), lease: held },
+    );
+    expect(mocks.completedChild).not.toHaveBeenCalled();
+    expect(mocks.watchRunningChild).not.toHaveBeenCalled();
+    expect(held.release).toHaveBeenCalledWith();
   });
 
   it("a child's lease and its end: the pass announced by the completion that won, the lease released retired when it answered", async () => {
@@ -670,6 +695,38 @@ describe("#1366: a running child's reclaim", () => {
 
     s.leases.pauseOf.mockRejectedValue(new Error("the store is down"));
     remoteChildSignals.running(running);
+    await until(() => s.leases.tryHold.mock.calls.length === 1);
+  });
+
+  it("#1878 a child of a tree an operator paused at once: no lease asked for until the pause is lifted, or it would be parked and told of again without end", async () => {
+    const s = setup({ held: [lease()] });
+    s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
+    s.leases.pauseOf.mockResolvedValue({ pause: { mode: InterruptMode.Immediate } });
+    s.start();
+    await until(() => s.sleeps.length === 1);
+
+    remoteChildSignals.running(running);
+    await until(() => s.leases.pauseOf.mock.calls.length === 1);
+    await turn();
+    await turn();
+
+    expect(s.leases.tryHold).not.toHaveBeenCalled();
+    expect(s.queue.requeueIfClaimed).not.toHaveBeenCalled();
+
+    s.leases.pauseOf.mockResolvedValue({});
+    remoteChildSignals.running(running);
+    await until(() => s.leases.tryHold.mock.calls.length === 1);
+  });
+
+  it("#1878 a child of a tree paused after its step is taken: its waiting parent rests only once it ended", async () => {
+    const s = setup({ held: [lease()] });
+    s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
+    s.leases.pauseOf.mockResolvedValue({ pause: { mode: InterruptMode.AfterStep } });
+    s.start();
+    await until(() => s.sleeps.length === 1);
+
+    remoteChildSignals.running(running);
+
     await until(() => s.leases.tryHold.mock.calls.length === 1);
   });
 

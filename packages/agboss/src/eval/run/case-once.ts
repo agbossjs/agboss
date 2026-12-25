@@ -20,7 +20,7 @@ export async function runCaseOnce(
 ): Promise<EvalRunResult> {
   const attempt = attemptOf(
     suiteParts.suite.name,
-    { case: written.name, run },
+    { case: written.name, run, seed: written.given?.seed },
     suiteParts.workerId,
   );
   const hooks = (phase: "beforeAttempt" | "afterAttempt") => hooksOf(suiteParts, written, phase);
@@ -29,7 +29,14 @@ export async function runCaseOnce(
   try {
     ran =
       notStarted === undefined
-        ? await withAttemptApp(suiteParts, written, (parts) => runAttemptOn(parts, written, run))
+        ? await withAttemptApp(suiteParts, written, {
+            run: async (parts) => withoutLeftovers(parts, await runAttemptOn(parts, written, run)),
+            refused: (error, before) => ({
+              ...(before ?? failedRunOf(idsOf(suiteParts, written, run), error, usd(0))),
+              passed: false,
+              error,
+            }),
+          })
         : failedRunOf(idsOf(suiteParts, written, run), notStarted, usd(0));
   } catch (error) {
     // the run broke for a reason of its own: the cleanup still happens, and it is the one that is thrown
@@ -39,6 +46,15 @@ export async function runCaseOnce(
   const notCleaned = await runHooks(hooks("afterAttempt"), attempt, "afterAttempt");
   if (notCleaned === undefined || ran.error !== undefined) return ran;
   return { ...ran, passed: false, error: notCleaned };
+}
+
+/**
+ * A run that passed and left an answer of the case's `given` untaken fails (#862, #884): the world the case wrote is not
+ * the one it ran in. With `--replay-unchanged` a step answered from the cache makes no call, so nothing can be said.
+ */
+function withoutLeftovers(parts: SuiteRunParts, ran: EvalRunResult): EvalRunResult {
+  const unused = ran.passed && parts.replay === undefined ? parts.world?.unused() : undefined;
+  return unused === undefined ? ran : { ...ran, passed: false, error: unused };
 }
 
 const idsOf = (parts: SuiteRunParts, written: EvalCase, run: number): RunIds => ({

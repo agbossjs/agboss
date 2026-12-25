@@ -118,7 +118,8 @@ export function manifestShard() {
  * graph from a resting point — the build store (rank, liveness, the identity an execution is stamped with), the
  * decision of who may continue an execution (the rank that never goes down, the relation, the project's policy), the
  * look that holds what no live build can continue (and the scale-to-zero rule that leaves what is asleep), the deployment
- * options it reads, the allowlist a build claims queued children by, and the lift that asks the rank. A resume the relation lets through
+ * options it reads, the allowlist a build claims queued children by, and the lift that asks the rank — and where a resume asks:
+ * before its answer is recorded and under the lease (#1925). A resume the relation lets through
  * wrongly continues an execution on state it cannot read: no mutant lives.
  */
 export function resumeShard() {
@@ -126,8 +127,8 @@ export function resumeShard() {
     configFile: "vitest.mutation-resume.config.ts",
     mutate: [
       "src/resume/resume-{contracts,flow,flow-facts,other-checks,problems,read,relation,scope-checks,site,snapshot}.ts",
-      "src/resume/child-entries.ts",
-      "src/app/{own-build,build-deps,resume-gate,resting-point}.ts",
+      "src/{resume/child-entries,core/order}.ts",
+      "src/app/{own-build,build-deps,resume-gate,resting-point,resting-run,root-build-gate,gated-moves}.ts",
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",

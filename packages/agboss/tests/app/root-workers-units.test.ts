@@ -84,6 +84,7 @@ function rig(
     requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
     completeIfClaimed: vi.fn(() => Promise.resolve(true)),
     findRunningByStatus: vi.fn(() => Promise.resolve({ items: [] as QueuedRootExecution[] })),
+    findParked: vi.fn(() => Promise.resolve({ items: [] as QueuedRootExecution[] })),
     ...(over.watchRejects === true
       ? { watchQueued: vi.fn(() => Promise.reject(new Error("no watch"))) }
       : {}),
@@ -120,6 +121,7 @@ function rig(
       findByStatus: () => Promise.resolve({ items: [] }),
       completeIfStatus: () => Promise.resolve(false),
     },
+    leases: { markedOf: () => Promise.resolve({ isCancelRequested: false }) },
     clock,
     log: {
       info: () => undefined,
@@ -629,9 +631,11 @@ describe("#1614 AC3: the look at the running roots a worker left", () => {
       ),
       requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
       completeIfClaimed: vi.fn(() => Promise.resolve(true)),
+      findParked: vi.fn(() => Promise.resolve({ items: [] as QueuedRootExecution[] })),
     };
     const warn = vi.fn();
     const parts = {
+      leases: { markedOf: () => Promise.resolve({ isCancelRequested: false }) },
       queue: queue as never,
       records: records(status) as never,
       clock,
@@ -722,12 +726,36 @@ describe("#1614 AC3: the look at the running roots a worker left", () => {
     expect(queue.requeueIfClaimed).toHaveBeenCalledTimes(2);
   });
 
+  it("#1890: the parked roots are looked at whether the running ones could be read or not, and the other way round", async () => {
+    const read = sweepOf([{ items: [] }], undefined);
+    await requeuedStuckRoots(read.parts, new Set());
+    expect(read.queue.findParked).toHaveBeenCalledTimes(1);
+    expect(read.warn).not.toHaveBeenCalled();
+
+    const unread = sweepOf([], undefined);
+    unread.queue.findRunningByStatus.mockRejectedValueOnce(new Error("db down"));
+    await requeuedStuckRoots(unread.parts, new Set());
+    expect(unread.queue.findParked).toHaveBeenCalledTimes(1);
+
+    const clock = new VirtualClock();
+    await clock.advance(seconds(30));
+    const stuck = sweepOf([{ items: [rowOf("r-1", { claimedAt: T0 })] }], "queued", clock);
+    stuck.queue.findParked.mockRejectedValueOnce(new Error("db down"));
+    await requeuedStuckRoots(stuck.parts, new Set());
+    expect(stuck.queue.requeueIfClaimed).toHaveBeenCalledTimes(1);
+    expect(stuck.warn).toHaveBeenCalledTimes(1);
+  });
+
   it("AC3: a queue that cannot be read is told, and the sweep goes on", async () => {
     const warn = vi.fn();
 
     await requeuedStuckRoots(
       {
-        queue: { findRunningByStatus: () => Promise.reject(new Error("db down")) } as never,
+        queue: {
+          findRunningByStatus: () => Promise.reject(new Error("db down")),
+          findParked: () => Promise.resolve({ items: [] }),
+        } as never,
+        leases: { markedOf: () => Promise.resolve({ isCancelRequested: false }) },
         records: records(undefined) as never,
         clock: new VirtualClock(),
         log: { info: vi.fn(), warn, error: vi.fn() },

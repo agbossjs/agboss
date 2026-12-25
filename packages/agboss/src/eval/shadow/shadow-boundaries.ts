@@ -168,7 +168,7 @@ function patchTranscriber(instance: FileTranscriber): void {
 }
 
 /** The patch of a class: by its component kind, an action by its flow declaration; none for anything else. */
-function patchOf(cls: Class): Patch | undefined {
+export function boundaryPatchOf(cls: Class): Patch | undefined {
   const meta = componentOf(cls);
   if (meta === undefined) {
     const declaration = declarationOf(cls);
@@ -197,7 +197,7 @@ export function freezeBoundaries(instance: unknown): void {
   if (instance instanceof FileTranscriber) patchTranscriber(instance);
   const cls: unknown = instance.constructor;
   // an object of no class (`Object.create(null)`) has no component: nothing is patched
-  const patch = patchOf(cls as Class);
+  const patch = boundaryPatchOf(cls as Class);
   patch?.(instance, nameOf(cls as Class));
 }
 

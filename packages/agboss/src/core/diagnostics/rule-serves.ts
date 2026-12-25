@@ -26,6 +26,7 @@ S5:
   limits.reasoning-unbounded limits.max-model-calls-required limits.max-model-calls-invalid
   launch.max-items-handler-required limits.branch-exceeds-max-steps limits.count-invalid
   limits.max-concurrent-executions-invalid limits.max-concurrent-steps-invalid
+  limits.max-takeovers-invalid
   limits.max-answer-takes-invalid
   limits.max-mesh-hops-invalid limits.max-steps-below-worst-case limits.max-steps-too-low
   limits.timeout-invalid limits.loop-policy-invalid soft-limits.invalid-threshold
@@ -63,7 +64,7 @@ S8:
   pii.secret-required rag.not-a-reranker storage.cluster-needs-durable-lease-store
   storage.database-required storage.driver-invalid storage.not-a-storage storage.providers-conflict
   storage.object-driver-needs-database storage.retention-conflict storage.secret-shared
-  storage.rotating-encryption-secret store.data-map-missing
+  storage.rotating-encryption-secret store.data-map-missing store.history-ttl-unsupported
   schedule.not-a-schedule schedule.start-unlisted
   tool-interceptor.not-an-interceptor
   tool-interceptor.target-not-a-tool tool-interceptor.unresolved-tool workflow.file-policy-required
@@ -75,6 +76,8 @@ S9:
 assumption:
   state.instance-field state.module-binding state.static-field
 shape:
+  reflection.unbounded-ttl reflection.invalid-reservoir reflection.invalid-window reflection.invalid-duration
+  reflection.invalid-judge
   rag.invalid-dimensions rag.invalid-retrieval rag.invalid-fusion rag.unsupported-capability
   schedule.calendar-search-window-invalid schedule.cron-invalid schedule.cron-unreachable schedule.input-conflict
   schedule.input-invalid schedule.input-missing schedule.interval-invalid schedule.misfire-grace-invalid
@@ -130,7 +133,7 @@ advice:
   application.in-memory-pauses flow.path-too-deep
   graph.child-without-failure-finish judge.same-model-family judge.zero-retries
   limits.child-concurrency-above-parent limits.max-steps-above-0.1.0-default
-  pause.remind-before-below-tick retention.unbounded-storage
+  pause.remind-before-below-tick retention.history-not-kept retention.unbounded-storage
   schedule.misfire-grace-too-short-for-scale-to-zero
 other-layer:
   a2a.no-contract a2a.no-url application.endpoint-unlisted environment.invalid-value

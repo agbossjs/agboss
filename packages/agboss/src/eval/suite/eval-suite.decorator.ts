@@ -86,6 +86,16 @@ export interface EvalSuiteOptions<TStart extends Class = Class> extends EvalSuit
   /** The `@WorkflowStart` every turn goes through: a start of the application (`[eval.unknown-start]`). */
   readonly start: TStart;
   readonly target?: never;
+  /**
+   * How every attempt meets what lies outside the process (#884); default `ToolEvalMode.Cassette` when
+   * `toolCassette` is given, else `ToolEvalMode.Sandbox` — the real tools and actions, with no network but a
+   * `@ModelProvider`'s. Only `ToolEvalMode.Live` runs them against the real world.
+   */
+  readonly toolEvalMode?: ToolEvalMode;
+  /** `ToolEvalMode.Cassette`: the tool cassette file, relative to the suite's file (`*.tool-cassette.json`). */
+  readonly toolCassette?: string;
+  /** `ToolEvalMode.Sandbox`: the services (fakes) every attempt runs over in place of the real ones; may be none. */
+  readonly sandbox?: readonly ServiceEntry[];
   /** The cases, each name unique (`[eval.duplicate-case]`); their turns typed by `start`'s input. With `casesFrom`, they may be none. */
   readonly cases?: readonly EvalCaseOf<InstanceType<TStart>>[];
 }

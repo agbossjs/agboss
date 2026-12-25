@@ -52,6 +52,7 @@ const factsOf = (lease: FrameLease | undefined): CallFacts => ({
   bound: seconds(15),
   lease,
   contract: "Kv",
+  call: { contract: Kv, args: [] },
   store: "Kv",
   operation: "get",
 });

@@ -158,6 +158,8 @@ async function seededAllReasons(): Promise<void> {
       ["g-5", HoldReason.CheckpointUnreadable, undefined],
       ["g-6", HoldReason.RequiredInputMissing, "build-v1"],
       ["g-7", HoldReason.AnswerNotTaken, "build-v2"],
+      ["g-8", HoldReason.TakeoverLimit, "build-v2"],
+      ["g-9", HoldReason.TakeoverCeiling, "build-v3"],
     ];
     for (const [rootExecutionId, reason, heldByBuildId] of rows)
       await leases.raiseFrameworkHold(
@@ -212,7 +214,7 @@ describe("#1552 AC3: agboss holds list groups", () => {
       await agboss(["holds", "list", ...BASE, "--all-tenants", "--json"], GROUP_CWD, GROUP_ENV),
     ).result as Listed & { readonly groups: readonly Group[] };
 
-    expect(result.items).toHaveLength(7);
+    expect(result.items).toHaveLength(9);
     expect(result.groups.map((one) => [one.reason, one.heldByBuildId, one.count])).toEqual([
       [HoldReason.CheckpointUnreadable, undefined, 1],
       [HoldReason.RequiredInputMissing, "build-v1", 1],
@@ -220,6 +222,8 @@ describe("#1552 AC3: agboss holds list groups", () => {
       [HoldReason.NoCompatibleBuild, "build-v2", 2],
       [HoldReason.ModelSnapshotMismatch, "build-v3", 1],
       [HoldReason.AnswerNotTaken, "build-v2", 1],
+      [HoldReason.TakeoverLimit, "build-v2", 1],
+      [HoldReason.TakeoverCeiling, "build-v3", 1],
     ]);
     const heldAt = (reason: string): (string | undefined)[] =>
       result.items
@@ -245,7 +249,7 @@ describe("#1552 AC3: agboss holds list groups", () => {
     );
 
     expect(run.code).toBe(0);
-    expect(run.stdout).toContain("held: 7");
+    expect(run.stdout).toContain("held: 9");
     expect(run.stdout).toMatch(
       /no-compatible-build {2}build build-v2 {2}2 held {2}oldest \d+[smhd]/u,
     );

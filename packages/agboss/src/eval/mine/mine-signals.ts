@@ -1,7 +1,7 @@
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history.repository.js";
 import type { PauseAnswerRecord } from "../../flow/runtime/execution-record.js";
 import type { ExecutionStepRecord } from "../../flow/runtime/step-records.js";
-import { PauseResolution } from "../../infrastructure/pause-record.js";
+import { approvalCorrectionOf } from "../../flow/runtime/approval-correction.js";
 import { MiningBucket } from "./mine-types.js";
 
 /** One signal an execution gave: its bucket and its name (component names and codes). */
@@ -28,18 +28,6 @@ function treeParts(record: ExecutionHistoryRecord): {
   };
   walk(record.children);
   return { pauses, steps };
-}
-
-const isPlain = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** How a person answered a tool approval: declined, edited the call, or neither. */
-function correctionOf(pause: PauseAnswerRecord): "decline" | "edit" | undefined {
-  const answered =
-    pause.resolution === PauseResolution.Replied || pause.resolution === PauseResolution.Decided;
-  if (!answered || pause.toolCall === undefined || !isPlain(pause.decision)) return undefined;
-  if (pause.decision.approved === false) return "decline";
-  return pause.decision.overrideInput === undefined ? undefined : "edit";
 }
 
 /** The judges that passed their reply at its last attempt, by judge and node. */
@@ -76,7 +64,7 @@ export function signalsOf(record: ExecutionHistoryRecord): readonly Signal[] {
   if (isNegative) signals.push({ bucket: MiningBucket.NegativeFeedback, signal: "feedback" });
   const corrections = new Set<string>();
   for (const pause of pauses) {
-    const correction = correctionOf(pause);
+    const correction = approvalCorrectionOf(pause);
     if (correction !== undefined) corrections.add(`${pause.target}:${correction}`);
   }
   for (const signal of corrections)

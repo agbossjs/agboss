@@ -11,6 +11,7 @@ import {
 import { modelOfAll } from "./wake-demand-model.js";
 import { plantTrees } from "./wake-demand-plant.js";
 import { demandWorldOf, type DemandWorld } from "./wake-demand-world.js";
+import { registerLatePausedRuns } from "./late-paused-run.cases.js";
 import { registerRefusals } from "./wake-refusals.cases.js";
 import { WAKE_CASES } from "./wake-demand.cases.js";
 
@@ -145,6 +146,7 @@ export function wakeDemandContract(
       });
     registerErasures(target);
     registerRefusals(() => demandWorldOf(target));
+    registerLatePausedRuns(() => demandWorldOf(target));
     registerSearch(target, options.seeds ?? DEFAULT_SEEDS);
   });
 }

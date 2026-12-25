@@ -260,6 +260,22 @@ describe("#1341c: the wake of a parked root", () => {
     );
   });
 
+  it("#1878: such a tree is read under its lease the first time, and before it from then on", async () => {
+    mocks.pauses.mockResolvedValue([{ status: "pending" }]);
+    mocks.hasTreeCutShort.mockResolvedValue(false);
+    const { parts, records, tryHold, released, takes } = partsOf({
+      history: [{ trigger: StatusTrigger.LiftHold }],
+    });
+    const wake = wakeParkedOf(parts, records);
+
+    expect(await wake(recordOf(ExecutionRecordStatus.Paused))).toBe(false);
+    expect([tryHold.mock.calls.length, released.mock.calls.length]).toEqual([1, 1]);
+    expect(takes[0]?.isReading).toBe(true);
+    expect(await wake(recordOf(ExecutionRecordStatus.Paused))).toBe(false);
+    expect(tryHold).toHaveBeenCalledOnce();
+    expect(mocks.hasTreeCutShort).toHaveBeenCalledTimes(2);
+  });
+
   it("an application with no pause stores has no business rest to read: the root is woken by its history alone", async () => {
     const { parts, records, completeIfStatus } = partsOf({ isWithoutPauses: true });
 

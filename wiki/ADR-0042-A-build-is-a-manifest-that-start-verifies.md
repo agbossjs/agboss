@@ -50,7 +50,7 @@ checked; here the source is compiled again at every start.
    always did (Day 0). For a profile that must be attested start recomputes the file inventory (modified,
    missing and unexpected files), the registry and the attestation, the framework version, and the active
    profile's workflows, runtime configuration, models and prompts, and refuses naming what differs — files,
-   workflows and slots, never a value.
+   workflows and slots, never a value. The process of an isolated child is checked at its own start, against the manifest its parent was checked with. It verifies the signature, the files and the profile again itself. Where its parent was held to no manifest it looks for none either; with `AGBOSS_SIGNERS_ROOT` set a missing manifest is refused there too.
 6. **One override, with a reason.** `AGBOSS_UNATTESTED_START_REASON=<reason>` lets an unattested build start
    (decision 63: no second variable). It does not let through a manifest whose format this version does not read:
    nothing in it can be compared, so that start is refused (`[build.format-unsupported]`) until the build is written

@@ -100,6 +100,8 @@ remember (`thinking`, `timeoutMs`, `createApp(Workflow)`, `ctx`, zod schemas, `T
     roles — ask a context-first multiple-choice question before `npx agboss create` / `generate` or
     before writing the decorator, in the person's language: `references/00-quiz-protocol.md`. What the
     person or the code already says is a fact, never asked again. It never blocks `check` or `gate`.
+    A finding that says an action "can be open several times", or that the undo "cannot be checked", is such a question too:
+    ask which way out the person wants (`references/02-flow-dsl-all-combinations.md`, section 8), never choose one.
 
 ## The loop after every change
 
@@ -250,7 +252,7 @@ export class OrderStatusTool {
 
 A tree the framework cannot continue safely is **held** (`HoldReason`: `restored-value-invalid`,
 `no-compatible-build`, `checkpoint-unreadable`, `required-input-missing`, `model-snapshot-mismatch`,
-`answer-not-taken`), never failed.
+`answer-not-taken`, `takeover-limit`, `takeover-ceiling`), never failed.
 `@Application({ holdPolicy })` / `@Workflow({ holdPolicy })` say what the framework does on its own, per reason:
 
 - leave the defaults unless asked — they lift only onto a build proven to continue the tree, escalate every reason

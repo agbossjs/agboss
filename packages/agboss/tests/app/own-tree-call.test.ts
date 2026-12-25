@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect } from "vitest";
+import { beforeEach, describe, expect, vi } from "vitest";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { DEFAULT_TENANT_ID } from "../../src/flow/context/tenant-context.js";
-import { ExecutionLeaseRepository, ExecutionStatus } from "../../src/index.js";
+import {
+  ExecutionLeaseRepository,
+  ExecutionStatus,
+  RootExecutionQueueRepository,
+} from "../../src/index.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
@@ -63,6 +67,19 @@ for (const [store, application] of [
       expect((await called).refusal).toMatchObject(OWN_EXECUTION);
       expect(output.status).toBe(ExecutionStatus.Finished);
       expect(ownTreeSeen.steps).toEqual(["booked 1A", "called", "answered", "sent 1A"]);
+    });
+
+    test("the refused unpause does not touch the thread's queued roots either (#1890)", async ({
+      app,
+    }) => {
+      await app.ready();
+      const looks = vi.spyOn(app.resolve(RootExecutionQueueRepository), "findOpenByThread");
+      const called = calling((threadId) => app.unpause(threadId));
+
+      await booked(app);
+
+      expect((await called).refusal).toMatchObject(OWN_EXECUTION);
+      expect(looks).not.toHaveBeenCalled();
     });
 
     for (const mode of MODES) {

@@ -23,9 +23,11 @@ import type {
 import { WakeDemandLeases } from "./wake-demand-leases.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 import type { CancelRequestOptions } from "./cancel-request.js";
+import type { StoreDescriptor } from "./store-descriptor-types.js";
 import type { TreeGone, ClaimedExecution } from "./tree-gone.js";
 import type { HoldsDataOfEach, IsSweepOver } from "./tree-data-probe.js";
 
+export type { StoreDescriptor };
 export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
 export type { FrameworkHold, FrameworkHoldRequest, HeldTreePage, HeldTreeQuery };
 
@@ -136,37 +138,6 @@ export enum LeaseCheck {
 }
 
 /**
- * What a store class declares about its rows (#526, #825: `static store`, one descriptor in place of
- * separate statics) — read by assembly, `storeConformance` and the unit runners.
- */
-export type StoreDescriptor =
-  | {
-      /**
-       * The backend the store's rows live in: `"<kind>"` or `"<kind>:<database>"` — `"postgres"`,
-       * `"postgres:billing"` for a second database of one kind. Two stores share one transactional
-       * backend exactly when they declare the same text: a listed fenced-effect or outbound-call store
-       * checks the lease in its own transaction, so its `backend` must be its lease store's
-       * (`[application.store-backend-mismatch]`, `[application.store-backend-undeclared]`); a unit
-       * runner holds its lease in the lease store of that backend. `undefined`: undeclared.
-       */
-      readonly backend: string | undefined;
-      /**
-       * `Atomic`: the lease is checked in the write's own transaction (the default when absent, checked at
-       * assembly). A lease store has no lease to check: it leaves it out.
-       */
-      readonly leaseCheck?: LeaseCheck.Atomic;
-      readonly leaseCheckReason?: never;
-    }
-  | {
-      /** The backend, as in the atomic form. */
-      readonly backend: string | undefined;
-      /** The explicit opt-out: it names what is lost, and `leaseCheckReason` says why (Decision 104). */
-      readonly leaseCheck: LeaseCheck.WithoutDoubleChargeProtection;
-      /** Why this store checks the lease outside its write: required, non-empty, printed by `agboss describe`. */
-      readonly leaseCheckReason: string;
-    };
-
-/**
  * Infrastructure (#265, Q58): one lease per execution tree, keyed by `(tenantId,
  * rootExecutionId)` — atomic and lease-based, so a lease expires by itself when its holder dies.
  * Listed only in `@Application({ providers })`; the built-in default is in memory. Your own
@@ -218,7 +189,8 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
   /**
    * Removes the lease row of trees that ended (#1661): for each tree whose lease was released (not retired) before
    * `cutoff` and which `isEnded` answers `true` for, at most `limit` trees. Never a tree that is erased or held, and never
-   * one whose lease changed since it was looked at (checked again in the removal). A lease key is an execution id, and a
+   * one whose lease changed since it was looked at, or whose root waits or runs in the root queue: a save may land after
+   * `isEnded` was asked (both checked in the removal). A lease key is an execution id, and a
    * child on another instance leases by its own: the key is resolved to the root it was claimed under (`claimExecutionId`),
    * and `isEnded`, erased and held are asked and read of that ROOT, in the look and in the removal. A key its tenant never
    * claimed names no tree: its row stays. The fence row (the tree's owner and

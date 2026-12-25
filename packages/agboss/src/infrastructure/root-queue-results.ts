@@ -3,7 +3,7 @@ import { ExecutionRecordStatus } from "./execution-record.repository.js";
 
 /** What `RootExecutionQueueRepository` answers besides the root rows, and how an in-memory queue counts and matches them (#1614). */
 
-/** What `enqueue` answers (#1614): the root queued, the same business key's earlier root, a business key with other input, or an erased tree. */
+/** What `enqueue` answers (#1614): the root queued, the same business key's earlier root, a business key with other input, an erased tree, or a root that is over. */
 export type EnqueueRootOutcome =
   | { readonly kind: "enqueued"; readonly row: QueuedRootExecution }
   | { readonly kind: "replayed"; readonly row: QueuedRootExecution }
@@ -11,7 +11,9 @@ export type EnqueueRootOutcome =
   | SlotTaken
   /** It came after its `enqueueUntil`, and no row of it is there: nothing was written. */
   | { readonly kind: "late" }
-  | { readonly kind: "erased" };
+  | { readonly kind: "erased" }
+  /** The root of this very id ran and is over (#1689): its lease was removed after its end, or its tree is being or was collected. Nothing was written. */
+  | { readonly kind: "ended" };
 
 /**
  * A schedule slot (#1615): another root holds this `scheduleSlotKey`, so the slot was fired. The answer names that root when it is
@@ -59,11 +61,25 @@ export interface RootExecutionQueueCounts {
   readonly queued: number;
   /** Roots `Running`: claimed by an instance, not yet ended or resting. */
   readonly running: number;
+  /** Roots parked by `app.pause` before they began (#1890): no work until `app.unpause`. */
+  readonly parked: number;
   /** `queuedAt` of the longest-waiting live `Queued` root; `undefined` when none is queued. */
   readonly oldestQueuedAt: Date | undefined;
 }
 
-/** One page of the claimed roots (#1614): its rows and where the next page starts, none at the end. */
+/** Whether a root is parked (#1890): paused before it began. One that rests at a pause ended its claim, and has `endedAt`. */
+export const isParkedRoot = (root: Pick<QueuedRootExecution, "status" | "endedAt">): boolean =>
+  root.status === ExecutionRecordStatus.Paused && root.endedAt === undefined;
+
+/** Whether no worker has the root: it waits in the queue, or is parked. */
+export const isUnclaimedRoot = (root: Pick<QueuedRootExecution, "status" | "endedAt">): boolean =>
+  root.status === ExecutionRecordStatus.Queued || isParkedRoot(root);
+
+/** Whether a root is accepted and may still run: it waits in the queue, is parked, or a worker has it. */
+export const isOpenRoot = (root: Pick<QueuedRootExecution, "status" | "endedAt">): boolean =>
+  isUnclaimedRoot(root) || root.status === ExecutionRecordStatus.Running;
+
+/** One page of the claimed or of the parked roots (#1614): its rows and where the next page starts, none at the end. */
 export interface RunningRootPage {
   readonly items: readonly QueuedRootExecution[];
   readonly nextCursor?: string;
@@ -73,9 +89,11 @@ export interface RunningRootPage {
 export function rootCountsOf(roots: Iterable<QueuedRootExecution>): RootExecutionQueueCounts {
   let queued = 0;
   let running = 0;
+  let parked = 0;
   let oldest: number | undefined;
   for (const root of roots) {
     if (root.status === ExecutionRecordStatus.Running) running += 1;
+    if (isParkedRoot(root)) parked += 1;
     if (root.status !== ExecutionRecordStatus.Queued) continue;
     // a shadow of an experiment (#1665) is no live backlog
     if (root.isShadowDryRun === true) continue;
@@ -83,7 +101,12 @@ export function rootCountsOf(roots: Iterable<QueuedRootExecution>): RootExecutio
     const at = root.queuedAt.getTime();
     oldest = oldest === undefined ? at : Math.min(oldest, at);
   }
-  return { queued, running, oldestQueuedAt: oldest === undefined ? undefined : new Date(oldest) };
+  return {
+    queued,
+    running,
+    parked,
+    oldestQueuedAt: oldest === undefined ? undefined : new Date(oldest),
+  };
 }
 
 /** The order of the claims: the longest waiting first, then by id — the order a store's `ORDER BY queued_at, execution_id` gives. */

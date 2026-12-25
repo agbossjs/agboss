@@ -18,6 +18,7 @@ import { refuseUnknownFields } from "../app/query-fields.js";
 import type { AnyTenantApp, ExecutionTreeQuery, PendingOutboundCallsQuery } from "../app/types.js";
 import { clusterDemandOf, withSchedules } from "./cluster-demand.js";
 import type { InstanceSurface } from "./compose-app.js";
+import { ReflectionService } from "../reflection/service.js";
 import { watchExecutionOf } from "./instance-watch.js";
 import { executionReadsOf } from "./execution-listing.js";
 import {
@@ -106,7 +107,7 @@ function demandQueryOf(options: ClusterDemandOptions = {}): ClusterDemandOptions
   throw invalidDto({ dto: DEMAND_QUERY, issues: [{ path: "buildId", reason }] });
 }
 
-/** What an operator reads of the instance: its probes, its audit log, its outbound calls. */
+/** What an operator reads of the instance: its probes, its audit log, its outbound calls, its reflection. */
 export type InstanceReads = Pick<
   AnyTenantApp,
   | "checkLiveness"
@@ -119,6 +120,7 @@ export type InstanceReads = Pick<
   | "getExecution"
   | "listExecutions"
   | "getStatusHistory"
+  | "reflection"
   | "readClusterDemand"
 >;
 
@@ -130,6 +132,8 @@ export const instanceReadsOf = (
   const shownOf = operatorCallOf(workflows.map(({ deps }) => deps));
   return {
     ...executionReadsOf(executionHistory),
+    // #1664: what the ended runs add up to; its reads load with the first one
+    reflection: new ReflectionService(surface.reflectionRollups, surface.reflectionScoring),
     // #1613: a tree's stream from a cursor, read from the stream store
     watchExecution: watchExecutionOf(surface),
     // #1341d: a thread's status history, oldest first — another tenant's thread has none

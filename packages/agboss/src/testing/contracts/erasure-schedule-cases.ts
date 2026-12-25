@@ -40,7 +40,7 @@ const SCOPES: readonly {
 const firedIn = (rows: readonly RawRow[]): readonly (string | undefined)[] =>
   rows
     .filter(({ collection }) => collection === LEDGER)
-    .map(({ cells }) => cells.execution_id)
+    .map(({ cells }) => cells.execution_id ?? cells.executionId)
     .sort();
 
 const erasureFireCases = (target: ErasureContractTarget): readonly ErasureCase[] =>

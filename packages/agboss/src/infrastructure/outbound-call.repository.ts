@@ -80,7 +80,7 @@ export abstract class OutboundCallRepository {
   abstract saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
 
   /**
-   * The intent goes `Pending` at `claim` — the next attempt, its new owner, and the `timeout` and `ttl` it is made
+   * The intent goes `Pending` at `claim` — the next attempt, its new owner, and the `timeout`, `ttl` and `request` it is made
    * with (a resend after `notSent()` or a failure) — only while it is still as `expected`: its status, attempt and
    * attempt owner as the caller read them. A compare-and-set in the fenced transaction, the
    * caller's lease checked first; `false` when another call moved it first (or it is gone): the

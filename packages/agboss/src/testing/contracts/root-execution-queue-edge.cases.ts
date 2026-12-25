@@ -29,6 +29,7 @@ const ROOT_QUEUE_EDGE_CASES: readonly ContractCase<RootExecutionQueueRepository>
       expect(await first.countByStatus()).toEqual({
         queued: 0,
         running: 0,
+        parked: 0,
         oldestQueuedAt: undefined,
       });
     },

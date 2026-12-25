@@ -60,6 +60,11 @@ class AmountDto {
   amount!: number;
 }
 
+class OtherDto {
+  @Integer({ prompt: "another amount", min: 0 })
+  other!: number;
+}
+
 const field = (name: string, shape: ResolvedField["shape"], isRequired = true): ResolvedField => ({
   name,
   label: name,
@@ -207,7 +212,24 @@ describe("#1571 AC1: the ask opens one pause for every missing required field", 
     const held: unknown = await suppliedInputsOf(site({ ask: undefined })).catch((e: unknown) => e);
 
     expect(held).toBeInstanceOf(RequiredInputMissingError);
-    expect(held).toMatchObject({ node: "pay-action", field: "limit" });
+    expect(held).toMatchObject({ node: "pay-action", field: "limit", isStoredOtherwise: false });
+  });
+
+  it("#1757: nobody is asked for a list the checkpoint holds under a name another locale sorted: the tree is held", async () => {
+    const { site, sent } = setup();
+    const notes = field("notes", listOf(AmountDto, OtherDto));
+    const otherwise = "list:oneOf(OtherDto,AmountDto)";
+    const state = { scope: { [otherwise]: { value: [] } }, usage: [], path: [] } as never;
+    const reads = asFixture<RuntimeNode>({ ...node, fields: [limit, notes] });
+
+    const held: unknown = await suppliedInputsOf(site({ node: reads, state })).catch(
+      (error: unknown) => error,
+    );
+
+    expect(notes.slot).toBe("list:oneOf(AmountDto,OtherDto)");
+    expect(held).toBeInstanceOf(RequiredInputMissingError);
+    expect(held).toMatchObject({ field: "notes", isStoredOtherwise: true });
+    expect(sent).toHaveLength(0);
   });
 
   it("nothing missing asks nobody", async () => {

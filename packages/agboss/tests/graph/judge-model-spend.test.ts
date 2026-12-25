@@ -68,4 +68,23 @@ describe("#1366: the spend of a judge's model", () => {
       ["decide", 0.5],
     ]);
   });
+
+  it("a call its reading refuses costs what the texts read before it did", async () => {
+    const spent: UsageRecord[] = [];
+    const refusing: ModelReadingMask = (texts) =>
+      texts[0] === "second" ? Promise.reject(new Error("refused")) : mask(texts);
+    const binding = {
+      kind: ModelKind.Decisions,
+      model: "m",
+      decide: () => Promise.reject(new Error("never asked")),
+    };
+    const model = meteredModel({ name: "grounded", binding: binding as never }, spent, refusing);
+
+    await expect(model.decide({ state: ["first", "second"], questions: {} })).rejects.toThrow(
+      "refused",
+    );
+
+    // the key "state" and the text "first"
+    expect(spent.map((each) => each.costUsd)).toEqual([0.125, 0.125]);
+  });
 });

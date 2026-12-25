@@ -218,7 +218,7 @@ class Workers implements RootWorkers {
 
   /** A root this instance leaves to another: warned once, the next look paced. */
   #refused(row: QueuedRootExecution, key: string, text: string): void {
-    this.#pacing.refused(key);
+    this.#pacing.unfit();
     if (this.#warned.has(key)) return;
     this.#warned.add(key);
     this.#warn("root-queue.refused", row, text);

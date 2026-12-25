@@ -86,6 +86,11 @@ const CASES: readonly SnapshotSweepCase[] = [
 
       expect(await leftAfterSweep(world), `queued: ${KEPT}`).toEqual([NAMED]);
 
+      // parked by a pause (#1890): it may be queued again
+      await queue.parkByTenantIdAndExecutionId("default", "r-1");
+      expect(await leftAfterSweep(world), `parked: ${KEPT}`).toEqual([NAMED]);
+      await queue.unparkByTenantIdAndExecutionId("default", "r-1");
+
       // both rows claimed: whichever is first, the stamped one is among them
       await queue.claimNextQueued();
       await queue.claimNextQueued();

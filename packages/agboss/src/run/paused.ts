@@ -72,7 +72,11 @@ interface PausedSearch {
 }
 
 /** The channels a task writes when it does not finish: its interrupt, the resume it was given, its error. */
-const UNFINISHED_WRITES: ReadonlySet<string> = new Set([INTERRUPT, "__resume__", "__error__"]);
+export const UNFINISHED_WRITES: ReadonlySet<string> = new Set([
+  INTERRUPT,
+  "__resume__",
+  "__error__",
+]);
 
 /**
  * The tasks of the thread's pending superstep that already wrote their result to its checkpoint

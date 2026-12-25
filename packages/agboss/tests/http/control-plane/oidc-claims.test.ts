@@ -82,6 +82,28 @@ describe("#1626: the principal of a token", () => {
     expect(inherited).toMatchObject({ kind: ControlPlaneAuthKind.Forbidden });
   });
 
+  it("grants what the grantMap names of the role claim, and nothing by a capability's own name", async () => {
+    const roles = ["admin", "pause-override", "override-assignee", "toString"];
+    const mapped = await answerOf(
+      { roles },
+      { grantMap: { "pause-override": "override-assignee" } },
+    );
+    expect(mapped).toMatchObject({
+      principal: { roles: new Set(["admin"]), grants: new Set(["override-assignee"]) },
+    });
+    const others = await answerOf({ roles }, { grantMap: { other: "override-assignee" } });
+    expect(others).toMatchObject({ kind: ControlPlaneAuthKind.Authenticated });
+    expect(others).not.toHaveProperty("principal.grants");
+    expect(await answerOf({ roles })).not.toHaveProperty("principal.grants");
+  });
+
+  it("a grant alone is no role: the caller is forbidden", async () => {
+    const grantMap = { "pause-override": "override-assignee" } as const;
+    expect(await answerOf({ roles: ["pause-override"] }, { grantMap })).toMatchObject({
+      kind: ControlPlaneAuthKind.Forbidden,
+    });
+  });
+
   it("without a map, only the four role names are roles", async () => {
     expect(await answerOf({ roles: ["root", "viewer"] })).toMatchObject({
       principal: { roles: new Set(["viewer"]) },

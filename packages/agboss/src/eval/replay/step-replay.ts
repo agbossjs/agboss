@@ -6,7 +6,7 @@ import {
   type StepReplayAt,
 } from "../../flow/runtime/step-replay.js";
 import type { ToolEvalMode } from "../suite/node-case.js";
-import type { EvalReplay, ReplayAsk } from "./session.js";
+import type { EvalReplay, ReplayAsk, ReplayingAttempt } from "./session.js";
 import { replayedOrLive } from "./session.js";
 import {
   costOf,
@@ -41,6 +41,8 @@ export interface StepReplayAsk {
   readonly toolEvalMode: ToolEvalMode | undefined;
   /** The names of the tools declared `read-only`: a step in which any other tool ran is never recorded. */
   readonly readOnlyTools: ReadonlySet<string>;
+  /** The attempt the step belongs to, when it has boundaries of its own (#884). */
+  readonly attempt?: ReplayingAttempt | undefined;
 }
 
 /** What the value is keyed by; one execution per turn, so the turn is part of what the step read. */
@@ -87,6 +89,7 @@ async function stepThroughReplay(
   const { replay } = ask;
   const identity = replay.caseIdentityOf(ask.suite, ask.caseName);
   const { stepInputDigest } = at;
+  const answered = ask.attempt?.answered();
   // what cannot be keyed — a case with no identity, a step that read what the canonical form cannot say — is never replayed
   const isKeyed = identity !== undefined && stepInputDigest !== null;
   const ran = async (): Promise<Stepped> => {
@@ -109,8 +112,11 @@ async function stepThroughReplay(
         latencyMs: value.latencyMs,
         retries: value.retries,
       }),
-      isRecordable: (value) => isRecordable(value, ask.toolEvalMode, ask.readOnlyTools),
+      isRecordable: (value) =>
+        ask.attempt?.answered() === answered &&
+        isRecordable(value, ask.toolEvalMode, ask.readOnlyTools),
       recordOf: stepPayloadOf,
+      attempt: ask.attempt,
     },
     ran,
   );

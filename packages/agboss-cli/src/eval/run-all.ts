@@ -173,7 +173,7 @@ export async function runAllOf(
       judged.push(
         ...(await gateWarningsOf(context, built, found, loaded.application, gated.trigger)),
       );
-      return runSuiteOn(built, found.suite, runningOf(options, shared));
+      return runSuiteOn(built, found.suite, runningOf(options, shared, found));
     };
     const ran = await ranAllOf(suites, ranOf, concurrency === 1);
     const settled = await settledAllOf(context, suites, ran, gated.driftMinSamples);

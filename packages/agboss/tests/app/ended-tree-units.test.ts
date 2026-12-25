@@ -1,3 +1,5 @@
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { usd } from "../../src/units/index.js";
 /**
  * #633 (recovery shard) — a tree ended without a pass (`ended-tree.ts`) on its own: the call that
@@ -104,6 +106,7 @@ function partsOf(
     deps,
     paused: { find: () => Promise.resolve(undefined), drop: vi.fn() },
     leases: { clearFrameworkHold },
+    trees: new InMemoryExecutionTreeRepository(new InMemoryDatabase()),
   } as never;
   return {
     parts,
@@ -345,7 +348,11 @@ describe("#1458: the cancel of a tree whose checkpoint no key opens is refused u
   ])("$name: refused = $isRefused", async ({ command, isUnreadable, isRefused }) => {
     kept.isUnreadable = isUnreadable;
 
-    const outcome = await assertUndoReadable(deps, STATE, command).then(
+    const outcome = await assertUndoReadable(
+      { deps, trees: new InMemoryExecutionTreeRepository(new InMemoryDatabase()) },
+      STATE,
+      command,
+    ).then(
       () => undefined,
       (error: unknown) => error,
     );

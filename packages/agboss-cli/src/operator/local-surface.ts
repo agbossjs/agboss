@@ -175,6 +175,7 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     // the application refuses a request that names no actor
     settleOutboundCall: (request) => app.settleOutboundCall(request as SettleOutboundCallRequest),
     recordFeedback: (request) => app.recordFeedback(request),
+    reflection: app.reflection,
     checkHealth: (probe) => (probe === "liveness" ? app.checkLiveness() : app.checkReadiness()),
     close: release,
   };

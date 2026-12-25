@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import type { AssembledReplyInterpreter } from "../channels/discovery.js";
 import type { LoadedModelGuardrail } from "../guardrails/loaded.js";
 import type { FeatureSet } from "../llm/features/feature-set.js";
@@ -17,7 +18,7 @@ export const interpreterPrompts = (
       name,
       prompt: normalisePromptText(instructions),
     }))
-    .sort((left, right) => left.target.localeCompare(right.target));
+    .sort((left, right) => byName(left.target, right.target));
   return model.length === 0 ? {} : { replyInterpreters: model };
 };
 
@@ -39,7 +40,7 @@ export const rerankerPrompts = (
   const prompted = (rerankers ?? [])
     .filter((found) => (found.prompt ?? "") !== "")
     .map(({ name, prompt }) => ({ name, prompt: normalisePromptText(prompt ?? "") }))
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .sort((left, right) => byName(left.name, right.name));
   return prompted.length === 0 ? {} : { rerankers: prompted };
 };
 

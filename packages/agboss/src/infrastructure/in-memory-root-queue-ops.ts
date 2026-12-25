@@ -1,3 +1,4 @@
+import { isRootOver, notedInMemoryOver } from "./in-memory-root-over.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import {
@@ -13,13 +14,13 @@ import type {
 import {
   isKeptWithdrawn,
   isKeyExpired,
+  isUnclaimedRoot,
   isLate,
   sameFingerprint,
   sameKey,
   slotTakenBy,
   withoutKey,
   type EnqueueRootOutcome,
-  type KeptRoot,
 } from "./root-queue-results.js";
 
 /** What the in-memory root queue does to its rows on enqueue and withdrawal (#1614): each a synchronous step, so each is atomic. */
@@ -63,7 +64,7 @@ function slotTakenIn(
   return undefined;
 }
 
-/** A root saved `Queued`, or the outcome that says why not: its tree erased, the root or its business key already there. */
+/** A root saved `Queued`, or the outcome that says why not: its tree erased, the root over (#1689), the root or its business key already there. */
 export function enqueuedIn(
   database: InMemoryDatabase,
   now: Date,
@@ -75,6 +76,8 @@ export function enqueuedIn(
   const same = rootQueue.get(key);
   if (same !== undefined)
     return same.erased === true ? { kind: "erased" } : { kind: "replayed", row: same };
+  // after its own row: one that is still there is replayed, and keeps its tree from being collected
+  if (isRootOver(database, root)) return { kind: "ended" };
   const found = keyedIn(database, now, root);
   if (found !== undefined) return found;
   const taken = slotTakenIn(database, root);
@@ -100,7 +103,7 @@ const isOneOf = (roots: QueuedRootsOfThread, row: QueuedRootExecution): boolean 
   row.workflow === roots.workflow &&
   (roots.anyOwner === true || row.ownerId === roots.ownerId);
 
-/** The roots of a thread that are not over: `Queued` and `Running`. */
+/** The roots of a thread that are not over: `Queued`, parked and `Running`. */
 export const openOfThreadIn = (
   database: InMemoryDatabase,
   roots: QueuedRootsOfThread,
@@ -108,8 +111,7 @@ export const openOfThreadIn = (
   [...database.rootQueue.values()].filter(
     (root) =>
       isOneOf(roots, root) &&
-      (root.status === ExecutionRecordStatus.Queued ||
-        root.status === ExecutionRecordStatus.Running),
+      (isUnclaimedRoot(root) || root.status === ExecutionRecordStatus.Running),
   );
 
 /** The business key taken from a root that is not erased: its row replays nothing. */
@@ -124,14 +126,19 @@ export function releasedKeyIn(
 }
 
 /** The queued roots of an experiment let go of its pinned build, a shadow run's removed; how many there were. */
-export function releasedPinsIn(database: InMemoryDatabase, experimentId: string): number {
+export function releasedPinsIn(
+  database: InMemoryDatabase,
+  now: Date,
+  experimentId: string,
+): number {
   let count = 0;
   for (const [key, root] of [...database.rootQueue]) {
-    if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
-      continue;
+    if (root.experimentId !== experimentId || !isUnclaimedRoot(root)) continue;
     count += 1;
-    if (root.isShadowDryRun === true) database.rootQueue.delete(key);
-    else database.rootQueue.set(key, { ...root, targetBuildId: undefined });
+    if (root.isShadowDryRun === true) {
+      notedInMemoryOver(database, root, now.getTime());
+      database.rootQueue.delete(key);
+    } else database.rootQueue.set(key, { ...root, targetBuildId: undefined });
   }
   return count;
 }
@@ -144,9 +151,11 @@ export function withdrawnRootIn(
 ): boolean {
   const key = treeKeyOf(root.tenantId, root.executionId);
   const stored = database.rootQueue.get(key);
-  if (stored?.status !== ExecutionRecordStatus.Queued) return false;
-  if (!isKeptWithdrawn(stored)) database.rootQueue.delete(key);
-  else
+  if (stored === undefined || !isUnclaimedRoot(stored)) return false;
+  if (!isKeptWithdrawn(stored)) {
+    notedInMemoryOver(database, root, now.getTime());
+    database.rootQueue.delete(key);
+  } else
     database.rootQueue.set(key, {
       ...stored,
       status: ExecutionRecordStatus.Cancelled,
@@ -162,8 +171,8 @@ export function withdrawnRootIn(
  */
 export function claimableIn(
   database: InMemoryDatabase,
-  eligibility: RootClaimEligibility | undefined,
-  codecs: RootClaimCodecs | undefined,
+  eligibility?: RootClaimEligibility,
+  codecs?: RootClaimCodecs,
 ): QueuedRootExecution[] {
   const rows = [...database.rootQueue.values()];
   const { unread, waiting } = skippedForCodecs(rows, codecs);
@@ -185,22 +194,4 @@ export function codecBlockedIn(
 ): { readonly count: number; readonly rows: readonly QueuedRootExecution[] } {
   const { unread, waiting } = skippedForCodecs([...database.rootQueue.values()], codecs);
   return { count: unread.length + waiting.length, rows: unread.slice(0, limit) };
-}
-
-/** The rows of the roots that ended before `cutoff`, removed but for `kept` and a business key that still holds; how many went. */
-export function sweptIn(
-  database: InMemoryDatabase,
-  cutoff: Date,
-  kept: readonly KeptRoot[],
-): number {
-  const named = new Set(kept.map((root) => treeKeyOf(root.tenantId, root.executionId)));
-  let count = 0;
-  for (const [key, root] of [...database.rootQueue]) {
-    const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
-    const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
-    if (!isEnded || isKept || named.has(key)) continue;
-    database.rootQueue.delete(key);
-    count += 1;
-  }
-  return count;
 }

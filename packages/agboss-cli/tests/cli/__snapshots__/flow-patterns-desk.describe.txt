@@ -22,6 +22,7 @@ implementations
   ExecutionHistoryRepository → SqliteExecutionHistoryRepository (provided by the storage's driver)
   ChildExecutionQueueRepository → SqliteChildExecutionQueueRepository (provided by the storage's driver)
   RootExecutionQueueRepository → SqliteRootExecutionQueueRepository (provided by the storage's driver)
+  ReflectionRollupRepository → SqliteReflectionRollupRepository (provided by the storage's driver)
   FencedEffectRepository → SqliteFencedEffectRepository (provided by the storage's driver)
   ExecutionAuditLogRepository → SqliteExecutionAuditLogRepository (provided by the storage's driver)
   OutboundCallRepository → SqliteOutboundCallRepository (provided by the storage's driver)
@@ -90,6 +91,12 @@ data map
     tenant_queue_state: holds none; erasure delete; keys tenant=tenant_id
     queue_system_time: holds none; erasure keep; keys none
     queue_waiting_shares: holds none; erasure keep; keys none
+  ReflectionRollupRepository → SqliteReflectionRollupRepository
+    agboss_reflection_rollups: holds none; erasure delete; keys tenant=tenant_id
+    agboss_reflection_counted_runs: holds none; erasure delete; keys tenant=tenant_id, root=execution_id
+    agboss_reflection_scores: holds none; erasure delete; keys tenant=tenant_id, owner=owner_id, thread=thread_id, root=execution_id
+    agboss_reflection_score_requests: holds none; erasure delete; keys tenant=tenant_id
+    agboss_reflection_anomalies: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id, thread=thread_id, root=execution_id
   FencedEffectRepository → SqliteFencedEffectRepository
     fenced_effect_marks: holds none; erasure keep; keys none
     fenced_effect_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id

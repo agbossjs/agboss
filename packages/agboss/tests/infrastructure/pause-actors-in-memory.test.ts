@@ -38,7 +38,10 @@ describe("#1471: the in-memory pauses and mailboxes of an actor", () => {
     ]);
     const kept = pauses.get("c");
     const unchanged = [pauses.get("b"), pauses.get("e")];
-    expect(anonymised(pauses as never, new Map(), at, map)).toEqual({ pauses: 2, mailboxes: 0 });
+    expect(anonymised({ pauses: pauses as never, mailboxes: new Map() }, at, map)).toEqual({
+      pauses: 2,
+      mailboxes: 0,
+    });
     expect(pauses.get("b")).toBe(unchanged[0]);
     expect(pauses.get("a")).toStrictEqual(pause("t", { assignees: ["anon:1"] }));
     expect(pauses.get("c")).toBe(kept);
@@ -59,7 +62,9 @@ describe("#1471: the in-memory pauses and mailboxes of an actor", () => {
       pseudonym: "anon:1",
       anonymiseOrgId: true,
     });
-    expect(anonymised(pauses as never, new Map(), at, orgMap).pauses).toBe(0);
+    expect(anonymised({ pauses: pauses as never, mailboxes: new Map() }, at, orgMap).pauses).toBe(
+      0,
+    );
     expect(pauses.get("a")).toEqual(
       pause("t", { assignees: [], answer: { actor: { id: "anon:1", orgId: "anon-org:acme" } } }),
     );
@@ -74,7 +79,10 @@ describe("#1471: the in-memory pauses and mailboxes of an actor", () => {
     ]);
     const untouched = mailboxes.get("c");
     const plain = mailboxes.get("b");
-    expect(anonymised(new Map(), mailboxes as never, at, map)).toEqual({ pauses: 0, mailboxes: 2 });
+    expect(anonymised({ pauses: new Map(), mailboxes: mailboxes as never }, at, map)).toEqual({
+      pauses: 0,
+      mailboxes: 2,
+    });
     expect(mailboxes.get("a")).toEqual(box("t", "p1", [{ actor: { id: "anon:1" } }]));
     expect(mailboxes.get("d")).toEqual(box("t", "p4", [{ assignees: ["anon:1", "anon:1"] }]));
     expect(mailboxes.get("c")).toBe(untouched);
@@ -90,7 +98,9 @@ describe("#1471: the in-memory pauses and mailboxes of an actor", () => {
       pseudonym: "anon:1",
       anonymiseOrgId: true,
     });
-    expect(anonymised(new Map(), mailboxes as never, at, orgMap).mailboxes).toBe(0);
+    expect(
+      anonymised({ pauses: new Map(), mailboxes: mailboxes as never }, at, orgMap).mailboxes,
+    ).toBe(0);
     expect(mailboxes.get("a")).toEqual(
       box("t", "p1", [{ actor: { id: "anon:1", orgId: "anon-org:acme" } }]),
     );

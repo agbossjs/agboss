@@ -13,6 +13,7 @@ import {
   holdScheduleStep,
   isScheduleClaimable,
   isScheduleWaiting,
+  nameActiveScheduleStep,
   pauseScheduleStep,
   reserveScheduleStep,
   resumeScheduleStep,
@@ -29,6 +30,7 @@ import {
   type ReservedRoot,
   type ReserveFireOutcome,
   type ResumeScheduleOutcome,
+  type RunToName,
   type ScheduleBuild,
   type ScheduleClaim,
   type ScheduleClaimOptions,
@@ -132,6 +134,10 @@ export class SqliteScheduleRepository extends ScheduleRepository {
 
   pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
     return this.#step((tables) => pauseScheduleStep(tables, key, reason));
+  }
+
+  nameActive(key: ScheduleKey, run: RunToName): Promise<boolean> {
+    return this.#step((tables) => nameActiveScheduleStep(tables, key, run));
   }
 
   resume(

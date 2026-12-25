@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { Text } from "../../../src/dto/index.js";
-import { Action } from "../../../src/index.js";
+import { Action, listOf, oneOf } from "../../../src/index.js";
 import {
   CompensationEntryStatus,
   CompensationReason,
@@ -15,7 +15,7 @@ import {
   type CompensationEntry,
   type VisitCompensationSite,
 } from "../../../src/flow/compensation.js";
-import { slotOfDto } from "../../../src/flow/analyse/scope.js";
+import { slotOfDto, slotOfField } from "../../../src/flow/analyse/scope.js";
 import { entriesOfVisit } from "../../../src/flow/runtime/compensation/visit-entries.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
 import { entryOf } from "./fixtures/compensation-entries.js";
@@ -124,7 +124,12 @@ function siteOf(
   overrides: Partial<VisitCompensationSite> = {},
 ): VisitCompensationSite {
   return {
-    node: { id: nodeId, kind: ComponentKind.Action, component } as never,
+    node: {
+      id: nodeId,
+      kind: ComponentKind.Action,
+      component,
+      declaration: { kind: ComponentKind.Action },
+    } as never,
     entries: [],
     frame: {
       step: stepOf(nodeId),
@@ -284,6 +289,75 @@ describe("#633: a branch's entry reads the branch's own value", () => {
         builtFrom: [],
       },
     });
+  });
+
+  it("#1757: a list under its own slot, and the items of each class under theirs", () => {
+    const { all, rooms } = { all: listOf(BookingDto, WaitlistDto), rooms: listOf(WaitlistDto) };
+    @Action({
+      timeout: seconds(30),
+      name: "cancel-all-action",
+      description: "Cancels all",
+      effect: "idempotent",
+      deps: [FencedEffectRepository],
+      input: { all, rooms },
+    })
+    class CancelAllAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+    @Action({
+      timeout: seconds(30),
+      name: "book-all-action",
+      description: "Books all",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
+      input: {},
+      output: all,
+      compensateWith: CancelAllAction,
+    })
+    class BookAllAction {
+      execute(): Promise<BookingDto[]> {
+        return Promise.resolve([]);
+      }
+    }
+    const given = [
+      { variant: "BookingDto", value: { bookingId: "b-1" } },
+      { variant: "WaitlistDto", value: { placeId: "p-1" } },
+    ];
+    const branch = { launchId: "launch-1", value: { value: given }, dtos };
+
+    const [opened] = entriesOfVisit(siteOf("book-all-action", BookAllAction, { branch }));
+
+    const whole = slotOfField(all).slot;
+    const slice = slotOfField(rooms).slot;
+    expect(opened?.input).toStrictEqual({
+      [whole]: { ...record(whole, given, "book-all-action") },
+      [slice]: { ...record(slice, [{ placeId: "p-1" }], "book-all-action") },
+    });
+  });
+
+  it("an output of one of several classes whose class is not named: the scope as it is", () => {
+    @Action({
+      timeout: seconds(30),
+      name: "either-action",
+      description: "Books or waitlists",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
+      input: {},
+      output: oneOf(BookingDto, WaitlistDto),
+      compensateWith: CancelBookingAction,
+    })
+    class EitherAction {
+      execute(): Promise<BookingDto> {
+        return Promise.resolve({ bookingId: "e-1" });
+      }
+    }
+    const branch = { launchId: "launch-1", value: { value: { bookingId: "e-1" } }, dtos };
+
+    const [opened] = entriesOfVisit(siteOf("either-action", EitherAction, { branch }));
+
+    expect(Object.keys(opened?.input ?? {})).toEqual([GUEST_SLOT]);
   });
 
   it("a variant its launch does not know, or no value: the scope as it is", () => {

@@ -1,9 +1,10 @@
 /**
  * #1626 (ADR-0047): the capability lattice. `eraser` reads and erases and never operates; `admin`
- * holds every capability; roles add up.
+ * holds every capability a role gives; roles add up; `override-assignee` comes with no role, only by a grant.
  */
 import { describe, expect, it } from "vitest";
 import {
+  CONTROL_PLANE_GRANTS,
   CONTROL_PLANE_ROLES,
   effectiveCapabilitiesOf,
   holdsCapability,
@@ -45,6 +46,16 @@ describe("#1626: effectiveCapabilitiesOf", () => {
     expect(holdsCapability(principal("operator"), "erase")).toBe(false);
     expect(holdsCapability(principal("viewer"), "pause:capability")).toBe(false);
     expect(holdsCapability(principal("operator"), "admin")).toBe(false);
+  });
+
+  it("no role gives override-assignee, all four together neither: a principal holds it by a grant alone", () => {
+    const every = principal(...CONTROL_PLANE_ROLES);
+    expect(holdsCapability(every, "override-assignee")).toBe(false);
+    const granted = { ...every, grants: new Set(CONTROL_PLANE_GRANTS) };
+    expect(holdsCapability(granted, "override-assignee")).toBe(true);
+    expect(holdsCapability({ ...principal("viewer"), grants: granted.grants }, "operate")).toBe(
+      false,
+    );
   });
 
   it("roles add up, and no role is no capability", () => {

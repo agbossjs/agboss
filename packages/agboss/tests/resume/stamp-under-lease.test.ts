@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import { expireRootOf } from "../../src/app/expire-root.js";
 import { OwnBuild } from "../../src/app/own-build.js";
+import { treesReadBy } from "../../src/app/recent-ids.js";
 import { recoverRootOf } from "../../src/app/recover-root.js";
 import type { ExpiryTaking, TreeMoves } from "../../src/app/tree-moves.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
@@ -64,7 +65,7 @@ async function buildOf(buildId: string, options: OfferOptions): Promise<OwnBuild
 }
 
 /** The moves of one instance: a take fails while another holds the tree, else the build is admitted under the lease. */
-function partsOf(ownBuild: OwnBuild) {
+function partsOf(ownBuild: OwnBuild, hasReadIt = false) {
   const move = async (admit: (() => Promise<unknown>) | undefined): Promise<void> => {
     if (tree.isHeldByOther) return;
     await admit?.();
@@ -76,11 +77,13 @@ function partsOf(ownBuild: OwnBuild) {
     expired: (_run: unknown, _call: unknown, taking?: ExpiryTaking) => move(taking?.admit),
   };
   const versions = { workflowVersion: "1.0.0", configHash: "hash-a" };
+  const deps = asFixture<AppDeps>({
+    config: { name: "offer-workflow", version: "1.0.0" },
+    turns: { threadOwner: () => Promise.resolve(undefined) },
+  });
+  if (hasReadIt) treesReadBy(deps).add(ROOT);
   return {
-    deps: asFixture<AppDeps>({
-      config: { name: "offer-workflow", version: "1.0.0" },
-      turns: { threadOwner: () => Promise.resolve(undefined) },
-    }),
+    deps,
     moves: asFixture<TreeMoves>(moves),
     current: versions,
     policy: undefined,
@@ -105,8 +108,14 @@ beforeEach(() => {
 });
 
 describe.each([
-  ["a recovery", (own: OwnBuild) => recoverRootOf(partsOf(own))(RECORD, signal)],
-  ["an expiry", (own: OwnBuild) => expireRootOf(partsOf(own))(RECORD, signal)],
+  [
+    "a recovery",
+    (own: OwnBuild, hasReadIt?: boolean) => recoverRootOf(partsOf(own, hasReadIt))(RECORD, signal),
+  ],
+  [
+    "an expiry",
+    (own: OwnBuild, hasReadIt?: boolean) => expireRootOf(partsOf(own, hasReadIt))(RECORD, signal),
+  ],
 ])("%s of a tree two builds look at", (_name, look) => {
   /** The old build started the tree; the new one looks at it. */
   async function deployed(): Promise<OwnBuild> {
@@ -137,8 +146,23 @@ describe.each([
     const next = await deployed();
     mocks.restingPointOfRoot.mockResolvedValueOnce(FIRST).mockResolvedValue(SECOND);
 
-    await expect(look(next)).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
+    await expect(look(next, true)).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
     expect(mocks.restingPointOfRoot).toHaveBeenCalledTimes(2);
+    expect(await latest()).toBe("build-1");
+    expect(tree.moved).toEqual([]);
+  });
+
+  it("#1878: a process that never read the tree reads where it rests under the lease only, and is refused there", async () => {
+    const next = await deployed();
+    mocks.restingPointOfRoot.mockResolvedValue(SECOND);
+    tree.isHeldByOther = true;
+
+    await look(next);
+    expect(mocks.restingPointOfRoot).not.toHaveBeenCalled();
+    tree.isHeldByOther = false;
+
+    await expect(look(next)).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
+    expect(mocks.restingPointOfRoot).toHaveBeenCalledOnce();
     expect(await latest()).toBe("build-1");
     expect(tree.moved).toEqual([]);
   });

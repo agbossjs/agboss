@@ -37,6 +37,7 @@ const SUITES: Readonly<Record<string, string>> = {
   outboundCallContract: "outbound call contract",
   pausedExecutionContract: "paused execution contract",
   rateLimitContract: "rate limit contract",
+  reflectionRollupContract: "Reflection rollup contract",
 };
 
 /** The store-level cases each contract's suite ran per store before #481 (ping not counted). */

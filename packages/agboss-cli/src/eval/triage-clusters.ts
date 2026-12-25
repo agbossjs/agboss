@@ -1,6 +1,7 @@
 import { blank, commandLineOf } from "../cli/command-line.js";
 import { createHash } from "node:crypto";
 import {
+  byName,
   FailureAttribution,
   isInvariantCohort,
   TriageRegressionReason,
@@ -158,9 +159,9 @@ export function groupCases(
     else known.push(one);
   }
   return [...groups]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => byName(left, right))
     .flatMap(([clusterId, members]): TriageGroup[] => {
-      const sorted = members.sort((left, right) => left.caseId.localeCompare(right.caseId));
+      const sorted = members.sort((left, right) => byName(left.caseId, right.caseId));
       if (split !== "all" && !split.has(clusterId)) return [{ clusterId, cases: sorted }];
       return sorted.map((one) => ({
         clusterId: splitIdOf(clusterId, one.caseId),

@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import type { FlowNodeKind, PathSource } from "../ast.js";
 import { ComponentKind } from "../runtime/records.js";
 import type { Class } from "../../components/injection.js";
@@ -20,7 +21,7 @@ export const classLabel = (component: Class): string => component.name || "(anon
 
 /** The variant classes of a `oneOf(…)`, sorted by name (the set is what matters). */
 export const sortedVariants = (wrapper: OneOfWrapper): readonly DtoClass[] =>
-  [...wrapper.variants].sort((first, second) => dtoLabel(first).localeCompare(dtoLabel(second)));
+  [...wrapper.variants].sort((first, second) => byName(dtoLabel(first), dtoLabel(second)));
 
 /** A shape as it is written: `XDto`, `listOf(XDto)`, `optional(…)`, `oneOf(A, B)`, `historyOf(X)`. */
 export function shapeLabel(shape: ValueShape | OutputShape | HistoryWrapper): string {

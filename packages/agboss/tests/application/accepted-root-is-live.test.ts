@@ -18,8 +18,8 @@ import { inMemoryProbeTarget } from "../infrastructure/contracts/in-memory-probe
 
 type RootQueue = NonNullable<ErasureStores["rootQueue"]>;
 
-/** One look of the lease sweep, as the application over the world's stores makes it. */
-async function sweep(world: Case, rootQueue: Pick<RootQueue, "findByTenantIdAndExecutionId">) {
+/** What the application over the world's stores says of its ended trees, with this look at the root queue. */
+function endedTreesOf(world: Case, rootQueue: Pick<RootQueue, "findByTenantIdAndExecutionId">) {
   const { leases, records } = world.world.stores;
   const { endedTrees } = retentionSourcesOf(
     asFixture<Infrastructure>({
@@ -33,6 +33,13 @@ async function sweep(world: Case, rootQueue: Pick<RootQueue, "findByTenantIdAndE
     }),
   );
   if (endedTrees === undefined) throw new Error("the application sweeps ended trees");
+  return endedTrees;
+}
+
+/** One look of the lease sweep, as the application over the world's stores makes it. */
+async function sweep(world: Case, rootQueue: Pick<RootQueue, "findByTenantIdAndExecutionId">) {
+  const { leases } = world.world.stores;
+  const endedTrees = endedTreesOf(world, rootQueue);
   const cutoff = new Date(world.clock.now().getTime() - endedTrees.horizon);
   const gone = await leases.deleteEndedTreeMetadataBefore(cutoff, 10, endedTrees.isEnded);
   return gone.map(({ rootExecutionId }) => rootExecutionId);
@@ -68,6 +75,13 @@ describe.each([inMemoryProbeTarget(), sqliteErasureTarget()])(
         expect((await taken(world))?.token).toBe(2);
       }));
 
+    it("one that is paused in the queue is not ended (#1890)", () =>
+      inWaiting(async (world, queue) => {
+        expect(await queue.parkByTenantIdAndExecutionId(TENANT, "accepted")).toBe(true);
+        expect(await sweep(world, queue)).toEqual([]);
+        expect((await taken(world))?.token).toBe(2);
+      }));
+
     it("one a worker claimed is not ended", () =>
       inWaiting(async (world, queue) => {
         const claimed = {
@@ -80,6 +94,21 @@ describe.each([inMemoryProbeTarget(), sqliteErasureTarget()])(
         expect((await taken(world))?.token).toBe(2);
       }));
 
+    it("one whose row is an erased root's has ended, whatever status the row says", () =>
+      inWaiting(async (world, queue) => {
+        const erased = {
+          findByTenantIdAndExecutionId: async (tenantId: string, id: string) => {
+            const row = await queue.findByTenantIdAndExecutionId(tenantId, id);
+            return row && { ...row, erased: true };
+          },
+        };
+        // the rule alone: the store looks at its own row too, and that one is not erased here
+        const { isEnded } = endedTreesOf(world, erased);
+        expect(await isEnded({ tenantId: TENANT, rootExecutionId: "accepted" })).toBe(true);
+        const open = endedTreesOf(world, queue);
+        expect(await open.isEnded({ tenantId: TENANT, rootExecutionId: "accepted" })).toBe(false);
+      }));
+
     it("a look at the queue that fails is no proof of an end", () =>
       inWaiting(async (world) => {
         const failing = {
@@ -90,9 +119,9 @@ describe.each([inMemoryProbeTarget(), sqliteErasureTarget()])(
       }));
 
     it("once the queue has no row of it, a tree without a record has ended", () =>
-      inWaiting(async (world) => {
-        const empty = { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) };
-        expect(await sweep(world, empty)).toEqual(["accepted"]);
+      inWaiting(async (world, queue) => {
+        expect(await queue.withdrawQueuedByExecutionId(TENANT, "accepted")).toBe(true);
+        expect(await sweep(world, queue)).toEqual(["accepted"]);
         expect(await taken(world)).toBeUndefined();
       }));
   },

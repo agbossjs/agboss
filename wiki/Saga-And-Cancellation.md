@@ -17,6 +17,23 @@ onStart(OrderWorkflowStart)
   .toFinish(BookedWorkflowFinish),
 ```
 
+## A flow too large to check
+
+`agboss check` follows every combination of open undoable actions. A router that runs or skips an undoable step doubles them. When
+they are more than 20,000, the check follows the actions one by one and in pairs, so 40 such steps are no problem (#1749). Only
+actions that share **one** undo action must be followed together, because a visit of that undo action closes the newest of them:
+about eleven such steps are too many. The flow is then refused with `[flow.analysis-too-large]`, also when it is right: what was not walked is not proven (#1756). The message
+names the undo action and the actions that share it. Steps that always run cost nothing here.
+
+What to do, in this order:
+
+1. **Give each action an undo action of its own.**
+2. **Decide inside the action.** The step always runs and does nothing when there is nothing to book; its undo accepts that.
+3. **Commit earlier.** `committedBy` closes a group of actions when the business allows it.
+4. **Move a group into a child workflow.** Its actions are not part of the parent's walk. When a later step of the parent fails,
+   the framework undoes what the finished child left open before the side path starts, which needs no undo action for it. Not for
+   a side path that tries again and keeps the bookings; a `committedBy` stands in the same child as its action.
+
 ## Global cancellation
 
 `app.cancel(threadId)` stops a running run **softly**: the run stops before its next model or tool call

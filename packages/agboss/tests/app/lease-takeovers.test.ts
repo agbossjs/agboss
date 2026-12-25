@@ -6,9 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { recordTakeover } from "../../src/app/audit-log.js";
+import { reclaimedOf, reportTake } from "../../src/app/take-report.js";
 import {
-  reclaimedOf,
-  reportTake,
   rootTakeOf,
   type AuditLogWriter,
   type LeaseTake,

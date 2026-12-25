@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import {
   SeenStatus,
   type ResumeEdge,
@@ -23,7 +24,7 @@ type Scope = ReadonlyMap<string, SeenStatus>;
 
 /** The scope as a text, to tell two scopes apart. */
 const keyOf = (scope: Scope): string =>
-  JSON.stringify([...scope].sort(([left], [right]) => left.localeCompare(right)));
+  JSON.stringify([...scope].sort(([left], [right]) => byName(left, right)));
 
 const scopeOf = (seen: ResumeScope): Scope =>
   new Map(seen.map(({ slot, status }) => [slot, status]));

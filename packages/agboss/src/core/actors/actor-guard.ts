@@ -33,6 +33,9 @@ export interface RewriteBook {
   rewriteOf(tenantId: string, lookupHashes: readonly string[]): RewriteRow | undefined;
 }
 
+/** Whether an id is a pseudonym an anonymisation gave (`ActorKeyring.pseudonymOf`): the actor it stands for is erased. */
+export const isActorPseudonym = (id: string): boolean => /^anon:[0-9a-f]{32}$/.test(id);
+
 /** The map of one actor's anonymisation: its id (and organisation) to the pseudonyms; every other id as it is. */
 export function anonymisingMap(
   ring: ActorGuardKeys,
@@ -48,6 +51,7 @@ export function anonymisingMap(
       !org.startsWith("anon-org:")
         ? ring.orgPseudonymOf(tenantId, org)
         : org,
+    isErased: (id) => id === actor.id || id === actor.pseudonym,
   };
 }
 
@@ -62,6 +66,8 @@ function guardMap(ring: ActorGuardKeys, tenantId: string, book: RewriteBook): Ac
     id: (id) => rewriteOf(id)?.pseudonym ?? id,
     org: (org, actorId) =>
       rewriteOf(actorId)?.anonymiseOrgId === true ? ring.orgPseudonymOf(tenantId, org) : org,
+    // a pause that closes after its actor was erased names the pseudonym only
+    isErased: (id) => isActorPseudonym(id) || rewriteOf(id) !== undefined,
   };
 }
 

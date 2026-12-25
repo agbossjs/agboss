@@ -136,7 +136,7 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 8. **Children first.** A worker claims queued children (`depth >= 2`) before queued roots, and a root only while it has a free step
    slot and no child waits: a parent that waits for `AnyWorker` children never deadlocks behind queued roots (#332, #333).
 9. **A root is claimed once, and a crash between the claim and the start loses nothing.** A worker claims the row, takes the tree
-   lease at token 1 (no false `Takeover` row), moves the record `queued -> running` with a compare-and-set under the lease, emits
+   lease at token 1 (no false `Takeover` row), opens the payload under it (#1895), moves the record `queued -> running` with a compare-and-set under the lease, emits
    `onExecutionStart` and runs the first pass. A lost lease puts the row back (`requeueIfClaimed`); the sweep requeues a `Running` row
    whose record is still `queued` and whose claim is older than a lease, and ends a row whose record is over or at rest
    (`completeIfClaimed`). A root has *begun* once its tree has a checkpoint: a step runs only after the checkpoint before it is saved
@@ -182,7 +182,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 10. **The build gate.** The row carries the enqueuing build (`buildId`, `snapshotHash`, `buildSequence`); a worker claims it only if its
     own build may start the workflow and start (R11, ADR-0043), so an older or incompatible build never takes a root it cannot run.
 11. **GDPR.** `ROOT_EXECUTION_QUEUE_DATA_MAP`: a keyed row's payload is tombstoned (`erased = 1`) and kept until its key expires, so a
-    replay is refused as erased; an unkeyed row is deleted. Phase 1 of an erasure withdraws the queued roots of the scope, ends their
+    replay is refused as erased; the row of a schedule's slot is kept the same way until the sweep of the ended rows, with its tenant, ids
+    and slot key but no payload, owner or thread, so the slot is not fired again; any other row is deleted. Phase 1 of an erasure withdraws the queued roots of the scope, ends their
     records as cancelled and refuses a new `enqueue` of the scope from the first moment.
 12. **A2A.** On an `Ingress` instance `a2aHttpListener` queues each task under `withReservedExecutionId(task.taskId)` and a follow-up
     with `app.enqueueResume`; a worker's projection moves the task. A skill with `A2AReply.Message` needs a run made where it is

@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
-import { isRootThere } from "../../src/app/scheduled-root.js";
+import { isRootThere } from "../../src/app/scheduled-root-look.js";
 import {
   applicationDemandOf,
   rememberOwnBuild,
@@ -139,4 +139,21 @@ describe("#1865: a slot's root wakes the workers of its own process", () => {
 
     expect(woken).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["is gone", undefined],
+    ["still says queued", "queued"],
+  ])(
+    "#1689: an erased root is not there, its row only keeps the slot: its record %s",
+    async (_, status) => {
+      const root = { tenantId: "default", executionId: "execution-1" };
+      const onFound = vi.fn(() => Promise.resolve());
+      const row = { ...root, status: ExecutionRecordStatus.Cancelled, erased: true };
+      const rootQueue = { findByTenantIdAndExecutionId: () => Promise.resolve(row as never) };
+
+      const stores = { rootQueue, statusOf: () => Promise.resolve(status), onFound };
+      expect(await isRootThere(stores, root)).toBe(false);
+      expect(onFound).not.toHaveBeenCalled();
+    },
+  );
 });

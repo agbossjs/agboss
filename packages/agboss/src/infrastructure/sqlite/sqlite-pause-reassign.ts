@@ -3,6 +3,7 @@ import { reassignChange } from "../pause-reassign-transition.js";
 import type { PauseRecord } from "../pause-record.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { oneRowChanged } from "./sqlite-connection.js";
+import { dereferenced } from "./sqlite-pause-notice-actors.js";
 import type { SqlitePauseNoticeRows } from "./sqlite-pause-notice-rows.js";
 import type { SqlitePauseRows } from "./sqlite-pause-row-statements.js";
 
@@ -42,10 +43,12 @@ export function reassignedIn(
     const change = reassignChange(current, replacement, taken, at, recipients);
     if (change === undefined) return undefined;
     oneRowChanged(rows.pauses.write(change.pause, current.status) ? 1 : 0);
+    const written = rows.pauses.guarded(change.pause);
     rows.notices.append(change.pause, change.notices);
+    dereferenced(rows.connection.database, written, change.pause, written);
     // in place: the changed pause itself; otherwise the replacement is inserted
     // the rows as written: an anonymised actor as its pseudonym (#1471)
-    if (change.inserted === undefined) return rows.pauses.guarded(change.pause);
+    if (change.inserted === undefined) return written;
     rows.pauses.insert(change.inserted);
     return rows.pauses.guarded(change.inserted);
   });

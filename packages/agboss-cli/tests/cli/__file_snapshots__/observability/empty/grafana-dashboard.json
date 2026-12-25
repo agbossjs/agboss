@@ -455,6 +455,38 @@
     {
       "id": 16,
       "type": "timeseries",
+      "title": "agboss.cluster.roots.paused",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_roots_paused)",
+          "legendFormat": "agboss.cluster.roots.paused",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 58
+      }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
       "title": "agboss.cluster.roots.queued",
       "datasource": {
         "type": "prometheus",
@@ -480,12 +512,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 58
       }
     },
     {
-      "id": 17,
+      "id": 18,
       "type": "timeseries",
       "title": "agboss.cluster.roots.unclaimable",
       "datasource": {
@@ -512,12 +544,44 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 58
+        "x": 0,
+        "y": 66
       }
     },
     {
-      "id": 18,
+      "id": 19,
+      "type": "timeseries",
+      "title": "agboss.cluster.schedules.due",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_schedules_due)",
+          "legendFormat": "agboss.cluster.schedules.due",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 66
+      }
+    },
+    {
+      "id": 20,
       "type": "timeseries",
       "title": "agboss.cluster.work.refused",
       "datasource": {
@@ -545,7 +609,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 66
+        "y": 74
       }
     }
   ]

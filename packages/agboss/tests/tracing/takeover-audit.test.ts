@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { recordedHandOver } from "../../src/app/handed-over.js";
 import { handOverEventOf, recordTakeover } from "../../src/app/audit-log.js";
-import { reportTake, type AuditLogWriter } from "../../src/app/execution-leases.js";
+import type { AuditLogWriter } from "../../src/app/execution-leases.js";
+import { reportTake } from "../../src/app/take-report.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { ExecutionObserverManager } from "../../src/core/observer-manager.js";
 import type { FrameLease, FrameSpec } from "../../src/flow/context/frame.js";

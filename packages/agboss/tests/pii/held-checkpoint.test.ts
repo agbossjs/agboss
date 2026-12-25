@@ -11,6 +11,7 @@ import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { answerOf, execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import { requestText, tokensIn } from "./boundary.helpers.js";
@@ -154,6 +155,35 @@ describe("#1458: a checkpoint no key opens holds the execution", () => {
     expect(fenceRowOf(paused.executionId)).toMatchObject({
       hold_reason: HoldReason.CheckpointUnreadable,
       cancel_requested_at: null,
+    });
+  });
+
+  test("#1889: app.cancelHeld fails closed the same way when the store keeps no paused run of it: a newer execution rests on the thread", async ({
+    app,
+    mockModel,
+    recoverApp,
+  }) => {
+    mockModel(MailerAgent).respondWith(() => callTool(SendApprovedEmail, { to: "x", body: "hi" }));
+    const paused = await execute(app, MailStart, { text: "mail dana@acme.com" });
+    const before = checkpointRowsOf(paused.executionId);
+    loseTheKeyOf(paused.executionId);
+    const restarted = await recoverApp();
+    await restarted.resume(answerOf(paused, approve));
+    const thread = { threadId: paused.threadId };
+    const newer = await execute(restarted, MailStart, { text: "mail dana@acme.com" }, thread);
+    const row = await restarted
+      .resolve(PausedExecutionRepository)
+      .findByTenantIdAndThreadId("default", paused.threadId);
+    expect(row?.run.runId).toBe(newer.executionId);
+
+    const told = await restarted.cancelHeld({ executionId: paused.executionId });
+
+    expect(told.items).toMatchObject([
+      { outcome: "failed", code: "execution.hold-undo-blocked", executionId: paused.executionId },
+    ]);
+    expect(checkpointRowsOf(paused.executionId)).toBe(before);
+    expect(fenceRowOf(paused.executionId)).toMatchObject({
+      hold_reason: HoldReason.CheckpointUnreadable,
     });
   });
 

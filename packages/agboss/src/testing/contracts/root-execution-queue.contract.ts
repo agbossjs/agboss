@@ -9,6 +9,7 @@ import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { rootQueueBuildCases } from "./root-execution-queue-build.cases.js";
 import { rootQueueCodecCases } from "./root-execution-queue-codec.cases.js";
 import { rootQueueEdgeCases } from "./root-execution-queue-edge.cases.js";
+import { rootQueueParkedCases } from "./root-execution-queue-parked.cases.js";
 import { rootQueuePagingCases } from "./root-execution-queue-paging.cases.js";
 import { rootQueueKeyCases } from "./root-execution-queue-key.cases.js";
 import { rootQueueThreadCases } from "./root-execution-queue-thread.cases.js";
@@ -174,6 +175,7 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
       expect(await first.countByStatus()).toEqual({
         queued: 0,
         running: 0,
+        parked: 0,
         oldestQueuedAt: undefined,
       });
       await first.enqueue(root("r-1", { queuedAt: new Date("2026-01-05T09:00:01Z") }));
@@ -184,6 +186,7 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
       expect(await first.countByStatus()).toEqual({
         queued: 2,
         running: 1,
+        parked: 0,
         oldestQueuedAt: new Date("2026-01-05T09:00:07Z"),
       });
     },
@@ -194,7 +197,7 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
  * `RootExecutionQueueRepository` (#1614, ADR-0045): a root is queued once and claimed once (of two instances exactly one
  * gets it), the longest waiting first; only its claimer ends it; a lost claim is queued again for that very claim; a
  * withdrawal and a claim of one root never both win; a business key replays its first root, refuses another input and
- * runs out; a claim takes only what its build may start (#1465); a store's watch (#1614, optional) wakes an instance when
+ * runs out; a parked root waits outside the queue and comes back to its place (#1890); a claim takes only what its build may start (#1465); a store's watch (#1614, optional) wakes an instance when
  * any instance queues a root.
  */
 export function rootExecutionQueueContract(
@@ -208,6 +211,7 @@ export function rootExecutionQueueContract(
     ...rootQueueCodecCases(),
     ...rootQueueEdgeCases(),
     ...rootQueuePagingCases(),
+    ...rootQueueParkedCases(),
     ...ROOT_QUEUE_WATCH_CASES,
   ];
   registerContract("root execution queue contract", target, [{ cases }], pingOf);

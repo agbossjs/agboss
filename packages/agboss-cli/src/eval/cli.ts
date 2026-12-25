@@ -35,6 +35,7 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   "rescore-baseline": async (context) =>
     (await import("./rescore-cli.js")).evalRescoreBaselineCommand(context),
   calibrate: async (context) => (await import("./calibrate-cli.js")).evalCalibrateCommand(context),
+  certify: async (context) => (await import("./certify-cli.js")).evalCertifyCommand(context),
 };
 
 /** `agboss eval run | show | plan | status | …` (#396 S4, #397, #870, #1030, #863): the subcommand the CLI parsed, first of the positionals; an unknown one never gets here (`usage.unknown-command`, exit 2). */

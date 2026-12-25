@@ -13,6 +13,7 @@ import { schedulePlanOf, type SchedulePlanInput } from "./schedule-plan.js";
 import { ScheduleOverlapPolicy } from "./schedule-policies.js";
 import { settledReservation } from "./schedule-reserved.js";
 import { evaluationTimeOf } from "./schedule-timeout.js";
+import { WaitingRuns } from "./waiting-run.js";
 
 /**
  * One look at one claimed schedule (#1615), carried out. A fire is, in this order: the calendar and `buildInput` (nothing is
@@ -35,7 +36,11 @@ export class ScheduleFiring {
   /** The schedules whose row says something else than this instance: each warned of once. */
   readonly #foreign = new Set<string>();
 
-  constructor(private readonly parts: ScheduleFiringParts) {}
+  readonly #waiting: WaitingRuns;
+
+  constructor(private readonly parts: ScheduleFiringParts) {
+    this.#waiting = new WaitingRuns(parts);
+  }
 
   /** Carries one claimed schedule out. It never rejects: a failure is logged, and the claim that runs out is the retry. */
   async evaluate(claimed: ClaimedSchedule): Promise<void> {
@@ -105,8 +110,14 @@ export class ScheduleFiring {
     claimed: ClaimedSchedule,
     own: Pick<Evaluation, "declared" | "time"> | undefined,
   ): Promise<void> {
-    const { parts } = this;
     const evaluation = own && (await this.#evaluationOf(claimed, own));
+    await this.#decided(claimed, evaluation);
+    if (evaluation?.plan.isActive === true)
+      await this.#waiting.look(claimed.record, claimed.claimedAt);
+  }
+
+  async #decided(claimed: ClaimedSchedule, evaluation: Evaluation | undefined): Promise<void> {
+    const { parts } = this;
     const { reserved } = claimed.record;
     if (reserved !== undefined) {
       await settledReservation(parts, claimed, evaluation, reserved);

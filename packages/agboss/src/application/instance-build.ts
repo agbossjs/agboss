@@ -23,6 +23,7 @@ export async function buildOf(
     assembled,
     env: options.processEnv ?? process.env,
     entry: seams.entry ?? process.argv[1],
+    hasNoManifest: seams.hasNoManifest,
   });
 }
 

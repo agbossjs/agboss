@@ -14,18 +14,29 @@ import {
 
 /** What the SQLite root queue reads of its rows without changing them (#1614). */
 
-/** The `Running` roots, a page at a time in key order (the tenant and the execution id). */
-export function runningPageOf(
+/** A root parked by `app.pause` before it began (#1890): one that rests at a pause has `ended_at`. */
+export const PARKED = `status = 'paused' AND ended_at IS NULL`;
+
+/** The `Running` roots, a page at a time in key order. */
+export const runningPageOf = (
   database: DatabaseSync,
+  limit: number,
+  after?: string,
+): RunningRootPage => rootPageOf(database, "status = 'running'", limit, after);
+
+/** The roots `isIn` (a condition of this file's own) picks, a page at a time in key order (the tenant and the execution id). */
+export function rootPageOf(
+  database: DatabaseSync,
+  isIn: string,
   limit: number,
   after?: string,
 ): RunningRootPage {
   const rows = database
     .prepare(
-      `SELECT * FROM root_execution_queue WHERE status = ? AND (tenant_id || char(0) || execution_id) > ?
+      `SELECT * FROM root_execution_queue WHERE ${isIn} AND (tenant_id || char(0) || execution_id) > ?
        ORDER BY tenant_id, execution_id LIMIT ?`,
     )
-    .all(ExecutionRecordStatus.Running, after ?? "", limit + 1)
+    .all(after ?? "", limit + 1)
     .map(rootOf);
   const items = rows.slice(0, limit);
   const last = items.at(-1);
@@ -37,18 +48,18 @@ export function runningPageOf(
   };
 }
 
-/** One aggregate over the claims index's `status` prefix: the queued and the running rows only, a queued shadow (#1665) left out. */
+/** One aggregate over the claims index's `status` prefix: the queued, the running and the paused rows only, a queued shadow (#1665) left out. */
 export function countsOf(database: DatabaseSync): RootExecutionQueueCounts {
-  const { Queued, Running } = ExecutionRecordStatus;
+  const { Paused, Queued, Running } = ExecutionRecordStatus;
   const row = database
     .prepare(
       `SELECT COALESCE(SUM(status = ? AND COALESCE(is_shadow_dry_run, 0) = 0), 0) AS queued, COALESCE(SUM(status = ?), 0) AS running,
-              MIN(CASE WHEN status = ? AND COALESCE(is_shadow_dry_run, 0) = 0 THEN queued_at END) AS oldest
-       FROM root_execution_queue WHERE status IN (?, ?)`,
+              COALESCE(SUM(${PARKED}), 0) AS parked, MIN(CASE WHEN status = ? AND COALESCE(is_shadow_dry_run, 0) = 0 THEN queued_at END) AS oldest
+       FROM root_execution_queue WHERE status IN (?, ?, ?)`,
     )
-    .get(Queued, Running, Queued, Queued, Running);
-  const { queued, running, oldest } = CountRow.parse(row);
-  return { queued, running, oldestQueuedAt: dateOf(oldest) };
+    .get(Queued, Running, Queued, Queued, Running, Paused);
+  const { queued, running, parked, oldest } = CountRow.parse(row);
+  return { queued, running, parked, oldestQueuedAt: dateOf(oldest) };
 }
 
 /** What a claim with `codecs` skips (#1689): how many `Queued` roots, and the oldest `limit` unread ones. */

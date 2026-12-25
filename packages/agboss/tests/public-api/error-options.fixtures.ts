@@ -45,6 +45,12 @@ export const fixtures: Readonly<Record<string, object>> = Object.fromEntries([
   }),
   fx(root.ExecutionLeaseLostError, { rootExecutionId: "root-1" }),
   fx(stores.InvalidA2APageTokenError, {}),
+  fx(stores.ReflectionDeltaInvalidError, { reason: "tokens is no whole number from 0" }),
+  fx(root.ReflectionJudgeRefusedError, {
+    workflow: "desk-workflow",
+    refusal: root.JudgeRefusal.NoCertificate,
+  }),
+  fx(root.ReflectionScoreKeyError, { isRunning: true }),
   fx(root.NotPausedError, { message }),
   fx(cloud.SecretStoreError, { message, status: 503 }),
   fx(models.ModelProviderFailureError, { failure: ModelFailure.Timeout, retryAfter: seconds(1) }),

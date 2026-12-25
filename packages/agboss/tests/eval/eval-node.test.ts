@@ -384,7 +384,7 @@ describe("#862: the rules of a suite of one node", () => {
     @EvalSuite({
       name: "start-eval-suite",
       start: DeskWorkflowStart,
-      toolEvalMode: ToolEvalMode.Mock,
+      modelCassette: { name: "desk" },
       cases: [],
     } as never)
     class StartEvalSuite {}

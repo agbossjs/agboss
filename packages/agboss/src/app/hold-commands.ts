@@ -5,6 +5,7 @@ import type { ExecutionRecordRepository } from "../infrastructure/execution-reco
 import type { HeldTree } from "../infrastructure/execution-hold.js";
 import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
+import { heldDetailOf, isOfTakeovers } from "./takeover-streak.js";
 import { type HeldExecution, type HeldSelection, type ListHeldQuery } from "./hold-types.js";
 import type { Page } from "./page.js";
 
@@ -35,8 +36,8 @@ export interface HoldSurface {
     PausedExecutionRepository,
     "findAllByTenantIdAndRootExecutionId" | "shiftForHoldByTenantIdAndPauseId"
   >;
-  /** The tree's keys: where an operator's lift marks the pauses that had closed unanswered (#1571). */
-  readonly trees: Pick<ExecutionTreeRepository, "saveIfAbsentInTree">;
+  /** The tree's keys: where an operator's lift marks the pauses that had closed unanswered (#1571) and begins the counts of the takeovers anew (#1878). */
+  readonly trees: Pick<ExecutionTreeRepository, "saveIfAbsentInTree" | "findByIdInTree">;
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId" | "lastTurns">;
   readonly clock: Pick<Clock, "now">;
 }
@@ -65,11 +66,16 @@ export function limitOf(limit: number | undefined): number {
 export async function shownOf(surface: HoldSurface, held: HeldTree): Promise<HeldExecution> {
   const record = await surface.records.findByTenantIdAndRunId(held.tenantId, held.rootExecutionId);
   const { hold } = held;
+  const { tenantId, rootExecutionId } = held;
+  const detail = isOfTakeovers(hold.reason)
+    ? await heldDetailOf(surface.trees, { tenantId, rootExecutionId })
+    : undefined;
   return {
     executionId: held.rootExecutionId,
     tenantId: held.tenantId,
     ...(record === undefined ? {} : { threadId: record.threadId }),
     reason: hold.reason,
+    ...(detail === undefined ? {} : { detail }),
     ...(hold.recordedReason === undefined ? {} : { recordedReason: hold.recordedReason }),
     ...(hold.heldByBuildId === undefined ? {} : { heldByBuildId: hold.heldByBuildId }),
     heldAt: new Date(hold.heldAt),

@@ -12,7 +12,7 @@ import { textOf } from "./config-value.js";
 import { JWKS_DEFAULTS, JwksCache, jwksUriOf } from "./jwks-cache.js";
 import { isKeyFor, isSignedBy, parseJwt } from "./jws.js";
 import { principalOf, type ClaimsPolicy } from "./oidc-claims.js";
-import type { ControlPlaneRole } from "./types.js";
+import type { ControlPlaneGrant, ControlPlaneRole } from "./types.js";
 
 /**
  * `OidcJwtControlPlaneAuthenticator` (#1626, ADR-0047): `Authorization: Bearer <jwt>` verified against
@@ -39,6 +39,11 @@ export interface OidcJwtControlPlaneOptions {
    * granted for other reasons.
    */
   readonly roleMap?: Readonly<Record<string, ControlPlaneRole | readonly ControlPlaneRole[]>>;
+  /**
+   * The issuer's role names that grant a capability no role gives (`{ "agboss-pause-override": "override-assignee" }`), read from
+   * the role claim beside the roles. Without it no token has one, whatever its claim names.
+   */
+  readonly grantMap?: Readonly<Record<string, ControlPlaneGrant>>;
   /** Read the role claim's values as control-plane role names, with no `roleMap`: an explicit opt-in. */
   readonly trustRawRoleNames?: boolean;
   /** The `typ` header the token must have (`"at+jwt"`, RFC 9068), compared without case; not checked when left out. */
@@ -117,6 +122,7 @@ export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticat
       orgIdClaim: options.orgIdClaim,
       rolesClaim: options.rolesClaim ?? "roles",
       roleMap: options.roleMap,
+      grantMap: options.grantMap,
       authorizedParty: options.authorizedParty,
       tenantsClaim: options.tenantsClaim ?? "tenants",
       defaultAllowedTenants: options.defaultAllowedTenants,

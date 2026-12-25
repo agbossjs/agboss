@@ -7,13 +7,14 @@ export function schedulesShard() {
   return {
     configFile: "vitest.mutation-schedules.config.ts",
     mutate: [
-      "src/schedules/{cron-parser,cron-slots,calendar-probes,schedule-calendar,interval-slots,schedule-policies,schedule.decorator,schedule-overlay,schedule-cadence,schedule-rules,schedule-option-rules,schedule-input-rules,schedule-tick.dto,schedule-sync,slot-rest,former-slots,due-slots,schedule-next,schedule-plan,schedule-past-reserved,schedule-report,schedule-timeout,declared-schedule,schedule-evaluation,schedule-fire,schedule-reserved,schedule-firing,scheduler}.ts",
-      "src/app/scheduled-root.ts",
-      "src/application/{schedule-worker,schedule-worker-start}.ts",
+      "src/schedules/{cron-parser,cron-slots,calendar-probes,schedule-calendar,interval-slots,schedule-policies,schedule.decorator,schedule-overlay,schedule-cadence,schedule-rules,schedule-option-rules,schedule-input-rules,schedule-tick.dto,schedule-sync,slot-rest,former-slots,due-slots,schedule-next,schedule-plan,schedule-past-reserved,schedule-report,schedule-timeout,declared-schedule,schedule-evaluation,schedule-fire,schedule-reserved,schedule-firing,waiting-run,scheduler}.ts",
+      "src/app/{scheduled-root,scheduled-root-look,triggered-root,manual-slot-key,schedule-commands}.ts",
+      "src/application/{schedule-worker,schedule-worker-start,declared-schedules,schedule-calls,schedule-trigger}.ts",
       "src/application/schedule-warnings.ts",
       "src/infrastructure/{schedule-row,schedule-declared-row,schedule-open-slots,schedule-ownership,schedule-steps,schedule-reservation-steps,schedule.repository,in-memory-schedule.repository}.ts",
       "src/infrastructure/sqlite/{sqlite-schedule.repository,sqlite-schedule-schema,sqlite-schedule-rows,sqlite-schedule-columns,sqlite-schedule-tables}.ts",
       "src/describe/schedules.ts",
+      "src/metrics/schedule-meters.ts",
     ],
   };
 }

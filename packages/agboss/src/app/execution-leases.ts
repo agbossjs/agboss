@@ -11,12 +11,8 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { AuditLogWriter } from "./audit-log-writer.js";
 import { leaseMarksOf } from "./lease-marks.js";
 import type { TreeMarkOps } from "./hold-marks.js";
-import { scopeKeyOf } from "./lease-lost.js";
-import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
-import type {
-  ExecutionLease,
-  ExecutionLeaseRepository,
-} from "../infrastructure/execution-lease.repository.js";
+import type { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
+import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import { treeKeyOf } from "../infrastructure/in-memory-database.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { CancelRequestArgs } from "../infrastructure/execution-lease-contract.js";
@@ -24,10 +20,14 @@ import type { Clock } from "../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { HeldLease } from "./held-lease.js";
+import type { KeepGivenUp } from "./lease-abandon.js";
 import { acquiredUnlessErased, freeNow, givenBack } from "./lease-erased.js";
 import { EXECUTION_LEASE, sentAtOf } from "./lease-fence.js";
+import type { NoteReading, ReadingNote } from "./takeover-reading.js";
 import type { MarkedRows } from "./waiting-mark.js";
+import { orReleased } from "./lease-guard.js";
 import { leaseReleases } from "./lease-releases.js";
+import { reportTake, unreadTakeOf } from "./take-report.js";
 
 /** The audit events a held lease records (#501), in `lease-yields.ts` beside its other parts. */
 export { AuditLogReports } from "./lease-yields.js";
@@ -48,6 +48,10 @@ const RETRY_EVERY: Milliseconds = seconds(1);
 /** A tree's lease while this instance moves the tree. */
 export interface HeldExecutionLease extends FrameLease {
   readonly rootExecutionId: string;
+  /** The take, and the one it took over from; absent for a lease that no take gave. */
+  readonly taken?: LeaseTaken | undefined;
+  /** What the take wrote down before the tree was read (#1878, `LeaseTake.isReading`); absent when its last holder gave it back. */
+  readonly reading?: ReadingNote | undefined;
   /**
    * Aborted with `ExecutionLeaseLostError` when another instance took the lease, or when it ran
    * out with no renewal the store confirmed.
@@ -183,8 +187,13 @@ async function takeLease(
     return undefined;
   }
   const held = new HeldLease(taking, tree, initial, { sentAt, take });
-  take?.onTaken?.({ token: initial.token, previousToken: initial.takenOverFrom?.token });
-  await reportTake(events, initial, take);
+  take?.onTaken?.(held.taken);
+  // before anything of the tree is read (#1878); a store that fails gives the lease back
+  if (take?.isReading === true)
+    held.reading = await orReleased(held, async () => taking.noteReading?.(initial, take));
+  // the report reads the checkpoint: not one that holders died at, one after another
+  const isUnread = held.reading?.streak !== undefined;
+  await reportTake(events, initial, isUnread ? unreadTakeOf(take) : take);
   return held;
 }
 
@@ -208,6 +217,8 @@ const isOver = async (take: LeaseTake | undefined): Promise<boolean> =>
 export interface LeaseTake {
   readonly reason: LeaseTakeoverReason;
   readonly isTakeover?: boolean;
+  /** The holder reads the tree next, and says so when it has (`HeldExecutionLease.reading`): a death in between is counted (#1878). */
+  readonly isReading?: boolean | undefined;
   /** The tree's root when the lease is a remote child's own; default the lease's execution. */
   readonly rootExecutionId?: string;
   /** The tree's head checkpoint, read only when the take is reported. */
@@ -238,46 +249,11 @@ export interface LeaseTaking {
   readonly heldLeases?: HeldLeases | undefined;
   /** The queue whose row the holder marks while its run only waits for remote children (#1616); absent = none. */
   readonly waitingRows?: MarkedRows | undefined;
+  /** Where a holder that abandons its lease says that it lives (#1878); absent = nowhere. */
+  readonly keepGivenUp?: KeepGivenUp | undefined;
+  /** Where a take that reads its tree writes that down (#1878); absent = nowhere. */
+  readonly noteReading?: NoteReading | undefined;
 }
-
-/** Whether a take of `lease` is a takeover the audit log records. */
-const isReported = (lease: ExecutionLease, take: LeaseTake | undefined): take is LeaseTake =>
-  take !== undefined && (lease.takenOverFrom !== undefined || take.isTakeover === true);
-
-/** Records the take of `lease` when it is a takeover (#501); never throws. */
-export async function reportTake(
-  events: AuditLogWriter | undefined,
-  lease: ExecutionLease,
-  take: LeaseTake | undefined,
-): Promise<void> {
-  if (events === undefined || !isReported(lease, take)) return;
-  const checkpointId = await take.checkpointIdOf?.().catch((): undefined => undefined);
-  const traceparent = await take.traceparentOf?.().catch((): undefined => undefined);
-  const { recordTakeover } = await events.recording;
-  await recordTakeover(events, {
-    tenantId: lease.tenantId,
-    rootExecutionId: take.rootExecutionId ?? lease.rootExecutionId,
-    leaseExecutionId: lease.rootExecutionId,
-    scopeKey: scopeKeyOf(lease.tenantId, lease.rootExecutionId),
-    token: lease.token,
-    holderInstanceId: lease.holderInstanceId,
-    previousHolderInstanceId: lease.takenOverFrom?.holderInstanceId,
-    previousToken: lease.takenOverFrom?.token,
-    checkpointId,
-    traceparent,
-    reason: take.reason,
-  });
-}
-
-/**
- * The take of a reclaim after a yield (#333 PR 4): always a takeover, at a new token, of the
- * tree `take` (the first take) named.
- */
-export const reclaimedOf = (take: LeaseTake | undefined): LeaseTake => ({
-  reason: LeaseTakeoverReason.Reclaimed,
-  isTakeover: true,
-  ...(take?.rootExecutionId === undefined ? {} : { rootExecutionId: take.rootExecutionId }),
-});
 
 export type { HeadCheckpoint, HeadCheckpointReader, RootCheckpoints, RootThreadConfig };
 

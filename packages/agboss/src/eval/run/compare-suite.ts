@@ -6,6 +6,7 @@ import { compareEvalRuns } from "./compare-runs.js";
 import type { EvalRunComparison } from "./comparison.js";
 import { runEvalSuiteWith, type RunEvalSuiteOptions } from "./public-run.js";
 import type { EvalRunReport, EvalRunResult } from "./report.js";
+import { refuseLiveRepeats } from "./run-scope.js";
 
 /**
  * `compareEvalSuite(Application, Suite, { variants })` (#1328d, `@agboss/core/eval`): the suite run
@@ -23,7 +24,7 @@ export interface EvalComparisonVariant {
 /** What a comparison takes: at least two variants, the first the baseline. */
 export interface CompareEvalSuiteOptions extends Pick<
   RunEvalSuiteOptions,
-  "runs" | "metamorphic" | "tracerProvider" | "processEnv"
+  "runs" | "metamorphic" | "tracerProvider" | "processEnv" | "suiteDir"
 > {
   readonly variants: readonly EvalComparisonVariant[];
 }
@@ -99,6 +100,7 @@ export async function compareEvalSuiteWith(
 ): Promise<EvalSuiteComparison> {
   const { variants, ...shared } = options;
   checkVariants(variants);
+  refuseLiveRepeats(application, suite, variants.length);
   const reports: EvalVariantReport[] = [];
   for (const variant of variants) {
     const report = await runEvalSuiteWith(application, suite, {

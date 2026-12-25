@@ -8,10 +8,15 @@ import type { RootExecutionQueueRepository } from "../../../src/infrastructure/r
 import type { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
 import { INSERT_SQL, valuesOf } from "../../../src/infrastructure/sqlite/sqlite-root-queue-rows.js";
 import { erasureCases } from "../../../src/testing/contracts/erasure-cases.js";
+import { erasureEndedRootCases } from "../../../src/testing/contracts/erasure-collected-root.js";
 import type {
   ErasureContractTarget,
   ErasureStores,
 } from "../../../src/testing/contracts/erasure-data.js";
+import { erasureErasedSlotCases } from "../../../src/testing/contracts/erasure-erased-slot.js";
+import { erasureLiveRootCases } from "../../../src/testing/contracts/erasure-live-root.js";
+import { erasureSweptRootCases } from "../../../src/testing/contracts/erasure-swept-root.js";
+import { erasureWithdrawnRootCases } from "../../../src/testing/contracts/erasure-withdrawn-root.js";
 import { sqliteErasureTarget } from "../../infrastructure/contracts/erasure-world.js";
 
 const RACE = "a root queued (the root queue's enqueue), written while its tree is marked";
@@ -45,6 +50,18 @@ function lockless(stores: ErasureStores): ErasureStores {
   return { ...stores, rootQueue };
 }
 
+/** What the queue answers besides the erasure, which this one knows nothing of: `collected-root-sabotage.test.ts` breaks those. */
+const otherAnswers = (target: ErasureContractTarget): ReadonlySet<string> =>
+  new Set(
+    [
+      ...erasureEndedRootCases(target),
+      ...erasureLiveRootCases(target),
+      ...erasureSweptRootCases(target),
+      ...erasureWithdrawnRootCases(target),
+      ...erasureErasedSlotCases(target),
+    ].map(({ name }) => name),
+  );
+
 describe("#1609 S5: the erasure contract holds the root queue's enqueue to its lock", () => {
   it("a queue that checks and then inserts, with no lock, fails the race and nothing else", async () => {
     const real = sqliteErasureTarget();
@@ -57,8 +74,11 @@ describe("#1609 S5: the erasure contract holds the root queue's enqueue to its l
       },
     };
     const failed: string[] = [];
-    for (const one of erasureCases(target).filter(({ knownFailing }) => knownFailing === undefined))
-      await one.run().catch(() => failed.push(one.name));
+    const others = otherAnswers(target);
+    const asked = erasureCases(target).filter(
+      ({ name, knownFailing }) => knownFailing === undefined && !others.has(name),
+    );
+    for (const one of asked) await one.run().catch(() => failed.push(one.name));
 
     expect(failed).toEqual([expect.stringContaining(RACE)]);
   }, 60_000);

@@ -17,7 +17,7 @@ import {
   type LedgerEntry,
 } from "../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
-import { removeExpired } from "../../src/infrastructure/recovery.js";
+import { removeExpired } from "../../src/infrastructure/retention-sweep.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { hours, minutes, type Milliseconds } from "../../src/units/index.js";
 

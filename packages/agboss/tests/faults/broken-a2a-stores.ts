@@ -64,7 +64,11 @@ export class CancelBlindSqliteExecutionTreeRepository extends SqliteExecutionTre
 
 @Injectable({ deps: [SqliteConnection, Clock] })
 export class KeptRunSqlitePausedExecutionRepository extends SqlitePausedExecutionRepository {
-  override deleteByTenantIdAndThreadId(_tenantId: string, _threadId: string): Promise<void> {
+  override deleteByTenantIdAndThreadId(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  override deleteByTenantIdAndThreadIdAndRunId(): Promise<void> {
     return Promise.resolve();
   }
 }

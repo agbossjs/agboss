@@ -1,31 +1,27 @@
 import type { BuiltApp } from "../app/create-app.js";
-import {
-  executionLeasesOf,
-  type AuditLogWriter,
-  type ExecutionLeases,
-} from "../app/execution-leases.js";
+import type { AuditLogWriter } from "../app/execution-leases.js";
 import type { ForkLauncher } from "../app/remote/fork-handle.js";
 import type { StepHolds } from "../app/step-slots.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
-import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
+import type { Infrastructure } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { driverOf } from "../storage/storage-assembly.js";
-import { StorageRole } from "../storage/storage-driver.js";
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { InstanceSeams } from "./instance-seams.js";
+import { isolatedSupervisorOf } from "./isolated-supervisor-of.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
 import type { RefusingParts } from "./wake-refuser.js";
 import { rootWorkersOf } from "./root-worker-start.js";
-import { markedRowsOf } from "../app/waiting-mark.js";
+import { workerLeasesOf } from "./worker-leases.js";
 import {
   fairnessWiringOf,
   type QueueFairnessWiring,
   type QuotaSkip,
 } from "../app/remote/queue-fairness-wiring.js";
-import { allOf, schedulesOf } from "./schedule-worker-start.js";
+import { allOf, schedulesOf, type ScheduleMetered } from "./schedule-worker-start.js";
 
 /**
  * The workers of one application instance besides its executions: the claims of queued children
@@ -66,9 +62,11 @@ export const surfaceOf = <TCommon extends object, TOwn extends object>(
 });
 
 /** What the workers read of the instance. */
-export interface WorkerParts extends RefusingParts {
+export interface WorkerParts extends RefusingParts, ScheduleMetered {
   readonly infrastructure: Infrastructure;
   readonly log: FrameworkLog;
+  /** What the instance's build was checked as (#1758): its isolated children are checked against the same manifest. */
+  readonly build?: StartedBuild | undefined;
   readonly stepSlots?: StepHolds | undefined;
   readonly isolated?: IsolatedParts | undefined;
   readonly stepsAtStop: StepsAtStop;
@@ -80,26 +78,17 @@ export interface WorkerParts extends RefusingParts {
 }
 
 /** A worker that stops. */
-interface Stoppable {
+export interface Stoppable {
   readonly stop: () => Promise<void>;
   /** Why the workers did not start (#1609), `undefined` while they did. */
   readonly startFailure?: () => string | undefined;
 }
 
-const NONE: Stoppable = { stop: () => Promise.resolve() };
+const NO_WORKER: Stoppable = { stop: () => Promise.resolve() };
 
 /** Whether a workflow of the instance launches a child on any instance (#333 PR 2). */
 const launchesAnywhere = (workflows: readonly BuiltApp[]): boolean =>
   workflows.some((workflow) => launchesQueued(workflow.deps.graph.nodes.values()));
-
-/** The leases of the instance's lease holders (its child workers), on its leasing (#471). */
-function leasesOf(parts: WorkerParts, isWaitMarked: boolean): ExecutionLeases {
-  const { infrastructure, auditLog: events } = parts;
-  const { repository, clock } = leasingOf(infrastructure);
-  // #1616: a child that waits for its own remote children leaves its tenant's place to them
-  const waitingRows = markedRowsOf(isWaitMarked, infrastructure, "childQueue");
-  return executionLeasesOf(repository, clock, { events, waitingRows });
-}
 
 /**
  * The instance's claims of queued children (#333 PR 2), loaded and started only when one of its
@@ -113,7 +102,7 @@ export function childWorkersOf(
   fairness?: QueueFairnessWiring,
 ): Stoppable {
   const target = parts.isolated?.child;
-  if (target === undefined && !launchesAnywhere(workflows)) return NONE;
+  if (target === undefined && !launchesAnywhere(workflows)) return NO_WORKER;
   const { infrastructure, log } = parts;
   const started = Promise.all([
     lazyLoad(import("../app/remote/child-workers.js")),
@@ -124,7 +113,12 @@ export function childWorkersOf(
   ]).then(([workers, targeted, registry, virtual, eligible]) => {
     const own = {
       queue: infrastructure.childQueue,
-      leases: leasesOf(parts, fairness?.isWaitMarked === true),
+      // the limit is the application's, so every workflow has the same
+      leases: workerLeasesOf(
+        parts,
+        fairness?.isWaitMarked === true,
+        workflows[0]?.deps.takeoverLimit,
+      ),
       trees: infrastructure.executionTrees,
       records: infrastructure.records,
       clock: infrastructure.clock,
@@ -152,59 +146,6 @@ export function childWorkersOf(
   return { stop: async () => (await started).stop() };
 }
 
-/** The temporary SQLite file the instance's database is, when it is one: what its forks open too (#1286b). */
-function temporaryDatabasePathOf(assembled: AssembledApplication): string | undefined {
-  const meta = assembled.storage?.database?.meta;
-  const driver = driverOf(meta, StorageRole.Database);
-  const settings: Record<string, unknown> = { ...driver?.settings };
-  if (settings.isTemporary !== true) return undefined;
-  return typeof settings.path === "string" ? settings.path : undefined;
-}
-
-/**
- * The instance's supervisor of isolated workers (#1286b): only when the application sets
- * `isolatedWorker`, and never in a fork — a fork runs its one child and starts nothing.
- */
-export function isolatedSupervisorOf(
-  assembled: AssembledApplication,
-  parts: WorkerParts,
-  fairness?: QueueFairnessWiring,
-): Stoppable {
-  const entry = assembled.isolatedWorker?.entry;
-  // an eval attempt forks nothing: its virtual worker runs the isolated children in place (#884)
-  if (
-    entry === undefined ||
-    parts.isolated?.child !== undefined ||
-    parts.isolated?.isVirtual === true
-  )
-    return NONE;
-  const { infrastructure, log } = parts;
-  const started = Promise.all([
-    lazyLoad(import("../app/remote/isolated-supervisor.js")),
-    lazyLoad(import("../app/remote/isolated-fork.js")),
-    lazyLoad(import("../app/remote/child-eligibility.js")),
-  ]).then(([supervisor, fork, eligible]) =>
-    supervisor.startIsolatedSupervisor({
-      queue: infrastructure.childQueue,
-      clock: infrastructure.clock,
-      log,
-      spec: {
-        entry,
-        profile: assembled.profileSelection,
-        databasePath: temporaryDatabasePathOf(assembled),
-      },
-      launch: parts.isolated?.launch ?? fork.launchFork,
-      slots: parts.stepSlots,
-      eligibility: eligible.eligibilityOf(parts.ownBuild),
-      deadline: parts.stepsAtStop.signal,
-      startTimeout: assembled.isolatedWorker?.startTimeout,
-      shutdownTimeout: assembled.shutdownTimeout,
-      fairness,
-    }),
-  );
-  return { stop: async () => (await started).stop() };
-}
-
 /**
  * The timers of an instance that runs no background duty (#1614): an `Api` instance still beats its liveness row — a loop of
  * that one look, so its build is alive for `buildLook` yet never a worker; any other (an `Ingress`, a fork) keeps `idle`.
@@ -224,9 +165,6 @@ export function beatOnlyTimersOf(
     looks: [{ name: "beat", run: () => ownBuild.beat() }],
   });
 }
-
-/** What an instance that continues nothing runs in place of its workers. */
-const NO_WORKER = { stop: (): Promise<void> => Promise.resolve() };
 
 /**
  * Whether the instance runs no sweep and no timer of its own: a fork runs one child; an instance that registered no build

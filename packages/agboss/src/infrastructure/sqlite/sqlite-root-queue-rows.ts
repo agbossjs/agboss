@@ -140,6 +140,7 @@ export const INSERT_SQL = `INSERT INTO root_execution_queue (tenant_id, executio
 export const CountRow = z.object({
   queued: z.number(),
   running: z.number(),
+  parked: z.number(),
   oldest: z.number().nullable(),
 });
 

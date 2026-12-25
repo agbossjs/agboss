@@ -209,8 +209,9 @@ export const CHILD_EXECUTION_QUEUE_DATA_MAP: DataMap = {
 
 /**
  * The root executions' queue (`RootExecutionQueueRepository`, #1614). A row with a business key is tombstoned (`payload` nulled,
- * `erased` raised, the key kept until `idempotency_expires_at` so a replay is refused rather than served); a row without one is
- * deleted outright — the repository's `eraseData` does both.
+ * `erased` raised, the key kept until `idempotency_expires_at` so a replay is refused rather than served). So is the row of a
+ * schedule's slot (#1615), which keeps the tenant, the ids and the slot key, and no owner or thread: the slot is not fired again. Any
+ * other row is deleted outright — the repository's `eraseData` does all of it.
  */
 export const ROOT_EXECUTION_QUEUE_DATA_MAP: DataMap = {
   collections: {

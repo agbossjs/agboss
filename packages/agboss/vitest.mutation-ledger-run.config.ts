@@ -32,6 +32,8 @@ export default defineConfig({
       // #1614: a queued root's own record, and the build a run names on a store that keeps none
       "tests/memory/queued-stateless.test.ts",
       "tests/app/enqueue-checks.test.ts",
+      // #1889: a paused run read from the record and the checkpoint
+      "tests/app/rebuilt-run.test.ts",
     ],
   },
 });

@@ -63,6 +63,12 @@ export type { OutboundCallParts } from "./outbound-call-parts.js";
 /** How many times a call reads its intent when other calls keep moving it first. */
 const MAX_READS = 3;
 
+/** A call, and its request as the store keeps it: masked, its JSON. */
+interface RecordedRun<TRequest, TResult> {
+  readonly run: CallRun<TRequest, TResult>;
+  readonly request: string;
+}
+
 /** Another call holds the key: nothing sent. */
 const inFlight = <TRequest, TResult>(run: CallRun<TRequest, TResult>) =>
   inFlightError({ ...run.options, call: run.key.name });
@@ -72,18 +78,20 @@ const inFlight = <TRequest, TResult>(run: CallRun<TRequest, TResult>) =>
  * `undefined` when another call moved it first: nothing sent.
  */
 async function movedAndSent<TRequest, TResult>(
-  run: CallRun<TRequest, TResult>,
+  { run, request }: RecordedRun<TRequest, TResult>,
   found: OutboundCallRecord,
   isNotSent: boolean,
 ): Promise<OutboundCallOutcome<TResult> | undefined> {
   const { ttl, timeout } = run.options;
+  // resent on the other system's replay of the key: whether the earlier attempt arrived stays unknown
+  const isEarlierUnknown = isNotSent && run.options.notSent.trust === NotSentTrust.KeyReplay;
   const claim = {
     ...{ attempt: found.attempt + 1, attemptOwner: randomUUID() },
     // its own deadlines: the attempt before may have been made with others
     ...{ timeout, ttl: ttl === Ttl.Forever ? null : ttl },
+    // and its own request (#1910), unless the one before may have arrived: a lookup asks about that one
+    ...(isEarlierUnknown ? {} : { request }),
   };
-  // resent on the other system's replay of the key: whether the earlier attempt arrived stays unknown
-  const isEarlierUnknown = isNotSent && run.options.notSent.trust === NotSentTrust.KeyReplay;
   const { attempt, attemptOwner } = claim;
   return owning(run, attemptOwner, async () => {
     if (!(await run.parts.repository.markPending(run.key, stateOf(found), claim))) return undefined;
@@ -98,10 +106,11 @@ async function movedAndSent<TRequest, TResult>(
  * completed, sent again — a `KeyReplay`'s only inside its `keyRetention` (#658) —, or the step fails.
  */
 async function reconciled<TRequest, TResult>(
-  run: CallRun<TRequest, TResult>,
+  recorded: RecordedRun<TRequest, TResult>,
   found: OutboundCallRecord,
   readStarted: number,
 ): Promise<OutboundCallOutcome<TResult> | undefined> {
+  const { run } = recorded;
   const unreconciled = (reason: OutboundCallUnreconciledReason, detail: string, cause?: unknown) =>
     unreconciledOf(run, found, { reason, detail, cause });
   const ages = {
@@ -122,7 +131,7 @@ async function reconciled<TRequest, TResult>(
     // the key aged while reconcile ran too: measured again, now
     const refusal = keyRetentionRefusalOf(run, keyAgeOf(run, found, readStarted));
     if (refusal !== undefined) throw await unreconciled("key-retention.passed", refusal);
-    const sent = await movedAndSent(run, found, true);
+    const sent = await movedAndSent(recorded, found, true);
     // an operator may have settled it while the lookup ran: their word is kept, a contradiction told
     if (sent === undefined) await failedAfterSettlement(run, looked);
     return sent;
@@ -184,10 +193,10 @@ async function settled<TRequest, TResult>(
   if (found.status === OutboundCallStatus.Completed) return replayed(pinned, found);
   if (found.status === OutboundCallStatus.Failed) {
     refuseSettled(pinned, found);
-    return movedAndSent(pinned, found, false);
+    return movedAndSent({ run: pinned, request }, found, false);
   }
   if (read > 1) throw inFlight(pinned);
-  return reconciled(pinned, found, readStarted);
+  return reconciled({ run: pinned, request }, found, readStarted);
 }
 
 /** The reads of one call: until one settles it, at most `MAX_READS`, then in flight. */

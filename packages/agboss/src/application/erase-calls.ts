@@ -30,6 +30,7 @@ export type EraseStores = Pick<
   | "a2aDirectMessages"
   | "childQueue"
   | "rootQueue"
+  | "reflectionRollups"
   | "fencedEffects"
   | "outboundCalls"
   | "executionStreams"
@@ -56,7 +57,6 @@ export const ragTargetsOf =
 const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): EraseSurface => ({
   leases: surface.executionLeases,
   stores: erasureStoresOf(surface),
-
   control: executionControlOf(app()),
   rags: surface.rags(),
   clock: surface.clock,

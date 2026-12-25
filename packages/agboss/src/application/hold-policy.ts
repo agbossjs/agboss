@@ -127,6 +127,10 @@ export interface HoldPolicy {
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
   /** A recorded answer reached no step: escalated by default; a lift tries the answer once more. */
   readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
+  /** Its process died again and again at one step: escalated by default, never lifted on its own. */
+  readonly [HoldReason.TakeoverLimit]?: HoldReasonPolicy;
+  /** Its process died ten times as often, mostly during outages of a store: escalated by default, never lifted on its own. */
+  readonly [HoldReason.TakeoverCeiling]?: HoldReasonPolicy;
   /** A newer build held it for a reason this one does not know: escalated by default, never lifted or cancelled on its own. */
   readonly [HoldReason.Unrecognised]?: UnrecognisedHoldPolicy;
 }

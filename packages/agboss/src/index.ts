@@ -25,6 +25,7 @@ export * from "./public/schedules.js";
 export * from "./public/logging.js";
 export * from "./public/execution-roles.js";
 export * from "./public/root-queue.js";
+export * from "./public/reflection.js";
 export * from "./public/retrieval.js";
 export * from "./public/environments.js";
 export * from "./public/infrastructure.js";

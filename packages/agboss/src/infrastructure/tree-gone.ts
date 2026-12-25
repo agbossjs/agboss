@@ -16,6 +16,12 @@ export type TreeGone = (typeof TreeGone)[keyof typeof TreeGone];
  */
 export const CLOSED_UNUSED = -1;
 
+/**
+ * What the id of a root whose row left the queue, ended or withdrawn, keeps as its last token until the sweep removes its lease: no lease ever
+ * has it. It says that the root is over, so a late save of it is never queued again.
+ */
+export const ROW_SWEPT = -2;
+
 /** An execution by the id it was claimed under in its tenant: a root's, a child's or a recursion level's. */
 export interface ClaimedExecution {
   readonly tenantId: string;

@@ -94,7 +94,7 @@ describe("#1356: [limits.history-ttl-*] words", () => {
       {
         code: "limits.history-ttl-required",
         message:
-          "kept-workflow sets no historyTtl — @Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days; Ttl.Forever keeps it for ever and Ttl.None keeps none",
+          "kept-workflow sets no historyTtl — @Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days at most; Ttl.Forever keeps it as long as the application does and Ttl.None keeps none",
         nodes: ["kept-workflow"],
       },
     ]);
@@ -105,7 +105,7 @@ describe("#1356: [limits.history-ttl-*] words", () => {
       {
         code: "limits.history-ttl-invalid",
         message:
-          "kept-workflow has historyTtl: a string, not a duration above 0, Ttl.Forever or Ttl.None — @Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days",
+          "kept-workflow has historyTtl: a string, not a duration above 0, Ttl.Forever or Ttl.None — @Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days at most",
         nodes: ["kept-workflow"],
       },
     ]);

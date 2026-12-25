@@ -101,7 +101,8 @@ export class WorldTrial {
     else if (drawn < 74) await this.#works();
     else if (drawn < 82) await this.#endsAndIsSwept();
     else if (drawn < 88) await this.#letsGo();
-    else if (drawn < 92) await this.#pausesOrResumes();
+    else if (drawn < 91) await this.#pausesOrResumes();
+    else if (drawn < 92) await this.#isTriggeredBesideAReservation();
     else if (drawn < 94) await this.#sweeps();
     else await this.#runIsOverBeforeItIsWrittenDown();
   }
@@ -165,6 +166,20 @@ export class WorldTrial {
     await this.#works();
   }
 
+  /** An operator starts a run, now and then while a slot is reserved by an instance that stalled before the queue. */
+  async #isTriggeredBesideAReservation(): Promise<void> {
+    if (this.#erased !== undefined) return;
+    if (this.draws.chance(0.7)) {
+      await this.world.clock.advance(EVERY);
+      await this.#looksAndStops(this.#one(["after reserveFire", "before enqueue"]));
+    }
+    const { executionId } = await this.world.triggered();
+    this.#tell(`${executionId} is started by hand`);
+    if (this.draws.chance(0.5)) await this.#looks();
+    if (this.draws.chance(0.5)) await this.#letsGo();
+    await this.#works();
+  }
+
   async #letsGo(): Promise<void> {
     const [release] = this.#held.splice(this.draws.pick(this.#held.length), 1);
     if (release === undefined) return;
@@ -176,9 +191,14 @@ export class WorldTrial {
   async #works(): Promise<void> {
     const run = await this.world.works();
     if (run === undefined) return;
-    this.#tell(`${run.executionId} starts for ${new Date(run.slotAt).toISOString().slice(11, 16)}`);
+    const what = this.world.byHand.has(run.executionId)
+      ? "an operator"
+      : new Date(run.slotAt).toISOString().slice(11, 16);
+    this.#tell(`${run.executionId} starts for ${what}`);
     const beside = this.#running.find(({ tenantId }) => tenantId === run.tenantId);
-    if (beside !== undefined && !this.#hasMoved && !this.#mayOverlap())
+    // beside a run started by hand the reservation is judged: one that came first may still reach the queue after it
+    const isByHand = [run, beside].some((one) => this.world.byHand.has(one?.executionId ?? ""));
+    if (beside !== undefined && !isByHand && !this.#hasMoved && !this.#mayOverlap())
       this.problems.push(`${run.executionId} runs beside ${beside.executionId}`);
     if (this.world.erasedTrees.has(run.executionId))
       this.problems.push(`${run.executionId} runs although its tree was erased`);
@@ -340,6 +360,7 @@ export class WorldTrial {
     const row = await this.world.row();
     const slots = this.world.started.map(({ slotAt }) => slotAt);
     this.#startedRightly(slots);
+    if (!this.#hasMoved) this.problems.push(...this.world.besides);
     if (row.reserved !== undefined) this.problems.push("a reservation is still open");
     if (row.bufferedSlotAt !== undefined) this.problems.push("a slot is still buffered");
     if (this.kind !== "changing") this.#counted(slots.length, this.#slots.dueUntil(row));

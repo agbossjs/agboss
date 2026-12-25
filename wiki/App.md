@@ -134,6 +134,7 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 | `RateLimitRepository`           | concurrency slots as leases (`acquire(key, maxSlots, lease)`, `renew`, `release`) — the model providers' limits (#266)                                                                                                                                                                                                                                                                                                                        | in memory        |
 | `ExecutionHistoryRepository`    | each root execution's history, masked, only with `@Application({ retention: { executionRecords } })` (#401, [Execution history](Execution-history))                                                                                                                                                                                                                                                                                           | in memory        |
 | `ExecutionStreamRepository`     | the stream of events of each execution tree, one gapless sequence per tree, read by `app.watchExecution` from any cursor on any instance (`appendBatch`, `readAfter`, `deleteExpired`, optional `watchTree`, #1613)                                                                                                                                                                                                                           | in memory        |
+| `ReflectionRollupRepository`    | the `$0` counters of ended runs per hour or day (`recordRunDelta`, `queryBuckets`) and a bounded ring of anomaly samples: what is left of a run once `historyTtl` took its record (#1664)                           | in memory        |
 | `ScheduleRepository` | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, `giveUpReservation`, #1615) | in memory |
 | `ChildExecutionQueueRepository` | the children launched with `ChildPlacement.AnyWorker`, claimed by any instance (#333, [Several instances](Several-instances#children-on-any-instance-333))                                                                                                                                                                                                                                                                                    | in memory        |
 
@@ -355,7 +356,10 @@ keeps it — or no problem in the relation between the two builds' `describe --j
 `buildSequence` not below the build that took it last. Otherwise the answer is refused with
 `ExecutionError.IncompatibleResume` (`execution.incompatible-resume`, an `AGBossError`, its message the `[resume.*]` problems
 by node and field, never a value), the pause stays pending, and the workflow's `onIncompatibleResume` policy decides what
-the relation refuses. A child's pause is checked against the root's tree as well. The whole model:
+the relation refuses. When the build could be judged only after the answer was recorded (the execution's first pass was still
+about to rest, or its checkpoint could not be read), the error has `isAnswerRecorded: true` and its message says so (#1925): do
+not send the answer again, a build that may continue the execution goes on with it; `channelRefusalOf` gives `closed`, as
+`answered`. A child's pause is checked against the root's tree as well. The whole model:
 [Pauses](Pauses).
 
 A resume has two phases (#265, Q58): it records the decision — the pause goes `Pending → Resolved`
@@ -465,9 +469,8 @@ other execution is a dry run too. A call the step awaits still counts in the ste
 **Inside `Idempotency.runOnce` (#1894).** Inside `runOnce` only the effect's own write and reads of the same database belong to the transaction. A call that leaves the
 process, counts a spend, or starts or moves an execution is refused there with `IdempotencyError.ExternalCallInTransaction`
 (`idempotency.external-call-in-transaction`) on every store, before anything is sent or changed, and whatever is configured.
-Make it before or after `runOnce`.
-([the whole rule](Core-Execution-Context-And-Observers)). For the application that is each call that starts or moves an
-execution (`app.execute`, `app.resume`, `app.unpause`, `app.cancel`, `app.eraseData` and the like): the transaction covers none
+Make it before or after `runOnce` ([the whole rule](Core-Execution-Context-And-Observers)).
+For the application that is each call that starts or moves an execution (`app.execute`, `app.resume`, `app.unpause`, `app.cancel`, `app.eraseData` and the like): the transaction covers none
 of what another execution does, so make the call after `runOnce`, or in a step of its own. This includes `app.enqueue`, which is **not an outbox**: the root is not queued in the caller's transaction. Enqueue
 after `runOnce`, with an `idempotencyKey`, so that a repeated call queues one root. Calls that only read are not refused.
 
@@ -603,6 +606,12 @@ It speaks for the pool of the build you ask: of the queued roots, those pinned t
 needs that build, for the pool of a canary. It covers every tenant and names none. A store that cannot count throws
 `StoreError` (`store.deployment-unsupported`) with the method it lacks: it never answers `0` for what it could not read. Every
 role may call it. How a pool rests at zero: [Deploying on Kubernetes](Deploying-on-Kubernetes#scaling-a-worker-pool-to-zero).
+
+## `app.listSchedules()` and the calls on a schedule (#1615)
+
+`app.listSchedules()`, `app.pauseSchedule(name, { reason, actor })`, `app.resumeSchedule(name, { catchUp, actor })`,
+`app.triggerScheduleNow(name, { idempotencyKey, actor })` and `app.readmitTenant(tenantId, { actor })` control the schedules of the
+application from an instance of any role, every tenant's. What each does and refuses: [Schedules](Schedules#what-an-operator-can-do).
 
 ## Lifecycle hooks
 

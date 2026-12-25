@@ -4,7 +4,7 @@ import type { TestWithOptions } from "./environment.js";
 import type { ExecutionRole } from "../app/execution-role.js";
 import { TestSetupError } from "./errors.js";
 
-/** One instance of a test (#831): its own settings, `apps[i]`'s in `instances[i]`. */
+/** One instance of a test (#831): its own settings — `instances[i]` is `apps[i]`'s, whichever starts first. */
 export interface TestInstanceOptions {
   /**
    * The instance's clock skew (#533; default `ClockSkew.None`): its wall clock ahead or behind,
@@ -37,14 +37,14 @@ const INSTANCE_OPTION_KEYS: ReadonlySet<string> = new Set(["clockSkew", "meterPr
 
 /**
  * The test's instances, one entry each (#831): `instances` as a count of plain ones (a whole number
- * ≥ 1, default 1) or as given — a non-empty list of objects with no key but `clockSkew` and
- * `meterProvider`; anything else is a `TestSetupError`.
+ * ≥ 1, default 1) or as given — a non-empty list of objects with no key but `clockSkew`,
+ * `meterProvider` and `role`; anything else is a `TestSetupError`.
  */
 export function testInstancesOf(options: TestWithOptions): readonly TestInstanceOptions[] {
   for (const removed of ["clockSkews", "meterProviders"])
     if (Reflect.get(options, removed) !== undefined)
       throw new TestSetupError({
-        message: `${removed}: no such option (#831) — each instance's own settings are its entry: instances: [{ clockSkew, meterProvider }, …]`,
+        message: `${removed}: no such option (#831) — each instance's own settings are its entry: instances: [{ clockSkew, meterProvider, role }, …]`,
       });
   const instances: unknown = options.instances ?? 1;
   if (typeof instances === "number") {
@@ -55,7 +55,7 @@ export function testInstancesOf(options: TestWithOptions): readonly TestInstance
   if (!Array.isArray(instances) || instances.length === 0)
     throw new TestSetupError({
       message:
-        "instances: a whole number ≥ 1, or a non-empty list of { clockSkew?, meterProvider? }",
+        "instances: a whole number ≥ 1, or a non-empty list of { clockSkew?, meterProvider?, role? }",
     });
   return instances.map((instance: unknown, at) => {
     if (typeof instance !== "object" || instance === null)
@@ -63,7 +63,7 @@ export function testInstancesOf(options: TestWithOptions): readonly TestInstance
     const unknown = Object.keys(instance).filter((key) => !INSTANCE_OPTION_KEYS.has(key));
     if (unknown.length > 0)
       throw new TestSetupError({
-        message: `instances[${String(at)}]: ${unknown.join(", ")} — an instance takes clockSkew and meterProvider only`,
+        message: `instances[${String(at)}]: ${unknown.join(", ")} — an instance takes clockSkew, meterProvider and role only`,
       });
     const { clockSkew } = instance as TestInstanceOptions;
     if (clockSkew !== undefined && !(clockSkew instanceof ClockSkew))

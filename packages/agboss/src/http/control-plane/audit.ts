@@ -12,7 +12,7 @@ import type { ControlPlaneHttpOptions } from "./options.js";
 import type { ControlPlaneRefusal } from "./refusal.js";
 import type { Change, ChangeRoute, ChangeTarget } from "./route-types.js";
 
-/** What an erasure's entry names a person by in place of an id: a keyed, tenant-scoped pseudonym. */
+/** What an entry names a person by who is erased, or whose pause another took over, in place of an id: a keyed, tenant-scoped pseudonym. */
 export type Pseudonymizer = (tenantId: string, text: string) => string;
 
 /** The pseudonymizer of a listener: HMAC-SHA256 under `auditKey`, else — and the log says so — under a key made now. */
@@ -28,7 +28,7 @@ export function pseudonymizer(options: ControlPlaneHttpOptions, log: FrameworkLo
   if (options.auditKey === undefined)
     log.warn(
       "control.audit-key-missing",
-      "the control plane has no auditKey: the pseudonyms of its erasures' audit entries change at every start and differ between instances — name a secret",
+      "the control plane has no auditKey: the pseudonyms of its audit entries (erasures, overridden assignees) change at every start and differ between instances — name a secret",
     );
   return (tenantId, text) =>
     createHmac("sha256", key).update(`${tenantId}\0${text}`).digest("hex").slice(0, 16);
@@ -81,7 +81,7 @@ const outcomeOf = ({ refusal }: ChangeEnd): string => {
  * have come after the change was made (`mayHaveRun`) and the code of its refusal. A request refused before it was
  * attempted leaves the outcome alone. An erasure's entries name the operator and what is forgotten by keyed pseudonyms:
  * those ids are what a request may ask the system to forget (one refused before its tenant was read has the operator's
- * pseudonym in the default tenant). No entry holds a body, a reason, an instruction or a pause's id.
+ * pseudonym in the default tenant). An override of a pause's assignees names the persons it passed over the same way. No entry holds a body, a reason, an instruction or a pause's id.
  */
 export class ChangeAudit {
   constructor(
@@ -134,11 +134,23 @@ export class ChangeAudit {
     }
   }
 
+  /** The assignees that `anyAssignee` passed over: the first ones as pseudonyms, and how many there were. */
+  #bypassed(tenantId: string, assignees: readonly string[] | undefined): Attributes {
+    if (assignees === undefined) return {};
+    const { pseudonymOf } = this.parts;
+    return {
+      bypassedAssignees: shownTarget(
+        assignees.slice(0, SHOWN_IDS).map((id) => pseudonymOf(tenantId, id)),
+      ),
+      bypassedAssigneeCount: assignees.length,
+    };
+  }
+
   /** Who and what: the same in both entries. */
   #about(change: Change | undefined): Attributes {
     const { pseudonymOf } = this.parts;
     const tenantId = change?.tenantId ?? DEFAULT_TENANT_ID;
-    const { forgets } = change ?? {};
+    const { forgets, bypasses } = change ?? {};
     return {
       ...(this.route.isErasure === true
         ? { operator: pseudonymOf(tenantId, this.actorId) }
@@ -149,6 +161,7 @@ export class ChangeAudit {
       ...(forgets === undefined
         ? {}
         : { subject: pseudonymOf(tenantId, `${forgets.kind}\0${forgets.key}`) }),
+      ...this.#bypassed(tenantId, bypasses),
       ...(change?.isDryRun === true ? { dryRun: true } : {}),
     };
   }

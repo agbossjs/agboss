@@ -5,6 +5,7 @@ import { attemptTimeOf, type AttemptTime } from "./attempt-time.js";
 import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import { isPassTime } from "../suite/pause-steps.js";
 import type { SuiteRunParts } from "./case-run.js";
+import type { EvalRunError } from "./report.js";
 
 /**
  * One attempt's identity and its own instance (#884): the case's run `run`, or one of its variants,
@@ -18,7 +19,13 @@ export const FIRST_WORKER = "worker-1";
 /** Who an attempt is, for the hooks around it. */
 export function attemptOf(
   suite: string,
-  found: { readonly case: string; readonly run: number; readonly variant?: number },
+  found: {
+    readonly case: string;
+    readonly run: number;
+    readonly variant?: number;
+    /** The case's `given.seed`, for the hooks that fill the sandbox (#884). */
+    readonly seed?: Readonly<Record<string, unknown>> | undefined;
+  },
   workerId: string = FIRST_WORKER,
 ): EvalAttempt {
   const tail = found.variant === undefined ? "" : `/v${String(found.variant)}`;
@@ -28,6 +35,7 @@ export function attemptOf(
     ...(found.variant === undefined ? {} : { variant: found.variant }),
     workerId,
     attemptId: `${suite}/${found.case}/${String(found.run)}${tail}`,
+    ...(found.seed === undefined ? {} : { seed: found.seed }),
   };
 }
 
@@ -49,27 +57,56 @@ function timeOf(written: EvalCase): AttemptTime | undefined {
   return start === undefined && !isScripted ? undefined : attemptTimeOf(start);
 }
 
+/** What an attempt does, and what it is when a call it made was refused (#884). */
+export interface AttemptBody<T> {
+  readonly run: (own: SuiteRunParts) => Promise<T>;
+  /** The attempt as failed by `error`; `ran`: what it gave, absent when it broke before it gave anything. */
+  readonly refused: (error: EvalRunError, ran: T | undefined) => T;
+}
+
 /**
  * The run parts over a fresh instance of the application for one attempt (`isolateAttempts`, the
  * default): in-memory stores of its own, the suite's rate limits shared. The instance is closed
- * when `body` ends, however it ends.
+ * when `body` ends, however it ends. All of it lives inside the attempt's boundaries: a call they
+ * refused fails the attempt, even when the component that made it caught the error.
  */
 export async function withAttemptApp<T>(
   parts: SuiteRunParts,
   written: EvalCase,
+  body: AttemptBody<T>,
+): Promise<T> {
+  const world = parts.boundaries?.worldOf(written);
+  if (world === undefined) return onOwnInstance(parts, written, body.run);
+  let ran: T;
+  try {
+    ran = await world.run(() => onOwnInstance({ ...parts, world }, written, body.run));
+  } catch (error) {
+    // an instance that could not start or close because it was refused: the refusal, not what came of it
+    const refusal = world.refusal();
+    if (refusal === undefined) throw error;
+    return body.refused(refusal, undefined);
+  }
+  const refusal = world.refusal();
+  return refusal === undefined ? ran : body.refused(refusal, ran);
+}
+
+async function onOwnInstance<T>(
+  parts: SuiteRunParts,
+  written: EvalCase,
   body: (own: SuiteRunParts) => Promise<T>,
 ): Promise<T> {
-  const { isolation } = parts;
+  const { isolation, world } = parts;
   if (isolation === undefined) return body(parts);
   // the attempt's wake-up hints are its own: the instance, its virtual worker and its run are started inside them
   return inOwnChildSignals(async () => {
     const time = timeOf(written);
-    const built = await isolation.built.rebuild(
-      attemptChangeOf(isolation.built, parts.suite.name, {
+    const built = await isolation.built.rebuild({
+      ...attemptChangeOf(isolation.built, parts.suite.name, {
         ...(time === undefined ? {} : { time }),
         ...(isolation.idGenerator === undefined ? {} : { idGenerator: isolation.idGenerator }),
       }),
-    );
+      ...(world === undefined ? {} : { options: world.options }),
+    });
     try {
       const workflow = built.workflows.find(
         (found) => found.deps.config.name === parts.start.workflow,

@@ -97,7 +97,7 @@ async function statesOf(app: TestApp, trees: readonly Tree[]) {
   );
 }
 
-/** The three by their roles: a role goes to the i-th instance built, so the first two are built here and the worker later. */
+/** The three by their roles: the first two are started here, the worker later. */
 async function started(apps: readonly TestApp[]) {
   const [api, ingress, worker] = apps;
   if (api === undefined || ingress === undefined || worker === undefined)
