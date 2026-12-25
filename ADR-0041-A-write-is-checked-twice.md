@@ -35,7 +35,13 @@ call makes — had one statement for both.
    reading and a writing port is one instance, and each port sees its own statement; an `@McpServer` resolves
    `toolEffects[tool] ?? effect` per `call(tool, …)`. `pure` and unstated services get no proxy. A call checks
    two scopes: the component's (the step runner opens one around `execute` of an `idempotent` or `read-only`
-   tool, action and undo) and the innermost `Idempotency` scope.
+   tool, action and undo) and the innermost `Idempotency` scope. The component's scope covers its own code and
+   the services it calls. A call of a framework store or of the `Logger` leaves it, because that is the framework's
+   work (#1759): a project's own store or logger over a client that says `writes-db` serves an `idempotent` step. The
+   `execute` of `runOnce` runs inside the store and returns to the scope of the component that wrote it. A
+   `FileTranscriber` or `FileRedactor` is the project's code and stays under the rule.
+   The scope is left at the store's handle, whoever calls: a store that a step or its service injects itself is not
+   judged either, nor is a callback it passes to that store. A step uses `Idempotency` and `Files`, not their stores.
 4. **The matrix** (what an `idempotent` component may call, by scope):
 
    | scope                         | permits                                                                     |
@@ -53,7 +59,9 @@ call makes — had one statement for both.
    its own methods, so it is permitted in `execute()`'s body and refused inside every inner scope (and in `read-only`
    steps). `reconcile`, `poll` and `isDefiniteFailure` are enforced for every component; `read-only` steps permit
    `pure` and `reads` only; an `at-least-once` component has said that it repeats, and is not wrapped. Nested
-   `runOnce`, `sendOnce` and `fenced` are refused.
+   `runOnce`, `sendOnce` and `fenced` are refused. The framework's own services that may leave the process
+   (`McpServerClient`, `A2AClient`, `Files`, a `@Rag`'s `search`, a model call) are refused in `runOnce` for every
+   component and whatever they state, `reads` included: `IdempotencyError.ExternalCallInTransaction` (#1317).
 5. **`Idempotency.fenced(name, fn)`** is the lightweight fence for a naturally idempotent write: it refuses to
    run inside `runOnce` or another scope, throws if the step is aborted, renews the lease (`renewNow`, which
    reads the cancel and erasure mark of ADR-0030 and ADR-0037, no new store contract) and asserts it held
