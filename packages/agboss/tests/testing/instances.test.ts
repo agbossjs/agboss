@@ -46,7 +46,7 @@ describe("testWith(App, { instances: 2 })", () => {
     expect(apps).toHaveLength(2);
     expect(apps[0]).toBe(app);
     expect(apps[1]?.clock).toBe(clock);
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: false });
   });
 
   testWith(LeaseApplication, { storage: "listed", instances: 0 }).fails(

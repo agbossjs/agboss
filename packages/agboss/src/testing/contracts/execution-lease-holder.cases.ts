@@ -1,11 +1,16 @@
+import { NO_LOSS } from "./lease-taker.js";
 import { expect } from "vitest";
-import { executionLeasesOf } from "../../app/execution-leases.js";
+import { LeaseTakeoverReason } from "../../infrastructure/execution-audit-log.repository.js";
+import { executionLeasesOf, type LeaseTake } from "../../app/execution-leases.js";
 import { ExecutionLeaseLostError } from "../../app/lease-lost.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
 import { seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
+
+/** Why the cases take the lease: none of them records it. */
+const TAKE: LeaseTake = { reason: LeaseTakeoverReason.Recovered };
 
 /** What each case below gets. */
 type Instances = ContractInstances<ExecutionLeaseRepository>;
@@ -22,8 +27,8 @@ export const LEASE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepository>
   {
     name: "a holder frozen past the lease loses it to the waiting instance: its signal aborts",
     run: async ({ clock, first, second }: Instances): Promise<void> => {
-      const holder = await executionLeasesOf(first, clock).hold(ROOT_1);
-      const waiting = executionLeasesOf(second, clock).hold(ROOT_1);
+      const holder = await executionLeasesOf(first, clock, NO_LOSS).hold(ROOT_1, undefined, TAKE);
+      const waiting = executionLeasesOf(second, clock, NO_LOSS).hold(ROOT_1, undefined, TAKE);
 
       await clock.advance(seconds(31));
       const taken = await waiting;
@@ -39,10 +44,10 @@ export const LEASE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepository>
   {
     name: "a live holder renews every third of the lease: the waiting call waits",
     run: async ({ clock, first, second }: Instances): Promise<void> => {
-      const holder = await executionLeasesOf(first, clock).hold(ROOT_1);
+      const holder = await executionLeasesOf(first, clock, NO_LOSS).hold(ROOT_1, undefined, TAKE);
       let isTaken = false;
-      const waiting = executionLeasesOf(second, clock)
-        .hold(ROOT_1)
+      const waiting = executionLeasesOf(second, clock, NO_LOSS)
+        .hold(ROOT_1, undefined, TAKE)
         .then((lease) => {
           isTaken = true;
           return lease;
@@ -60,7 +65,7 @@ export const LEASE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepository>
   {
     name: "a holder waiting for remote children keeps its tree: renewed, the waiting call waits, the holder goes on at token + 1",
     run: async ({ clock, first, second }: Instances): Promise<void> => {
-      const holder = await executionLeasesOf(first, clock).hold(ROOT_1);
+      const holder = await executionLeasesOf(first, clock, NO_LOSS).hold(ROOT_1, undefined, TAKE);
       let endWait = (): void => undefined;
       const waited = holder.yieldWhile(
         () =>
@@ -69,8 +74,8 @@ export const LEASE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepository>
           }),
       );
       let isTaken = false;
-      const waiting = executionLeasesOf(second, clock)
-        .hold(ROOT_1)
+      const waiting = executionLeasesOf(second, clock, NO_LOSS)
+        .hold(ROOT_1, undefined, TAKE)
         .then((lease) => {
           isTaken = true;
           return lease;
@@ -93,8 +98,8 @@ export const LEASE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepository>
   {
     name: "a release wakes the waiting call at once, without the clock",
     run: async ({ clock, first, second }: Instances): Promise<void> => {
-      const holder = await executionLeasesOf(first, clock).hold(ROOT_1);
-      const waiting = executionLeasesOf(second, clock).hold(ROOT_1);
+      const holder = await executionLeasesOf(first, clock, NO_LOSS).hold(ROOT_1, undefined, TAKE);
+      const waiting = executionLeasesOf(second, clock, NO_LOSS).hold(ROOT_1, undefined, TAKE);
 
       await holder.release();
       const taken = await waiting;
@@ -106,9 +111,13 @@ export const LEASE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepository>
   {
     name: "the caller's signal ends the wait with its reason",
     run: async ({ clock, first, second }: Instances): Promise<void> => {
-      const holder = await executionLeasesOf(first, clock).hold(ROOT_1);
+      const holder = await executionLeasesOf(first, clock, NO_LOSS).hold(ROOT_1, undefined, TAKE);
       const cancelled = new AbortController();
-      const waiting = executionLeasesOf(second, clock).hold(ROOT_1, cancelled.signal);
+      const waiting = executionLeasesOf(second, clock, NO_LOSS).hold(
+        ROOT_1,
+        cancelled.signal,
+        TAKE,
+      );
 
       cancelled.abort(new Error("the caller gave up"));
 

@@ -1,4 +1,5 @@
 import type { PauseActor } from "../channels/pause-contexts.js";
+import type { UnknownEffect } from "../flow/runtime/compensation/unknown-effects.js";
 import type { HoldReason } from "../infrastructure/execution-hold.js";
 import type { Page, PageQuery } from "./page.js";
 import type { TenantListArgs } from "./tenant-args.js";
@@ -39,6 +40,11 @@ export interface HeldExecution {
   /** The word a newer build recorded, when this one does not know it (`HoldReason.Unrecognised`). */
   readonly recordedReason?: string | undefined;
   readonly heldByBuildId?: string | undefined;
+  /**
+   * The actions nobody can tell the outcome of (#1850), for `HoldReason.EffectOutcomeUnknown`: look where the effect of each
+   * would be, undo it by hand if it is there, then lift the hold. Names and ids only; absent for every other reason.
+   */
+  readonly unknownEffects?: readonly UnknownEffect[] | undefined;
   /** When the framework froze it. */
   readonly heldAt: Date;
   /** When a lift began and has not finished (a lift that died half way is finished by calling it again); absent otherwise. */

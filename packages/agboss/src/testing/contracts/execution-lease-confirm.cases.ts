@@ -1,5 +1,11 @@
+import { NO_LOSS } from "./lease-taker.js";
 import { expect } from "vitest";
-import { executionLeasesOf, type HeldExecutionLease } from "../../app/execution-leases.js";
+import { LeaseTakeoverReason } from "../../infrastructure/execution-audit-log.repository.js";
+import {
+  executionLeasesOf,
+  type HeldExecutionLease,
+  type LeaseTake,
+} from "../../app/execution-leases.js";
 import { ExecutionLeaseLostError } from "../../app/lease-lost.js";
 import { Clock } from "../../infrastructure/clock.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
@@ -8,6 +14,9 @@ import { seconds, type Milliseconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { EXPIRY_EDGE_OFFSET, EXPIRY_EDGES, ExpiryEdge } from "./execution-lease-expiry.cases.js";
 import type { ContractInstances } from "./instance-context.js";
+
+/** Why the cases take the lease: none of them records it. */
+const TAKE: LeaseTake = { reason: LeaseTakeoverReason.Recovered };
 
 /** What each case below gets. */
 type Instances = ContractInstances<ExecutionLeaseRepository>;
@@ -74,7 +83,11 @@ const holderCallAt = (
   return {
     name: `#534: ${holderCall.name} ${edge}, its timers paused, is ${isKept ? "confirmed: the holder goes on" : "lost: the holder stops and the tree is taken over"}`,
     run: async ({ clock, first, second }: Instances): Promise<void> => {
-      const holder = await executionLeasesOf(first, new PausedTimersClock(clock)).hold(ROOT_1);
+      const holder = await executionLeasesOf(first, new PausedTimersClock(clock), NO_LOSS).hold(
+        ROOT_1,
+        undefined,
+        TAKE,
+      );
       await clock.advance(EXPIRY_EDGE_OFFSET[edge]);
 
       const outcome = await holderCall.call(holder).then(

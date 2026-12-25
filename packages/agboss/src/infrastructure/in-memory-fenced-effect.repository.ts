@@ -26,11 +26,11 @@ import {
 import {
   assertBusinessKey,
   assertEffectName,
-  effectKeyIdentityOf,
   previousIdentityOf,
   replayedFromOf,
   storedKeyFactsOf,
 } from "./fenced-effect-key.js";
+import { stepIdentityOf } from "./step-rows.js";
 import {
   checkInMemoryCancel,
   checkInMemoryErased,
@@ -81,8 +81,10 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     // a business key is one row for every scope of the tenant: its transactions in turn too (#508)
     // — and both digests of it while a secret is replaced (#1628), whichever of the two is the writer's own
     const previous = previousIdentityOf(key);
-    const own = key.businessKey === undefined ? key.scopeKey : effectKeyIdentityOf(key);
-    const turns = previous === undefined ? [own] : [own, effectKeyIdentityOf(previous)];
+    const step = stepIdentityOf(key);
+    // a step's: after the scope's earlier ones, and after another lease's of the same step (#1868)
+    const own = key.businessKey === undefined ? [key.scopeKey, step] : [step];
+    const turns = previous === undefined ? own : [...own, stepIdentityOf(previous)];
     return inTurns(this.database.fencedEffectLocks, turns, () => this.#transaction(key, work));
   }
 
@@ -133,7 +135,7 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
       ...(key.threadId === undefined ? {} : { threadId: key.threadId }),
       ...storedKeyFactsOf(key),
     };
-    this.database.fencedEffectResults.set(effectKeyIdentityOf(key), row);
+    this.database.fencedEffectResults.set(stepIdentityOf(key), row);
     appliedEffectWrites(writes);
     return {
       status: IdempotencyRunStatus.Ran,
@@ -147,8 +149,8 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     const { fencedEffectResults: results } = this.database;
     const previous = previousIdentityOf(key);
     return (
-      results.get(effectKeyIdentityOf(key)) ??
-      (previous === undefined ? undefined : results.get(effectKeyIdentityOf(previous)))
+      results.get(stepIdentityOf(key)) ??
+      (previous === undefined ? undefined : results.get(stepIdentityOf(previous)))
     );
   }
 

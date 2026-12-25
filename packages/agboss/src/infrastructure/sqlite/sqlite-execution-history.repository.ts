@@ -1,3 +1,4 @@
+import { owedRecordOf } from "../execution-history-owed.js";
 import type { StoreDescriptor } from "../execution-lease-contract.js";
 import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
@@ -12,6 +13,7 @@ import {
   type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
   type ExecutionSteerEntry,
+  type OwedEffectsReport,
   type ExecutionHistoryRecord,
 } from "../execution-history.repository.js";
 import {
@@ -104,17 +106,22 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     return this.#merged(tenantId, executionId, (stored) => steeredRecordOf(stored, entry));
   }
 
-  /** The stored record rewritten by `next` in one transaction; `false`, nothing written, without one. */
+  recordOwedEffects(tenantId: string, id: string, report: OwedEffectsReport): Promise<boolean> {
+    return this.#merged(tenantId, id, (stored) => owedRecordOf(stored, report));
+  }
+
+  /** The stored record rewritten by `next` in one transaction; `false`, nothing written, without one or when it makes none. */
   #merged(
     tenantId: string,
     executionId: string,
-    next: (stored: ExecutionHistoryRecord) => ExecutionHistoryRecord,
+    next: (stored: ExecutionHistoryRecord) => ExecutionHistoryRecord | undefined,
   ): Promise<boolean> {
     return Promise.resolve(
       this.connection.transaction(() => {
         const stored = this.#find(tenantId, executionId);
-        if (stored !== undefined) this.#write(next(stored));
-        return stored !== undefined;
+        const merged = stored === undefined ? undefined : next(stored);
+        if (merged !== undefined) this.#write(merged);
+        return merged !== undefined;
       }),
     );
   }
@@ -168,11 +175,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
 
   query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>> {
     // a cursor or a limit no page gave rejects the promise (a `RangeError`), it is never thrown at the call
-    try {
-      return Promise.resolve(this.#page(search));
-    } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-    }
+    return stepOf(() => this.#page(search));
   }
 
   deleteExpired(cutoff: Date, cutoffsByWorkflow?: ReadonlyMap<string, Date>): Promise<number> {

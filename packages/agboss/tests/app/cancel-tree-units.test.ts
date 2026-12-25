@@ -122,7 +122,11 @@ function partsOf(
         }
       : {}),
   };
-  const clock = { now: () => new Date("2026-11-20T10:00:00.000Z") };
+  // a bound that never comes: these ends settle at once
+  const clock = {
+    now: () => new Date("2026-11-20T10:00:00.000Z"),
+    sleep: () => new Promise<void>(() => undefined),
+  };
   // the durable root queue (#1614) holds nothing here: no root waits to be withdrawn
   const rootQueue = {
     findOpenByThread: vi.fn(() => Promise.resolve([])),
@@ -433,6 +437,7 @@ describe("#1356: `app.cancel` of a thread", () => {
   const live = (running: boolean, trees: readonly unknown[] = []) => ({
     treesOf: vi.fn(() => trees),
     abort: vi.fn(() => running),
+    moving: <T>(move: Promise<T>): Promise<T> => move,
   });
 
   function thread(
@@ -503,6 +508,7 @@ describe("#1356: `app.cancel` of a thread", () => {
 
     expect(await cancelThread(parts, "thread-1", { tenantId: "acme" })).toEqual({
       cancelled: true,
+      isUndoPending: true,
     });
 
     expect(leases.requestCancel.mock.calls).toEqual([
@@ -517,6 +523,7 @@ describe("#1356: `app.cancel` of a thread", () => {
 
     expect(await cancelThread(parts, "thread-1", { tenantId: "acme" })).toEqual({
       cancelled: true,
+      isUndoPending: false,
     });
     expect(leases.requestCancel).toHaveBeenCalledWith(
       TREE,
@@ -539,9 +546,7 @@ describe("#1356: `app.cancel` of a thread", () => {
     turns.byIds.mockResolvedValue([{ id: "t1", runId: "run-1", status: "running" }]);
 
     expect(await cancelThread(parts, "thread-1", { tenantId: "acme", ownerId: "owner-1" })).toEqual(
-      {
-        cancelled: true,
-      },
+      { cancelled: true, isUndoPending: true },
     );
     expect(trees.saveIfAbsentInTree).toHaveBeenCalledWith(TREE, CANCEL_REQUEST_KEY, {
       requestedAt: "2026-11-20T10:00:00.000Z",
@@ -557,6 +562,7 @@ describe("#1356: `app.cancel` of a thread", () => {
 
       expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
         cancelled: true,
+        isUndoPending: true,
       });
       expect(leases.requestCancel.mock.calls).toEqual([
         [TREE, expect.objectContaining({ toStatus: "cancelling" }), { expectedHoldEpoch: 4 }],
@@ -570,6 +576,7 @@ describe("#1356: `app.cancel` of a thread", () => {
 
       expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
         cancelled: false,
+        isUndoPending: false,
       });
       expect(runs.abort).not.toHaveBeenCalled();
       expect(paused.drop).not.toHaveBeenCalled();
@@ -593,6 +600,7 @@ describe("#1356: `app.cancel` of a thread", () => {
 
       expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
         cancelled: true,
+        isUndoPending: false,
       });
       expect(leases.requestCancel).toHaveBeenCalledWith(TREE, expect.anything(), {
         expectedHoldEpoch: 4,
@@ -616,6 +624,7 @@ describe("#1356: `app.cancel` of a thread", () => {
 
       expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
         cancelled: false,
+        isUndoPending: false,
       });
       expect(leases.requestCancel).toHaveBeenCalledWith(TREE, expect.anything(), {
         expectedHoldEpoch: 4,

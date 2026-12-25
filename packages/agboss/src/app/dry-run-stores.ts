@@ -1,7 +1,6 @@
 import type { Page } from "./page.js";
 import { ExecutionRecordRepository } from "../infrastructure/execution-record-contract.js";
 import type { ExecutionRecordStatusQuery } from "../infrastructure/execution-record-status-page.js";
-import type { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { EndedTree } from "../infrastructure/execution-audit-log.repository.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type {
@@ -9,11 +8,10 @@ import type {
   PinnedRun,
   NewSummary,
   NewThread,
-  StatusContext,
+  RecordEnd,
   Summary,
   ThreadStatusTransition,
   Turn,
-  TurnOutcome,
 } from "../turns/index.js";
 
 /**
@@ -103,25 +101,26 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
     return this.overlay.appendIfRunAbsent(...call);
   }
 
-  complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
-    return this.overlay.complete(turnId, outcome, context);
+  complete(...end: Parameters<ExecutionRecordRepository["complete"]>): Promise<void> {
+    return this.overlay.complete(...end);
   }
 
   completeIfStatus(
-    turnId: string,
-    expected: ExecutionRecordStatus,
-    outcome: TurnOutcome,
-    context?: StatusContext,
+    ...end: Parameters<ExecutionRecordRepository["completeIfStatus"]>
   ): Promise<boolean> {
-    return this.overlay.completeIfStatus(turnId, expected, outcome, context);
+    return this.overlay.completeIfStatus(...end);
   }
 
   completeUnlessInterrupted(
-    turnId: string,
-    outcome: TurnOutcome,
-    context?: StatusContext,
+    ...finish: Parameters<ExecutionRecordRepository["completeUnlessInterrupted"]>
   ): Promise<boolean> {
-    return this.overlay.completeUnlessInterrupted(turnId, outcome, context);
+    return this.overlay.completeUnlessInterrupted(...finish);
+  }
+
+  completeUnderLease(
+    ...end: Parameters<ExecutionRecordRepository["completeUnderLease"]>
+  ): Promise<RecordEnd> {
+    return this.overlay.completeUnderLease(...end);
   }
 
   async statusHistory(

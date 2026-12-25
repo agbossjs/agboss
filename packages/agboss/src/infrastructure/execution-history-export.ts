@@ -1,4 +1,5 @@
 import type { Page } from "../app/page.js";
+import { withoutReports } from "./execution-history-owed.js";
 import {
   ExecutionHistoryStatus,
   type ExecutionHistoryRecord,
@@ -69,7 +70,7 @@ export async function* historyRecordsOf(
       limit: PAGE_SIZE,
       cursor,
     });
-    yield* page.items;
+    yield* page.items.map(withoutReports);
     cursor = page.nextCursor;
   } while (cursor !== undefined);
 }

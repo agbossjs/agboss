@@ -45,7 +45,10 @@ import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 export { CANCEL_REQUEST_KEY };
 
 /** What ending a cancelled tree needs from its workflow's app. */
-export type CancelParts = Pick<TreeMoveParts, "deps" | "paused" | "trees" | "clock" | "leases">;
+export type CancelParts = Pick<
+  TreeMoveParts,
+  "deps" | "paused" | "trees" | "clock" | "leases" | "isLook"
+>;
 
 /**
  * Whether the tree has a cancel or a stop request (#1341b: both end it early); a store error reads

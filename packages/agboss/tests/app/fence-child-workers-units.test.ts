@@ -25,7 +25,6 @@ const mocks = vi.hoisted(() => ({
   completedChild: vi.fn(),
   announcePass: vi.fn(),
   watchRunningChild: vi.fn(),
-  parkedAtStart: vi.fn(() => Promise.resolve(false)),
   isRootOver: vi.fn(),
   childTakeOf: vi.fn(),
   isSameRunningClaim: vi.fn(),
@@ -37,11 +36,8 @@ vi.mock("../../src/app/remote/child-completion.js", () => ({
   completedChild: mocks.completedChild,
 }));
 vi.mock("../../src/app/remote/child-end-event.js", () => ({ announcePass: mocks.announcePass }));
-vi.mock("../../src/app/remote/child-watch.js", async (actual) => ({
-  isFrozenAtOnce: (await actual<typeof import("../../src/app/remote/child-watch.js")>())
-    .isFrozenAtOnce,
+vi.mock("../../src/app/remote/child-watch.js", () => ({
   watchRunningChild: mocks.watchRunningChild,
-  parkedAtStart: mocks.parkedAtStart,
   stopIfRootEnded: () => Promise.resolve(),
   isRootOver: mocks.isRootOver,
   isLeftToSweep: () => false,
@@ -105,6 +101,7 @@ function lease() {
   return {
     signal: controller.signal,
     release: vi.fn(() => Promise.resolve()),
+    beforeEachStep: vi.fn((_check: () => Promise<void>) => undefined),
     whenCancelFound: vi.fn((found: (cause?: Error) => void) => {
       cancelled = found;
     }),
@@ -122,7 +119,11 @@ interface Setup {
     findByTenantIdAndExecutionId: ReturnType<typeof vi.fn>;
     requeueIfClaimed: ReturnType<typeof vi.fn>;
   };
-  readonly leases: { tryHold: ReturnType<typeof vi.fn>; pauseOf: ReturnType<typeof vi.fn> };
+  readonly leases: {
+    tryHold: ReturnType<typeof vi.fn>;
+    markedOf: ReturnType<typeof vi.fn>;
+    pauseOf: ReturnType<typeof vi.fn>;
+  };
   readonly log: { warn: ReturnType<typeof vi.fn> };
   readonly interruption: AbortController;
 }
@@ -138,9 +139,10 @@ function setup(options: { capacity?: unknown; held?: unknown[] } = {}) {
   };
   const held = options.held ?? [];
   const leases = {
-    // no pause and no hold on any tree
+    // no mark on any tree
     pauseOf: vi.fn(() => Promise.resolve({})),
     tryHold: vi.fn((_tree: unknown, _take: unknown) => Promise.resolve(held.shift())),
+    markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: false })),
   };
   const log = { warn: vi.fn() };
   const interruption = new AbortController();
@@ -219,7 +221,13 @@ describe("#1366: the claims of a worker", () => {
 
     expect(s.leases.tryHold).toHaveBeenCalledWith(
       { tenantId: "acme", rootExecutionId: "child-1" },
-      { reason: "remote-child", isTakeover: false, claimed },
+      {
+        reason: "remote-child",
+        isTakeover: false,
+        isReading: false,
+        claimed,
+        onLost: expect.any(Function) as unknown,
+      },
     );
     expect(mocks.childTakeOf).toHaveBeenCalledWith(s.queue, claimed, false);
   });
@@ -236,26 +244,6 @@ describe("#1366: the claims of a worker", () => {
     expect(
       s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mock.calls.length,
     ).toBeGreaterThanOrEqual(4);
-  });
-
-  it("#1878: a child of a tree that is held or paused at once does not begin: its lease goes back, not retired", async () => {
-    const held = lease();
-    const s = setup({ held: [held] });
-    mocks.parkedAtStart.mockResolvedValueOnce(true);
-    const claimed = row("child-1", { rootExecutionId: "root-1" });
-    s.rows.push(claimed);
-    s.start();
-
-    await until(() => held.release.mock.calls.length === 1);
-
-    expect(mocks.parkedAtStart).toHaveBeenCalledWith(
-      expect.objectContaining({ leases: s.leases }),
-      claimed,
-      { stop: expect.any(AbortController), lease: held },
-    );
-    expect(mocks.completedChild).not.toHaveBeenCalled();
-    expect(mocks.watchRunningChild).not.toHaveBeenCalled();
-    expect(held.release).toHaveBeenCalledWith();
   });
 
   it("a child's lease and its end: the pass announced by the completion that won, the lease released retired when it answered", async () => {
@@ -276,6 +264,38 @@ describe("#1366: the claims of a worker", () => {
     );
     expect(held.release).toHaveBeenCalledWith({ isRetired: true });
   });
+
+  it.each([
+    ["paused", { isCancelRequested: false, pause: { mode: "after-step" } }],
+    ["held", { isCancelRequested: false, hold: { reason: "restored-value-invalid" } }],
+    ["stopped", { isCancelRequested: false, stop: { mode: "after-step" } }],
+    ["cancelled", { isCancelRequested: true }],
+    ["one whose marks cannot be read", undefined],
+  ])(
+    "#1882: a child of a %s tree starts nothing: its marks read once, its lease released, no end told",
+    async (_case, marks) => {
+      const held = lease();
+      const s = setup({ held: [held] });
+      s.leases.markedOf.mockImplementation(() =>
+        marks === undefined
+          ? Promise.reject(new Error("connection reset"))
+          : Promise.resolve(marks),
+      );
+      const ended = vi.spyOn(remoteChildSignals, "ended");
+      s.rows.push(row("child-1"));
+      const workers = s.start();
+
+      await until(() => held.release.mock.calls.length === 1);
+      await workers.stop();
+
+      expect(s.leases.markedOf).toHaveBeenCalledOnce();
+      expect(held.release).toHaveBeenCalledExactlyOnceWith();
+      expect(mocks.completedChild).not.toHaveBeenCalled();
+      expect(ended).not.toHaveBeenCalled();
+      expect(s.log.warn).toHaveBeenCalledTimes(marks === undefined ? 1 : 0);
+      ended.mockRestore();
+    },
+  );
 
   it("a child that failed is retired too; one that paused is not (its lease stays takeable)", async () => {
     for (const [status, isRetired] of [
@@ -571,6 +591,48 @@ describe("#1366: the claims of a worker", () => {
   });
 });
 
+describe("#1859: a child asks its tree's marks before every step", () => {
+  it.each([
+    ["no mark", {}, undefined, false],
+    ["an AfterStep pause", { pause: { mode: "after-step" } }, ExecutionPausedError, false],
+    ["an Immediate pause", { pause: { mode: "immediate" } }, ExecutionPausedError, true],
+    ["an AfterStep stop", { stop: { mode: "after-step" } }, ExecutionStoppedError, false],
+    ["an Immediate stop", { stop: { mode: "immediate" } }, ExecutionStoppedError, true],
+    ["a cancel", { isCancelRequested: true }, ExecutionCancelledError, true],
+  ])(
+    "before each step, %s: the step is refused as the tree is, and the steps beside it end only when it is immediate",
+    async (_what, marks, error, isAborted) => {
+      const held = lease();
+      const s = setup({ held: [held] });
+      let signal: AbortSignal | undefined;
+      let endPass = (): void => undefined;
+      const pass = new Promise<undefined>((resolve) => {
+        endPass = () => {
+          resolve(undefined);
+        };
+      });
+      mocks.completedChild.mockImplementation((...args: readonly unknown[]) => {
+        signal = args[3] as AbortSignal;
+        return pass;
+      });
+      s.rows.push(row("child-1"));
+      s.start();
+      await until(() => signal !== undefined);
+      s.leases.markedOf.mockResolvedValue({ isCancelRequested: false, ...marks });
+
+      const refused: unknown = await held.beforeEachStep.mock.calls[0]?.[0]().then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+
+      if (error === undefined) expect(refused).toBeUndefined();
+      else expect(refused).toBeInstanceOf(error);
+      expect(signal?.aborted).toBe(isAborted);
+      endPass();
+    },
+  );
+});
+
 describe("#1366: a running child's reclaim", () => {
   const running = row("child-1", { claimedAt: new Date(1) });
 
@@ -674,28 +736,54 @@ describe("#1366: a running child's reclaim", () => {
     expect(s.queue.requeueIfClaimed).not.toHaveBeenCalled();
   });
 
-  it("#1763 a child of a tree the framework holds: no lease asked for, until the hold is lifted or cannot be read", async () => {
-    const held = lease();
-    const s = setup({ held: [held] });
+  it.each([
+    ["the framework holds (#1763)", { hold: { reason: "checkpoint-unreadable" } }],
+    ["an operator paused (#1859)", { pause: { mode: "after-step" } }],
+  ])(
+    "a child of a tree %s: no lease asked for, until the tree goes on or its marks cannot be read",
+    async (_what, marks) => {
+      const s = setup({ held: [lease()] });
+      s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
+      s.leases.pauseOf.mockResolvedValue(marks);
+      s.start();
+      await until(() => s.sleeps.length === 1);
+
+      remoteChildSignals.running(running, true);
+      await until(() => s.leases.pauseOf.mock.calls.length === 1);
+      await turn();
+      await turn();
+
+      expect(s.leases.pauseOf).toHaveBeenCalledWith({
+        tenantId: running.tenantId,
+        rootExecutionId: running.rootExecutionId,
+      });
+      expect(s.leases.tryHold).not.toHaveBeenCalled();
+
+      s.leases.pauseOf.mockRejectedValue(new Error("the store is down"));
+      remoteChildSignals.running(running, false);
+      await until(() => s.leases.tryHold.mock.calls.length === 1);
+    },
+  );
+
+  it("#1859 offered again by the same wait: within its pace; offered anew: at once", async () => {
+    const [first, second] = [lease(), lease()];
+    const s = setup({ held: [first, second] });
     s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
-    s.leases.pauseOf.mockResolvedValue({ hold: { reason: "checkpoint-unreadable" } });
+    s.queue.requeueIfClaimed.mockResolvedValue(false);
     s.start();
     await until(() => s.sleeps.length === 1);
 
-    remoteChildSignals.running(running);
-    await until(() => s.leases.pauseOf.mock.calls.length === 1);
+    remoteChildSignals.running(running, true);
+    await until(() => first.release.mock.calls.length === 1);
+    await turn();
+    remoteChildSignals.running(running, false);
     await turn();
     await turn();
+    expect(s.leases.tryHold).toHaveBeenCalledTimes(1);
 
-    expect(s.leases.pauseOf).toHaveBeenCalledWith({
-      tenantId: running.tenantId,
-      rootExecutionId: running.rootExecutionId,
-    });
-    expect(s.leases.tryHold).not.toHaveBeenCalled();
-
-    s.leases.pauseOf.mockRejectedValue(new Error("the store is down"));
-    remoteChildSignals.running(running);
-    await until(() => s.leases.tryHold.mock.calls.length === 1);
+    remoteChildSignals.running(running, true);
+    await until(() => second.release.mock.calls.length === 1);
+    expect(s.leases.tryHold).toHaveBeenCalledTimes(2);
   });
 
   it("#1878 a child of a tree an operator paused at once: no lease asked for until the pause is lifted, or it would be parked and told of again without end", async () => {
@@ -715,18 +803,6 @@ describe("#1366: a running child's reclaim", () => {
 
     s.leases.pauseOf.mockResolvedValue({});
     remoteChildSignals.running(running);
-    await until(() => s.leases.tryHold.mock.calls.length === 1);
-  });
-
-  it("#1878 a child of a tree paused after its step is taken: its waiting parent rests only once it ended", async () => {
-    const s = setup({ held: [lease()] });
-    s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
-    s.leases.pauseOf.mockResolvedValue({ pause: { mode: InterruptMode.AfterStep } });
-    s.start();
-    await until(() => s.sleeps.length === 1);
-
-    remoteChildSignals.running(running);
-
     await until(() => s.leases.tryHold.mock.calls.length === 1);
   });
 
@@ -951,13 +1027,13 @@ describe("#1366: the pace of the looks, and what a worker leaves behind", () => 
     const running = vi.spyOn(remoteChildSignals, "onRunning");
     const heard = {
       queued: [] as (() => void)[],
-      running: [] as ((row: QueuedChildExecution) => void)[],
+      running: [] as ((row: QueuedChildExecution, isAnew: boolean) => void)[],
     };
     queued.mockImplementation((claim: () => void) => {
       heard.queued.push(claim);
       return stops.queued;
     });
-    running.mockImplementation((reclaim: (row: QueuedChildExecution) => void) => {
+    running.mockImplementation((reclaim) => {
       heard.running.push(reclaim);
       return stops.running;
     });

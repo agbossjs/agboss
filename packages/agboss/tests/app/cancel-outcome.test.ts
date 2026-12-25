@@ -31,7 +31,7 @@ describe("#1341: a cancelled execution resolves with ExecutionStatus.Cancelled",
     const run = execute(app, Start, { text: "wait" });
     const threadId = await started;
 
-    expect(await app.cancel(threadId)).toEqual({ cancelled: true });
+    expect(await app.cancel(threadId)).toEqual({ cancelled: true, isUndoPending: true });
     const output = await run;
 
     expect(output).toMatchObject({
@@ -62,7 +62,7 @@ describe("#1341: a cancelled execution resolves with ExecutionStatus.Cancelled",
     await app.cancel(threadId);
     const first = await run;
 
-    expect(await app.cancel(threadId)).toEqual({ cancelled: false });
+    expect(await app.cancel(threadId)).toEqual({ cancelled: false, isUndoPending: false });
     const [record] = await app
       .resolve(ExecutionRecordRepository)
       .lastTurns(DEFAULT_TENANT_ID, threadId, 1);

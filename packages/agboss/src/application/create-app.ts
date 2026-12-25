@@ -29,6 +29,7 @@ import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
 import { sharedOf } from "./dry-run-host.js";
 import { buildOf } from "./instance-build.js";
+import { withSettling } from "./child-settling.js";
 import { buildPartsOf, withBuild } from "./instance-own-build.js";
 import { logSinkOf } from "./log-sink.js";
 import { checkCertificates } from "./instance-certificates.js";
@@ -168,7 +169,7 @@ async function builtOn(
   });
   const common = withBuild(
     { infrastructure, created, auditLog, processEnv, build, role: options.role, ...own },
-    instance,
+    withSettling(instance, { assembled, workflows, infrastructure, auditLog, log }),
   );
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
   const keys = applicationIdempotencyKeysOf(assembled, processEnv, seams.idempotencyTestKeys);

@@ -42,7 +42,7 @@ describe("what a step takes of its child's finish", () => {
       execution: {
         executionId: "root-1",
         tenant: { tenantId: "acme" },
-        lease: { assertHeld },
+        lease: { assertHeld, scopeKey: "the-lease" },
       },
       step: { nodeId: "trip-node#2", visitNumber: 3, itemIndex: 1 },
     }) as never;
@@ -67,7 +67,7 @@ describe("what a step takes of its child's finish", () => {
     ).toStrictEqual({ compensations: [found] });
   });
 
-  it("mirrors the taken entries in the registry under the tree, as they are", () => {
+  it("mirrors the taken entries in the registry under the tree, as they are, with the lease of the step", () => {
     const write = vi.fn();
     const found = held("a");
 
@@ -76,9 +76,8 @@ describe("what a step takes of its child's finish", () => {
       {},
     );
 
-    expect(write).toHaveBeenCalledExactlyOnceWith({ tenantId: "acme", rootExecutionId: "root-1" }, [
-      found,
-    ]);
+    const tree = { tenantId: "acme", rootExecutionId: "root-1" };
+    expect(write).toHaveBeenCalledExactlyOnceWith(tree, [found], "the-lease");
   });
 
   it("takes nothing, mirrors nothing, when the child left nothing", () => {

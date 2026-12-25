@@ -128,7 +128,7 @@ for (const storage of ["memory", "sqlite"] as const)
         expect(await at.rowOf(id)).toBe("queued");
 
         failing.mockRestore();
-        expect(await byThread(at)).toEqual({ cancelled: true });
+        expect(await byThread(at)).toEqual({ cancelled: true, isUndoPending: false });
         expect(await at.statusOf(id)).toBe("cancelled");
       },
     );

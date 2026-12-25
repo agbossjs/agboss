@@ -3,6 +3,8 @@
  * operator asks of the tree meanwhile holds for that step: found by the child's own watch over its tree, it does not start once the slot
  * is given. By the real lease, watch and slots on a fixed `VirtualClock`.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import {
@@ -50,9 +52,13 @@ async function waitingStep() {
     ...{ startedAt: clock.now(), profiles: ["test"] },
   });
   const store = new InMemoryExecutionLeaseRepository(storeClockOf(clock), application, database);
-  const leases = executionLeasesOf(store, clock);
+  const leases = executionLeasesOf(store, clock, NO_LOSS);
   const trees = new InMemoryExecutionTreeRepository(database);
-  const lease = await leases.hold({ ...ROOT, rootExecutionId: ROW.executionId });
+  const lease = await leases.hold(
+    { ...ROOT, rootExecutionId: ROW.executionId },
+    undefined,
+    TEST_TAKE,
+  );
   const rows: { current: QueuedChildExecution | undefined } = { current: ROW };
   const queue = { findByTenantIdAndExecutionId: () => Promise.resolve(rows.current) } as never;
   const stop = new AbortController();

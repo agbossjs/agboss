@@ -1,4 +1,4 @@
-import { cancelledErrorOf } from "./cancelled-run.js";
+import { interruptErrorOf, InterruptKind } from "./interrupt-requests.js";
 
 /** Adds `controller` under `key`; the call that removes it again (exported for its unit test, #1366). */
 export function entered(
@@ -32,9 +32,14 @@ export function counted(
   };
 }
 
-/** Aborts each of `runs` as a cancel of the thread; `false` when there is none (exported for its unit test, #1366). */
-export function abortAll(runs: Set<AbortController> | undefined, threadId: string): boolean {
+/** Aborts each of `runs` as a cancel of the thread, for the operator's `reason`; `false` when there is none (exported for its unit test, #1366). */
+export function abortAll(
+  runs: Set<AbortController> | undefined,
+  threadId: string,
+  reason?: string,
+): boolean {
   if (runs === undefined || runs.size === 0) return false;
-  for (const controller of runs) controller.abort(cancelledErrorOf(threadId));
+  const request = { kind: InterruptKind.Cancel, reason };
+  for (const controller of runs) controller.abort(interruptErrorOf(request, threadId));
   return true;
 }

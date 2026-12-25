@@ -42,6 +42,7 @@ export function leasedGraphDeps<TName extends string>(
           remoteChildren: {
             ...remoteChildren,
             yieldWhile: (wait) => lease.yieldWhile(wait),
+            stoppedAfterStep: () => lease.stoppedAfterStep,
           },
         }),
     ...(childDepsOf === undefined

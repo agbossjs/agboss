@@ -205,9 +205,9 @@ export class LiveRuns {
     }));
   }
 
-  /** Aborts the thread's runs in flight; `false` when none is running. */
-  abort(thread: ThreadKey): boolean {
-    return abortAll(this.#runs.get(threadMapKeyOf(thread)), thread.threadId);
+  /** Aborts the thread's runs in flight for the operator's `reason`; `false` when none is running. */
+  abort(thread: ThreadKey, reason?: string): boolean {
+    return abortAll(this.#runs.get(threadMapKeyOf(thread)), thread.threadId, reason);
   }
 
   /**
@@ -249,3 +249,19 @@ const abandonedOf = (): ApplicationStoppingError =>
     message:
       "the app stopped before the execution ended and its store did not answer: the execution is given up — it stays running: the next take of its lease continues it (another instance, or this application once it starts again)",
   });
+
+/** What `stopsOf` gives. */
+interface RunStops {
+  readonly settled: () => Promise<void>;
+  readonly interrupt: (reason: unknown) => void;
+  readonly interruption: AbortSignal;
+}
+
+/** How the application waits for the running executions of `live` and stops them (`BuiltApp`). */
+export const stopsOf = (live: LiveRuns): RunStops => ({
+  settled: () => live.settled(),
+  interrupt: (reason) => {
+    live.interrupt(reason);
+  },
+  interruption: live.interruption,
+});

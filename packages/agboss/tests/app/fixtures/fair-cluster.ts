@@ -1,5 +1,5 @@
 import { vi, type MockInstance } from "vitest";
-import type { QueuedRootEnd } from "../../../src/app/run-queued-root.js";
+import type { QueuedRootEnd } from "../../../src/app/queued-root-end.js";
 import {
   startRootWorkers,
   type RootWorkerParts,

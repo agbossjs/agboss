@@ -2,6 +2,8 @@
  * A take of a lease whose tree was erased: a worker that read its work before the mark and asks for the lease after it gets
  * none, by the root's lease and by a child's that never had one, and what the store gave it is given back.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
@@ -34,7 +36,7 @@ async function world() {
     await store.claimExecutionId({ tenantId: "acme", executionId, rootExecutionId: "root" });
   const gate = new LeaseGate();
   gate.close();
-  const leases = executionLeasesOf(store, gate.clockOf(clock));
+  const leases = executionLeasesOf(store, gate.clockOf(clock), NO_LOSS);
   const erase = () => store.markErased({ ...ROOT, ownerId: undefined, threadId: undefined });
   return { clock, store, other, leases, erase };
 }
@@ -47,7 +49,7 @@ describe.each([
     const { leases, other, erase } = await world();
     await erase();
 
-    expect(await leases.tryHold(tree)).toBeUndefined();
+    expect(await leases.tryHold(tree, TEST_TAKE)).toBeUndefined();
 
     expect(await other.acquire(tree.tenantId, tree.rootExecutionId, seconds(30))).toBeDefined();
   });
@@ -56,7 +58,9 @@ describe.each([
     const { leases, erase } = await world();
     await erase();
 
-    await expect(leases.hold(tree)).rejects.toBeInstanceOf(ExecutionError.Erased);
+    await expect(leases.hold(tree, undefined, TEST_TAKE)).rejects.toBeInstanceOf(
+      ExecutionError.Erased,
+    );
   });
 
   it("ends a wait for it as erased while another instance holds it", async () => {
@@ -64,14 +68,16 @@ describe.each([
     await other.acquire(tree.tenantId, tree.rootExecutionId, seconds(30));
     await erase();
 
-    await expect(leases.hold(tree)).rejects.toBeInstanceOf(ExecutionError.Erased);
+    await expect(leases.hold(tree, undefined, TEST_TAKE)).rejects.toBeInstanceOf(
+      ExecutionError.Erased,
+    );
   });
 
   it("rejects when the mark cannot be read, and leaves the lease free", async () => {
     const { leases, store, other } = await world();
     vi.spyOn(store, "treeGoneOf").mockRejectedValueOnce(new Error("the lease store is down"));
 
-    await expect(leases.tryHold(tree)).rejects.toThrow("the lease store is down");
+    await expect(leases.tryHold(tree, TEST_TAKE)).rejects.toThrow("the lease store is down");
 
     expect(await other.acquire(tree.tenantId, tree.rootExecutionId, seconds(30))).toBeDefined();
   });
@@ -88,7 +94,7 @@ it("a mark set after its read leaves the taker one lease from its request, never
     return gone;
   });
 
-  const lease = await leases.tryHold(ROOT);
+  const lease = await leases.tryHold(ROOT, TEST_TAKE);
 
   expect(lease?.trustedUntil).toBe(sentAt + seconds(29));
 });
@@ -98,6 +104,22 @@ it("a tree held elsewhere is not free, whether its mark can be read or not", asy
   await other.acquire(ROOT.tenantId, ROOT.rootExecutionId, seconds(30));
   vi.spyOn(store, "treeGoneOf").mockRejectedValueOnce(new Error("the lease store is down"));
 
-  expect(await leases.tryHold(ROOT)).toBeUndefined();
-  expect(await leases.tryHold(ROOT)).toBeUndefined();
+  expect(await leases.tryHold(ROOT, TEST_TAKE)).toBeUndefined();
+  expect(await leases.tryHold(ROOT, TEST_TAKE)).toBeUndefined();
+});
+
+it("#1850: a take after a lost holder whose mark cannot be read keeps the loss for the next take", async () => {
+  const { clock, leases, store, other } = await world();
+  await other.acquire(ROOT.tenantId, ROOT.rootExecutionId, seconds(30));
+  await clock.advance(seconds(31));
+  vi.spyOn(store, "treeGoneOf").mockRejectedValueOnce(new Error("the lease store is down"));
+  const onLost = vi.fn(() => Promise.resolve());
+  const take = { ...TEST_TAKE, onLost };
+
+  await expect(leases.tryHold(ROOT, take)).rejects.toThrow("the lease store is down");
+  expect(onLost).not.toHaveBeenCalled();
+  await clock.advance(seconds(31));
+
+  expect(await leases.tryHold(ROOT, take)).toBeDefined();
+  expect(onLost).toHaveBeenCalledOnce();
 });

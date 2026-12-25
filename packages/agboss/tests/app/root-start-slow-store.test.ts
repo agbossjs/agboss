@@ -358,7 +358,11 @@ for (const storage of ["memory", "sqlite"] as const)
         await worker.ready();
         await poll(() => moves.asked).toBeGreaterThan(0);
 
-        expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+        // an ingress only writes the request: the root is a worker's to end
+        expect(await ingress.cancel(root.threadId)).toEqual({
+          cancelled: true,
+          isUndoPending: true,
+        });
 
         for (let look = 0; look < 4; look += 1) await clock.advance(seconds(31));
         await poll(() => statusOf(root.executionId)).toBe("cancelled");

@@ -1,3 +1,4 @@
+import { giveUp } from "../given-up.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { launchPausesOf, withdrawLaunchPauses } from "./withdrawn-pauses.js";
 import { expiredErrorOf } from "./expired-branch.js";
@@ -44,7 +45,7 @@ export const withdrawUnder = (run: SettleRun, branches: readonly BranchTicket[])
 /** A failed branch aborts its launch: its siblings stop, their pending pauses are withdrawn. */
 export async function abortLaunch(run: SettleRun): Promise<void> {
   const { live, owner, ticket } = run;
-  live.controller.abort();
+  giveUp(live.controller);
   await withdrawUnder(
     run,
     owner.ticket.branches.filter((branch) => branch.index !== ticket.index),

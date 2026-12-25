@@ -72,3 +72,4 @@ export {
   stableJson,
   versionOf,
 } from "./versions.js";
+export { RecordEnd, type FinishingLease } from "./record-end.js";

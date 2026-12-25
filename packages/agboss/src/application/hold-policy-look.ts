@@ -1,3 +1,4 @@
+import { heldEffectsOf } from "../app/hold-commands.js";
 import { HoldEscalationStage } from "../channels/hold-targets.js";
 import { leasingOf } from "../infrastructure/contracts.js";
 import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
@@ -115,6 +116,7 @@ async function escalated(
         now: () => sources.infrastructure.clock.now(),
         takeLease: sources.takeLease,
         isStillHeld: (held) => isStillHeld(sources, held),
+        effectsOf: (held) => heldEffectsOf(sources.infrastructure.executionTrees, held),
       },
       { tree: looked.tree, record: looked.record, stage, channel, assignees: target.assignees },
     );

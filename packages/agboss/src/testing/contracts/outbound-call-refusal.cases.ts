@@ -11,6 +11,7 @@ import { keyOf, leaseOf, rejectionOf } from "./fenced-effect-data.js";
 import {
   intentOf,
   listedOf,
+  ownAttemptOf,
   recorded,
   type OutboundCallCase,
   type OutboundCallTarget,
@@ -56,6 +57,7 @@ const FENCED_CALLS: readonly FencedCall[] = [
         null,
       ),
   ],
+  ["findByKeyAndAttemptOwner", ownAttemptOf],
 ];
 
 /** Each fenced method (#1689: the late writes after the GC call them too). */

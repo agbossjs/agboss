@@ -1,7 +1,11 @@
+import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { ChildPlacement } from "../../flow/child-placement.js";
 import type { ChildClaimEligibility } from "../child-claim.js";
-import type { QueuedChildExecution } from "../child-execution-queue.repository.js";
+import type {
+  ChildExecutionQueueCounts,
+  QueuedChildExecution,
+} from "../child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 
 /** The rows of `child_execution_queue`, as `SqliteChildExecutionQueueRepository` reads them. */
@@ -40,7 +44,7 @@ const QueueRow = z.object({
   fair_charge: z.number().nullable(),
 });
 
-export const dateOf = (millis: number | null): Date | undefined =>
+const dateOf = (millis: number | null): Date | undefined =>
   millis === null ? undefined : new Date(millis);
 
 /** What the row keeps of the build that queued it (#1465). */
@@ -84,11 +88,25 @@ export function childOf(row: unknown): QueuedChildExecution {
   };
 }
 
-export const DepthRow = z.object({
+const DepthRow = z.object({
   queued: z.number(),
   running: z.number(),
   oldest: z.number().nullable(),
 });
+
+/** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
+export function depthOf(database: DatabaseSync): ChildExecutionQueueCounts {
+  const { Queued, Running } = ExecutionRecordStatus;
+  const row = database
+    .prepare(
+      `SELECT COALESCE(SUM(status = ?), 0) AS queued, COALESCE(SUM(status = ?), 0) AS running,
+              MIN(CASE WHEN status = ? THEN queued_at END) AS oldest
+       FROM child_execution_queue WHERE status IN (?, ?)`,
+    )
+    .get(Queued, Running, Queued, Queued, Running);
+  const { queued, running, oldest } = DepthRow.parse(row);
+  return { queued, running, oldestQueuedAt: dateOf(oldest) };
+}
 
 /**
  * The condition and its parameters that keep a claim to what the claiming build may continue (#1465): a row with no

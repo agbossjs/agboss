@@ -12,6 +12,7 @@ export function fencingShard() {
       "src/infrastructure/{execution-lease.repository,live-lease,clock,reserved-execution-ids}.ts",
       // #1117, #1336: the cancel mark and the stop on the in-memory tree-fence row, written by no lease operation
       "src/infrastructure/in-memory-tree-fence.ts",
+      "src/infrastructure/finishing-lease.ts",
       // #1341b: the stop mark and its fence on the SQLite tree-fence row
       "src/infrastructure/sqlite/{sqlite-stop,sqlite-pause}.ts",
       // #1341c: the pause mark and its fence on the in-memory tree-fence row
@@ -136,6 +137,8 @@ export function keysAndCallsShard() {
     configFile: "vitest.mutation-calls.config.ts",
     mutate: [
       "src/infrastructure/fenced-effect-key.ts",
+      // #1868: how a step's rows are found whatever lease wrote them, and which of several decides
+      "src/infrastructure/step-rows.ts",
       // #825: the fingerprint decision and its idempotency keys, the keys the framework made, the
       // key's errors moved out of fenced-effect-key.ts
       "src/infrastructure/fenced-effect-fingerprint.ts",
@@ -192,6 +195,7 @@ export function recoveryShard() {
       "src/infrastructure/recoveries-at-work.ts",
       // #1614: and by the workers the store tells of it
       "src/application/answered-watch.ts",
+      "src/app/ended-outcome.ts",
       "src/app/ended-tree.ts",
       "src/app/tree-ends.ts",
       "src/app/{tree-moves,recovery-take,tree-drain,lost-attempt,unstarted-run}.ts",
@@ -207,7 +211,7 @@ export function undoShard() {
   return {
     configFile: "vitest.mutation-undo.config.ts",
     mutate: [
-      "src/flow/runtime/compensation/{undo,undo-lease,undo-timeout,held-undo,registry,durable-order,unwinding-marks,visit-entries,checkpoint-entries}.ts",
+      "src/flow/runtime/compensation/{undo,undo-lease,undo-timeout,held-undo,registry,durable-order,unwinding-marks,unknown-effects,visit-entries,checkpoint-entries,entries-below,step-place,lost-step}.ts",
     ],
   };
 }
@@ -233,10 +237,13 @@ export function unwindShard() {
       "src/flow/runtime/visit-handled.ts",
       // #1281 (10): a failed join, or a launch stopped at dispatch, does the same
       "src/flow/runtime/compensation/held-on-error.ts",
-      "src/flow/runtime/launch/branch-skip.ts",
+      "src/flow/runtime/launch/{branch-skip,branch-loss}.ts",
       "src/flow/runtime/launch/items-limit.ts",
       "src/app/compensation/root-unwind.ts",
       "src/app/compensation/left-undone.ts",
+      // #1850: the last look before a finish, and what the lost instance of a root had under way
+      "src/app/compensation/{calls-told,finish-check,finish-reversed,root-losses,step-loss}.ts",
+      "src/app/root-loss-take.ts",
       // #1763: an undo that cannot go on holds its tree, and the entries only this instance knows are kept for the one after
       "src/app/{held-undo,compensation/kept-entries}.ts",
       // #1860: every undo of the tree that failed, whoever ran it, told once

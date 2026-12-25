@@ -353,7 +353,7 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
       idempotencyKey: "order:cancel",
     });
 
-    expect(await app.cancel(first.threadId)).toEqual({ cancelled: true });
+    expect(await app.cancel(first.threadId)).toEqual({ cancelled: true, isUndoPending: false });
 
     expect(await queue.findByTenantIdAndExecutionId("default", first.executionId)).toMatchObject({
       status: "cancelled",
@@ -372,7 +372,7 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     const { queue, records } = await stores(app);
     const first = await enqueue(app, variant, bundleOf("same", 70), { idempotencyKey: "order:cx" });
     expect(first.status).toBe("queued");
-    expect(await app.cancel(first.threadId)).toEqual({ cancelled: true });
+    expect(await app.cancel(first.threadId)).toEqual({ cancelled: true, isUndoPending: false });
 
     const again = await enqueue(app, variant, bundleOf("same", 70), { idempotencyKey: "order:cx" });
 

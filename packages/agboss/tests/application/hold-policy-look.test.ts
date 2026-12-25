@@ -5,6 +5,8 @@
  * tells somebody once per stage across the instances. Two instances racing a lift lift once; an instance that
  * registered no build acts on nothing; the cursor goes on across ticks; one tree's failure leaves the others.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
@@ -198,7 +200,7 @@ async function instanceOf(
 ): Promise<Instance> {
   const gate = new LeaseGate();
   gate.close();
-  const leases = executionLeasesOf(stores.leases, gate.clockOf(clock));
+  const leases = executionLeasesOf(stores.leases, gate.clockOf(clock), NO_LOSS);
   const actions: HoldPolicyActionRecord[] = [];
   const leasesTaken = { count: 0 };
   const log = logOf();
@@ -229,7 +231,7 @@ async function instanceOf(
     configHashes: new Set(["config-3"]),
     takeLease: async (tree) => {
       leasesTaken.count += 1;
-      const held = await leases.tryHold(tree);
+      const held = await leases.tryHold(tree, TEST_TAKE);
       if (held?.token === undefined) return undefined;
       return { token: held.token, release: () => held.release() };
     },

@@ -20,7 +20,9 @@ import {
   type CompensationRecord,
 } from "../../compensation.js";
 import { compensationKeyOf } from "../../context/idempotency.js";
+import { asGivenUp, isGivenUpEnd } from "../given-up.js";
 import { ComponentKind } from "../records.js";
+import { recordedEndOf } from "../recorded-end.js";
 
 /**
  * The durability of an automatic undo (#340 PR 4, AC4): reserved keys of the tree's shared
@@ -76,6 +78,8 @@ export interface UnwindingMark {
    * the failure it rebuilds as the original was routed. None in a mark written before #598.
    */
   readonly error?: ErrorRecord;
+  /** The child was given up by its parent (#1850): its tree goes on, whoever reads the mark. */
+  readonly isGivenUp?: true;
 }
 
 /** Where one unwind keeps its marks: the tree's store (none: no marks are kept), and its own key. */
@@ -105,6 +109,7 @@ export function unwindingMarkOf(cause: unknown, hide: HideOwn = (value) => value
     reason: reasonOfCause(cause),
     cause: { name: error.name, message: error.message },
     error,
+    ...(isGivenUpEnd(cause) ? { isGivenUp: true } : {}),
   };
 }
 
@@ -113,6 +118,7 @@ const markValueOf = (mark: UnwindingMark): ExecutionTreeValue => ({
   reason: mark.reason,
   cause: { name: mark.cause.name, message: mark.cause.message },
   ...(mark.error === undefined ? {} : { error: durableRecordOf(mark.error) }),
+  ...(mark.isGivenUp === undefined ? {} : { isGivenUp: true }),
 });
 
 /** Records the undo under way (a mark already there is kept: the first reason wins). */
@@ -137,6 +143,7 @@ function markOf(value: ExecutionTreeValue | undefined): UnwindingMark | undefine
     reason: value.reason,
     cause: { name, message },
     ...(error === undefined ? {} : { error }),
+    ...(value.isGivenUp === true ? { isGivenUp: true } : {}),
   };
 }
 
@@ -157,18 +164,37 @@ export async function isUnwinding(
   return (await unwindingOf(trees, tree, UNWINDING_KEY)) !== undefined;
 }
 
+/** Whose undo is under way above a child (#1850): its whole tree's, which the root does, or its own, given up by its parent. */
+export type UnwindingAbove = "tree" | "child";
+
+/** The undo under way above a child, by its marks (a store error is thrown). */
+export async function unwindingAbove(
+  trees: ExecutionTreeRepository,
+  tree: ExecutionTree,
+  childExecutionId: string,
+): Promise<UnwindingAbove | undefined> {
+  const isMarked = async (key: string): Promise<boolean> =>
+    (await trees.findByIdInTree(tree, key)) !== undefined;
+  if (await isMarked(UNWINDING_KEY)) return "tree";
+  return (await isMarked(childUnwindingKeyOf(childExecutionId))) ? "child" : undefined;
+}
+
 /**
  * The error the execution ends with, rebuilt from its mark by another instance: a cancel is an
- * `ExecutionCancelledError`; a failure a `RecordedError` of its record (#598), which `.onError`
- * routes as the original — the same side path on every holder; a mark written before #598 (no
+ * `ExecutionCancelledError`, a stop an `ExecutionStoppedError` (#1861: nothing of it is undone); a failure a
+ * `RecordedError` of its record (#598), which `.onError` routes as the original — the same side path on every holder; a mark written before #598 (no
  * record) an `AGBossError` with the original's message, on every instance alike.
  */
 export function causeOfMark(mark: UnwindingMark): Error {
-  if (mark.reason === CompensationReason.ExecutionCancelled)
-    return new ExecutionCancelledError({ message: mark.cause.message });
-  return mark.error === undefined
-    ? new AGBossError(mark.cause.message)
-    : new RecordedError(mark.error);
+  const end = mark.error === undefined ? undefined : recordedEndOf(new RecordedError(mark.error));
+  if (mark.reason === CompensationReason.ExecutionCancelled) {
+    const cancelled =
+      end instanceof ExecutionCancelledError
+        ? end
+        : new ExecutionCancelledError({ message: mark.cause.message });
+    return mark.isGivenUp === undefined ? cancelled : asGivenUp(cancelled);
+  }
+  return end ?? new AGBossError(mark.cause.message);
 }
 
 /** Marks an undo that succeeded as done; a failed one is not marked (it runs again). */

@@ -176,7 +176,7 @@ describe("#1341b: app.stop", () => {
     await run;
 
     expect(await app.stop(threadId)).toEqual({ state: StopRequestState.NotRunning });
-    expect(await app.cancel(threadId)).toEqual({ cancelled: false });
+    expect(await app.cancel(threadId)).toEqual({ cancelled: false, isUndoPending: false });
     const history = await app.getStatusHistory(threadId);
     expect(history.map((row) => row.toStatus)).toEqual(["running", "stopping", "stopped"]);
   });

@@ -21,6 +21,7 @@ import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructur
 import type { ExecutionStreamEvent, TraceCallOptions } from "../run/types.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionOutput } from "./execution-output.js";
+import type { CancelOptions, CancelOutput } from "./cancel-types.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
 import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
 import type { Page, PageQuery } from "./page.js";
@@ -37,6 +38,7 @@ import type {
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
+export type * from "./cancel-types.js";
 import type { DryRunOptions } from "./simulate-types.js";
 export type * from "./reassign-types.js";
 export type * from "./timeout-types.js";
@@ -207,22 +209,6 @@ export interface OwnerResumeOptions extends OwnerPauseOptions, CallOptions {}
  */
 export interface DelegateResumeOptions extends DelegatePauseOptions, CallOptions {}
 
-/** `app.cancel(threadId, { tenantId, ownerId })`: the thread's tenant and the caller's owner. */
-export interface CancelOptions {
-  readonly tenantId?: string | undefined;
-  /** The caller's owner: a key's text (#589). */
-  readonly ownerId?: string | undefined;
-  /** The audited operator (#1624): who the status history names, under #1471's actor guard. */
-  readonly actor?: PauseActor | undefined;
-  /** The operator's override of the owner check: needs `actor`, excludes `ownerId` (`validation.dto-invalid` otherwise). */
-  readonly anyOwner?: boolean | undefined;
-  /**
-   * Why the thread was cancelled (#1341): kept in its status history (`getStatusHistory`) and
-   * reported by the cancelled output and `onExecutionCancel`'s event. Free text, never a key.
-   */
-  readonly reason?: string | undefined;
-}
-
 /**
  * `app.close({ timeout })`: how long the stop takes at most (#265 S51, #367 S3: interrupted a grace
  * before) — default `@Application({ executionLimits: { shutdownTimeout } })`, else `seconds(25)`.
@@ -230,16 +216,6 @@ export interface CancelOptions {
 export interface CloseOptions {
   /** How long the stop takes at most (`seconds(0)`: interrupts and stops waiting at once); at most 24 hours — a longer one rejects (#1141). */
   readonly timeout?: Milliseconds;
-}
-
-/**
- * What `app.cancel(thread)` did: `cancelled` when this request ended a running or a paused run, whichever
- * instance carried it out. `false` when there was none, when the run ended otherwise first, and when another
- * instance carried the request out and an undo failed there: that run is recorded `failed`
- * (`ExecutionError.CompensationFailed`), not cancelled.
- */
-export interface CancelOutput {
-  readonly cancelled: boolean;
 }
 
 /**
@@ -327,6 +303,19 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * resolves with `ExecutionStatus.Cancelled` once what it had undoable is undone — an undo that
    * failed rejects with `ExecutionError.CompensationFailed`), a paused one is dropped (its `resume`
    * throws `PauseError.Closed`).
+   *
+   * How long it waits for a step that ignores its signal depends on where the step runs. One of this instance is waited
+   * for up to `executionLimits.compensationTimeout`: what it still completes later is undone here, when it returns. One
+   * that a child runs on another instance (`ChildPlacement.AnyWorker`) is waited for as long as that instance holds the
+   * child's lease, since nobody here could undo later what it still does (#1850): it hears of the cancel within 10 s, and
+   * after `compensationTimeout` the wait is logged once (`compensation.child-still-running`). When that instance is lost
+   * while it ran an undoable action, whether the action took effect is unknown: all that is known is undone, then the tree
+   * is held (`HoldReason.EffectOutcomeUnknown`, the actions named by `app.listHeld`) and this rejects with
+   * `ExecutionError.HoldUndoBlocked`; once a person has looked, `app.liftHold` ends it cancelled.
+   *
+   * This call does not wait as long as the tree: it answers a running tree's cancel once the cancel is durable, and ends a
+   * tree at rest itself for up to `compensationTimeout`. What is not over by then goes on under the tree's lease, and
+   * `CancelOutput.isUndoPending` is `true`: a failure or a hold after the answer rejects nothing.
    * A thread the tenant does not have → `ExecutionError.UnknownThread`.
    */
   cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
@@ -473,7 +462,8 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * A page of the kept root executions, oldest start first (#1324e): by `startedAfter` (inclusive) /
    * `startedBefore` (exclusive), `workflow` and `status`, from the cursor of the page before. The
    * store applies the filters and pages by a keyset (#1030): a page holds `limit` records unless it
-   * is the last — go on while `nextCursor` is there. An application that declares a `tenantContext` needs `{ tenantId }` or
+   * is the last — go on while `nextCursor` is there. The status is that of the last rest: a paused execution that is
+   * cancelled stays `paused` here until it has ended, with `owedEffects` while it waits for a child (#1850). An application that declares a `tenantContext` needs `{ tenantId }` or
    * `{ allTenants: true }`, else it rejects with `ValidationError.TenantRequired`.
    */
   listExecutions(

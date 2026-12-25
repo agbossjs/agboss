@@ -6,6 +6,7 @@ import type { TakeoverLimit } from "./takeover-limit.js";
 import { deathKindOf, type DeathKind } from "./takeover-owed.js";
 import {
   added,
+  isAtLimit,
   liftsOf,
   mostTakeovers,
   type TakeoverKeys,
@@ -52,6 +53,8 @@ const kindOf = ({ isSpared }: BegunNote): DeathKind => (isSpared ? "spared" : "c
 export interface ReadingNote {
   /** The deaths in a row while the tree was read, this one included; `undefined` when the last holder died elsewhere. */
   readonly streak: TakeoverStreak | undefined;
+  /** So many of them that the tree is held: nobody reads it any more. */
+  readonly isAtLimit: boolean;
   /** The tree is read: a death from now on is of the work, not of the read. */
   read(): Promise<void>;
 }
@@ -99,8 +102,10 @@ function readingNotesIn(
     const isSpared = (await deathKindOf(trees, limit, holder, own)) === "spared";
     const begun = { after, lifts: await liftsOf(trees, tree), isSpared };
     await trees.saveIfAbsentInTree(tree, begunKey(executionId, token), begun);
+    const streak = await streakTo(trees, { tree, executionId }, begun, mostTakeovers(limit.max));
     return {
-      streak: await streakTo(trees, { tree, executionId }, begun, mostTakeovers(limit.max)),
+      streak,
+      isAtLimit: streak !== undefined && isAtLimit(streak, limit.max),
       read: async () => {
         await trees.saveIfAbsentInTree(tree, doneKey(executionId, token), true);
       },

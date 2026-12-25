@@ -6,8 +6,10 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record.reposi
 import { isOpenRoot } from "../infrastructure/root-queue-results.js";
 import { NotPausedError } from "../run/resume-agent.js";
 import type { Turn } from "../turns/index.js";
+import { CancelBound, failedUndoThrown } from "./cancel-bound.js";
 import { DEFAULT_EXECUTION_ROLE, runsForeground, type ExecutionRole } from "./execution-role.js";
 import { endHeld, writeCancelRequest, type CancelParts } from "./cancel-requests.js";
+import { treeOf } from "./tree-ends.js";
 import { cancelledPaused } from "./cancel-paused.js";
 import { withdrawnRoot, type QueuedInterruptParts } from "./cancel-queued.js";
 import { endedResultOf } from "./ended-output.js";
@@ -201,7 +203,7 @@ export async function cancelExecution(
 /**
  * A tree parked by `app.pause` or the framework's hold between two steps (#1341c, #1863: its record rests `paused` with no paused
  * run) ended under its lease, as `app.cancel` ends it: nobody moves it, so its request would wait for the recovery sweep's next
- * look. `Requested` for a tree that is not parked. An undo that failed rejects with `ExecutionError.CompensationFailed`.
+ * look. `Requested` for a tree that is not parked, or whose end takes longer than the bound of a cancel (#1850): it goes on. An undo that failed rejects with `ExecutionError.CompensationFailed`.
  */
 async function endedParked(
   parts: ExecutionTreeParts,
@@ -212,9 +214,9 @@ async function endedParked(
   if (isIngress || record?.status !== ExecutionRecordStatus.Paused)
     return ExecutionCancelOutcome.Requested;
   const startedVersion = record.configVersion ?? state.startedVersion;
-  const ended = await endHeld(parts, { ...state, startedVersion });
+  const end = () => failedUndoThrown(endHeld(parts, { ...state, startedVersion }));
+  const ended = await new CancelBound(parts).within(treeOf(state), end, undefined);
   if (ended === undefined) return ExecutionCancelOutcome.Requested;
-  if (ended instanceof ExecutionError.CompensationFailed) throw ended;
   // any other error is how the tree ended before this call had its lease
   return ended instanceof Error ? ExecutionCancelOutcome.AlreadyOver : ExecutionCancelOutcome.Ended;
 }
@@ -234,8 +236,9 @@ async function endedAtRest(
     return ExecutionCancelOutcome.Requested;
   if (!isPausedRun) return endedParked(parts, state, record);
   // `false`: moved on meanwhile (a resume took it), its holder reads the request
-  const { tenantId, threadId, runId } = state;
-  return (await cancelledPaused(parts, { tenantId, threadId }, runId))
+  // an end that takes longer than the bound goes on here (#1850): the tree is asked, not over
+  const bound = new CancelBound(parts);
+  return (await cancelledPaused(parts, state, state.runId, { bound })) && !bound.isPending
     ? ExecutionCancelOutcome.Ended
     : ExecutionCancelOutcome.Requested;
 }
@@ -245,7 +248,6 @@ async function cancelledAtRest(
   parts: ExecutionTreeParts,
   tree: ExecutionTreeOfThread & { readonly threadId: string },
 ): Promise<ExecutionCancelOutcome> {
-  const { tenantId, rootExecutionId } = tree;
   const durable = await executionStateOf(parts, tree).catch((error: unknown) => {
     // a checkpoint of the tree no key opens, a child's too (#1925): its undo cannot be read, as `app.cancel` says
     if (unsealErrorOf(error) === undefined) throw error;
@@ -259,7 +261,7 @@ async function cancelledAtRest(
       return ExecutionCancelOutcome.AwaitingStart;
     default:
       // it ended between the request and now: the request goes with the tree's keys
-      await parts.trees.deleteAllInTree({ tenantId, rootExecutionId });
+      await parts.trees.deleteAllInTree(treeOf(stateOf(parts, tree, tree.threadId)));
       return ExecutionCancelOutcome.AlreadyOver;
   }
 }

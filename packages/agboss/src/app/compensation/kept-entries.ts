@@ -24,21 +24,52 @@ async function nextTaskAt(saver: BaseCheckpointSaver, at: RunnableConfig): Promi
   return `${HELD_UNDO_TASK}-${String(kept.size).padStart(6, "0")}`;
 }
 
+/**
+ * Whether the checkpoint does not know this of an entry yet. One closed there is never opened again: this instance may have
+ * run one child of a tree whose other steps were closed, committed or undone elsewhere.
+ */
+const isNews = (
+  stored: CompensationEntryStatus | undefined,
+  status: CompensationEntryStatus,
+): boolean =>
+  stored === undefined || (stored === CompensationEntryStatus.Open && status !== stored);
+
+/** The entries written that the checkpoint missed; the open ones of an execution it does not know, which have no place in it. */
 async function writeMissing(
   saver: BaseCheckpointSaver,
   state: TreeState,
   mirrored: readonly CompensationEntry[],
-): Promise<void> {
+): Promise<readonly CompensationEntry[]> {
   const config = runConfig(state.runId, state.tenantId);
   const found = await entriesInCheckpoint(saver, config, state.runId);
   for (const { executionId, entries, at } of found) {
     const stored = new Map(entries.map((entry) => [entry.key, entry.status]));
     const missing = mirrored.filter(
-      (entry) => holderOf(entry) === executionId && stored.get(entry.key) !== entry.status,
+      (entry) => holderOf(entry) === executionId && isNews(stored.get(entry.key), entry.status),
     );
     if (missing.length === 0) continue;
     await saver.putWrites(at, [[COMPENSATIONS, missing]], await nextTaskAt(saver, at));
   }
+  const known = new Set(found.map((each) => each.executionId));
+  return openOf(mirrored).filter((entry) => !known.has(holderOf(entry)));
+}
+
+const openOf = (entries: readonly CompensationEntry[]): readonly CompensationEntry[] =>
+  entries.filter((entry) => entry.status === CompensationEntryStatus.Open);
+
+/** Says which undoable actions may stay undone: their entries are not in the checkpoint. */
+export function tellNotKept(
+  deps: Pick<AppDeps, "log">,
+  state: Pick<TreeState, "runId" | "tenantId">,
+  open: readonly Pick<CompensationEntry, "action">[],
+  why: string,
+): void {
+  if (open.length === 0) return;
+  deps.log.error(
+    "execution.undo-not-kept",
+    `what is left to undo of execution ${state.runId} is not in its checkpoint (${why}): check ${open.map((entry) => entry.action).join(", ")} by hand — it may never be undone`,
+    { executionId: state.runId, tenantId: state.tenantId },
+  );
 }
 
 /**
@@ -47,26 +78,42 @@ async function writeMissing(
  * with the pass: the undo a lift or a second cancel finishes — here or on another instance — would not know there is
  * something to undo. Written as pending writes of the newest checkpoint of the execution that holds each entry, sealed as
  * every checkpoint value; an entry that is there as it stands is not written again. Made before the hold is raised, which
- * fences the lease. Never rejects: the tree is held whatever becomes of this, and what may stay undone is told.
+ * fences the lease. Never rejects: what may stay undone is told, and given back.
  */
 export async function keptEntries(
   deps: AppDeps,
   state: TreeState,
   /** The lease to write under, when `deps` are not its pass's own. */
   lease?: Pick<FrameLease, "renewNow">,
-): Promise<void> {
+): Promise<readonly CompensationEntry[]> {
   const mirrored = deps.compensation?.registry.entriesOf(treeOf(state), () => true) ?? [];
   const saver = deps.pause?.checkpointer;
-  if (mirrored.length === 0 || saver === undefined) return;
+  if (mirrored.length === 0 || saver === undefined) return [];
   try {
     await lease?.renewNow();
-    await writeMissing(saver, state, mirrored);
+    const homeless = await writeMissing(saver, state, mirrored);
+    tellNotKept(deps, state, homeless, "its execution has no checkpoint");
+    return homeless;
   } catch (error) {
-    const open = mirrored.filter((entry) => entry.status === CompensationEntryStatus.Open);
-    deps.log.error(
-      "execution.undo-not-kept",
-      `execution ${state.runId} is held, and its checkpoint did not take what is left to undo (${errorRecordOf(error).code}): check ${open.map((entry) => entry.action).join(", ")} by hand — a step cut off by the cancel may never be undone`,
-      { executionId: state.runId, tenantId: state.tenantId },
-    );
+    const open = openOf(mirrored);
+    tellNotKept(deps, state, open, errorRecordOf(error).code);
+    return open;
   }
+}
+
+/** The open entries this instance knows of that the checkpoint has in no form: what a lost lease kept from being written. */
+export async function entriesNotKept(
+  deps: AppDeps,
+  state: TreeState,
+): Promise<readonly CompensationEntry[]> {
+  const mirrored = deps.compensation?.registry.entriesOf(treeOf(state), () => true) ?? [];
+  const saver = deps.pause?.checkpointer;
+  if (mirrored.length === 0 || saver === undefined) return [];
+  const found = await entriesInCheckpoint(
+    saver,
+    runConfig(state.runId, state.tenantId),
+    state.runId,
+  );
+  const stored = new Set(found.flatMap((each) => each.entries.map((entry) => entry.key)));
+  return openOf(mirrored).filter((entry) => !stored.has(entry.key));
 }

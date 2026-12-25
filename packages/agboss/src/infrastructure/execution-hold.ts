@@ -19,6 +19,14 @@ export enum HoldReason {
   NoCompatibleBuild = "no-compatible-build",
   /** A provider served another model snapshot than the one the attested manifest sealed (#1461): `app.liftHold` never bypasses it. */
   ModelSnapshotMismatch = "model-snapshot-mismatch",
+  /**
+   * A step with an effect outside the application was under way when its instance was lost, and nothing says whether it took
+   * effect (#1850): the actions are named (`unknownEffects`), and a person looks where the effect would be. Lifting says "I
+   * looked": the framework neither runs nor undoes such an action after it. What the tree does then is what it was doing —
+   * one with a durable cancel ends cancelled, any other goes on. No hold policy lifts it, and none cancels it unless the
+   * application says so for this reason.
+   */
+  EffectOutcomeUnknown = "effect-outcome-unknown",
   /** A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the answer is kept, a lift tries it once more. */
   AnswerNotTaken = "answer-not-taken",
   /** Its process died or hung `recovery.maxTakeovers` times without a finished step in between (#1878): find out why and whether the step took effect, then lift. */

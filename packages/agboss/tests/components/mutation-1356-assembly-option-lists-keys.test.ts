@@ -50,6 +50,7 @@ const HOLD_POLICY: Shape = {
     "checkpoint-unreadable",
     "required-input-missing",
     "model-snapshot-mismatch",
+    "effect-outcome-unknown",
     "answer-not-taken",
     "takeover-limit",
     "takeover-ceiling",

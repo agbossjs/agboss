@@ -94,8 +94,8 @@ describe("AC2: cancel and stop are confirmed, pause and unpause are direct", () 
     const again = await operator(cwd, ["threads", "cancel", "t-42", "--owner", "user-42", "--yes"]);
 
     expect(cancel.code, cancel.call.stderr).toBe(0);
-    expect(cancel.body.result).toEqual({ cancelled: true });
-    expect(again.body.result).toEqual({ cancelled: false });
+    expect(cancel.body.result).toEqual({ cancelled: true, isUndoPending: false });
+    expect(again.body.result).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   it("AC2: unpausing a thread nobody paused is pause.not-paused (exit 4)", async () => {

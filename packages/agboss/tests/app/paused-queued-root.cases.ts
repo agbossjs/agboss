@@ -307,9 +307,9 @@ export function pausedQueuedRootCases(makeTest: () => TestAPI<WorkflowFixtures>)
       const at = await oneQueued({ apps, clock }, (worker, ingress) =>
         pausedAtStart(worker, ingress, () => {
           const records = worker.resolve(ExecutionRecordRepository);
-          const complete = records.completeIfStatus.bind(records);
-          vi.spyOn(records, "completeIfStatus").mockImplementation((...args) => {
-            if (failures > 0 || args[2].status !== "queued") return complete(...args);
+          const complete = records.completeUnderLease.bind(records);
+          vi.spyOn(records, "completeUnderLease").mockImplementation((...args) => {
+            if (failures > 0 || args[1].status !== "queued") return complete(...args);
             failures += 1;
             return Promise.reject(new Error("the store refused"));
           });
@@ -423,7 +423,10 @@ export function pausedQueuedRootCases(makeTest: () => TestAPI<WorkflowFixtures>)
       const at = await oneQueued({ apps, clock });
       await at.ingress.pause(at.root.threadId);
 
-      expect(await at.ingress.cancel(at.root.threadId)).toEqual({ cancelled: true });
+      expect(await at.ingress.cancel(at.root.threadId)).toEqual({
+        cancelled: true,
+        isUndoPending: false,
+      });
 
       expect(await at.rowOf()).toBeUndefined();
       expect(await at.recordOf()).toBe("cancelled");

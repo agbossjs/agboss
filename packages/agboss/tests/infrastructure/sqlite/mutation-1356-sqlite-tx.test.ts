@@ -518,6 +518,24 @@ describe("#1555: work outside every operation", () => {
     });
     expect(value).toBe("started outside");
   });
+
+  it("work started outside an operation stays outside after an operation of its own", async () => {
+    const owner = {};
+    const groups = new ServedGroups(owner);
+    const refused = () =>
+      settle(() => {
+        groups.assertServed();
+      });
+    const seen = await inSqliteOperation(owner, () =>
+      outsideSqliteOperation(async () => {
+        const own = inSqliteOperation(owner, refused);
+        const after = refused();
+        await Promise.resolve();
+        return { own, after, later: refused() };
+      }),
+    );
+    expect(seen).toEqual({ own: expect.any(Error) as Error, after: undefined, later: undefined });
+  });
 });
 
 describe("#1356: the transaction handle", () => {

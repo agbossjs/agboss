@@ -92,7 +92,7 @@ describe("#360 AC1: a cancel on the other instance stops the running execution",
     const cancelled = await second.cancel(THREAD);
     await clock.advance(seconds(10));
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     await expect(call).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     expect(seen.errors).toEqual([]);
     expect(seen.cancels).toHaveLength(1);
@@ -100,8 +100,8 @@ describe("#360 AC1: a cancel on the other instance stops the running execution",
     expect(seen.steps).toEqual(["one"]);
     expect(seen.holds).toHaveLength(1);
     expect(await lastStatus()).toBe("cancelled");
-    expect(await second.cancel(THREAD)).toEqual({ cancelled: false });
-    expect(await first.cancel(THREAD)).toEqual({ cancelled: false });
+    expect(await second.cancel(THREAD)).toEqual({ cancelled: false, isUndoPending: false });
+    expect(await first.cancel(THREAD)).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   test("a request seen at a checkpoint write stops it before the next model call", async ({
@@ -115,7 +115,7 @@ describe("#360 AC1: a cancel on the other instance stops the running execution",
     const cancelled = await second.cancel(THREAD);
     levers.letGo?.();
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     await expect(call).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     expect(seen.errors).toEqual([]);
     expect(seen.cancels).toHaveLength(1);
@@ -154,7 +154,7 @@ describe("#360 AC1: a cancel on the other instance stops the running execution",
 
     const cancelled = await first.cancel(THREAD);
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     await expect(call).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     expect(writesOf(writes)).toBe(0);
   });
@@ -179,7 +179,7 @@ describe("#360: the execution moves between the request and the re-read", () => 
     const removed = removals.mock.calls.length;
     levers.letGo?.();
 
-    expect(cancelled).toEqual({ cancelled: false });
+    expect(cancelled).toEqual({ cancelled: false, isUndoPending: false });
     expect(removed).toBe(1);
     // the request key is withdrawn, but the cancel's durable mark is on the lease row: the holder's
     // finish never lands over it (#1341b) — the run ends cancelled, never recorded `answered`
@@ -207,7 +207,7 @@ describe("#360: the execution moves between the request and the re-read", () => 
     levers.letGo?.();
 
     await expect(call).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
-    expect(answers).toEqual([{ cancelled: true }]);
+    expect(answers).toEqual([{ cancelled: true, isUndoPending: true }]);
     expect(await lastStatus()).toBe("cancelled");
     expect(seen.ends).toEqual([]);
     expect(seen.cancels).toHaveLength(1);
@@ -230,7 +230,7 @@ describe("#360: the execution moves between the request and the re-read", () => 
     const cancelling = second.cancel(THREAD);
     levers.letGo?.();
 
-    expect(await cancelling).toEqual({ cancelled: true });
+    expect(await cancelling).toEqual({ cancelled: true, isUndoPending: false });
     await expect(call).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     expect(seen.errors).toEqual([]);
     expect(seen.cancels).toHaveLength(1);
@@ -260,7 +260,7 @@ describe("#360: the execution moves between the request and the re-read", () => 
     expect(seen.errors).toEqual([]);
     expect(seen.cancels).toHaveLength(1);
     expect(await lastStatus()).toBe("cancelled");
-    expect(await first.cancel(THREAD)).toEqual({ cancelled: false });
+    expect(await first.cancel(THREAD)).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   test("a resume that takes the lease of a requested tree ends it: the resume rejects", async ({
@@ -304,7 +304,7 @@ describe("#360 AC2: a cancel requested while the holder is down", () => {
     const cancelled = await second.cancel(THREAD);
     await clock.advance(seconds(31));
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     await expect(call).rejects.toBeInstanceOf(ExecutionLeaseLostError);
     expect(seen.errors).toEqual([]);
     expect(seen.cancels).toHaveLength(1);
@@ -346,7 +346,10 @@ describe("#360 AC3: threads with nothing to cancel behave as before on both inst
     const writes = requestWrites();
 
     for (const app of [first, second]) {
-      expect(await app.cancel(THREAD, { ownerId: "ann" })).toEqual({ cancelled: false });
+      expect(await app.cancel(THREAD, { ownerId: "ann" })).toEqual({
+        cancelled: false,
+        isUndoPending: false,
+      });
       await expect(app.cancel("unknown-thread")).rejects.toBeInstanceOf(
         ExecutionError.UnknownThread,
       );

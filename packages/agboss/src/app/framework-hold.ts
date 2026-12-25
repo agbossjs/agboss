@@ -2,6 +2,12 @@ import { CostReport } from "../finops/usage.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import { HoldReason, type FrameworkHold } from "../infrastructure/execution-hold.js";
 import { executionVersions } from "../run/versions.js";
+import {
+  markEffectsTold,
+  namedEffects,
+  type UnknownEffect,
+  unknownEffectsOf,
+} from "../flow/runtime/compensation/unknown-effects.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { traceUrlFieldOf } from "../tracing/trace-url.js";
@@ -28,13 +34,30 @@ import { ExecutionStatus, type ExecutionOutput, type PausedExecutionOutput } fro
  */
 
 /** The history row of a hold: the thread is `Held`. */
-const holdTransitionOf = (state: TreeState, reason: HoldReason): NewStatusTransition => ({
+const holdTransitionOf = (state: TreeState, reason: string): NewStatusTransition => ({
   tenantId: state.tenantId,
   threadId: state.threadId,
   toStatus: ThreadStatus.Held,
   trigger: StatusTrigger.Hold,
   reason,
 });
+
+/** What the log says of a hold just raised: what is held, and what a person does about it. */
+function heldTextOf(
+  runId: string,
+  { reason }: Pick<FrameworkHold, "reason">,
+  effects: readonly UnknownEffect[],
+  error: unknown,
+): string {
+  const held = `execution ${runId} is held by the framework (${reason})`;
+  if (reason === HoldReason.EffectOutcomeUnknown)
+    return `${held}: may have taken effect, and nothing undoes it: ${namedEffects(effects)} — the instance that ran it was lost, and it did not succeed in a run after that; if the flow went on another way, that way may have done the same once more. Look, undo it by hand if it is there, then lift the hold`;
+  const advice = isUnsealedCall(error) ? UNSEALED_CALL_ADVICE : "fix the cause, then lift the hold";
+  const why = isOfTakeovers(reason)
+    ? "its process died again and again, and what it did last may have taken effect"
+    : "no further step or undo runs, and what ran before stays as it is";
+  return `${held}: ${why} — ${advice}`;
+}
 
 /**
  * Raises the hold on `state`'s tree — durable, fencing the root lease's token, its history row in the
@@ -48,20 +71,25 @@ export async function raisedHold(
   error?: unknown,
 ): Promise<FrameworkHold> {
   const { deps } = parts;
+  const { trees } = deps.compensation ?? {};
+  const isUnknown = reason === HoldReason.EffectOutcomeUnknown && trees !== undefined;
+  const { effects } = isUnknown
+    ? await unknownEffectsOf({ trees, tree: treeOf(state) })
+    : { effects: [] };
+  // the history keeps the names of the actions in doubt (#1850): the tree's keys, where they are, go with the tree
+  const because = effects.length === 0 ? reason : `${reason}: ${namedEffects(effects)}`;
   const hold = await parts.leases.raiseFrameworkHold(
     treeOf(state),
     { reason, heldByBuildId: deps.build?.buildId ?? executionVersions(deps).configHash },
-    holdTransitionOf(state, reason),
+    holdTransitionOf(state, because),
   );
-  const advice = isUnsealedCall(error) ? UNSEALED_CALL_ADVICE : "fix the cause, then lift the hold";
-  const why = isOfTakeovers(hold.reason)
-    ? "its process died again and again, and what it did last may have taken effect"
-    : "no further step or undo runs, and what ran before stays as it is";
-  deps.log.warn(
-    "execution.held",
-    `execution ${state.runId} is held by the framework (${hold.reason}): ${why} — ${advice}`,
-    { executionId: state.runId, tenantId: state.tenantId },
-  );
+  // told once it is raised (#1850): the lift that follows acknowledges the effects known now, and no later one
+  if (hold.reason === HoldReason.EffectOutcomeUnknown && trees !== undefined)
+    await markEffectsTold({ trees, tree: treeOf(state) });
+  deps.log.warn("execution.held", heldTextOf(state.runId, hold, effects, error), {
+    executionId: state.runId,
+    tenantId: state.tenantId,
+  });
   return hold;
 }
 

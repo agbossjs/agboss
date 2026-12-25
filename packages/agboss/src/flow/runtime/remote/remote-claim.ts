@@ -46,6 +46,21 @@ export async function savedChild(site: RemoteChildSite, run: RemoteChildRun): Pr
   return isQueued;
 }
 
+/**
+ * The wait of a parent whose tree lets no new step start (#1882): an `AfterStep` pause or stop. A child that a worker runs is the step
+ * in flight, waited for. One that nobody runs — queued, or claimed or parked under the mark — starts nothing until the tree goes on:
+ * the wait ends with the pause or the stop, as a step refused by it does, or the parent would never rest.
+ */
+export async function assertNotResting(
+  site: RemoteChildSite,
+  row: QueuedChildExecution,
+): Promise<void> {
+  const stopped = site.children.stoppedAfterStep?.();
+  if (stopped === undefined) return;
+  if (row.status === ExecutionRecordStatus.Queued || (await site.children.isIdle(row)))
+    throw stopped;
+}
+
 /** A queue row for `site` with `run`. */
 async function rowOf(site: RemoteChildSite, run: RemoteChildRun): Promise<QueuedChildExecution> {
   const build = site.children.build?.();

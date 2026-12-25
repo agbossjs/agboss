@@ -41,6 +41,7 @@ interface Summary {
   readonly childStatuses?: readonly string[];
   readonly firstFork?: number;
   readonly resumedStatus?: string;
+  readonly askedAtRest?: number;
   readonly killed?: number;
   readonly stopped?: number;
   readonly forkPid?: number;
@@ -102,6 +103,20 @@ describe("#1286b: an IsolatedWorker child runs in a process of its own", () => {
     expect(recorded?.pid).not.toBe(summary.driver.pid);
     expect(recorded?.instanceId).not.toBe(probe?.instanceId);
     expect(summary.alive[String(recorded?.pid)]).toBe(false);
+  }, 90_000);
+
+  it("#1859 the tree is paused AfterStep while the fork works: its step ends, the next one waits for the unpause, in a new fork", async () => {
+    const summary = await drive("rest");
+
+    expect(summary.status).toBe("paused");
+    expect(summary.askedAtRest).toBe(0);
+    // unpaused, the child goes on to its question, where it pauses by itself
+    expect(summary.resumedStatus).toBe("paused");
+    expect(phases(summary, "start")).toHaveLength(1);
+    expect(phases(summary, "done")).toHaveLength(1);
+    const [asked] = phases(summary, "asked");
+    expect(phases(summary, "asked")).toHaveLength(1);
+    expect(asked?.pid).not.toBe(summary.firstFork);
   }, 90_000);
 
   it("a fork killed mid-step is a lost lease: the child is taken over and finished in a new fork", async () => {

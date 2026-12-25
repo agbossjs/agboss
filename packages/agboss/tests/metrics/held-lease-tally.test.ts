@@ -3,6 +3,8 @@
  * lost, once; a lease already over when handed in is not counted. On real leases: a take counts,
  * its release uncounts.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { HeldLeaseTally } from "../../src/metrics/held-lease-tally.js";
@@ -46,10 +48,18 @@ describe("#485: the held-lease tally", () => {
       new InMemoryDatabase(),
     );
     const heldLeases = new HeldLeaseTally();
-    const leases = executionLeasesOf(repository, clock, { heldLeases });
+    const leases = executionLeasesOf(repository, clock, { ...NO_LOSS, heldLeases });
 
-    const one = await leases.hold({ tenantId: "default", rootExecutionId: "r-1" });
-    const two = await leases.hold({ tenantId: "default", rootExecutionId: "r-2" });
+    const one = await leases.hold(
+      { tenantId: "default", rootExecutionId: "r-1" },
+      undefined,
+      TEST_TAKE,
+    );
+    const two = await leases.hold(
+      { tenantId: "default", rootExecutionId: "r-2" },
+      undefined,
+      TEST_TAKE,
+    );
     expect(heldLeases.held).toBe(2);
     await one.release();
     await one.release();

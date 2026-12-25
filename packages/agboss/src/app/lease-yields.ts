@@ -219,15 +219,27 @@ export class AuditLogReports {
   }
 }
 
+/** How an `AfterStep` stop or pause reaches a held lease (#1341b, #1341c). */
+export interface StoppableAfterStep {
+  /**
+   * An `AfterStep` stop was found (#1341b): every step that starts under this lease from now on is
+   * refused with `error` (`ExecutionStoppedError`); the step in flight finishes and commits.
+   */
+  stopAfterStep(error: Error): void;
+  /** The stop that refuses a starting step; `undefined` until one was found. */
+  readonly stoppedAfterStep: Error | undefined;
+}
+
 /**
  * What a holder does when a write of its steps meets its tree's cancel or `Immediate` stop (#909,
  * #1341b): the listeners (`whenCancelFound`, the pass's watch and a remote child's stop) run once
  * `cancelFound` is told, with the refusal. And what it does for an `AfterStep` stop: `stopAfterStep`
  * refuses every step that starts from then on (`stoppedAfterStep`), the step in flight finishing.
  */
-export class CancelFoundHooks {
+export class CancelFoundHooks implements StoppableAfterStep {
   readonly #listeners: ((cause: Error) => void)[] = [];
   #stoppedAfterStep: Error | undefined;
+  #stepCheck: (() => Promise<void>) | undefined;
 
   whenCancelFound(listener: (cause: Error) => void): void {
     this.#listeners.push(listener);
@@ -241,6 +253,26 @@ export class CancelFoundHooks {
   /** An `AfterStep` stop was found (#1341b): no step starts under this lease any more. */
   stopAfterStep(error: Error): void {
     this.#stoppedAfterStep ??= error;
+  }
+
+  /** Asks `check` before every step that starts under this lease (#1859): the step runs only once it resolved. */
+  beforeEachStep(check: () => Promise<void>): void {
+    this.#stepCheck = check;
+  }
+
+  /** The step whose `leave` this is may start; else it is left at once and the refusal thrown. */
+  protected checkedStep(entered: Promise<() => void>): Promise<() => void> {
+    const check = this.#stepCheck;
+    if (check === undefined) return entered;
+    return entered.then(async (leave) => {
+      try {
+        await check();
+        return leave;
+      } catch (error) {
+        leave();
+        throw error;
+      }
+    });
   }
 
   /** The stop that refuses a starting step; `undefined` until one was found. */

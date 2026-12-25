@@ -93,37 +93,37 @@ function dieAfter(app: TestApp, death: Death): void {
  * cancel only left its request — the tree rests until its next touch, a retry of the cancel or an
  * answer reads it, #1073). `second`: what a second cancel right after answers — `true` when it
  * ended the tree itself or handed its request to the holder that died (recovery ends it), `false`
- * when the tree was ended already.
+ * when the tree was ended already. `isLeft`: whether that second cancel left the end to the holder (`isUndoPending`).
  */
 const POINTS: readonly (readonly [
   string,
   Death,
-  { readonly sweeps: boolean; readonly second: boolean },
+  { readonly sweeps: boolean; readonly second: boolean; readonly isLeft: boolean },
 ])[] = [
   [
     "the cancel mark",
     { store: "leases", method: "requestCancel", nth: 1 },
-    { sweeps: true, second: true },
+    { sweeps: true, second: true, isLeft: false },
   ],
   [
     "the cancel request key",
     { store: "trees", method: "saveIfAbsentInTree", nth: 1 },
-    { sweeps: true, second: true },
+    { sweeps: true, second: true, isLeft: false },
   ],
   [
     "the record moved off paused",
     { store: "records", method: "completeIfStatus", nth: 1 },
-    { sweeps: true, second: true },
+    { sweeps: true, second: true, isLeft: false },
   ],
   [
     "the paused run dropped",
     { store: "pauses", method: "deleteByTenantIdAndThreadIdAndRunId", nth: 1 },
-    { sweeps: true, second: true },
+    { sweeps: true, second: true, isLeft: true },
   ],
   [
     "the root's record failed",
-    { store: "records", method: "completeIfStatus", nth: 2 },
-    { sweeps: true, second: false },
+    { store: "records", method: "completeUnderLease", nth: 1 },
+    { sweeps: true, second: false, isLeft: false },
   ],
 ];
 
@@ -173,13 +173,16 @@ describe("#1132 AC3: an instance that dies in the middle of app.cancel of a rest
       for (let sweep = 0; sweep < 6; sweep += 1) await clock.advance(seconds(31));
 
       await expectCancelled(tree);
-      expect(await instance(apps, 1).cancel(tree.thread)).toEqual({ cancelled: false });
+      expect(await instance(apps, 1).cancel(tree.thread)).toEqual({
+        cancelled: false,
+        isUndoPending: false,
+      });
     },
   );
 
   test.for(POINTS)(
     "AC3: killed after %s: a second cancel right after answers the truth, and the tree ends cancelled",
-    async ([, death, { second }], { apps, clock, mockModel }) => {
+    async ([, death, { second, isLeft }], { apps, clock, mockModel }) => {
       mockModel(Clerk).thenReturn(callTool(Charge, { text: "10 USD" }));
       const tree = await restingTree(apps, death);
 
@@ -187,7 +190,7 @@ describe("#1132 AC3: an instance that dies in the middle of app.cancel of a rest
       const answer = instance(apps, 1).cancel(tree.thread);
       for (let sweep = 0; sweep < 2; sweep += 1) await clock.advance(seconds(31));
 
-      expect(await answer).toEqual({ cancelled: second });
+      expect(await answer).toEqual({ cancelled: second, isUndoPending: isLeft });
       for (let sweep = 0; sweep < 6; sweep += 1) await clock.advance(seconds(31));
       await expectCancelled(tree);
     },

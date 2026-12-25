@@ -1,3 +1,4 @@
+import type { OutboundCallRepository } from "../../../infrastructure/outbound-call.repository.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
@@ -11,7 +12,8 @@ import { CompensationEntryStatus, type CompensationEntry } from "../../compensat
  * `compensations` channel gets is mirrored here the moment its step writes it — before LangGraph
  * checkpoints it, so an unwind of a pass that stopped before the write still sees it — and the
  * order they succeeded in (`sequence`) is counted per tree across parallel branches. Forgotten
- * when the tree's pass ends; the checkpoint is what outlives it.
+ * when the tree's pass ends; the checkpoint is what outlives it. A queued child that runs on the same instance has a pass and a
+ * lease of its own: what it wrote stays until its worker is done with it (#1850).
  *
  * An execution whose automatic unwind ended is sealed (#340 S3 Q-B): an undoable action of it that
  * succeeds afterwards — its body ignored the abort and returned late — is not kept but handed to
@@ -28,16 +30,27 @@ export interface Seal {
   readonly undo: LateUndo;
 }
 
+/** A queued child whose worker runs on this instance. */
+interface ChildAtWork {
+  works: number;
+  /** The pass of its tree ended here meanwhile. */
+  isForgotten: boolean;
+}
+
 export class CompensationRegistry {
   readonly #trees = new Map<string, Map<string, CompensationEntry>>();
   readonly #sequences = new Map<string, number>();
   readonly #seals = new Map<string, Set<Seal>>();
+  /** The lease each entry of a tree was written under, by the entry's key. */
+  readonly #writers = new Map<string, Map<string, string>>();
+  /** The queued children at work here, by tree and by their lease. */
+  readonly #atWork = new Map<string, Map<string, ChildAtWork>>();
 
   /**
    * The entries written: each replaces the tree's entry with the same key — except an open one a
-   * seal covers, which goes to its seal's undo instead.
+   * seal covers, which goes to its seal's undo instead. `scopeKey`: the lease of the step that wrote them.
    */
-  write(tree: ExecutionTree, entries: readonly CompensationEntry[]): void {
+  write(tree: ExecutionTree, entries: readonly CompensationEntry[], scopeKey?: string): void {
     const key = keyOf(tree);
     const late: [Seal, CompensationEntry][] = [];
     const kept: CompensationEntry[] = [];
@@ -47,9 +60,20 @@ export class CompensationRegistry {
       else late.push([seal, entry]);
     }
     const known = this.#trees.get(key) ?? new Map<string, CompensationEntry>();
-    for (const entry of kept) known.set(entry.key, entry);
+    const writers = this.#writers.get(key) ?? new Map<string, string>();
+    for (const entry of kept) {
+      known.set(entry.key, entry);
+      if (scopeKey !== undefined) writers.set(entry.key, scopeKey);
+    }
+    this.#writers.set(key, writers);
     this.#trees.set(key, known);
     for (const [seal, entry] of late) seal.undo(entry);
+  }
+
+  /** Entries a finish committed, open again: its tree ends without it (#1850). They are no late ones, so no seal takes them. */
+  reopen(tree: ExecutionTree, entries: readonly CompensationEntry[]): void {
+    const known = this.#trees.get(keyOf(tree));
+    for (const entry of entries) known?.set(entry.key, entry);
   }
 
   /** The tree's entries that `matches` keeps, in the order they were first written. */
@@ -89,10 +113,45 @@ export class CompensationRegistry {
     return this.#seals.size;
   }
 
-  /** The tree's pass ended: its entries live on in its checkpoint only (its seals stay). */
+  /** The worker of a queued child has work, under the child's lease `scopeKey`; the function says that it is done with it. */
+  enterChild(tree: ExecutionTree, scopeKey: string): () => void {
+    const key = keyOf(tree);
+    const children = this.#atWork.get(key) ?? new Map<string, ChildAtWork>();
+    const child = children.get(scopeKey) ?? { works: 0, isForgotten: false };
+    child.works += 1;
+    this.#atWork.set(key, children.set(scopeKey, child));
+    return (): void => {
+      child.works -= 1;
+      if (child.works > 0) return;
+      children.delete(scopeKey);
+      if (children.size === 0 && this.#atWork.get(key) === children) this.#atWork.delete(key);
+      if (child.isForgotten) this.#drop(key, (writer) => writer === scopeKey);
+    };
+  }
+
+  /**
+   * The tree's pass ended: its entries live on in its checkpoint only (its seals stay). What a queued child at work here wrote
+   * may not be in one yet: it goes when its worker is done.
+   */
   forget(tree: ExecutionTree): void {
     const key = keyOf(tree);
+    const children = this.#atWork.get(key);
+    for (const child of children?.values() ?? []) child.isForgotten = true;
+    this.#drop(key, (writer) => writer === undefined || children?.has(writer) !== true);
+  }
+
+  /** Drops the tree's entries whose writer `isGone` names, and what is counted of the tree with the last one. */
+  #drop(key: string, isGone: (writer: string | undefined) => boolean): void {
+    const known = this.#trees.get(key) ?? new Map<string, CompensationEntry>();
+    const writers = this.#writers.get(key);
+    const gone = [...known.keys()].filter((entry) => isGone(writers?.get(entry)));
+    for (const entry of gone) {
+      known.delete(entry);
+      writers?.delete(entry);
+    }
+    if (known.size > 0) return;
     this.#trees.delete(key);
+    this.#writers.delete(key);
     this.#sequences.delete(key);
   }
 
@@ -121,6 +180,9 @@ export interface CompensationParts {
    * each undo done, so another instance finishes an interrupted one; absent = no marks.
    */
   readonly trees?: ExecutionTreeRepository | undefined;
+  /** The calls that left the system (#1850): whether a step cut off with its instance is known to have taken no effect. */
+  readonly outboundCalls?:
+    Pick<OutboundCallRepository, "findAllByTenantIdAndRootExecutionId"> | undefined;
   /**
    * The root's automatic undo of one pass (#340 S7 3), set by the pass's holder: a pass that fails
    * runs it before the root's record is failed; it resolves to the error the record and the call
@@ -134,6 +196,11 @@ export interface CompensationParts {
    * Rejects when the marks cannot be read.
    */
   readonly interrupted?: (() => Promise<Error | undefined>) | undefined;
+  /**
+   * The last look before a root's finish is recorded (#1850), set by the pass's holder: what its children left is undone, or
+   * it rejects, with a failed undo or a hold. It is given what the root itself keeps.
+   */
+  readonly nothingLeft?: ((kept: readonly CompensationEntry[]) => Promise<void>) | undefined;
 }
 
 /** Undoes a root whose pass failed with `cause`; the error its execution ends with. */

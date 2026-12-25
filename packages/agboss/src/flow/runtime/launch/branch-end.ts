@@ -12,10 +12,12 @@ import { risenFromStep } from "../visit-failure.js";
 import type { VisitSite } from "../visit-step.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import { isFailedUndo } from "../failed-undo.js";
+import { isGivenUpChild } from "../given-up.js";
 import { isSkippedBranch } from "./branch-skip.js";
 import type { LiveLaunch } from "./launch-registry.js";
 import { BranchStatus, type BranchOutcomeRecord, type BranchTicket } from "./records.js";
 import type { ErrorRecord } from "../../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import type { NodeValue } from "../scope.js";
 import type { QuorumMark } from "./quorum-branch.js";
 import { isWithdrawn } from "./withdrawn-pauses.js";
@@ -43,7 +45,9 @@ export function failedStatusOf(site: BranchFailureSite, error: unknown): BranchS
   // then (#945): a pause that expired is the branch's own outcome, though its launch was aborted by
   // the quorum's deadline by then
   if (isExpiredPause(error)) return BranchStatus.Expired;
-  if (site.live.controller.signal.aborted || isWithdrawn(error)) return BranchStatus.Cancelled;
+  // a child given up before this pass is of a launch that was aborted then, whether or not this pass knows (#1850)
+  const isLeft = site.live.controller.signal.aborted || isGivenUpChild(error);
+  if (isLeft || isWithdrawn(error)) return BranchStatus.Cancelled;
   if (error instanceof StepError.Arbiter || !(error instanceof StepError))
     return BranchStatus.Failed;
   const isDropped = isSkippedBranch(site.ticket, error) || site.isQuorum;
@@ -111,6 +115,21 @@ export interface EndedBranch {
   readonly error?: ErrorRecord;
   readonly mark?: QuorumMark;
 }
+
+/**
+ * The error a branch's record keeps. A cancelled branch failed at nothing of its own (#644): its launch was aborted, and
+ * whoever aborted it has the error — but a child given up by an earlier pass keeps its own (`leftBehind`).
+ */
+export const keptErrorOf = (status: BranchStatus, failure: unknown): Pick<EndedBranch, "error"> =>
+  status === BranchStatus.Cancelled && !isGivenUpChild(failure)
+    ? {}
+    : { error: quotedErrorRecordOf(failure) };
+
+/** The branch of a child given up for a failure no record may hold (#1850): its instance was lost before it saved one. */
+export const leftBehind = (
+  records: readonly BranchOutcomeRecord[],
+): BranchOutcomeRecord | undefined =>
+  records.find(({ status, error }) => status === BranchStatus.Cancelled && error !== undefined);
 
 /** The branch's outcome record: what the join reads. */
 export const branchRecordOf = (

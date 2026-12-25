@@ -105,6 +105,14 @@ export abstract class ChildExecutionQueueRepository {
     executionId: string,
   ): Promise<boolean>;
   /**
+   * Every child of a tree the store still has a row of, in any status and any order (#1850): what a tree that ends waits
+   * for before it undoes. Read where the claims and the completions are written, never a replica behind them.
+   */
+  abstract findAllByTenantIdAndRootExecutionId(
+    tenantId: string,
+    rootExecutionId: string,
+  ): Promise<readonly QueuedChildExecution[]>;
+  /**
    * Puts a claimed child back in the queue as of `queuedAt` — one conditional update of the row that is still `Running` with
    * this `claimedAt`, its run, placement and build kept (#1892). `false`, and nothing written, for any other row and for none:
    * never an insert or an upsert, so a child whose tree ended and whose row was removed — before the call or during it — does

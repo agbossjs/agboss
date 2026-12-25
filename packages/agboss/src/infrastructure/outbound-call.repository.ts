@@ -35,6 +35,7 @@ export {
   type OutboundCallStatusQuery,
 } from "./outbound-call-pages.js";
 export type {
+  OutboundCallAttempt,
   OutboundCallActor,
   OutboundCallClaim,
   OutboundCallLease,
@@ -73,10 +74,29 @@ export abstract class OutboundCallRepository {
   /** Whether the store answers (#300): one fast round trip. */
   abstract ping(): Promise<void>;
 
-  /** The intent of `key`, if one was recorded — fenced: a stale token is refused before the read. */
+  /**
+   * The intent of `key`, if one was recorded — fenced: a stale token is refused before the read. A step's is found by its
+   * tenant, idempotency key and name, whatever lease wrote it (#1868, `stepIdentityOf`): an undo begun under a child's lease
+   * is found under its root's. Of several rows, `callOfStep` says which.
+   */
   abstract findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
 
-  /** Records `intent` `Pending` under `key` — fenced; `false` when the key has one already. */
+  /**
+   * The intent of `key` the attempt of `attemptOwner` owns, or none — fenced as `findByKey` (#1868). A step may have more than
+   * one row: what ends an attempt reads the row it writes, never the one that decides for the step. A method of its own, so that
+   * no store and no wrapper of one can leave the owner out unnoticed.
+   */
+  abstract findByKeyAndAttemptOwner(
+    key: EffectKey,
+    attemptOwner: string,
+  ): Promise<OutboundCallRecord | undefined>;
+
+  /**
+   * Records `intent` `Pending` under `key` — fenced; `false` when the key has one already, under any lease. The look and the
+   * write are one atomic step per `stepIdentityOf(key)` (#1868): of two leases recording one step's call at the same moment
+   * exactly one does, so a step's call never has two unanswered reservations. A unique index over the lease scope does not
+   * give that: a store without a file-wide write lock takes one for the step, before its read's snapshot.
+   */
   abstract saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
 
   /**

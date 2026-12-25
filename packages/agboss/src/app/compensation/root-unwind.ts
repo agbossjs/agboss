@@ -1,14 +1,14 @@
 import { ComponentKind } from "../../flow/runtime/records.js";
-import { ExecutionError } from "../../core/error-families/run-errors.js";
-import type { FrameLease } from "../../flow/context/frame.js";
 import { meterOf } from "../../budgets/execution-budgets.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import {
+  COMPENSATION_TIMEOUT,
   compensationRecordsOf,
   hasUndoableActions,
   type CompensationEntry,
   type CompensationRecord,
 } from "../../flow/compensation.js";
+import { settledChildrenOf } from "../../flow/runtime/remote/children-settling.js";
 import type { ChildIdentityRecord } from "../../flow/runtime/child-records.js";
 import { entriesInCheckpoint } from "../../flow/runtime/compensation/checkpoint-entries.js";
 import { mergedEntries, unwound } from "../../flow/runtime/compensation/unwind.js";
@@ -22,7 +22,6 @@ import {
   type UnwindingMark,
   type UnwindMarks,
 } from "../../flow/runtime/compensation/unwinding-marks.js";
-import { COMPENSATION_TIMEOUT } from "../../flow/compensation.js";
 import { systemClock } from "../../infrastructure/clock.js";
 import { hiddenLaterOr, NOT_HIDDEN } from "../../pii/hidden-on-failure.js";
 import { ownValuesHidden, type HideOwn } from "../../pii/known-records.js";
@@ -33,9 +32,16 @@ import type { AppDeps } from "../app-deps.js";
 import { treeStateOf, type TreeState as CheckpointState } from "../pause-frame.js";
 import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
+import {
+  undoSiteOf,
+  type TreeUndoSites,
+  type TreeUnwindCall,
+  type TreeUnwound,
+} from "./tree-undo-sites.js";
+import { withoutFinish } from "./finish-reversed.js";
+import { assertNoneLost } from "./root-losses.js";
 import type { UndoTakeover } from "../undo-takeover.js";
 import { treeErrorOf } from "./tree-failures.js";
-import { undoSiteOf, type TreeUndoSites } from "./tree-undo-sites.js";
 
 /**
  * The automatic undo of a tree that ends without a finish (#340 PR 3, Q2 / Q6): its pass rejected
@@ -51,23 +57,6 @@ import { undoSiteOf, type TreeUndoSites } from "./tree-undo-sites.js";
  * `@agboss/compensated/<key>` after each success — an instance that takes the tree over finishes the
  * rest, the undos marked done skipped (`withUndoneMarks`).
  */
-
-/** Why the tree ends, and the lease's signal its undo runs under. */
-export interface TreeUnwindCall<TCause> {
-  readonly cause: TCause;
-  readonly signal: AbortSignal;
-  /** The lease the undo runs under: its actions fence with it (#471). */
-  readonly lease: FrameLease;
-  /** Told what is still open before the first undo runs (#1878). */
-  readonly takeover?: UndoTakeover;
-}
-
-/** What the tree's end raises and the undo records its error event carries. */
-export interface TreeUnwound<TCause> {
-  /** The cause, or `ExecutionError.CompensationFailed` (caused by it) when an undo failed. */
-  readonly error: TCause | ExecutionError.CompensationFailed;
-  readonly compensations: readonly CompensationRecord[];
-}
 
 /** Every entry a tree's checkpoint holds (its root's and its descendants'), with their namespaces and identities. */
 interface StoredEntries {
@@ -107,7 +96,7 @@ function treeHasUndoableActions(deps: GraphDeps<string>, seen = new Set<string>(
 }
 
 /** Writes the undo's spend to the execution's budgets' counters at once. */
-async function recordAtOnce(
+export async function recordAtOnce(
   deps: AppDeps,
   checkpoint: CheckpointState,
   usage: readonly UsageRecord[],
@@ -196,12 +185,11 @@ export async function unwoundTree<TCause>(
   const tree = treeOf(state);
   const marks = marksOf(deps, state);
   await markTreeUnwinding(deps, state, call.cause);
-  const checkpoint = await treeStateOf(deps, {
-    tenantId: state.tenantId,
-    rootExecutionId: state.runId,
-  });
+  // first of all nobody else may add to what is undone below (#1850): the checkpoint is read after the wait
+  const unknown = await settledChildrenOf(deps.remoteChildren, { ...call, tree });
+  const checkpoint = await treeStateOf(deps, tree);
   const stored = await checkpointOf(deps, state);
-  const known = await withUndoneMarks(marks, stored.entries);
+  const known = await withUndoneMarks(marks, await withoutFinish(deps, tree, stored.entries));
   // Stryker disable next-line ArrayDeclaration: the records list the root's own entries only, and a stray string names no execution
   const mirrored = deps.compensation?.registry.entriesOf(tree, () => true) ?? [];
   const owner = await deps.turns.threadOwner(deps.config.name, state.tenantId, state.threadId);
@@ -229,6 +217,7 @@ export async function unwoundTree<TCause>(
     onUndone: (entry) => markUndone(marks, entry),
   });
   await record(done.usage);
+  await assertNoneLost(deps, { ...call, tree }, unknown);
   const compensations = recordsOf(state, mergedEntries(known, mirrored), done.closed);
   // read again: a child's own undo may have ended while this one ran
   const ended = deps.compensation?.registry.entriesOf(tree, () => true) ?? [];

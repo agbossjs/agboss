@@ -8,7 +8,7 @@ import type { AuditLogWriter, LeaseTake } from "./execution-leases.js";
 import type { LeaseTaken } from "./head-checkpoint.js";
 import type { ReadingNote } from "./takeover-reading.js";
 import type { ExecutionLease } from "../infrastructure/execution-lease.repository.js";
-import type { sentAtOf } from "./lease-fence.js";
+import type { SentAt } from "./lease-fence.js";
 import { scopeKeyOf } from "./lease-lost.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { AuditLogReports, CancelFoundHooks } from "./lease-yields.js";
@@ -18,7 +18,7 @@ import { AuditLogReports, CancelFoundHooks } from "./lease-yields.js";
  * it was taken (#501).
  */
 export interface HeldLeaseStart {
-  readonly sentAt: ReturnType<typeof sentAtOf>;
+  readonly sentAt: SentAt;
   readonly take?: LeaseTake | undefined;
 }
 

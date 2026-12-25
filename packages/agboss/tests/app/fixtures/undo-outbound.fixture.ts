@@ -35,6 +35,9 @@ interface RefundPlace {
   readonly depth: number;
 }
 
+/** Where a refund may hang. */
+export type HangsAt = "begun" | "sent" | "answered";
+
 export const outbound = {
   /** The calls the other system got, in order. */
   sent: [] as string[],
@@ -48,8 +51,11 @@ export const outbound = {
   isRefundFailing: false,
   /** Whether the refund is sent and never answered: its outcome is unknown. */
   isRefundUnanswered: false,
-  /** Where the first refund hangs until its instance stops: sent and not answered, or answered and kept. */
-  hangsOnce: undefined as "sent" | "answered" | undefined,
+  /** Where the first refund hangs until its instance stops: not sent yet, sent and not answered, or answered and kept. */
+  hangsOnce: undefined as HangsAt | undefined,
+  /** Whether the refund first counts itself under its step's own key (`runOnce`), and how often it did. */
+  isCounted: false,
+  counted: 0,
   /** Whether the refund first writes a result about the payer (`runOnce`). */
   isNoted: false,
   /** Which branches of a join are at work, and those that were when the first of them ended. */
@@ -61,6 +67,8 @@ export const outbound = {
   isWaiting: false,
   /** The instance that ran the charge. */
   chargedOn: undefined as string | undefined,
+  /** The instances that ran the refund, in order. */
+  refundOn: [] as string[],
   /** Where the refund ran: its execution, the one that launched it, its root and its level. */
   refundRan: undefined as RefundPlace | undefined,
 };
@@ -74,7 +82,10 @@ export function resetOutbound(): void {
   outbound.isRefundUnanswered = false;
   outbound.hangsOnce = undefined;
   outbound.isNoted = false;
+  outbound.isCounted = false;
+  outbound.counted = 0;
   outbound.refundRan = undefined;
+  outbound.refundOn = [];
   outbound.chargedOn = undefined;
   outbound.isWaiting = false;
   outbound.isCharged = false;
@@ -83,7 +94,7 @@ export function resetOutbound(): void {
 }
 
 /** Waits for `signal`, once, when the refund hangs there. */
-async function hung(at: "sent" | "answered", signal: AbortSignal): Promise<void> {
+async function hung(at: HangsAt, signal: AbortSignal): Promise<void> {
   if (outbound.hangsOnce !== at) return;
   outbound.hangsOnce = undefined;
   await new Promise((_resolve, reject) => {
@@ -155,6 +166,7 @@ class RefundAction {
 
   async execute(): Promise<void> {
     const { executionId, parent, root, depth } = this.executionContext;
+    outbound.refundOn.push(this.executionContext.application.instanceId);
     outbound.refundRan = {
       executionId,
       parent: parent?.executionId,
@@ -170,7 +182,14 @@ class RefundAction {
         ttl: Ttl.Forever,
         execute: () => ({ email: PAYER }),
       });
+    if (outbound.isCounted)
+      await this.idempotency.runOnce({
+        name: "count",
+        ttl: Ttl.Forever,
+        execute: () => ({ counted: (outbound.counted += 1) }),
+      });
     await outbound.beforeRefund?.();
+    await hung("begun", this.executionContext.signal);
     if (outbound.isRefundFailing) throw new Error("the bank is closed");
     await call(this.idempotency, "refund");
     await hung("answered", this.executionContext.signal);
@@ -349,6 +368,8 @@ export type UndoPart =
   | "grandchild"
   | "far"
   | "farther"
+  | "below"
+  | "deepBelow"
   | "join"
   | "joinInFlight"
   | "side"
@@ -412,6 +433,13 @@ export function undoApplicationOf(
   const far = flowOf("far", launching(queued.flow));
   const between = flowOf("between", launching(queued.flow));
   const farther = flowOf("farther", launching(between.flow));
+  // a queued child whose own child charges: undone under the queued child's lease
+  const queuedAbove = flowOf("queued-above", launching(inner.flow), ChildPlacement.AnyWorker);
+  const below = flowOf("below", launching(queuedAbove.flow));
+  // the same with a child between the root and the queued one, and one between that and the charge
+  const queuedHigh = flowOf("queued-high", launching(middle.flow), ChildPlacement.AnyWorker);
+  const highest = flowOf("highest", launching(queuedHigh.flow));
+  const deepBelow = flowOf("deep-below", launching(highest.flow));
   const joinOf = (part: string, sibling: Class) =>
     flowOf(part, (start, finish) => [
       onStart(start)
@@ -492,6 +520,8 @@ export function undoApplicationOf(
     grandchild,
     far,
     farther,
+    below,
+    deepBelow,
     join,
     joinInFlight,
     side,
@@ -516,6 +546,9 @@ export function undoApplicationOf(
       inner,
       middle,
       queued,
+      queuedAbove,
+      queuedHigh,
+      highest,
       between,
       charged,
       wrapped,
@@ -531,6 +564,8 @@ export function undoApplicationOf(
     grandchild: grandchild.start,
     far: far.start,
     farther: farther.start,
+    below: below.start,
+    deepBelow: deepBelow.start,
     join: join.start,
     joinInFlight: joinInFlight.start,
     finished: finished.start,

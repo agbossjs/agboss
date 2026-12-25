@@ -3,6 +3,7 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record.reposi
 import { isCancelMarked } from "./cancel-marks.js";
 import { endCancelled, type CancelParts, type SweptRoot } from "./cancel-requests.js";
 import { rootTakeOf } from "./execution-leases.js";
+import { isHandedOver } from "./handed-over.js";
 import { endedOrHeld, isLeftToItsHold } from "./held-undo.js";
 import type { TreeState } from "./tree-move-types.js";
 import { treeOf } from "./tree-ends.js";
@@ -43,8 +44,12 @@ export async function endRestingCancelled(
   const lease = await leases.tryHold(tree, take);
   if (lease === undefined) return false;
   try {
-    await endedOrHeld(endCancelled(parts, state, lease));
+    await endedOrHeld(endCancelled({ ...parts, isLook: true }, state, lease));
     return true;
+  } catch (error) {
+    // it waits for a child on another instance (#1850): its record runs by now, and recovery goes on with it
+    if (isHandedOver(error)) return true;
+    throw error;
   } finally {
     await lease.release();
   }

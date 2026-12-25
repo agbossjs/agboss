@@ -497,6 +497,9 @@ export interface BusinessKeyOptions {
 }
 
 // @public
+export function callOfStep<TRow extends OutboundCallRecord>(key: EffectKey, rows: readonly TRow[], attemptOwner?: string): TRow | undefined;
+
+// @public
 export function cancelChange(pause: PauseRecord, resolution: PauseCancellation, at: Date, recipients: PauseRecipients): PauseTransition | undefined;
 
 // @public
@@ -565,6 +568,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
+    abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly QueuedChildExecution[]>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
@@ -1438,6 +1442,8 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly outboundCallsUnreadable?: true;
     // (undocumented)
     readonly output?: unknown;
+    readonly owedEffectReports?: readonly OwedEffectsReport[] | undefined;
+    readonly owedEffects?: readonly OwedEffect[] | undefined;
     readonly parentExecutionId?: string;
     readonly payloadCompacted?: true;
     readonly rootExecutionId: string;
@@ -1470,6 +1476,7 @@ export abstract class ExecutionHistoryRepository {
     abstract markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
+    abstract recordOwedEffects(tenantId: string, executionId: string, report: OwedEffectsReport): Promise<boolean>;
     abstract recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
     static readonly store: StoreDescriptor;
@@ -1619,7 +1626,8 @@ export abstract class ExecutionRecordRepository {
     abstract byIds(ids: readonly string[]): Promise<Turn[]>;
     abstract complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     abstract completeIfStatus(turnId: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
-    abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
+    abstract completeUnderLease(turnId: string, outcome: TurnOutcome, context?: StatusContext, lease?: FinishingLease): Promise<RecordEnd>;
+    abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext, lease?: FinishingLease): Promise<boolean>;
     countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
     abstract createThread(thread: NewThread): Promise<string>;
     abstract deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
@@ -1900,6 +1908,14 @@ export interface FingerprintKeys {
 export enum FingerprintProblem {
     Contradictory = "contradictory",
     Missing = "missing"
+}
+
+// @public
+export interface FinishingLease {
+    // (undocumented)
+    readonly holderInstanceId?: string | undefined;
+    // (undocumented)
+    readonly token: number;
 }
 
 // @public
@@ -2645,6 +2661,12 @@ export interface OpenReservation extends ReservedFire {
 export const originalStepKeyOf: (pause: ReplacementKeyed) => string;
 
 // @public
+export interface OutboundCallAttempt extends OutboundCallLease {
+    // (undocumented)
+    readonly attemptOwner: string;
+}
+
+// @public
 export interface OutboundCallClaim {
     // (undocumented)
     readonly attempt: number;
@@ -2782,6 +2804,7 @@ export interface OutboundCallRecord extends OutboundCallIntent {
     readonly firstAttemptStartedAt?: string;
     readonly leaseExecutionId: string;
     readonly name: string;
+    readonly otherAttempts?: readonly OutboundCallAttempt[];
     readonly readAt?: string;
     readonly recordedAt: string;
     readonly result?: string;
@@ -2800,6 +2823,7 @@ export abstract class OutboundCallRepository {
     abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     abstract findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     abstract findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    abstract findByKeyAndAttemptOwner(key: EffectKey, attemptOwner: string): Promise<OutboundCallRecord | undefined>;
     abstract findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
     abstract leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
     abstract markCompleted(key: EffectKey, attemptOwner: string, result: string, expiresAt: Date | null): Promise<boolean>;
@@ -2877,6 +2901,9 @@ export interface OutdatedValueRecord extends ScopeValueRecord {
     // (undocumented)
     readonly outdated: OutdatedMark;
 }
+
+// @public
+export function owedRecordOf(record: ExecutionHistoryRecord, report: OwedEffectsReport): ExecutionHistoryRecord | undefined;
 
 // @public
 export interface Page<TItem> {
@@ -3667,6 +3694,13 @@ export interface RecordedElsewhereLedgerMark {
 }
 
 // @public
+export enum RecordEnd {
+    AlreadyEnded = "already-ended",
+    LeaseLost = "lease-lost",
+    Written = "written"
+}
+
+// @public
 export function recordTransitionOf(thread: {
     readonly tenantId: string;
     readonly threadId: string;
@@ -4062,6 +4096,9 @@ export function replacementStepKeyOf(pause: ReplacementKeyed, taken: ReadonlySet
 
 // @public
 export function replayedFromOf(key: EffectKey, stored: StoredKeyFacts): FencedEffectOrigin | undefined;
+
+// @public
+export function reportsAfterSave(input: ExecutionHistoryRecord, reports: readonly OwedEffectsReport[] | undefined): Pick<ExecutionHistoryRecord, "owedEffectReports">;
 
 // @public
 export function reschedulePollChange(pause: PauseRecord, token: string, schedule: PollSchedule): PauseTransition | undefined;
@@ -4798,6 +4835,9 @@ export interface StepHandedOverRecord extends ExecutionAuditEventBase {
     readonly step: AuditEventStep;
     readonly traceparent?: string;
 }
+
+// @public
+export const stepIdentityOf: (key: EffectKey) => string;
 
 // @public
 export function stepOf(metadata: {
@@ -5864,6 +5904,7 @@ export interface WrittenTree {
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "leaseExecutionId".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "token".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attemptOwner".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attemptOwner".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "status".
@@ -6237,6 +6278,8 @@ export interface WrittenTree {
 // src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
 // src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
 // src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
+// src/turns/record-end.ts - (ae-undocumented) Missing documentation for "token".
+// src/turns/record-end.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "toStatus".

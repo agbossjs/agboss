@@ -128,7 +128,7 @@ describe("#333 PR 2 AC5: a cancel reaches the children on every instance", () =>
     await expect(call).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     await clock.advance(seconds(10));
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     await vi.waitFor(() => {
       expect(remoteLog.aborted).toHaveLength(2);
     });

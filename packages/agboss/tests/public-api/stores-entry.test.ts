@@ -18,6 +18,8 @@ const STORE_HELPERS = [
   "replayedFromOf",
   "storedKeyFactsOf",
   "effectKeyIdentityOf",
+  "stepIdentityOf",
+  "callOfStep",
   "pendingOutboundCallOf",
   "fingerprintErrorOf",
   "isKeyFingerprint",

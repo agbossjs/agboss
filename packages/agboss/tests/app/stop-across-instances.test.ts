@@ -79,7 +79,7 @@ describe("#1341b: a stop on the other instance", () => {
     expect(seen.steps).toEqual(["one"]);
     expect(await lastStatus()).toBe("stopped");
     expect(await second.stop(THREAD)).toEqual({ state: StopRequestState.NotRunning });
-    expect(await first.cancel(THREAD)).toEqual({ cancelled: false });
+    expect(await first.cancel(THREAD)).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   test("AfterStep: the step in flight is not aborted; once it returns no step starts, the call resolves Stopped", async ({

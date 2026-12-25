@@ -67,7 +67,7 @@ beforeEach(() => {
 
 describe("agboss threads: what the surface is given", () => {
   it("cancel hands over the tenant, the owner, the operator, anyOwner and the reason it was given, and nothing else", async () => {
-    answers.cancelThread = { cancelled: true };
+    answers.cancelThread = { cancelled: true, isUndoPending: false };
 
     const outcome = await threads(
       contextOf(["cancel", "t-1"], {
@@ -93,9 +93,21 @@ describe("agboss threads: what the surface is given", () => {
       ],
     ]);
     expect(opened).toEqual([{ registersBuild: true }]);
-    expect(said).toEqual(['cancel: {"cancelled":true}']);
-    expect(outcome.result).toEqual({ cancelled: true });
+    expect(said).toEqual(['cancel: {"cancelled":true,"isUndoPending":false}']);
+    expect(outcome.result).toEqual({ cancelled: true, isUndoPending: false });
     expect(closed).toBe(1);
+  });
+
+  it("a cancel whose undo is still owed says so, and gives the field (#1850)", async () => {
+    answers.cancelThread = { cancelled: true, isUndoPending: true };
+
+    const outcome = await threads(contextOf(["cancel", "t-1"], { yes: true }));
+
+    expect(said).toEqual([
+      'cancel: {"cancelled":true,"isUndoPending":true}',
+      expect.stringMatching(/^not settled yet: .*agboss executions list.*agboss holds list/),
+    ]);
+    expect(outcome.result).toEqual({ cancelled: true, isUndoPending: true });
   });
 
   it("cancel with only an owner hands over only the owner; a dry run says so and registers no build", async () => {

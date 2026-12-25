@@ -3,6 +3,7 @@ import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
+import { isLeaseOfAnother, type TreeEndGuard } from "./finishing-lease.js";
 import type { CancelRequestOptions } from "./execution-lease-contract.js";
 import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 
@@ -116,10 +117,20 @@ export const inMemoryStopOf = (
 };
 
 /**
- * Whether a tree carries a stop or a cancel mark on its in-memory fence row (#1341b): what the
- * in-memory records read in the finish's own synchronous step, so a mark never lands in between.
+ * What a tree's in-memory rows say to a write that ends it (#1341b, #1850), read in that write's own synchronous step, so that
+ * neither a mark nor a take of the lease lands in between.
  */
-export const inMemoryInterruptedOf =
-  (database: InMemoryDatabase) =>
-  (tree: ExecutionTree): boolean =>
-    isInMemoryCancelMarked(database, tree) || inMemoryStopOf(database, tree) !== undefined;
+export function inMemoryEndGuardOf(database: InMemoryDatabase): TreeEndGuard {
+  const isLeaseLost: TreeEndGuard["isLeaseLost"] = (tree, lease) =>
+    isLeaseOfAnother(
+      database.executionLeases.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.lease,
+      lease,
+    );
+  return {
+    isLeaseLost,
+    isInterrupted: (tree, lease) =>
+      isInMemoryCancelMarked(database, tree) ||
+      inMemoryStopOf(database, tree) !== undefined ||
+      isLeaseLost(tree, lease),
+  };
+}

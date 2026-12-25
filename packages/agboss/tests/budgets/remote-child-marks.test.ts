@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { LedgerState } from "../../src/finops/ledger-mark.js";
 import { recordToolCost } from "../../src/finops/usage.js";
-import { recordedElsewhere } from "../../src/flow/runtime/remote/remote-child.js";
+import { recordedElsewhere } from "../../src/flow/runtime/remote/remote-state.js";
 import type { ExecutionStateType } from "../../src/flow/runtime/state.js";
 
 const MADE_AT = new Date("2026-11-04T12:00:00.000Z");

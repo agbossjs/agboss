@@ -75,4 +75,28 @@ describe("#1894: the contexts of a step", () => {
 
     expect(seen).toBeUndefined();
   });
+
+  // before Node 24 the first `run` inside an `exit` brings the value that was left back for the rest of the work
+  it("work outside the step stays outside after a context was opened and closed inside it", async () => {
+    const local = new StepLocal<string>();
+    const inner: (string | undefined)[] = [];
+
+    const seen = await local.run("step", () =>
+      outsideStepLocals(async () => {
+        inner.push(local.run("another step", () => local.getStore()));
+        inner.push(local.getStore());
+        await Promise.resolve();
+        return local.getStore();
+      }),
+    );
+
+    expect(inner).toEqual(["another step", undefined]);
+    expect(seen).toBeUndefined();
+  });
+
+  it("no context is left by `exit`, which does not hold on every supported Node", () => {
+    const leaving = sources.filter(({ text }) => /(?<!process)\.exit\((?!\d|code|\))/.test(text));
+
+    expect(leaving.map(({ file }) => file)).toEqual([]);
+  });
 });

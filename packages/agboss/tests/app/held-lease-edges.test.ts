@@ -1,3 +1,5 @@
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 /**
  * #471 — the held lease at its edges: `renewNow()` while yielded, a wait that ends in a hand-over
@@ -82,7 +84,7 @@ async function heldOn(
 ): Promise<HeldExecutionLease> {
   const gate = new LeaseGate();
   gate.close();
-  return executionLeasesOf(store, gate.clockOf(clock)).hold(TREE);
+  return executionLeasesOf(store, gate.clockOf(clock), NO_LOSS).hold(TREE, undefined, TEST_TAKE);
 }
 
 const settled = async (): Promise<void> => {
@@ -154,7 +156,11 @@ describe.each(kinds)("#471: the held lease at its edges ($name)", (target) => {
     "#516: a renewal still in flight when the holder reclaims its yielded lease: the reclaim waits for it, and the lease is kept at the next token",
     withTarget(target, async ({ clock, first, second }) => {
       const renewals = heldRenewals(first);
-      const lease = await executionLeasesOf(renewals.store, clock).hold(TREE);
+      const lease = await executionLeasesOf(renewals.store, clock, NO_LOSS).hold(
+        TREE,
+        undefined,
+        TEST_TAKE,
+      );
       const { wait, end } = heldWait();
       const waiting = lease.yieldWhile(wait);
       await settled();

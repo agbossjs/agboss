@@ -4,6 +4,8 @@
  * #534 made strict. One renewal the store does not answer still leaves a third; only a holder that
  * misses every renewal for a whole lease reaches the expiry, and that one is stopped there.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { EXECUTION_LEASE, LEASE_SAFETY_MARGIN, RENEW_EVERY } from "../../src/app/lease-fence.js";
@@ -61,7 +63,7 @@ const TREE = { tenantId: "default", rootExecutionId: "root-1" };
 function holderOn() {
   const clock = new VirtualClock();
   const store = new MarginRecordingLeaseRepository(clock, new InMemoryDatabase());
-  return { clock, store, leases: executionLeasesOf(store, clock) };
+  return { clock, store, leases: executionLeasesOf(store, clock, NO_LOSS) };
 }
 
 describe("#534 AC3: a healthy holder stays far from its lease's boundary", () => {
@@ -72,7 +74,7 @@ describe("#534 AC3: a healthy holder stays far from its lease's boundary", () =>
 
   it("AC3: over five minutes every renewal reaches the store with three quarters of its lease left", async () => {
     const { clock, store, leases } = holderOn();
-    const holder = await leases.hold(TREE);
+    const holder = await leases.hold(TREE, undefined, TEST_TAKE);
 
     for (let step = 0; step < 40; step += 1) await clock.advance(RENEW_EVERY);
 
@@ -84,7 +86,7 @@ describe("#534 AC3: a healthy holder stays far from its lease's boundary", () =>
 
   it("AC3: one renewal the store does not answer still leaves half the lease at the next; the holder goes on", async () => {
     const { clock, store, leases } = holderOn();
-    const holder = await leases.hold(TREE);
+    const holder = await leases.hold(TREE, undefined, TEST_TAKE);
 
     store.failing = 1;
     for (let step = 0; step < 3; step += 1) await clock.advance(RENEW_EVERY);
@@ -96,7 +98,7 @@ describe("#534 AC3: a healthy holder stays far from its lease's boundary", () =>
 
   it("#928: two renewals in a row the store does not answer still leave a quarter of the lease at the third; the holder goes on", async () => {
     const { clock, store, leases } = holderOn();
-    const holder = await leases.hold(TREE);
+    const holder = await leases.hold(TREE, undefined, TEST_TAKE);
 
     store.failing = 2;
     for (let step = 0; step < 4; step += 1) await clock.advance(RENEW_EVERY);
@@ -108,7 +110,7 @@ describe("#534 AC3: a healthy holder stays far from its lease's boundary", () =>
 
   it("AC3, #533: a holder whose every renewal fails stops at its fence — the lease less its safety margin — before the store's expiry", async () => {
     const { clock, store, leases } = holderOn();
-    const holder = await leases.hold(TREE);
+    const holder = await leases.hold(TREE, undefined, TEST_TAKE);
 
     store.failing = Number.MAX_SAFE_INTEGER;
     await clock.advance((EXECUTION_LEASE - LEASE_SAFETY_MARGIN - 1) as Milliseconds);

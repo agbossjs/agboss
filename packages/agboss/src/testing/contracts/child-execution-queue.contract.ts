@@ -7,6 +7,7 @@ import { ExecutionRecordStatus } from "../../infrastructure/execution-record.rep
 import { seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { QUEUE_REQUEUE_CASE } from "./child-execution-queue-requeue.case.js";
+import { QUEUE_TREE_CASE } from "./child-execution-queue-tree.case.js";
 import { QUEUE_BUILD_CASES } from "./child-execution-queue-build.cases.js";
 import { QUEUE_BUILD_RACE_CASES } from "./child-execution-queue-build-race.cases.js";
 import { QUEUE_DEPTH_CASES } from "./child-execution-queue-depth.cases.js";
@@ -124,6 +125,7 @@ const QUEUE_CASES: readonly ContractCase<ChildExecutionQueueRepository>[] = [
     },
   },
   QUEUE_REQUEUE_CASE,
+  QUEUE_TREE_CASE,
   {
     name: nulCaseName("a child's run and its failure"),
     run: async ({ first, second }) => {

@@ -37,9 +37,7 @@ export function enqueueCancelCornerCases(makeTest: () => TestAPI<WorkflowFixture
 
       expect(
         await ingress.cancel(root.threadId, { ownerId: "owner-1", reason: "duplicate" }),
-      ).toEqual({
-        cancelled: true,
-      });
+      ).toEqual({ cancelled: true, isUndoPending: false });
 
       const records = ingress.resolve(ExecutionRecordRepository);
       const history = await records.statusHistory("default", root.threadId);
@@ -85,9 +83,7 @@ export function enqueueCancelCornerCases(makeTest: () => TestAPI<WorkflowFixture
 
       expect(
         await ingress.cancel(root.threadId, { ownerId: "owner-1", reason: "wrong input" }),
-      ).toEqual({
-        cancelled: true,
-      });
+      ).toEqual({ cancelled: true, isUndoPending: true });
 
       const tree = treeOf(root.executionId);
       const request = await ingress
@@ -127,13 +123,19 @@ export function enqueueCancelCornerCases(makeTest: () => TestAPI<WorkflowFixture
       const queue = ingress.resolve(RootExecutionQueueRepository);
       expect(await queue.withdrawQueuedByExecutionId("default", root.executionId)).toBe(true);
 
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+      expect(await ingress.cancel(root.threadId)).toEqual({
+        cancelled: true,
+        isUndoPending: false,
+      });
 
       const records = ingress.resolve(ExecutionRecordRepository);
       expect((await records.findByTenantIdAndRunId("default", root.executionId))?.status).toBe(
         "cancelled",
       );
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: false });
+      expect(await ingress.cancel(root.threadId)).toEqual({
+        cancelled: false,
+        isUndoPending: false,
+      });
     },
   );
 
@@ -179,7 +181,10 @@ export function enqueueCancelCornerCases(makeTest: () => TestAPI<WorkflowFixture
         return turn === undefined || !isAsked ? turn : { ...turn, status: "answered" as never };
       });
 
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: false });
+      expect(await ingress.cancel(root.threadId)).toEqual({
+        cancelled: false,
+        isUndoPending: false,
+      });
 
       const trees = ingress.resolve(ExecutionTreeRepository);
       expect(
@@ -201,7 +206,10 @@ export function enqueueCancelCornerCases(makeTest: () => TestAPI<WorkflowFixture
         ownerId: undefined,
       });
 
-      expect(await ingress.cancel("thread-died")).toEqual({ cancelled: true });
+      expect(await ingress.cancel("thread-died")).toEqual({
+        cancelled: true,
+        isUndoPending: false,
+      });
 
       const record = await ingress
         .resolve(ExecutionRecordRepository)
@@ -230,7 +238,10 @@ export function enqueueCancelCornerCases(makeTest: () => TestAPI<WorkflowFixture
           ownerId: undefined,
         });
 
-        expect(await ingress.cancel("thread-blind")).toEqual({ cancelled: true });
+        expect(await ingress.cancel("thread-blind")).toEqual({
+          cancelled: true,
+          isUndoPending: false,
+        });
 
         const record = await ingress
           .resolve(ExecutionRecordRepository)

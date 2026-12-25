@@ -42,6 +42,7 @@ import {
 } from "./outbound-call-endings.js";
 import { failedAfterSettlement, lookupKept } from "./outbound-call-late.js";
 import { joinedOrMade, owning } from "./outbound-call-join.js";
+import { seconds } from "../units/index.js";
 import { sendNow } from "./outbound-call-attempt.js";
 
 export type { OutboundCallParts } from "./outbound-call-parts.js";
@@ -148,7 +149,7 @@ async function reconciled<TRequest, TResult>(
 async function recordedAndSent<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   request: string,
-): Promise<OutboundCallOutcome<TResult>> {
+): Promise<OutboundCallOutcome<TResult> | undefined> {
   const { frame, key, options } = run;
   const owner = randomUUID();
   return owning(run, owner, async () => {
@@ -166,16 +167,28 @@ async function recordedAndSent<TRequest, TResult>(
       ttl: options.ttl === Ttl.Forever ? null : options.ttl,
       timeout: options.timeout,
     });
-    if (!isSaved) throw inFlight(run); // another call recorded the same key at the same moment
+    // another call recorded the same key at the same moment: an undo waits for that one (#1868)
+    if (!isSaved && key.isCompensation === true) return undefined;
+    if (!isSaved) throw inFlight(run);
     told(run, OutboundCallEventOutcome.Recorded, [OutboundCallStatus.Pending, 1]);
     return sendNow(run, { attempt: 1, owner, isEarlierUnknown: false });
   });
 }
 
+/** How often an undo looks whether the lease its call is pending under still lives. */
+const HOLDER_LOOK = seconds(1);
+
+/** One look's wait for the other holder of an undo's call; the undo's own bound ends the waiting. */
+async function pausedForHolder<TRequest, TResult>(run: CallRun<TRequest, TResult>): Promise<void> {
+  const { signal } = run.frame.execution;
+  await run.parts.clock.sleep(HOLDER_LOOK, signal);
+  signal.throwIfAborted();
+}
+
 /**
  * One read of the intent and what follows: recorded and sent, replayed, reconciled or sent again;
- * `undefined` when another call moved it first. A read after such a loss that finds it pending
- * finds that call sending: in flight.
+ * `undefined` when another call moved it first, or — of an undo — another holder is sending it. A read after such
+ * a loss that finds it pending finds that call sending: in flight.
  */
 async function settled<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
@@ -188,8 +201,9 @@ async function settled<TRequest, TResult>(
   if (found === undefined) return recordedAndSent(run, request);
   // the wire key the intent was recorded with, whatever the secret is now (#1317d)
   const pinned = pinnedTo(run, found);
-  if ((await checkedCall(pinned, found)) === OutboundCallLeaseState.LeaseClosed)
-    leaseClosed(pinned, found);
+  const state = await checkedCall(pinned, found);
+  if (state === OutboundCallLeaseState.Live) return undefined;
+  if (state === OutboundCallLeaseState.LeaseClosed) leaseClosed(pinned, found);
   if (found.status === OutboundCallStatus.Completed) return replayed(pinned, found);
   if (found.status === OutboundCallStatus.Failed) {
     refuseSettled(pinned, found);
@@ -199,7 +213,10 @@ async function settled<TRequest, TResult>(
   return reconciled({ run: pinned, request }, found, readStarted);
 }
 
-/** The reads of one call: until one settles it, at most `MAX_READS`, then in flight. */
+/**
+ * The reads of one call: until one settles it, at most `MAX_READS`, then in flight. An undo is never in flight (#1868): it
+ * looks again until its holder settled the call or is gone, and its own bound ends the looking, as an outcome unknown.
+ */
 async function sendOnce<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   request: string,
@@ -207,6 +224,10 @@ async function sendOnce<TRequest, TResult>(
   for (let read = 1; read <= MAX_READS; read += 1) {
     const outcome = await settled(run, request, read);
     if (outcome !== undefined) return outcome;
+    if (run.key.isCompensation === true) {
+      await pausedForHolder(run);
+      read = 0; // counted anew: what the holder left is this undo's to settle
+    }
   }
   throw inFlight(run);
 }

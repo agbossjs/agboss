@@ -5,6 +5,7 @@
  * re-queue rounds a second against the queue's and the lease store's backends); the sweep stays the
  * safety net.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
 import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
@@ -115,7 +116,11 @@ describe("#923 AC2: a refused child lease take backs off on the clock", () => {
       const context = instance(instanceId);
       const parts: ChildWorkerParts = {
         queue: new RoundTripQueue(clock, context, database),
-        leases: executionLeasesOf(new CountingLeases(storeClock, context, database), clock),
+        leases: executionLeasesOf(
+          new CountingLeases(storeClock, context, database),
+          clock,
+          NO_LOSS,
+        ),
         trees: new InMemoryExecutionTreeRepository(database),
         records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
         registry: childRegistryOf([]),

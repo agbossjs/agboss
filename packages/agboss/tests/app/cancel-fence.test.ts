@@ -76,7 +76,7 @@ describe("#909 AC1/AC3: a live holder between the cancel request and its next re
     const { call } = await chargingAt(first);
 
     // no clock advance: the holder has not renewed since the cancel — the window
-    expect(await second.cancel(THREAD)).toEqual({ cancelled: true });
+    expect(await second.cancel(THREAD)).toEqual({ cancelled: true, isUndoPending: true });
     letAllGo();
     const outcome = await call;
     await settle();
@@ -138,7 +138,7 @@ describe("#909: who writes the mark", () => {
     const abort = vi.spyOn(LiveRuns.prototype, "abort");
     const { call } = await chargingAt(first);
 
-    expect(await first.cancel(THREAD)).toEqual({ cancelled: true });
+    expect(await first.cancel(THREAD)).toEqual({ cancelled: true, isUndoPending: true });
     letAllGo();
     await rejectionOf(call);
 

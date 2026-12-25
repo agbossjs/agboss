@@ -6,11 +6,21 @@ import type { BudgetMeter } from "../../../budgets/execution-budgets.js";
 import { extractRunContext, type RunContext } from "../../../core/run-context.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { GraphDeps } from "../../../graph/deps.js";
-import { COMPENSATION_TIMEOUT, type CompensationEntry } from "../../compensation.js";
+import {
+  COMPENSATION_TIMEOUT,
+  CompensationReason,
+  type CompensationEntry,
+} from "../../compensation.js";
 import { rootFactsOf, type ExecutionFacts, type Frame } from "../../context/frame.js";
+import { givenUpEnd, wasGivenUp } from "../given-up.js";
 import type { WorkflowIdentity } from "../step-frame.js";
+import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
+import { assertNoneUnknown, settledChildrenOf } from "../remote/children-settling.js";
+import type { StepEntry } from "../step-entries.js";
 import { joinKeysOf } from "../workflow-keys.js";
 import { entriesInCheckpoint } from "./checkpoint-entries.js";
+import { entriesBelow, type EntriesBelow } from "./entries-below.js";
+import { isFailedUndo } from "../failed-undo.js";
 import { heldUndoSiteOf, isChildsEntry, takenFromChild } from "./held-entries.js";
 import type { UndoSite } from "./undo.js";
 import { unwound, type UnwindSite } from "./unwind.js";
@@ -40,6 +50,9 @@ import type { ExecutionStateType } from "../state.js";
  * a child re-entered after a crash finishes the rest before its next step (`child-reentry.ts`).
  */
 
+/** The signal of a run without a lease (outside an application). */
+const NEVER_LOST: AbortSignal = new AbortController().signal;
+
 /** Where a child that threw undoes: the child, its parent's step, the pass. */
 export interface ChildUnwindSite {
   readonly deps: GraphDeps<string>;
@@ -55,6 +68,8 @@ export interface ChildUnwindSite {
   readonly last: readonly CompensationEntry[];
   /** The child's own error, before its parent's boundary wrapped it: what its mark keeps. */
   readonly error: unknown;
+  /** Nobody undoes the executions below the child any more (#1850): its undo covers them too, by their checkpoints. */
+  readonly isAlone?: boolean | undefined;
   /** The child's last state streamed in process (#1713: its contexts, key and tokens), if any. */
   readonly state?: Pick<ExecutionStateType, "contexts" | "piiKey" | "piiTokens"> | undefined;
 }
@@ -89,21 +104,53 @@ function factsOf(site: ChildUnwindSite): ExecutionFacts {
 const nodeOf = (namespace: string): string =>
   namespace.slice(namespace.lastIndexOf("|") + 1).replace(/:.*$/, "");
 
+/** The child's own undo: its entries, and the ones its children's finishes moved up to it (#1281b). */
+const ownBelow = (entries: readonly CompensationEntry[], executionId: string): EntriesBelow => ({
+  entries,
+  covers: (entry) => isChildsEntry(entry, executionId),
+  has: (id) => id === executionId,
+  placed: (entry) => entry,
+});
+
 /**
- * The child's entries as its checkpoint holds them (none without a checkpointer): its own state's, and what
+ * What the child's undo covers, with the entries its checkpoint holds (none without a checkpointer): its own state's, and what
  * a finished child of it moved up (#1281b) — taken as the child's step takes it, so its undo runs in that
- * child's workflow whether or not the step had saved it.
+ * child's workflow whether or not the step had saved it. The executions below it too when nobody else undoes them (#1850),
+ * except after a failed undo: that ends the tree, whose root undoes every one of them.
  */
-async function checkpointed(site: ChildUnwindSite, root: string) {
-  // Stryker disable next-line ArrayDeclaration: a stray string is no entry of the child's: its filter drops it
-  if (site.checkpointer === undefined) return [];
-  const found = await entriesInCheckpoint(site.checkpointer, site.config, root);
+async function coveredBy(site: ChildUnwindSite, root: string): Promise<EntriesBelow> {
   const { executionId } = site;
-  return found.flatMap((each) =>
+  // Stryker disable next-line ArrayDeclaration: a stray string is no entry of the child's: its filter drops it
+  if (site.checkpointer === undefined) return ownBelow([], executionId);
+  const found = await entriesInCheckpoint(site.checkpointer, site.config, root);
+  if (site.isAlone === true && !isFailedUndo(site.error)) return entriesBelow(found, executionId);
+  const entries = found.flatMap((each) =>
     each.executionId === executionId
       ? each.entries
       : takenFromChild(each.entries, executionId, nodeOf(each.namespace)),
   );
+  return ownBelow(entries, executionId);
+}
+
+/**
+ * Waits until nothing of the child can complete an effect any more (#1850), before its entries are read; what stays unknown.
+ * One another instance runs was told to stop by its mark. Of a child a worker runs in its own process every step is awaited,
+ * for as long as the worker holds its lease: once it completed the row, nobody undoes what returns later.
+ */
+async function settledBelow(site: ChildUnwindSite, tree: ExecutionTree) {
+  const { deps, executionId: childExecutionId, run } = site;
+  const signal = run.lease?.signal ?? NEVER_LOST;
+  if (run.lease !== undefined && run.lease.leaseExecutionId !== tree.rootExecutionId) {
+    const isOwn = (entry: StepEntry): boolean => entry.executionId === childExecutionId;
+    await deps.stepEntries?.visits.closedWhere(tree, isOwn, signal);
+    signal.throwIfAborted();
+  }
+  return settledChildrenOf(deps.remoteChildren, {
+    tree,
+    childExecutionId,
+    signal,
+    lease: run.lease,
+  });
 }
 
 /** What of the child's run its undo's reading knows: its last state, else nothing (#1713). */
@@ -123,7 +170,9 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
   const where = { tenantId: site.parent.execution.tenant.tenantId, rootExecutionId: rootId };
   const trees = deps.compensation?.trees;
   const marks: UnwindMarks = { trees, tree: where, key: childUnwindingKeyOf(executionId) };
-  await markUnwinding(marks, unwindingMarkOf(site.error));
+  const isLeft = wasGivenUp(site.error, site.config.signal);
+  await markUnwinding(marks, unwindingMarkOf(isLeft ? givenUpEnd(executionId) : site.error));
+  const unknown = await settledBelow(site, where);
   const undo: UndoSite = {
     ...{ graph: deps.graph, container: deps.container },
     components: joinKeysOf(deps).components,
@@ -132,26 +181,23 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
     clock: extractRunContext(site.config, executionId).clock,
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
     stepEntries: deps.stepEntries,
-    reason: reasonOfCause(thrown),
+    reason: isLeft ? CompensationReason.ExecutionCancelled : reasonOfCause(thrown),
     // #1713: the child's undo reads through the child workflow's policies, with its run's context
     // values, key and tokens — unknown (no state of it here): a call refuses when they may be sensitive
     pii: deps.pii,
     run: childRunOf(site),
   };
-  // its own entries, and the ones its children's finishes moved up to it (#1281b)
-  const covers = (entry: CompensationEntry): boolean => isChildsEntry(entry, executionId);
+  const below = await coveredBy(site, rootId);
+  const { covers } = below;
   const record = async (usage: readonly UsageRecord[]): Promise<void> => {
     await site.budgets?.record(usage);
   };
   const unwind: UnwindSite = {
     tree: where,
     covers,
-    runs: (entry) => entry.executionId === executionId,
-    known: await withUndoneMarks(
-      marks,
-      [...(await checkpointed(site, rootId)), ...site.last].filter(covers),
-    ),
-    undoSiteOf: (entry) => heldUndoSiteOf(undo, deps, entry),
+    runs: (entry) => below.has(entry.executionId),
+    known: await withUndoneMarks(marks, [...below.entries, ...site.last].filter(covers)),
+    undoSiteOf: (entry) => heldUndoSiteOf(undo, deps, below.placed(entry)),
     parts: deps.compensation,
     stepEntries: deps.stepEntries,
     ...{ clock: undo.clock, timeout: undo.timeout },
@@ -162,6 +208,7 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
   };
   const { closed, usage, failures } = await unwound(unwind);
   await record(usage);
+  assertNoneUnknown(unknown);
   if (failures.length === 0) return { thrown, closed };
   return { thrown: new ExecutionError.CompensationFailed({ failures, cause: thrown }), closed };
 }

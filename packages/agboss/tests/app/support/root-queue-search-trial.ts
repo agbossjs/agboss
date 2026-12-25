@@ -40,6 +40,7 @@ const RECORD_CALLS = [
   "appendIfRunAbsent",
   "findByTenantIdAndRunId",
   "completeIfStatus",
+  "completeUnderLease",
 ];
 
 function planOf({ chance }: Draws): Plan {

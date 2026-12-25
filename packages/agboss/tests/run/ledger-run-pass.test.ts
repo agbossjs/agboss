@@ -1,3 +1,4 @@
+import { RecordEnd } from "../../src/turns/index.js";
 import { usd } from "../../src/units/index.js";
 /**
  * #1366 (ledger-run shard) — how a run's spend reaches the ledger and its turn in the run's own passes, each rule
@@ -64,11 +65,11 @@ const setup = () => {
   const append = vi.fn((turn: Record<string, unknown>) =>
     Promise.resolve({ id: `turn-${String(append.mock.calls.length)}`, ...turn }),
   );
-  const complete = vi.fn(() => Promise.resolve());
+  const complete = vi.fn(() => Promise.resolve(RecordEnd.Written));
   const deps = {
     config: { name: "bundle", version: "1.0.0" },
     graph: { nodes: new Map() },
-    turns: { append, complete },
+    turns: { append, completeUnderLease: complete },
     executionIds: { newExecutionId: vi.fn(() => Promise.resolve("run-1")) },
     clock: { now: () => new Date("2026-11-21T10:00:00.000Z") },
   };
@@ -411,14 +412,19 @@ describe("#1366: a new run records what it spends", () => {
     const failure = await executeAgent(startedWith, deps).catch((e: unknown) => e);
 
     expect((failure as Error).message).toBe("boom");
-    expect(complete).toHaveBeenCalledWith("turn-1", {
-      replyWith: "",
-      status: "failed",
-      stopReason: "boom",
-      route: [],
-      steps: [],
-      costUsd: usd(0.5),
-    });
+    expect(complete).toHaveBeenCalledWith(
+      "turn-1",
+      {
+        replyWith: "",
+        status: "failed",
+        stopReason: "boom",
+        route: [],
+        steps: [],
+        costUsd: usd(0.5),
+      },
+      undefined,
+      undefined,
+    );
   });
 
   it("a failure before the record exists appends it as failed, and is not unwound", async () => {
@@ -458,6 +464,8 @@ describe("#1366: a new run records what it spends", () => {
     expect(complete).toHaveBeenCalledWith(
       "turn-1",
       expect.objectContaining({ status: "failed", stopReason: "undone" }),
+      undefined,
+      undefined,
     );
   });
 
@@ -547,14 +555,19 @@ describe("#1366: a continued pass does not record the spend before it", () => {
     const failure = await continueRun(run, deps, {}, pass as never).catch((e: unknown) => e);
 
     expect((failure as Error).message).toBe("boom");
-    expect(complete).toHaveBeenCalledWith("turn-1", {
-      replyWith: "",
-      status: "failed",
-      stopReason: "boom",
-      route: [],
-      steps: [],
-      costUsd: usd(1.5),
-    });
+    expect(complete).toHaveBeenCalledWith(
+      "turn-1",
+      {
+        replyWith: "",
+        status: "failed",
+        stopReason: "boom",
+        route: [],
+        steps: [],
+        costUsd: usd(1.5),
+      },
+      undefined,
+      undefined,
+    );
   });
 
   it("a run stopped by its signal fails as cancelled", async () => {
@@ -583,6 +596,8 @@ describe("#1366: a continued pass does not record the spend before it", () => {
     expect(complete).toHaveBeenCalledWith(
       "turn-1",
       expect.objectContaining({ stopReason: "undone" }),
+      undefined,
+      undefined,
     );
   });
 });

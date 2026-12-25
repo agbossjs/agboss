@@ -231,7 +231,7 @@ describe("#340 S7: the record after the undo, a failed undo's rejection", () => 
         expect(mockService(UnwindGate).wait.mock.calls).toHaveLength(1);
       });
 
-      await expect(app.cancel("t-1")).resolves.toEqual({ cancelled: true });
+      await expect(app.cancel("t-1")).resolves.toEqual({ cancelled: true, isUndoPending: true });
 
       await expect(run).rejects.toFailWith(ExecutionError.CompensationFailed, {
         cause: ExecutionCancelledError,

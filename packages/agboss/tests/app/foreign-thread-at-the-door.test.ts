@@ -148,7 +148,10 @@ for (const storage of ["memory", "sqlite"] as const)
         }
         const row = () => queue.findByTenantIdAndExecutionId("default", root.executionId);
         expect((await row())?.status).toBe("queued");
-        expect(await app.cancel(THREAD, { ownerId: "them" })).toEqual({ cancelled: true });
+        expect(await app.cancel(THREAD, { ownerId: "them" })).toEqual({
+          cancelled: true,
+          isUndoPending: false,
+        });
         // its row went with the tree; the record is its end
         const record = await records.findByTenantIdAndRunId("default", root.executionId);
         expect(record?.status).toBe("cancelled");

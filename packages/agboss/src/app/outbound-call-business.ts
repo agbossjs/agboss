@@ -7,6 +7,7 @@ import type {
   FencedEffectOrigin,
   OutboundCallKey,
 } from "../infrastructure/fenced-effect.repository.js";
+import type { OutboundCallAttempt } from "../infrastructure/outbound-call-record.js";
 import {
   OutboundCallStatus,
   type OutboundCallRecord,
@@ -37,13 +38,13 @@ export function keyedByRequest(key: EffectKey | OutboundCallKey, request: unknow
 /**
  * Checks a found intent (#505, #508): under a business key another fingerprint is
  * `IdempotencyError.KeyConflict`; for any key, a pending attempt whose owner lives is
- * `OutboundCallError.InFlight` — never reconciled or resent. Its owner is its `attemptOwner`: alive
- * when this instance is sending under it now, whatever the key; under a business key also while
+ * `OutboundCallError.InFlight` — never reconciled or resent; of an undo it is `Live`, and the undo waits for
+ * it (#1868). Its owner is its `attemptOwner`: alive when this instance is sending under it now, and while
  * the lease that wrote it is live on another instance (released only once its attempts settled,
  * never yielded under one); one expired is closed by the check (`leaseStateOf`: `LeaseClosed`, what
- * the caller tells), so its holder writes nothing under it again, and the attempt is reconciled here. The lease this step runs under
- * is this instance's: an attempt it wrote whose owner is not sending here has ended. One that ended
- * is reconciled by whoever wins the compare-and-set.
+ * the caller tells), so its holder writes nothing under it again, and the attempt is reconciled here.
+ * The lease this step runs under is this instance's: an attempt it wrote whose owner is not sending
+ * here has ended. One that ended is reconciled by whoever wins the compare-and-set.
  */
 export async function checkedCall<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
@@ -54,15 +55,26 @@ export async function checkedCall<TRequest, TResult>(
   if (key.businessKey !== undefined && !isKeyFingerprint(key, found.fingerprint))
     throw businessKeyConflict({ effect: key.name, businessKeyHash: key.businessKeyHash });
   if (found.status !== OutboundCallStatus.Pending) return undefined;
-  const inFlight = inFlightError({ ...options, call: key.name });
-  if (run.parts.owners.has(found.attemptOwner)) throw inFlight;
-  if (key.businessKey === undefined) return undefined;
+  // more than one only for a step whose leases each left a row (#1868): one that lives is enough
+  const attempts: readonly OutboundCallAttempt[] = [found, ...(found.otherAttempts ?? [])];
+  let isLive = attempts.some(({ attemptOwner }) => run.parts.owners.has(attemptOwner));
+  const states: (OutboundCallLeaseState | undefined)[] = [];
+  if (!isLive) for (const attempt of attempts) states.push(await stateOfOther(run, attempt));
+  isLive ||= states.includes(OutboundCallLeaseState.Live);
+  if (!isLive) return states[0];
+  // whoever sends an undo's call is settling that very undo: this one waits, it did not fail (#1868)
+  if (key.isCompensation === true) return OutboundCallLeaseState.Live;
+  throw inFlightError({ ...options, call: key.name });
+}
+
+/** The state of the lease another holder made `attempt` under; none for this step's own lease. */
+async function stateOfOther<TRequest, TResult>(
+  { key, parts }: CallRun<TRequest, TResult>,
+  { tenantId, leaseExecutionId, token }: OutboundCallAttempt,
+): Promise<OutboundCallLeaseState | undefined> {
   // the caller holds this lease's current token: an older one of it is ended whatever its token
-  if (found.leaseExecutionId === key.leaseExecutionId) return undefined;
-  const { tenantId, leaseExecutionId, token } = found;
-  const state = await run.parts.repository.leaseStateOf({ tenantId, leaseExecutionId, token });
-  if (state === OutboundCallLeaseState.Live) throw inFlight;
-  return state;
+  if (leaseExecutionId === key.leaseExecutionId) return undefined;
+  return parts.repository.leaseStateOf({ tenantId, leaseExecutionId, token });
 }
 
 /** The step a replayed call was made by, when it is another step or execution (#508). */

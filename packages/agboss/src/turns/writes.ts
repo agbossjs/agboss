@@ -1,3 +1,4 @@
+import { RecordEnd } from "./record-end.js";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
@@ -109,41 +110,54 @@ function threadOfTurn(
   return { tenantId: parsed.tenant_id, threadId: parsed.thread_id };
 }
 
-const TreeOfTurn = z.object({ tenant_id: z.string(), run_id: z.string().nullable() });
+const TreeOfTurn = z.object({
+  tenant_id: z.string(),
+  run_id: z.string().nullable(),
+  status: z.string(),
+});
 
-/** The execution tree a Turn is the root record of (its tenant and run), by its id; none without a run. */
-function treeOfTurn(db: DatabaseSync, id: string): TurnTree | undefined {
-  const row = db.prepare("SELECT tenant_id, run_id FROM terns WHERE id = ?").get(id);
+/** The statuses of a Turn whose run is not over: an end is written over these only (#1850). */
+const UNDER_WAY: readonly string[] = ["running", "paused", "queued"] satisfies TurnStatus[];
+
+/** Why an end of a Turn is refused: its tree is one `isRefused` answers for (none without a run), or it ended already (#1850). */
+function refusalOf(
+  db: DatabaseSync,
+  id: string,
+  isRefused: (tree: TurnTree) => boolean,
+): RecordEnd | undefined {
+  const row = db.prepare("SELECT tenant_id, run_id, status FROM terns WHERE id = ?").get(id);
   if (row === undefined) return undefined;
-  const parsed = TreeOfTurn.parse(row);
-  return parsed.run_id === null
-    ? undefined
-    : { tenantId: parsed.tenant_id, rootExecutionId: parsed.run_id };
+  const { tenant_id: tenantId, run_id: rootExecutionId, status } = TreeOfTurn.parse(row);
+  if (rootExecutionId !== null && isRefused({ tenantId, rootExecutionId }))
+    return RecordEnd.LeaseLost;
+  return UNDER_WAY.includes(status) ? undefined : RecordEnd.AlreadyEnded;
 }
 
 /**
- * A finish's write conditional on its tree's marks (#1341b): `isInterrupted` is asked inside the
- * write's own transaction — a stop or cancel mark is written in a transaction of its own on the same
- * backend —, so the two serialize and a finish never lands over a mark.
+ * The writes that end a Turn, conditional on its tree's marks (#1341b) and on the lease of the one that ends it (#1850): the
+ * tree is asked for inside the write's own transaction — a mark and a take of the lease are written in transactions of their own
+ * on the same backend —, so they serialize: a finish never lands over a mark, and no end over an end or for a holder that lost.
  */
-export function interruptibleWrites(
+export function endingWrites(
   db: DatabaseSync,
   now: Now,
   log: StatusLog,
-): Pick<TurnStore, "completeUnlessInterrupted"> {
-  return {
-    completeUnlessInterrupted: (id, o, context, isInterrupted = () => false) => {
-      const isDone = inWriteTransaction(db, () => {
-        const tree = treeOfTurn(db, id);
-        if (tree !== undefined && isInterrupted(tree)) return false;
+): Pick<TurnStore, "completeUnlessInterrupted" | "completeUnderLease"> {
+  const ended: TurnStore["completeUnderLease"] = (id, o, context, lease, isRefused) =>
+    Promise.resolve(
+      inWriteTransaction(db, () => {
+        const refusal = refusalOf(db, id, (tree) => isRefused?.(tree, lease) === true);
+        if (refusal !== undefined) return refusal;
         db.prepare(COMPLETE).run(...outcomeParams(o), id);
         db.prepare(TOUCH_THREAD_OF_TURN).run(now().toISOString(), id);
         const thread = threadOfTurn(db, id);
         if (thread !== undefined) appendedStatus(log, now, thread, o.status, context);
-        return true;
-      });
-      return Promise.resolve(isDone);
-    },
+        return RecordEnd.Written;
+      }),
+    );
+  return {
+    completeUnderLease: ended,
+    completeUnlessInterrupted: async (...finish) => (await ended(...finish)) === RecordEnd.Written,
   };
 }
 

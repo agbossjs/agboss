@@ -14,6 +14,7 @@ import {
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
   type ExecutionSteerEntry,
+  type OwedEffectsReport,
 } from "./execution-history-types.js";
 
 export {
@@ -27,6 +28,8 @@ export {
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
   type ExecutionTreeSummary,
+  type OwedEffect,
+  type OwedEffectsReport,
 } from "./execution-history-types.js";
 import type { Page } from "../app/page.js";
 import {
@@ -40,6 +43,8 @@ import {
   savedOverStored,
   steeredRecordOf,
 } from "./execution-history-compaction.js";
+import { owedRecordOf } from "./execution-history-owed.js";
+import { copyOf, recordsWhere, removedExpired } from "./in-memory-history-rows.js";
 import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
@@ -126,6 +131,20 @@ export abstract class ExecutionHistoryRepository {
   ): Promise<boolean>;
 
   /**
+   * Writes what one wait of an ending tree still owes (`owedEffects`, #1850) into the record of `(tenantId, executionId)` in
+   * one atomic step, `owedRecordOf`: in place of what that wait reported before; an empty report takes it away. `false`, and
+   * nothing written, when the store has no such record, when the execution has ended, and when a holder of a later token of
+   * the same lease has reported: the token is compared in the step that writes. The next `save` drops what is owed, and keeps
+   * the tokens while the execution has not ended (`savedOverStored`). The list is a report, never a guarantee: a holder that
+   * dies leaves it as it was until the next one reports or the tree ends. Nothing may decide by it.
+   */
+  abstract recordOwedEffects(
+    tenantId: string,
+    executionId: string,
+    report: OwedEffectsReport,
+  ): Promise<boolean>;
+
+  /**
    * Strips the heavy payloads (`compactedRecordOf`, in `execution-history-compaction.ts`) of up to `limit` records (every
    * matching record when `limit` is omitted) that ended before `cutoff`, have
    * no feedback and no anomaly mark and are not compacted yet, each in one atomic step with its check,
@@ -159,17 +178,6 @@ export abstract class ExecutionHistoryRepository {
 /** The row key of a record (`\u0000` never occurs in an id). */
 export const historyKeyOf = (tenantId: string, executionId: string): string =>
   `${tenantId}\u0000${executionId}`;
-
-/** Oldest start first; one start: by execution id. */
-const byStart = (left: ExecutionHistoryRecord, right: ExecutionHistoryRecord): number =>
-  left.startedAt.localeCompare(right.startedAt) ||
-  left.executionId.localeCompare(right.executionId);
-
-/** A sweep with no workflow that keeps its history shorter than the application. */
-const NO_CUTOFFS: ReadonlyMap<string, Date> = new Map();
-
-/** A copy of a kept record. */
-const copyOf = (record: ExecutionHistoryRecord): ExecutionHistoryRecord => structuredClone(record);
 
 /** The built-in default: the records in this instance's memory, a copy of each. */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
@@ -214,31 +222,39 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     executionId: string,
     entry: ExecutionFeedbackEntry,
   ): Promise<boolean> {
-    const key = historyKeyOf(tenantId, executionId);
-    const stored = this.database.executionHistory.get(key);
-    if (stored === undefined) return Promise.resolve(false);
-    this.database.executionHistory.set(key, {
+    return this.#merged(tenantId, executionId, (stored) => ({
       ...stored,
       feedback: [...stored.feedback, structuredClone(entry)],
-    });
-    return Promise.resolve(true);
+    }));
   }
 
   markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean> {
-    const key = historyKeyOf(tenantId, executionId);
-    const stored = this.database.executionHistory.get(key);
-    if (stored === undefined) return Promise.resolve(false);
-    this.database.executionHistory.set(key, markedRecordOf(stored, structuredClone(mark)));
-    return Promise.resolve(true);
+    return this.#merged(tenantId, executionId, (stored) =>
+      markedRecordOf(stored, structuredClone(mark)),
+    );
   }
 
   recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean> {
+    return this.#merged(tenantId, executionId, (stored) =>
+      actors.guarded(this.database, steeredRecordOf(stored, structuredClone(entry))),
+    );
+  }
+
+  recordOwedEffects(tenantId: string, id: string, report: OwedEffectsReport): Promise<boolean> {
+    return this.#merged(tenantId, id, (stored) => owedRecordOf(stored, structuredClone(report)));
+  }
+
+  /** The stored record replaced by what `next` makes of it; `false`, nothing written, without one or when it makes none. */
+  #merged(
+    tenantId: string,
+    executionId: string,
+    next: (stored: ExecutionHistoryRecord) => ExecutionHistoryRecord | undefined,
+  ): Promise<boolean> {
     const key = historyKeyOf(tenantId, executionId);
     const stored = this.database.executionHistory.get(key);
-    if (stored === undefined) return Promise.resolve(false);
-    const next = steeredRecordOf(stored, structuredClone(entry));
-    this.database.executionHistory.set(key, actors.guarded(this.database, next));
-    return Promise.resolve(true);
+    const merged = stored === undefined ? undefined : next(stored);
+    if (merged !== undefined) this.database.executionHistory.set(key, merged);
+    return Promise.resolve(merged !== undefined);
   }
 
   compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number> {
@@ -283,25 +299,15 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     });
   }
 
-  deleteExpired(
-    cutoff: Date,
-    cutoffsByWorkflow: ReadonlyMap<string, Date> = NO_CUTOFFS,
-  ): Promise<number> {
-    let removed = 0;
-    for (const [key, { endedAt, workflow }] of this.database.executionHistory) {
-      if (endedAt === undefined) continue;
-      const ended = Date.parse(endedAt);
-      const own = cutoffsByWorkflow.get(workflow.name);
-      if (ended < cutoff.getTime() || (own !== undefined && ended < own.getTime()))
-        removed += Number(this.database.executionHistory.delete(key));
-    }
-    return Promise.resolve(removed);
+  deleteExpired(cutoff: Date, cutoffsByWorkflow?: ReadonlyMap<string, Date>): Promise<number> {
+    return Promise.resolve(
+      removedExpired(this.database.executionHistory, cutoff, cutoffsByWorkflow),
+    );
   }
 
   /** The records that match, oldest start first, copies. */
   #where(matches: (record: ExecutionHistoryRecord) => boolean): Promise<ExecutionHistoryRecord[]> {
-    const found = [...this.database.executionHistory.values()].filter(matches).sort(byStart);
-    return Promise.resolve(found.map(copyOf));
+    return Promise.resolve(recordsWhere(this.database.executionHistory, matches));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

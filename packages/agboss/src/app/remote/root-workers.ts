@@ -3,7 +3,7 @@ import type { QueuedRootExecution } from "../../infrastructure/root-execution-qu
 import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { WakeRefusalReason } from "../../infrastructure/wake-refusals.js";
 import { seconds } from "../../units/index.js";
-import type { QueuedRootEnd } from "../run-queued-root.js";
+import type { QueuedRootEnd } from "../queued-root-end.js";
 import { claimRoomOf } from "../step-slots.js";
 import { LookPacing } from "./look-pacing.js";
 import { claimedByLook } from "./root-claim-look.js";

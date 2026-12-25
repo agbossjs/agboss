@@ -44,27 +44,26 @@ export function observedPass(
   const isFenced = () => isFencedHolder(parts.leases, treeOf(state), held.lease.token, false);
   const at = { signal, lease: held.lease, undo, interrupted, isFenced };
   const moving = unwindingDeps(leasedDeps(deps, held.lease), state, at);
+  let passSignal: AbortSignal | undefined;
   const leg = async (): Promise<ExecutionOutput> => {
     try {
-      const run = await live.track(state, AbortSignal.any(caller), (signal) =>
-        pass(moving, signal),
-      );
+      const run = await live.track(state, AbortSignal.any(caller), (signal) => {
+        passSignal = signal;
+        return pass(moving, signal);
+      });
       await paused.settle(run);
       const result = runResultOf(run, withRecord, (name) => nodeRecordIn(deps, name));
       return await reportedResultOf(result, deps, [run.startInput, run.contexts]);
     } catch (error) {
       // the framework cannot continue the tree safely (#1458): it is held, no step ran, nothing undone
       const holdReason = holdReasonOf(error);
-      if (holdReason !== undefined) return heldPassOf(parts, moving, state, holdReason, error);
+      if (holdReason !== undefined)
+        return heldPassOf(parts, moving, state, {
+          ...{ reason: holdReason, error },
+          isEnding: isCancelledBy(passSignal),
+        });
       if (!isExecutionCancelled(error)) throw error;
-      // an operator's pause parks the tree (#1341c): nothing undone, no record ended — the pass
-      // returns the paused output and the drain writes the rest (`passesOf`)
-      if (isPause(error)) {
-        const parked = await parkedOutputOf(deps, state, error);
-        // #1694: a fenced holder's failure or cancel, deferred to its rest: never announced as a pause
-        const cause = deferredCauseOf(error);
-        return cause === undefined ? parked : deferredOutput(parked, cause);
-      }
+      if (isPause(error)) return parkedPassOf(deps, state, error);
       // a cancel is an outcome, not a failure (#1341): its undo ran before this error, and the
       // call resolves cancelled — an undo that failed is `ExecutionError.CompensationFailed`, thrown on
       return cancelledOutputOf(deps, state, { cause: error, compensations: undo.compensations });
@@ -84,16 +83,49 @@ export function observedPass(
   );
 }
 
-/** The held output of a pass that met a hold: what the undo after it needs is kept first, under the pass's `moving` deps. */
+/**
+ * An operator's pause parks the tree (#1341c): nothing undone, no record ended — the pass returns the paused output and
+ * the drain writes the rest (`passesOf`). #1694: a fenced holder's failure or cancel, deferred to its rest, is never
+ * announced as a pause.
+ */
+async function parkedPassOf(
+  deps: TreeMoveParts["deps"],
+  state: TreeState,
+  error: Parameters<typeof parkedOutputOf>[2],
+): Promise<ExecutionOutput> {
+  const parked = await parkedOutputOf(deps, state, error);
+  const cause = deferredCauseOf(error);
+  return cause === undefined ? parked : deferredOutput(parked, cause);
+}
+
+/** Whether the pass was cancelled or stopped, so that it was ending its tree: a pause ends nothing. */
+const isCancelledBy = (signal: AbortSignal | undefined): boolean =>
+  signal?.aborted === true && isExecutionCancelled(signal.reason) && !isPause(signal.reason);
+
+/** The hold a pass met: why, the error that called for it, and whether the pass was ending its tree. */
+interface MetHold {
+  readonly reason: HoldReason;
+  readonly error: unknown;
+  readonly isEnding: boolean;
+}
+
+/**
+ * The held output of a pass that met a hold: what the undo after it needs is kept first, under the pass's `moving` deps. A
+ * pass that was ending its tree met it in its undo: marked so, or the sweep of unfinished cancels (#1152) would take the
+ * cancel's standing request for one nobody carries out, undo again and hold the tree a second time (#1850).
+ */
 async function heldPassOf(
   parts: TreeMoveParts,
   moving: TreeMoveParts["deps"],
   state: TreeState,
-  reason: HoldReason,
-  error: unknown,
+  { reason, error, isEnding }: MetHold,
 ): Promise<ExecutionOutput> {
   const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
   await keptEntries(moving, state);
+  if (isEnding) {
+    const { markUndoHeld } = await lazyLoad(import("./held-undo.js"));
+    await markUndoHeld(parts, state, reason);
+  }
   return heldOutputOf(parts.deps, state, await raisedHold(parts, state, reason, error));
 }
 

@@ -172,6 +172,7 @@ export function entriesOfVisit(site: VisitCompensationSite): readonly Compensati
     const entry = site.failure === undefined ? opened(site, facts) : undefined;
     if (entry !== undefined) written.push(entry);
   }
-  if (written.length > 0) site.parts?.registry.write(facts.tree, written);
+  const scopeKey = site.frame.execution.lease?.scopeKey;
+  if (written.length > 0) site.parts?.registry.write(facts.tree, written, scopeKey);
   return written;
 }

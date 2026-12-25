@@ -1473,9 +1473,9 @@ another owner, `onExecutionRejected`), then:
 3. **otherwise** every `running` root record of the thread gets the mark and a **cancel request**: the reserved
    tree key `@agboss/cancel-request` of the shared `ExecutionTreeRepository` (`{ requestedAt,
 ownerId }`, `saveIfAbsentInTree`, so two cancels write it once). The records are then read
-   again: still `running` → `{ cancelled: true }`; paused meanwhile → the cancel waits for the
-   holder's lease and ends the tree as cancelled; ended meanwhile → the request is removed with the
-   tree's keys and `{ cancelled: false }`. A finished execution gets `{ cancelled: false }` and
+   again: still `running` → `{ cancelled: true, isUndoPending: true }`; paused meanwhile → the cancel waits for the
+   holder's lease and ends the tree as cancelled, up to `compensationTimeout`; ended meanwhile → the request is removed with the
+   tree's keys and `cancelled: false`. A finished execution gets `cancelled: false` and
    nothing is written.
 
 The holder reads the request **after every lease renewal the store confirms** — the background one
@@ -2045,6 +2045,10 @@ executionId)`, its row `Queued` with what a worker needs to run it (its first st
    behind it — `s16-claim-answer-lost` ([Guarantees across processes](Guarantees-across-processes)). An
    `Answered` or `Failed` child's lease is **finished**, not released
    ([below](#finished-work-is-never-taken-over-520)); a `Paused` one's is released, for its resume.
+   Before the first step the worker reads the marks of the tree, once (#1882). On a tree that is paused by `app.pause`, held by
+   the framework, cancelled or stopped it starts nothing: the row stays `Running` and the lease is released. The waiting parent
+   reads the same mark and ends or parks the tree; an `AfterStep` pause or stop ends its wait as soon as nobody runs the child.
+   Once the tree goes on, the parent has a worker take the child. Marks that cannot be read start nothing either.
 4. While it runs, the worker looks every 10 s whether the tree still waits for it: a cancel request
    ([Cancelling from any instance](#cancelling-from-any-instance)) or the tree's end — its root's end
    removes its rows (`deleteAllByTenantIdAndRootExecutionId`) — aborts it.

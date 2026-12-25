@@ -32,8 +32,8 @@ const TARGETS = [
   ["leases live through expiresAt", 8, false],
   ["effects fenced by holder and epoch only", 2, true],
   ["effects fenced through expiresAt", 2, false],
-  ["calls fenced by holder and epoch only", 9, true],
-  ["calls fenced through expiresAt", 9, false],
+  ["calls fenced by holder and epoch only", 10, true],
+  ["calls fenced through expiresAt", 10, false],
 ] as const;
 
 describe("#534 AC1: the boundary cases fail on a store that lets the lease live on for its holder", () => {

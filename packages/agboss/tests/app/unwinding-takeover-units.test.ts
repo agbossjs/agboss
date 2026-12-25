@@ -82,7 +82,10 @@ function leaseOf() {
     afterEachRenewal: () => undefined,
     whenCancelFound: () => undefined,
     stopAfterStep: () => undefined,
+    beforeEachStep: () => undefined,
+    stoppedAfterStep: undefined,
     yieldWhile: (wait) => wait(),
+    leaveToExpire: () => undefined,
     release,
   };
   return { lease, release, signal };

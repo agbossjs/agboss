@@ -1,3 +1,4 @@
+import { outboundTwoLeasesCases } from "./step-of-two-leases.cases.js";
 import { registerContract } from "./define.js";
 import { optOutOf, type FencingContractOptions, type OptOut } from "./fencing-gate.js";
 import { outboundAttemptCases } from "./outbound-call-attempt.cases.js";
@@ -63,6 +64,7 @@ export function registerOutboundCallContract(
       outboundKeyTextCases(),
       outboundRaceCases(),
       outboundLeaseRaceCases(),
+      outboundTwoLeasesCases(),
       outboundExpiryCases(),
       outboundTimeCases(),
       outboundCancelCases(),

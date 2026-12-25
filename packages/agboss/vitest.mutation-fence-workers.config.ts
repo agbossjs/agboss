@@ -14,6 +14,7 @@ export default defineConfig({
     include: [
       "tests/app/fence-workers-units.test.ts",
       "tests/app/fence-child-workers-units.test.ts",
+      "tests/app/{reclaim-pacing,waiting-parent}-units.test.ts",
       "tests/app/waiting-slots.test.ts",
       "tests/app/isolated-hung-process.test.ts",
       "tests/app/isolated-supervisor.test.ts",

@@ -17,8 +17,9 @@ import type { AppDeps, BuildOptions, WorkflowDepsParts } from "./app-deps.js";
 import { rebuiltRunOf } from "./rebuilt-run.js";
 import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
-import { LiveRuns, runOptionsOf } from "./live-runs.js";
+import { LiveRuns, runOptionsOf, stopsOf } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
+import { rootLossOf } from "./root-loss-take.js";
 import { markedRowsOf } from "./waiting-mark.js";
 import { takeoverNotesIn } from "./takeover-reading.js";
 import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
@@ -59,6 +60,8 @@ export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves
   readonly refuse: (deadline: AbortSignal) => void;
   readonly settled: () => Promise<void>;
   readonly interrupt: (reason: ApplicationStoppingError) => void;
+  /** Aborted by `interrupt`. */
+  readonly interruption: AbortSignal;
   /** Starts its roots for the schedules (#1615); loaded with the first one. */
   readonly scheduled: () => Promise<ScheduleStarts>;
 }
@@ -87,6 +90,7 @@ export async function buildApp(
   const leases = executionLeasesOf(leasing.repository, leasing.clock, {
     events: parts.auditLog,
     stopping: live.interruption,
+    onLost: rootLossOf(deps),
     // #1616: a queued root that waits for its remote children leaves its tenant's place to them
     waitingRows: markedRowsOf(parts.isWaitMarked === true, parts.infrastructure, "rootQueue"),
     ...takeoverNotesIn(trees, parts.takeoverLimit),
@@ -220,10 +224,7 @@ export async function buildApp(
       closed = true;
       live.stopBy(deadline);
     },
-    settled: () => live.settled(),
-    interrupt: (reason) => {
-      live.interrupt(reason);
-    },
+    ...stopsOf(live),
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
     ...rootMovesOf({ ...gate, moves, cancel: cancelParts }),
     ...timerLooksOf(resends, leasing.repository),

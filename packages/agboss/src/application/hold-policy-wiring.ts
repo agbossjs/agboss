@@ -2,6 +2,8 @@ import type { AppDeps } from "../app/app-deps.js";
 import { isCheckpointUnreadable } from "../app/checkpoint-readable.js";
 import type { HeldExecutionLease } from "../app/execution-leases.js";
 import { executionLeasesOf, type AuditLogWriter } from "../app/execution-leases.js";
+import { takeoverNotesIn } from "../app/takeover-reading.js";
+import { lossOfAnyRoot } from "../app/root-loss-take.js";
 import type { OwnBuild } from "../app/own-build.js";
 import { assertRestoredValuesFitOf } from "../app/restored-check.js";
 import { unreadOf } from "../app/unread-tree.js";
@@ -100,9 +102,16 @@ const facetOf = (
 /** The tree's lease when it is free now, its takeover recorded in the audit log like any other. */
 function leaseTakerOf(
   parts: HoldPolicyParts,
+  workflows: readonly HoldWorkflowParts[],
 ): (tree: HeldTree) => Promise<NoticeLease | undefined> {
   const leasing = leasingOf(parts.infrastructure);
-  const leases = executionLeasesOf(leasing.repository, leasing.clock, { events: parts.auditLog });
+  const depsOf = new Map(workflows.map(({ deps }) => [deps.config.name, deps]));
+  const leases = executionLeasesOf(leasing.repository, leasing.clock, {
+    events: parts.auditLog,
+    // a tree lifted since the look read it may have lost its holder: the look gives the lease back, so it tells the loss (#1850)
+    onLost: lossOfAnyRoot(parts.infrastructure.records, (name) => depsOf.get(name)),
+    ...takeoverNotesIn(parts.infrastructure.executionTrees, workflows[0]?.deps.takeoverLimit),
+  });
   return async (tree) => {
     const held: HeldExecutionLease | undefined = await leases.tryHold(tree, {
       reason: LeaseTakeoverReason.Recovered,
@@ -136,7 +145,7 @@ export function holdPolicyLookFor(
       ]),
     ),
     configHashes: new Set(workflows.map((one) => executionVersions(one.deps).configHash)),
-    takeLease: leaseTakerOf(parts),
+    takeLease: leaseTakerOf(parts, workflows),
     onAction: parts.onAction,
   });
 }

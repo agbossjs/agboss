@@ -202,7 +202,7 @@ describe("#516: a cancel while the parent waits", () => {
     const cancelled = await b.cancel("thread-cancel", { tenantId: "default" });
     await clock.advance(seconds(11));
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     expect(await failure).toMatchObject({ status: ExecutionStatus.Cancelled });
     openGate();
   });

@@ -1,7 +1,6 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
-import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { queuedTurnFrom, type QueuedTurn } from "../run/queued-turn.js";
 import { isThreadRefusal } from "../run/thread.js";
@@ -9,9 +8,11 @@ import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { knownRootBar } from "./parked-roots.js";
 import { ensuredThread, queuedTurnOf } from "./queued-record.js";
-import { failedStart, openedPayloadOf, TREE_OVER } from "./queued-unreadable.js";
+import { FAILED, failedUnstartable, type QueuedRootEnd } from "./queued-root-end.js";
+import { openedPayloadOf, TREE_OVER } from "./queued-unreadable.js";
 import { releasedKeyOf } from "./refused-root.js";
-import type { QueuedRootEnd, QueuedRootParts } from "./run-queued-root.js";
+import type { QueuedRootParts } from "./run-queued-root.js";
+import type { HeldExecutionLease } from "./execution-leases.js";
 import type { TreeState } from "./tree-move-types.js";
 import { isHeldUnbegun, isHeldUnread, restedHeld, type TakeOfRoot } from "./unbegun-takeover.js";
 
@@ -21,8 +22,6 @@ import { isHeldUnbegun, isHeldUnread, restedHeld, type TakeOfRoot } from "./unbe
  * is counted like every other takeover. What says that the payload is not to be opened at all is looked at first. Nothing is written for a row
  * before its payload is opened, unless a worker died with it: the seal says whether the row is what the ingress queued.
  */
-
-const failed: QueuedRootEnd = { kind: "ended", status: ExecutionRecordStatus.Failed };
 
 /** A claimed row that can be run: the run to make. */
 export interface PreparedRoot {
@@ -34,8 +33,8 @@ export interface PreparedRoot {
 
 /** What preparing a row came to, when it is no run to make. */
 type Unprepared =
-  /** The row's end. */
-  | { readonly end: QueuedRootEnd }
+  /** The row's end; `undefined`: the root is another worker's, or the recovery's, and so is its row. */
+  | { readonly end: QueuedRootEnd | undefined }
   /** The framework holds its tree: the row stays claimed. */
   | { readonly isHeld: true }
   /** A cancel or a stop was recorded, and a worker died with the root before: it is ended with its payload closed. */
@@ -63,7 +62,7 @@ async function refusedEnd(
   // it can never run: its business key is given back (#1609), as the ingress that queued it would have
   if (row.idempotencyKeyDigest !== undefined)
     await releasedKeyOf({ ...parts.cancel, cancel: parts.cancel }, row);
-  return failed;
+  return FAILED;
 }
 
 /**
@@ -118,10 +117,12 @@ async function leftClosed(
 async function openedRoot(
   { deps }: QueuedRootParts,
   row: QueuedRootExecution,
+  lease: HeldExecutionLease,
 ): Promise<PreparedRoot | Unprepared> {
   const opened = await openedPayloadOf(deps, row);
-  if (opened === "failed") return { end: failed };
   if (opened === undefined) return { end: { kind: "unreadable" } };
+  if (opened instanceof Error)
+    return { end: await failedUnstartable(deps, rowStateOf(deps, row), opened, lease) };
   const { contexts } = opened;
   const state = { ...rowStateOf(deps, row), origin: contexts.mesh?.trusted?.origin, contexts };
   let input: unknown;
@@ -129,8 +130,7 @@ async function openedRoot(
     input = validStartInput(startNamed(deps.graph, row.start), opened.input);
   } catch (error) {
     // a payload that is no input of its start: nothing can run it
-    await failedStart(deps, state, error);
-    return { end: failed };
+    return { end: await failedUnstartable(deps, state, error, lease) };
   }
   await ensuredThread(deps, row);
   const { turn } = await deps.turns.appendIfRunAbsent(await queuedTurnOf(deps, { ...row, input }));
@@ -141,10 +141,10 @@ async function openedRoot(
 export async function preparedRoot(
   parts: QueuedRootParts,
   row: QueuedRootExecution,
-  lease: TakeOfRoot,
+  lease: HeldExecutionLease,
 ): Promise<PreparedRoot | Unprepared> {
   try {
-    return (await leftClosed(parts, row, lease)) ?? (await openedRoot(parts, row));
+    return (await leftClosed(parts, row, lease)) ?? (await openedRoot(parts, row, lease));
   } catch (error) {
     return { end: await refusedEnd(parts, row, error) };
   }

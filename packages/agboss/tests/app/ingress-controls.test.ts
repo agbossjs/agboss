@@ -59,7 +59,7 @@ describe("#1614 an Ingress instance's controls", () => {
     const paused = await execute(api, SearchStart, { text: "apply", limit: 7 });
     expect(paused.status).toBe(ExecutionStatus.Paused);
 
-    expect(await ingress.cancel(paused.threadId)).toEqual({ cancelled: true });
+    expect(await ingress.cancel(paused.threadId)).toEqual({ cancelled: true, isUndoPending: true });
 
     const tree = { tenantId: "default", rootExecutionId: paused.executionId };
     expect(await ingress.resolve(ExecutionLeaseRepository).isCancelRequested(tree)).toBe(true);
@@ -169,6 +169,7 @@ describe("#1614 an Ingress instance's controls", () => {
 
     expect(await ingress.cancel(paused.threadId, { reason: "wrong job" })).toEqual({
       cancelled: true,
+      isUndoPending: true,
     });
 
     const request = await ingress
@@ -206,7 +207,7 @@ describe("#1614 an Ingress instance's controls", () => {
     const done = await execute(api, SearchStart, { text: "find", limit: 3 });
     const tree = { tenantId: "default", rootExecutionId: done.executionId };
 
-    expect(await ingress.cancel(done.threadId)).toEqual({ cancelled: false });
+    expect(await ingress.cancel(done.threadId)).toEqual({ cancelled: false, isUndoPending: false });
 
     expect(await ingress.resolve(ExecutionLeaseRepository).isCancelRequested(tree)).toBe(false);
   });

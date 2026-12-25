@@ -2,7 +2,6 @@
 const PARKED_ROOTS = [
   "src/app/parked-roots.ts",
   "src/app/pause-queued.ts",
-  "src/app/queued-root-ends.ts",
   "src/app/unpause-unbegun.ts",
   "src/app/remote/root-parked.ts",
   "src/infrastructure/in-memory-root-queue-parked.ts",
@@ -49,9 +48,9 @@ export function rootQueueShard() {
       "src/app/root-queue-payload.ts",
       "src/app/root-moves.ts",
       "src/app/run-queued-root.ts",
-      // #1895: the payload opened under the lease; how a row ends whose record another moved
+      // #1895: the payload opened under the lease; #1850: how a row ends whose record another moved, or whose root cannot start
       "src/app/prepared-root.ts",
-      "src/app/queued-root-ends.ts",
+      "src/app/queued-root-end.ts",
       // #1609: what a root spent before its first checkpoint, told to its record
       "src/run/queued-turn.ts",
       "src/app/cancel-queued.ts",

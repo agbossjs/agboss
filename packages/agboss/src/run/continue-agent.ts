@@ -1,9 +1,10 @@
+import { recordEnd } from "./ended-record.js";
 import { withLink } from "../tracing/trace-origin.js";
 import { takeoverLinkOf } from "../tracing/takeover-link.js";
 import { AGBossError, type MessageErrorOptions } from "../core/errors.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { continueRun, type ContinueOptions } from "./continue-run.js";
-import { drainRun, failedOutcome } from "./execute.js";
+import { drainRun } from "./execute.js";
 import { hasGraphEnded } from "./graph-end.js";
 import { readingGraphOf } from "./run-budgets.js";
 import { runConfig } from "./paused.js";
@@ -90,7 +91,7 @@ export async function continueAgent<TName extends string>(
     const error = new NothingToRecoverError({
       message: `execution ${interrupted.runId} stopped before its first checkpoint: nothing to continue`,
     });
-    await deps.turns.complete(interrupted.turnId, failedOutcome(error, []));
+    await recordEnd(deps, interrupted, { error, spent: [] });
     throw error;
   }
   const spent = before.usage;

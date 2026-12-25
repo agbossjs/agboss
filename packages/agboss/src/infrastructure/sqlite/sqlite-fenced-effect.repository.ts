@@ -36,9 +36,10 @@ function storedRowOf(database: DatabaseSync, key: EffectKey): unknown {
   if (key.businessKey === undefined)
     return database
       .prepare(
-        "SELECT token, result, erased FROM fenced_effect_results WHERE scope_key = ? AND idempotency_key = ? AND name = ?",
+        // whatever lease wrote it (#1868); up to 0.1.3 each lease wrote its own: an erased one refuses, else the first counts
+        "SELECT token, result, erased FROM fenced_effect_results WHERE tenant_id = ? AND idempotency_key = ? AND name = ? ORDER BY erased DESC, stored_at, rowid LIMIT 1",
       )
-      .get(key.scopeKey, key.idempotencyKey, key.name);
+      .get(key.tenantId, key.idempotencyKey, key.name);
   const read = database.prepare(
     "SELECT token, result, facts, erased FROM fenced_effect_business_results WHERE tenant_id = ? AND name = ? AND business_key = ?",
   );

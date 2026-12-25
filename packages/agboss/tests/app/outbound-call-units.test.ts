@@ -1,3 +1,4 @@
+import { OutboundCallError } from "../../src/core/error-families/effect-errors.js";
 import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 /**
  * #626 (keys-and-calls shard) — the outbound call's runtime pieces on their own, where an end to
@@ -57,23 +58,40 @@ describe("#626: what a call's key is checked against", () => {
     await expect(checkedCall(run, found)).resolves.toBeUndefined();
   });
 
-  it("a step's pending attempt no one sends here is reconciled: the lease that wrote it is never asked", async () => {
+  /** A step's attempt pending under the lease of `leaseExecutionId`, which lives, checked by a step of `execution-1`. */
+  function pendingUnder(leaseExecutionId: string, key: object = {}) {
     const leaseStateOf = vi.fn(() => Promise.resolve(OutboundCallLeaseState.Live));
     const run = {
-      key: { name: "charge", leaseExecutionId: "execution-1" },
+      key: { name: "charge", leaseExecutionId: "execution-1", ...key },
       options: {},
       parts: { owners: new Set(), repository: { leaseStateOf } },
     } as never;
     const found = {
       status: OutboundCallStatus.Pending,
       attemptOwner: "owner-on-another-instance",
-      leaseExecutionId: "execution-0",
+      leaseExecutionId,
       tenantId: "default",
       token: 1,
     } as never;
+    return { leaseStateOf, checked: () => checkedCall(run, found) };
+  }
 
-    await expect(checkedCall(run, found)).resolves.toBeUndefined();
+  it("a step's pending attempt of its own lease no one sends here is reconciled: the lease is never asked", async () => {
+    const { leaseStateOf, checked } = pendingUnder("execution-1");
+
+    await expect(checked()).resolves.toBeUndefined();
     expect(leaseStateOf).not.toHaveBeenCalled();
+  });
+
+  it("#1868: one of another lease that lives is in flight; an undo is told so and waits", async () => {
+    const other = pendingUnder("execution-0");
+    await expect(other.checked()).rejects.toBeInstanceOf(OutboundCallError.InFlight);
+    expect(other.leaseStateOf).toHaveBeenCalledWith({
+      ...{ tenantId: "default", leaseExecutionId: "execution-0", token: 1 },
+    });
+
+    const undo = pendingUnder("execution-0", { isCompensation: true });
+    await expect(undo.checked()).resolves.toBe(OutboundCallLeaseState.Live);
   });
 });
 

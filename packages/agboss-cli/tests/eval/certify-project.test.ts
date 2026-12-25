@@ -211,7 +211,7 @@ beforeAll(() => {
   certified = freshRoot("certify");
   writeFiles(certified, PROJECT);
 });
-// each suite is certified by a process of its own: a hook for each, not both within one hook's time
+// a hook for each suite: the first also loads the CLI
 for (const name of ["desk-eval-suite", "short-eval-suite"])
   beforeAll(async () => {
     const call = await certify(certified, name);

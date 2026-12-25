@@ -432,7 +432,11 @@ async function claimed(options: {
       clock: new VirtualClock(NOW),
     },
   };
-  const childDeps = { config: { name: "child-workflow", version: "1" } };
+  // a child without undoable actions: nothing of it is kept when its pass throws
+  const childDeps = {
+    config: { name: "child-workflow", version: "1" },
+    graph: { nodes: new Map() },
+  };
   const chained = { ...childDeps, pii: options.pii, fingerprintKeys: "fingerprints" };
   const registryCalls: unknown[][] = [];
   const registry = {
@@ -479,13 +483,17 @@ async function claimed(options: {
   script.graphs = graphs.map((each) => each.graph);
   const { failWith } = options;
   if (failWith !== undefined) graphs[1]?.stream.mockImplementation(() => Promise.reject(failWith));
-  const lease = { lease: "held" };
+  const lease = { lease: "held", signal: new AbortController().signal };
   const signal = options.signal ?? new AbortController().signal;
   const pass = await runQueuedChild(
     {
       registry: registry as never,
       serde: "serde" as never,
       leases: undefined as never,
+      ...{ queue: undefined as never, log: undefined as never },
+      // no worker of the child was lost
+      trees: { findByIdInTree: () => Promise.resolve(undefined) } as never,
+      interruption: new AbortController().signal,
     },
     row,
     lease as never,

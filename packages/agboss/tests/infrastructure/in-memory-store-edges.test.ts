@@ -10,7 +10,7 @@ import { EffectErasedError } from "../../src/core/erasure-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
-import { effectKeyIdentityOf } from "../../src/infrastructure/fenced-effect-key.js";
+import { stepIdentityOf } from "../../src/infrastructure/step-rows.js";
 import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
 import {
   InMemoryExecutionLeaseRepository,
@@ -164,11 +164,11 @@ describe("#533: the in-memory outbound-call store", () => {
     await stores.calls.saveIfAbsent(keyed, intentOf(keyed));
     await stores.calls.saveIfAbsent(bare, intentOf(bare));
 
-    expect(stores.database.outboundCallScopes.get(effectKeyIdentityOf(keyed))).toStrictEqual({
+    expect(stores.database.outboundCallScopes.get(stepIdentityOf(keyed))).toStrictEqual({
       ownerId: "owner-1",
       threadId: "thread-1",
     });
-    expect(stores.database.outboundCallScopes.get(effectKeyIdentityOf(bare))).toStrictEqual({});
+    expect(stores.database.outboundCallScopes.get(stepIdentityOf(bare))).toStrictEqual({});
   });
 
   it("eraseData tombstones matching intents and refuses reads, inserts and updates with EffectErasedError", async () => {

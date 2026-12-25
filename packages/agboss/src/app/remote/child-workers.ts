@@ -6,25 +6,25 @@ import type {
 } from "../../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import type { ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
-import type { ExecutionTreeRepository } from "../../infrastructure/execution-tree.repository.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
-import type { FrameworkLog } from "../../infrastructure/logger.js";
 import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { ChildPlacement } from "../../flow/child-placement.js";
 import type { StepCapacity } from "../step-slots.js";
 import { childRoomOf, isDepthFull, whenRoomIsLeft } from "./child-room.js";
 import { claimedChild } from "./queue-reads.js";
-import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
+import { isSameRunningClaim } from "./child-registry.js";
+import { takeChildLease } from "./child-take.js";
 import { reclaimedLease } from "./child-takeover.js";
 import { executeClaimed } from "./claimed-child-run.js";
-import type { QueuedChildParts } from "./queued-child-run.js";
+import type { QueuedChildParts } from "./queued-child-failure.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeuedClaim, requeueIfStillClaimed } from "./look-pacing.js";
 import { orReleased } from "../lease-guard.js";
 import { inNobodysCall } from "./nobodys-call.js";
 import { childGivenBack, releasedUnlessUsed } from "./pre-held.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
+import { ReclaimPacing } from "./reclaim-pacing.js";
 
 /**
  * The claims of one application instance (#333 PR 2, PR 4, S5, S7, S9): it claims queued children
@@ -39,11 +39,9 @@ import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 export interface ChildWorkerParts extends QueuedChildParts {
   readonly queue: ChildExecutionQueueRepository;
   readonly leases: ExecutionLeases;
-  readonly trees: ExecutionTreeRepository;
   /** The roots' records: a claimed child stops once its root's is terminal (#1892). */
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">;
   readonly clock: Clock;
-  readonly log: FrameworkLog;
   readonly capacity?: StepCapacity | undefined;
   readonly interruption: AbortSignal;
   /**
@@ -59,6 +57,9 @@ export interface ChildWorkers {
   stop(): Promise<void>;
 }
 
+/** What a claim came to: its lease was another's, its tree let nothing start, or the child's pass was run. */
+type ClaimEnd = "refused" | "barred" | "ran";
+
 class Workers implements ChildWorkers {
   readonly #stopped = new AbortController();
   /** The claimed children at work here, by tree key: each one's queue row and its run. */
@@ -72,15 +73,20 @@ class Workers implements ChildWorkers {
   #asked = 0;
   readonly #watch: ChildQueueWatch;
   readonly #pacing: LookPacing;
+  readonly #reclaims: ReclaimPacing;
 
   constructor(private readonly parts: ChildWorkerParts) {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
+    this.#reclaims = new ReclaimPacing(parts.clock);
     // the hints call back inside the call that queued or awaits a child: a claim gets nothing of its context (#1865)
     this.#onQueued = inNobodysCall(() => void this.#look());
     const unq = remoteChildSignals.onQueued(this.#onQueued);
     const unp = parts.fairness?.whenPlaceFreed(this.#onQueued);
     const unr = remoteChildSignals.onRunning(
-      inNobodysCall((row: QueuedChildExecution) => void this.#reclaim(row)),
+      inNobodysCall((row: QueuedChildExecution, isAnew: boolean) => {
+        if (isAnew) this.#reclaims.forget(treeKeyOf(row.tenantId, row.executionId));
+        void this.#reclaim(row);
+      }),
     );
     const onRoom = inNobodysCall(() => void this.#look(true));
     const unw = whenRoomIsLeft(parts.capacity, this.#running, onRoom);
@@ -169,40 +175,40 @@ class Workers implements ChildWorkers {
     const key = treeKeyOf(row.tenantId, row.executionId);
     this.parts.fairness?.entered(row);
     const stopClaiming = remoteChildSignals.enterClaim(key);
-    const finish = (ran: boolean): void => {
+    const finish = (end: ClaimEnd): void => {
       this.#running.delete(key);
       this.parts.fairness?.left(row);
-      remoteChildSignals.ended(key);
-      if (ran) void this.#look(true);
+      // nothing started on a frozen tree (#1882): its parent looks again in its own time, never at once
+      if (end !== "barred") remoteChildSignals.ended(key);
+      if (end !== "refused") void this.#look(true);
     };
     const done = this.#run(row, stopClaiming).then(finish, () => {
-      finish(false);
+      finish("refused");
     });
     this.#running.set(key, { ...row, done });
   }
 
-  async #run(row: QueuedChildExecution, stopClaiming: () => void): Promise<boolean> {
+  async #run(row: QueuedChildExecution, stopClaiming: () => void): Promise<ClaimEnd> {
     const { tenantId, executionId } = row;
     const key = treeKeyOf(tenantId, executionId);
     let lease = this.#preHeld.get(key);
     this.#preHeld.delete(key);
     try {
-      const tree = { tenantId, rootExecutionId: executionId };
-      lease ??= await this.parts.leases.tryHold(tree, childTakeOf(this.parts.queue, row, false));
+      lease ??= await takeChildLease(this.parts, row, false);
     } finally {
       stopClaiming();
     }
     if (lease === undefined) {
       await this.#putBack(row);
-      return false;
+      return "refused";
     }
-    await executeClaimed(this.parts, row, lease);
-    return true;
+    return (await executeClaimed(this.parts, row, lease)) ? "ran" : "barred";
   }
 
   #canReclaim(key: string): boolean {
     if (this.#stopped.signal.aborted || this.#room() <= 0) return false;
     if (this.#running.has(key) || this.#reclaiming.has(key)) return false;
+    if (this.#reclaims.isWaiting(key)) return false;
     // a child that waits for its own remote children keeps its lease, yielded in the store (#516)
     return !remoteChildSignals.isClaiming(key);
   }
@@ -219,6 +225,7 @@ class Workers implements ChildWorkers {
       if (!isSameRunningClaim(current, row)) return;
       const lease = await reclaimedLease(this.parts, current);
       if (lease === undefined) return;
+      this.#reclaims.reclaimed(key);
       // the claim moved on since the take (#520), or its tree ended: the lease goes back, never held unused
       if (!(await orReleased(lease, () => requeuedClaim(this.parts, current)))) {
         await lease.release();

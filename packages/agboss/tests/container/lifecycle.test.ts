@@ -153,7 +153,7 @@ describe("#261 AC3: after app.close() no new execution is accepted", () => {
     const cancelled = await app.cancel("t-1");
     gate.open();
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     await expect(running).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     await closing;
   });

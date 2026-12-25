@@ -20,14 +20,18 @@ import type { Clock } from "../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { HeldLease } from "./held-lease.js";
+import type { HeldLeases, LeftToExpire, TakenAfterLoss } from "./lease-fence.js";
 import type { KeepGivenUp } from "./lease-abandon.js";
 import { acquiredUnlessErased, freeNow, givenBack } from "./lease-erased.js";
 import { EXECUTION_LEASE, sentAtOf } from "./lease-fence.js";
 import type { NoteReading, ReadingNote } from "./takeover-reading.js";
 import type { MarkedRows } from "./waiting-mark.js";
-import { orReleased } from "./lease-guard.js";
 import { leaseReleases } from "./lease-releases.js";
+import type { StoppableAfterStep } from "./lease-yields.js";
+import { lossNoted } from "./loss-noted.js";
 import { reportTake, unreadTakeOf } from "./take-report.js";
+
+export type { HeldLeases } from "./lease-fence.js";
 
 /** The audit events a held lease records (#501), in `lease-yields.ts` beside its other parts. */
 export { AuditLogReports } from "./lease-yields.js";
@@ -46,8 +50,9 @@ export { auditLogWriterOf, type AuditLogParts, type AuditLogWriter } from "./aud
 const RETRY_EVERY: Milliseconds = seconds(1);
 
 /** A tree's lease while this instance moves the tree. */
-export interface HeldExecutionLease extends FrameLease {
+export interface HeldExecutionLease extends FrameLease, LeftToExpire, StoppableAfterStep {
   readonly rootExecutionId: string;
+  readonly stoppedAfterStep: Error | undefined;
   /** The take, and the one it took over from; absent for a lease that no take gave. */
   readonly taken?: LeaseTaken | undefined;
   /** What the take wrote down before the tree was read (#1878, `LeaseTake.isReading`); absent when its last holder gave it back. */
@@ -74,10 +79,10 @@ export interface HeldExecutionLease extends FrameLease {
    */
   whenCancelFound(listener: (cause: Error) => void): void;
   /**
-   * An `AfterStep` stop was found (#1341b): every step that starts under this lease from now on is
-   * refused with `error` (`ExecutionStoppedError`); the step in flight finishes and commits.
+   * Asks `check` before every step that starts under this lease (#1859): one it rejects does not start, and fails with that
+   * error. Never asked for an undo. A remote child's holder reads its tree's marks there.
    */
-  stopAfterStep(error: Error): void;
+  beforeEachStep(check: () => Promise<void>): void;
   /**
    * Yields the lease in `ExecutionLeaseRepository` while `wait` awaits remote children (#333 PR 4,
    * S9 Q1) — only while no other step of the tree runs (#471) — and reclaims it, at the next token,
@@ -105,10 +110,12 @@ export interface ExecutionLeases extends TreeMarkOps {
    * The tree's lease: at once when free, else once its holder releases it or its lease expires;
    * `signal` (the caller's) ends the wait with its reason, and a tree that is erased with `ExecutionError.Erased`. A lease
    * that was removed after the tree ended (#1876) is never free again: `ExecutionError.AlreadyTerminal`, at once.
+   * `take` is required, here and in `tryHold`: a store names a lost holder once, at the first take after it, so a take that has
+   * nothing to tell it with hides the loss from every later one (#1882).
    */
-  hold(tree: ExecutionTree, signal?: AbortSignal, take?: LeaseTake): Promise<HeldExecutionLease>;
+  hold(...args: [ExecutionTree, AbortSignal | undefined, LeaseTake]): Promise<HeldExecutionLease>;
   /** The tree's lease when it is free now (recovery, #265 S30); `undefined` while another holds it, or once the tree is erased. */
-  tryHold(tree: ExecutionTree, take?: LeaseTake): Promise<HeldExecutionLease | undefined>;
+  tryHold(tree: ExecutionTree, take: LeaseTake): Promise<HeldExecutionLease | undefined>;
   /**
    * The tree's cancel is durable on the lease store's backend (#909): from now on every fencing
    * store refuses a new effect of the tree, in the transaction that checks the lease. Resolves once
@@ -123,15 +130,8 @@ export interface ExecutionLeases extends TreeMarkOps {
   isCancelRequested(tree: ExecutionTree): Promise<boolean>;
 }
 
-/** What a holder records its takeovers with: the instance's audit log, absent = none. */
-export type LeaseTakeoverLog = Omit<LeaseTaking, "repository" | "clock">;
-
-/** Where a held lease counts itself (#485, `agboss.instance.leases.held`): until `until` aborts. */
-export interface HeldLeases {
-  hold(until: AbortSignal): void;
-  /** The same count for the queued roots a root worker holds back (#1609). */
-  readonly roots?: Pick<HeldLeases, "hold">;
-}
+/** What takes leases, besides the store and the clock: every taker says what it does about a holder that was lost before it. */
+export type LeaseTaker = Omit<LeaseTaking, "repository" | "clock">;
 
 /** The refusal of a wait for a lease that nobody can take any more (#1876). */
 const leaseRemovedError = ({ tenantId, rootExecutionId }: ExecutionTree): Error =>
@@ -143,12 +143,11 @@ const leaseRemovedError = ({ tenantId, rootExecutionId }: ExecutionTree): Error 
 export function executionLeasesOf(
   repository: ExecutionLeaseRepository,
   clock: Clock,
-  log: LeaseTakeoverLog = {},
+  taker: LeaseTaker,
 ): ExecutionLeases {
-  const heldLeases = log.heldLeases ?? log.events?.heldLeases;
-  const taking = { ...log, repository, clock, heldLeases };
-  const take = (tree: ExecutionTree, why?: LeaseTake): Promise<HeldExecutionLease | undefined> =>
-    takeLease(taking, tree, why);
+  const heldLeases = taker.heldLeases ?? taker.events?.heldLeases;
+  const taking = { ...taker, repository, clock, heldLeases };
+  const take: ExecutionLeases["tryHold"] = (tree, why) => takeLease(taking, tree, why);
   return {
     tryHold: (tree, why) => freeNow(take(tree, why)),
     ...leaseMarksOf(repository),
@@ -174,23 +173,23 @@ export function executionLeasesOf(
 async function takeLease(
   taking: LeaseTaking,
   tree: ExecutionTree,
-  take: LeaseTake | undefined,
+  take: LeaseTake,
 ): Promise<HeldExecutionLease | undefined> {
   const { repository, clock, events } = taking;
   if (await isOver(take)) return undefined;
   const sentAt = sentAtOf(clock);
   const initial = await acquiredUnlessErased(repository, tree, EXECUTION_LEASE);
   if (initial === undefined) return undefined;
+  const noted = await lossNoted(taking, tree, initial, take);
+  if (noted === undefined) return undefined;
   // the work ended while the store was asked (#520): the lease goes back unused, nothing recorded
   if (await isOver(take)) {
     await givenBack(repository, tree, initial);
     return undefined;
   }
   const held = new HeldLease(taking, tree, initial, { sentAt, take });
-  take?.onTaken?.(held.taken);
-  // before anything of the tree is read (#1878); a store that fails gives the lease back
-  if (take?.isReading === true)
-    held.reading = await orReleased(held, async () => taking.noteReading?.(initial, take));
+  held.reading = noted.reading;
+  take.onTaken?.(held.taken);
   // the report reads the checkpoint: not one that holders died at, one after another
   const isUnread = held.reading?.streak !== undefined;
   await reportTake(events, initial, isUnread ? unreadTakeOf(take) : take);
@@ -198,9 +197,9 @@ async function takeLease(
 }
 
 /** Whether the work `take` would move is already over (#520); a read that fails is not. */
-const isOver = async (take: LeaseTake | undefined): Promise<boolean> =>
+const isOver = async (take: LeaseTake): Promise<boolean> =>
   // Stryker disable next-line ArrowFunction: a failed read's `undefined` is not `true` either, so it is not over as with `false`
-  (await take?.isOver?.().catch((): boolean => false)) === true;
+  (await take.isOver?.().catch((): boolean => false)) === true;
 
 /**
  * Which takes of a tree's lease are takeovers, and their record in the audit log (#501); the
@@ -214,7 +213,7 @@ const isOver = async (take: LeaseTake | undefined): Promise<boolean> =>
  * that continues a tree another pass was moving (`isTakeover`: the recovery sweep, a remote child's
  * reclaim, its holder's after a yield) — there `previousHolder…` only when the store names it.
  */
-export interface LeaseTake {
+export interface LeaseTake extends TakenAfterLoss {
   readonly reason: LeaseTakeoverReason;
   readonly isTakeover?: boolean;
   /** The holder reads the tree next, and says so when it has (`HeldExecutionLease.reading`): a death in between is counted (#1878). */
@@ -247,11 +246,16 @@ export interface LeaseTaking {
   readonly safetyMargin?: Milliseconds | undefined;
   /** Where the holder counts itself while it holds the lease (#485); absent = not counted. */
   readonly heldLeases?: HeldLeases | undefined;
+  /**
+   * What a take after a lost holder does when the take itself does not say (#1850, `TakenAfterLoss`). Required: the loss is
+   * told to one take only, and a taker that gave such a lease back as usual would hide it from the holder after it.
+   */
+  readonly onLost: (tree: ExecutionTree, isUnreadable: boolean) => Promise<void>;
   /** The queue whose row the holder marks while its run only waits for remote children (#1616); absent = none. */
   readonly waitingRows?: MarkedRows | undefined;
   /** Where a holder that abandons its lease says that it lives (#1878); absent = nowhere. */
   readonly keepGivenUp?: KeepGivenUp | undefined;
-  /** Where a take that reads its tree writes that down (#1878); absent = nowhere. */
+  /** Where a take after a lost holder writes down that the tree is read (#1878); absent = nowhere. */
   readonly noteReading?: NoteReading | undefined;
 }
 

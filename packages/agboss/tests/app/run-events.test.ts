@@ -139,12 +139,12 @@ describe("#244 AC2: a run that fails after a resume, or is cancelled while pause
     const paused = await execute(app, Ask, { text: "apply" });
     const cancelled = await app.cancel(paused.threadId);
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: false });
     expect(hooks()).toEqual(["execution-start", "execution-pause", "execution-cancel"]);
     expect(workflowEvents().at(-1)?.detail).toEqual([]);
     expectOneRun(paused);
     // nothing is left to cancel: no second cancel
-    expect(await app.cancel(paused.threadId)).toEqual({ cancelled: false });
+    expect(await app.cancel(paused.threadId)).toEqual({ cancelled: false, isUndoPending: false });
     expect(hooks()).toEqual(["execution-start", "execution-pause", "execution-cancel"]);
   });
 });

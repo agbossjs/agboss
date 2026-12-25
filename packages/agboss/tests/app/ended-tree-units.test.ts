@@ -1,5 +1,7 @@
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
+import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
+import { RecordEnd } from "../../src/turns/index.js";
 import { usd } from "../../src/units/index.js";
 /**
  * #633 (recovery shard) — a tree ended without a pass (`ended-tree.ts`) on its own: the call that
@@ -94,12 +96,14 @@ function partsOf(
     ...over,
   };
   const findByTenantIdAndRunId = vi.fn(() => Promise.resolve(record));
-  const completeIfStatus = vi.fn(() => Promise.resolve(isFailedHere));
+  const completeIfStatus = vi.fn(() => Promise.resolve(true));
+  const end = isFailedHere ? RecordEnd.Written : RecordEnd.AlreadyEnded;
+  const completeUnderLease = vi.fn((): Promise<RecordEnd> => Promise.resolve(end));
   const clearFrameworkHold = vi.fn(() => Promise.resolve());
   const onExecutionStop = vi.fn(() => Promise.resolve());
   const onExecutionCancel = vi.fn(() => Promise.resolve());
   const deps: AppDeps = {
-    turns: { findByTenantIdAndRunId, completeIfStatus },
+    turns: { findByTenantIdAndRunId, completeIfStatus, completeUnderLease },
     observer: { onExecutionError, onExecutionStop, onExecutionCancel },
   } as never;
   const parts: EndedTreeParts = {
@@ -115,6 +119,7 @@ function partsOf(
     onExecutionCancel,
     findByTenantIdAndRunId,
     completeIfStatus,
+    completeUnderLease,
     clearFrameworkHold,
   };
 }
@@ -154,10 +159,10 @@ describe("#633: endedWithoutPass", () => {
   });
 
   it("#808: a record of the run's id on another thread is not the tree's: nothing ended", async () => {
-    const { parts, onExecutionError, completeIfStatus } = partsOf(true, "another-thread");
+    const { parts, onExecutionError, completeUnderLease } = partsOf(true, "another-thread");
 
     expect((await endedWithoutPass(parts, STATE, end())).isEnded).toBe(false);
-    expect(completeIfStatus).not.toHaveBeenCalled();
+    expect(completeUnderLease).not.toHaveBeenCalled();
     expect(onExecutionError).not.toHaveBeenCalled();
   });
 
@@ -166,6 +171,22 @@ describe("#633: endedWithoutPass", () => {
 
     expect((await endedWithoutPass(parts, STATE, end())).isEnded).toBe(false);
     expect(onExecutionError).not.toHaveBeenCalled();
+  });
+
+  it("#1850: the record refused as another holder's: handed over, nothing of the tree forgotten, cleared or observed", async () => {
+    const made = partsOf(true);
+    made.completeUnderLease.mockResolvedValueOnce(RecordEnd.LeaseLost);
+    kept.forgotten = 0;
+    kept.ends.length = 0;
+
+    await expect(endedWithoutPass(made.parts, STATE, end())).rejects.toBeInstanceOf(
+      ExecutionLeaseLostError,
+    );
+
+    expect(kept.forgotten).toBe(0);
+    expect(kept.ends).toEqual([]);
+    expect(made.clearFrameworkHold).not.toHaveBeenCalled();
+    expect(made.onExecutionError).not.toHaveBeenCalled();
   });
 
   it("#860 D1: a lost run's call of unknown cost goes with the record this call ended, tallied once", async () => {
@@ -237,13 +258,15 @@ describe("#633: endedWithoutPass", () => {
     kept.isUnreadable = true;
     kept.forgotten = 0;
     kept.unwound = 0;
-    const { parts, completeIfStatus, onExecutionError, clearFrameworkHold: clear } = partsOf(true);
+    const made = partsOf(true);
+    const { parts, completeIfStatus, onExecutionError, clearFrameworkHold: clear } = made;
 
     await expect(endedWithoutPass(parts, STATE, end())).rejects.toMatchObject({
       code: "execution.hold-undo-blocked",
     });
 
     expect(completeIfStatus).not.toHaveBeenCalled();
+    expect(made.completeUnderLease).not.toHaveBeenCalled();
     expect(onExecutionError).not.toHaveBeenCalled();
     expect(kept.forgotten).toBe(0);
     expect(kept.unwound).toBe(0);
@@ -254,7 +277,7 @@ describe("#633: endedWithoutPass", () => {
   it("#1458: a stop of such a tree goes on — it undoes nothing: the unwinding mark is not written, the record is ended, the hold cleared", async () => {
     kept.isUnreadable = true;
     kept.unwound = 0;
-    const { parts, completeIfStatus, clearFrameworkHold: clear } = partsOf(true);
+    const { parts, completeUnderLease, clearFrameworkHold: clear } = partsOf(true);
 
     const ended = await endedWithoutPass(parts, STATE, {
       ...end(),
@@ -263,7 +286,7 @@ describe("#633: endedWithoutPass", () => {
 
     expect(ended.isEnded).toBe(true);
     expect(kept.unwound).toBe(0);
-    expect(completeIfStatus).toHaveBeenCalled();
+    expect(completeUnderLease).toHaveBeenCalledOnce();
     expect(clear).toHaveBeenCalledTimes(1);
     kept.isUnreadable = false;
   });
@@ -303,6 +326,7 @@ describe("#1152: a tree that was over before this call had its lease", () => {
 
       expect([kept.undone, kept.unwound, kept.forgotten]).toEqual([0, 0, 1]);
       expect(made.completeIfStatus).not.toHaveBeenCalled();
+      expect(made.completeUnderLease).not.toHaveBeenCalled();
       expect(ended.isEnded).toBe(false);
       expect(ended.error.message).toBe(said);
       expect(ended.error instanceof ExecutionStoppedError).toBe(isStopped);

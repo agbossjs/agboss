@@ -2,6 +2,7 @@
  * What the callers of a refused take make of it once the tree is erased: `app.resume`, `app.unpause` and `app.cancel` reject
  * with `ExecutionError.Erased` and log no fault, and a worker that claimed a child before the mark puts nothing back.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
@@ -105,7 +106,7 @@ async function workerOf(placement?: ChildPlacement) {
   const log = { warn: vi.fn(), error: vi.fn() };
   const parts = asFixture<ChildWorkerParts>({
     ...{ queue, clock, log, interruption: new AbortController().signal },
-    leases: executionLeasesOf(store, clock),
+    leases: executionLeasesOf(store, clock, NO_LOSS),
   });
   return { clock, queue, store, parts, log };
 }

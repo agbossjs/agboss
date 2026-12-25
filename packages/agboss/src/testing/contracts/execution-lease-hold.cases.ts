@@ -94,6 +94,25 @@ export const LEASE_HOLD_CASES: readonly ContractCase<ExecutionLeaseRepository>[]
     },
   },
   {
+    name: "#1859: markedOf answers the hold and the pause beside the cancel and stop marks as soon as each write resolved, on both instances, and none of them once each is cleared",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      const hold = await first.raiseFrameworkHold(TREE, {
+        reason: HoldReason.CheckpointUnreadable,
+      });
+      expect(await second.markedOf(TREE)).toMatchObject({ isCancelRequested: false, hold });
+      await second.requestPause(TREE, { mode: InterruptMode.AfterStep });
+      const pause = { mode: InterruptMode.AfterStep };
+      expect(await first.markedOf(TREE)).toMatchObject({ isCancelRequested: false, hold, pause });
+
+      await first.clearFrameworkHold(TREE);
+      const paused = await second.markedOf(TREE);
+      expect([paused.hold, paused.pause]).toEqual([undefined, pause]);
+      await second.unpause(TREE);
+      const { isCancelRequested, stop, pause: left } = await first.markedOf(TREE);
+      expect([isCancelRequested, stop, left]).toEqual([false, undefined, undefined]);
+    },
+  },
+  {
     name: "#1458: a reclaim while the hold is set inherits the fence — fencedThroughToken is the reclaimed token, read from both instances",
     run: async ({ first, second }: Instances): Promise<void> => {
       const held = await takenBy(first);

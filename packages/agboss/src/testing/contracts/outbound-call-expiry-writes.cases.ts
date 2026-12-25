@@ -8,7 +8,12 @@ import { OutboundCallStatus } from "../../infrastructure/outbound-call.repositor
 import { seconds } from "../../units/index.js";
 import { EXPIRY_EDGE_OFFSET, EXPIRY_EDGES, ExpiryEdge } from "./execution-lease-expiry.cases.js";
 import { keyOf, leaseOf } from "./fenced-effect-data.js";
-import { recorded, type OutboundCallCase, type OutboundCallTarget } from "./outbound-call-data.js";
+import {
+  ownAttemptOf,
+  recorded,
+  type OutboundCallCase,
+  type OutboundCallTarget,
+} from "./outbound-call-data.js";
 
 /** The lease of the cases below: 30 s, so its expiry is reached in a case. */
 const LEASE = seconds(30);
@@ -23,6 +28,7 @@ interface IntentWrite {
 
 const INTENT_WRITES: readonly IntentWrite[] = [
   { name: "findByKey", call: (stores, key) => stores.calls.findByKey(key) },
+  { name: "findByKeyAndAttemptOwner", call: ownAttemptOf },
   {
     name: "markCompleted",
     call: (stores, key) => stores.calls.markCompleted(key, "owner-1", '{"receipt":"r1"}', null),

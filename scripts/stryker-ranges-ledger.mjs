@@ -13,7 +13,7 @@ export function ledgerRunShard() {
     configFile: "vitest.mutation-ledger-run.config.ts",
     mutate: [
       // the turn's cost and its status, the spend of the paused loops recorded now, the run's end
-      "src/run/{finish,written-turn}.ts",
+      "src/run/{finish,written-turn,ended-record}.ts",
       // the spend a run records as it is made, and the spend a failed run's record carries
       "src/run/run-agent.ts",
       // one more pass: the spend before it is not recorded again, a failure's record carries the whole

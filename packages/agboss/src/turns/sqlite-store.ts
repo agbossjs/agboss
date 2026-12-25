@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { migrateTurnDatabase, openTurnDatabase, placeholders, toTurn } from "./schema.js";
 import { buildMethods } from "./builds.js";
 import { pauseAnswerWrites } from "./pause-answer-writes.js";
-import { appendOnceWrites, interruptibleWrites, turnWrites } from "./writes.js";
+import { appendOnceWrites, endingWrites, turnWrites } from "./writes.js";
 import { sqliteStatusLog, type StatusLog } from "./status-log.js";
 import { idleThreadMethods, type ServedStatements } from "./idle-threads.js";
 import type { QueuedSnapshots } from "./builds-snapshots.js";
@@ -132,7 +132,7 @@ function turnStoreOn(
     ...threadMethods(db, now, threadIds, refuseErased),
     ...turnWrites(db, now, log, refuseErased),
     ...appendOnceWrites(db, now, log, refuseErased),
-    ...interruptibleWrites(db, now, log),
+    ...endingWrites(db, now, log),
     ...pauseAnswerWrites(db),
     ...turnReads(rows),
     ...statusReads(rows),

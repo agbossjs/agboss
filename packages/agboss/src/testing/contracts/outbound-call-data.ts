@@ -86,3 +86,9 @@ export async function listedOf(
   }
   throw new Error(`findAllByTenantIdAndStatus did not end its pages within ${String(MAX_PAGES)}`);
 }
+
+/** The intent of `key` read as the attempt that recorded it (#1868). */
+export const ownAttemptOf = (
+  stores: OutboundCallTarget,
+  key: EffectKey,
+): Promise<OutboundCallRecord | undefined> => stores.calls.findByKeyAndAttemptOwner(key, "owner-1");

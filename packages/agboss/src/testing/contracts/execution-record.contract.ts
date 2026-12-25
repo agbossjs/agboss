@@ -15,6 +15,7 @@ import { executionRecordBuildStampCases } from "./execution-record-build-stamps.
 import { executionRecordIdleSweepCases } from "./execution-record-idle-sweep.cases.js";
 import { executionRecordIdleStarvationCases } from "./execution-record-idle-starvation.cases.js";
 import { executionRecordOrderCases } from "./execution-record-order.cases.js";
+import { executionRecordFinishCases } from "./execution-record-finish.cases.js";
 import { executionRecordStatusHistoryCases } from "./execution-record-status-history.cases.js";
 import { pauseAnswerCases } from "./pause-answer-log.cases.js";
 import { pauseAnswerInstantCases } from "./pause-answer-log-instants.cases.js";
@@ -182,25 +183,6 @@ const RECORD_CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
       expect(summary?.text).toBe(NUL_TEXT);
     },
   },
-  {
-    name: "compare-and-set: of two writes from one status exactly one lands",
-    run: async ({ first, second }) => {
-      const id = await pausedRecordOn(first);
-      const from = ExecutionRecordStatus.Paused;
-
-      const landed = await Promise.all([
-        first.completeIfStatus(id, from, outcome(ExecutionRecordStatus.Running)),
-        second.completeIfStatus(id, from, outcome(ExecutionRecordStatus.Failed)),
-      ]);
-
-      // two instances are two connections: which write reaches the store first is not the call
-      // order (#695) — exactly one lands, and the record holds that one's status
-      expect(landed.filter(Boolean)).toHaveLength(1);
-      expect((await second.byIds([id]))[0]?.status).toBe(
-        landed[0] ? ExecutionRecordStatus.Running : ExecutionRecordStatus.Failed,
-      );
-    },
-  },
 ];
 
 /**
@@ -224,6 +206,7 @@ export function executionRecordContract(target: ContractTarget<ExecutionRecordRe
       executionRecordIdleStarvationCases(),
       executionRecordOrderCases(),
       executionRecordStatusHistoryCases(),
+      executionRecordFinishCases(),
       executionRecordAppendOnceCases(),
       executionRecordOwnedAppendCases(),
     ],

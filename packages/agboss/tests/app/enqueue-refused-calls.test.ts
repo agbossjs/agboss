@@ -196,7 +196,9 @@ for (const storage of ["memory", "sqlite"] as const)
           // less than the limit of a store call: the cancel's is held all the while
           await clock.advance(seconds(10));
           hold.thaw();
-          expect(await Promise.all(cancelling)).toEqual([{ cancelled: true }]);
+          expect(await Promise.all(cancelling)).toEqual([
+            { cancelled: true, isUndoPending: false },
+          ]);
           await clock.advance(seconds(31));
           expect(await statusOf(saved.id)).toBe("cancelled");
           expect(seen.actions).toEqual([]);
@@ -226,7 +228,10 @@ for (const storage of ["memory", "sqlite"] as const)
         await expect(api.cancel("t-none", { ownerId: "me" })).rejects.toBeInstanceOf(
           ExecutionError.UnknownThread,
         );
-        expect(await api.cancel("t-first", { ownerId: "me" })).toEqual({ cancelled: true });
+        expect(await api.cancel("t-first", { ownerId: "me" })).toEqual({
+          cancelled: true,
+          isUndoPending: false,
+        });
         expect(await ingress.stop("t-second", { ownerId: "me" })).toMatchObject({
           state: "stopped",
         });

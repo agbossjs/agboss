@@ -61,7 +61,7 @@ describe("#261 AC1: app.execute runs any workflow of the application by its star
     );
 
     expect(second.threadId).toBe(first.threadId);
-    expect(await app.cancel(first.threadId)).toEqual({ cancelled: false });
+    expect(await app.cancel(first.threadId)).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   it("the app carries the application's name and version, not a workflow's", async () => {

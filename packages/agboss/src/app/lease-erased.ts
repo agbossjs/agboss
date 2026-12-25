@@ -41,10 +41,15 @@ export const freeNow = <T>(taking: Promise<T | undefined>): Promise<T | undefine
     throw error;
   });
 
+/** Whether a lease whose tree's mark was not read goes back: never one that tells of a lost holder (#1850). */
+const isLeftFree = (taken: ExecutionLease, gone: PromiseSettledResult<unknown>): boolean =>
+  gone.status === "rejected" && taken.takenOverFrom === undefined;
+
 /**
  * A take of the tree's lease, unless the tree is erased (`ExecutionError.Erased`): whoever read its work before the mark and
  * asks after it would trust a whole lease from then on. A mark that cannot be read rejects. Either way a lease the store gave
- * is given back at once: nobody waits for one that no holder has.
+ * is given back at once: nobody waits for one that no holder has. But one taken after a lost holder is left to run out when the
+ * mark cannot be read (#1850): the store tells of the loss once, and given back it would hide it from the next take.
  */
 export async function acquiredUnlessErased(
   repository: ExecutionLeaseRepository,
@@ -56,7 +61,7 @@ export async function acquiredUnlessErased(
   );
   const isErased = gone.status === "fulfilled" && gone.value === TreeGone.Erased;
   const taken = answer.status === "fulfilled" ? answer.value : undefined;
-  if (taken !== undefined && (isErased || gone.status === "rejected"))
+  if (taken !== undefined && (isErased || isLeftFree(taken, gone)))
     await givenBack(repository, tree, taken);
   if (isErased) throw erasedWriteOf(tree, "the take of its lease");
   if (answer.status === "rejected") throw answer.reason;

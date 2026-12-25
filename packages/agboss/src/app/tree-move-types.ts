@@ -37,6 +37,11 @@ export interface TreeMoveParts {
   readonly business?: Clock;
   /** The audit log, read by a pass that takes a tree over for the passes lost before it (#853). */
   readonly auditLog?: AuditLogReader | undefined;
+  /**
+   * The move is one of a sweep's look, which visits its trees one after another (#1850): an end that would wait for a child
+   * on another instance is handed over, and the recovery of `running` trees, each beside the others, goes on with it.
+   */
+  readonly isLook?: boolean | undefined;
   /** Hears the output of every pass, its record included, before its end is observed (#886). */
   readonly onPassEnded?: ((output: ExecutionOutput) => void) | undefined;
   /** The build's check of a resume whose answer was recorded without it (#1925); absent: a test's minimal parts. */

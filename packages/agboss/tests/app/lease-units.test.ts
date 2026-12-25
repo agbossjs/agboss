@@ -1,3 +1,5 @@
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 /**
  * #633 (takeover shard) — the holder's side of a takeover on its own: a step whose take back fails
@@ -146,7 +148,7 @@ const LEASE_ROW = { ...TREE, token: 1, remaining: seconds(30) };
 describe("#633: a take of work already over (#520)", () => {
   it("over before the store is asked: nothing asked", async () => {
     const { repository, acquire } = storeOf();
-    const leases = executionLeasesOf(repository, new VirtualClock());
+    const leases = executionLeasesOf(repository, new VirtualClock(), NO_LOSS);
 
     const held = await leases.tryHold(TREE, { reason, isOver: () => Promise.resolve(true) });
 
@@ -158,7 +160,7 @@ describe("#633: a take of work already over (#520)", () => {
     const lease = { tenantId: "acme", rootExecutionId: "root-1", token: 1 };
     const { repository, release } = storeOf(lease);
     const notify = vi.spyOn(leaseReleases, "notify");
-    const leases = executionLeasesOf(repository, new VirtualClock());
+    const leases = executionLeasesOf(repository, new VirtualClock(), NO_LOSS);
     const looks = [false, true];
 
     const held = await leases.tryHold(TREE, {
@@ -173,7 +175,7 @@ describe("#633: a take of work already over (#520)", () => {
 
   it("a look that fails is not over: the store is asked", async () => {
     const { repository, acquire } = storeOf();
-    const leases = executionLeasesOf(repository, new VirtualClock());
+    const leases = executionLeasesOf(repository, new VirtualClock(), NO_LOSS);
 
     await leases.tryHold(TREE, { reason, isOver: () => Promise.reject(new Error("down")) });
 
@@ -197,10 +199,10 @@ describe("#633: a call waiting for a tree's lease", () => {
     });
     const { repository } = storeOf();
     const clock = new VirtualClock();
-    const leases = executionLeasesOf(repository, clock);
+    const leases = executionLeasesOf(repository, clock, NO_LOSS);
     const caller = new AbortController();
 
-    const holding = leases.hold(TREE, caller.signal);
+    const holding = leases.hold(TREE, caller.signal, TEST_TAKE);
     await clock.advance(seconds(1));
     await flushed();
     caller.abort(new Error("caller gone"));
@@ -218,9 +220,9 @@ describe("#1876: a call waiting for a lease that was removed", () => {
   };
   it("is refused at once: the execution ended", async () => {
     const { repository, isLeaseRemoved } = removedAfter(0);
-    const leases = executionLeasesOf(repository, new VirtualClock());
+    const leases = executionLeasesOf(repository, new VirtualClock(), NO_LOSS);
 
-    const refused = leases.hold(TREE);
+    const refused = leases.hold(TREE, undefined, TEST_TAKE);
 
     await expect(refused).rejects.toBeInstanceOf(ExecutionError.AlreadyTerminal);
     await expect(refused).rejects.toMatchObject({
@@ -232,8 +234,10 @@ describe("#1876: a call waiting for a lease that was removed", () => {
   it("removed while the call waits: refused at the next try", async () => {
     const { repository } = removedAfter(1);
     const clock = new VirtualClock();
-    const leases = executionLeasesOf(repository, clock);
-    const refused = expect(leases.hold(TREE)).rejects.toThrow(ExecutionError.AlreadyTerminal);
+    const leases = executionLeasesOf(repository, clock, NO_LOSS);
+    const refused = expect(leases.hold(TREE, undefined, TEST_TAKE)).rejects.toThrow(
+      ExecutionError.AlreadyTerminal,
+    );
 
     await flushed();
     await clock.advance(seconds(1));
@@ -243,9 +247,9 @@ describe("#1876: a call waiting for a lease that was removed", () => {
 
   it("a try that gives the lease asks nothing more", async () => {
     const { repository, isLeaseRemoved } = removedAfter(0, LEASE_ROW);
-    const leases = executionLeasesOf(repository, new VirtualClock());
+    const leases = executionLeasesOf(repository, new VirtualClock(), NO_LOSS);
 
-    const held = await leases.hold(TREE);
+    const held = await leases.hold(TREE, undefined, TEST_TAKE);
 
     expect(isLeaseRemoved).not.toHaveBeenCalled();
     await held.release();

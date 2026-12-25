@@ -1,12 +1,13 @@
 import { inTenant } from "../flow/context/tenant-scope.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { ExecutionCancelledError } from "../core/errors.js";
-import { ExecutionStoppedError } from "../app/lease-stopped.js";
+import { ExecutionStoppedError, isPause } from "../app/lease-stopped.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
   ExecutionTreeValue,
 } from "../infrastructure/execution-tree.repository.js";
+import type { TreeMarks } from "../infrastructure/execution-lease-contract.js";
 import { cancelledErrorOf } from "./cancelled-run.js";
 import { InterruptMode } from "./interrupt-types.js";
 import type { ExecutionLeases } from "./execution-leases.js";
@@ -122,6 +123,15 @@ export async function interruptStrictOf(
   return isOutranked ? { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate } : request;
 }
 
+/** The request a tree's marks say, cancel first; `undefined` when they hold neither a cancel nor a stop. */
+export function interruptOfMarks({
+  isCancelRequested,
+  stop,
+}: Pick<TreeMarks, "isCancelRequested" | "stop">): InterruptRequest | undefined {
+  if (isCancelRequested) return { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate };
+  return stop === undefined ? undefined : { kind: InterruptKind.Stop, mode: stop.mode };
+}
+
 /**
  * The request the tree's marks hold (#1117, #1341b), a store error rethrown: the read of a lease
  * take (#1238), where a mark that cannot be read must never count as none.
@@ -130,9 +140,7 @@ export async function markedInterruptStrictOf(
   leases: Pick<ExecutionLeases, "markedOf">,
   tree: ExecutionTree,
 ): Promise<InterruptRequest | undefined> {
-  const { isCancelRequested, stop } = await leases.markedOf(tree);
-  if (isCancelRequested) return { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate };
-  return stop === undefined ? undefined : { kind: InterruptKind.Stop, mode: stop.mode };
+  return interruptOfMarks(await leases.markedOf(tree));
 }
 
 /**
@@ -173,6 +181,22 @@ export const interruptErrorOf = (
         message: `thread "${threadId}" was cancelled${place}`,
         ...detailsOf(request.reason),
       });
+
+/**
+ * `error`, a tree's end by a stop or a cancel, with the operator's reason. A waiting parent's look (#1859) or a refused write
+ * may end the tree before its watch reads the request: they know the mark on the lease row, which has no reason. `asked` reads
+ * the request, only for an end without one; when it does not answer the tree ends without the reason.
+ */
+export async function withReasonAsked(
+  error: unknown,
+  asked: (() => Promise<Error | undefined>) | undefined,
+): Promise<unknown> {
+  if (!isExecutionCancelled(error) || isPause(error)) return error;
+  if (reasonOfError(error) !== undefined) return error;
+  const request = await asked?.().catch(() => undefined);
+  const isSame = reasonOfError(request) !== undefined && isStop(request) === isStop(error);
+  return isSame ? request : error;
+}
 
 /** Whether `error` is a stop (or caused by one): the end that undoes nothing. */
 export function isStop(error: unknown): boolean {

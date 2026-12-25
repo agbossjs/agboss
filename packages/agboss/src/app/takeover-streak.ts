@@ -50,6 +50,10 @@ export const added = (streak: TakeoverStreak, kind: DeathKind): TakeoverStreak =
 const CEILING = 10;
 export const mostTakeovers = (max: number): number => max * CEILING;
 
+/** Whether the tree is held at this streak. */
+export const isAtLimit = ({ counted, spared }: TakeoverStreak, max: number): boolean =>
+  counted >= max || counted + spared >= mostTakeovers(max);
+
 /** What a key says of its takeover: whether it counts, and the claim it ended. */
 const valueOf = (kind: DeathKind, claim: string | undefined): string => `${kind} ${claim ?? ""}`;
 const KINDS: readonly DeathKind[] = ["counted", "slow", "spared"];

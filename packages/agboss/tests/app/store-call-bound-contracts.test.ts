@@ -133,7 +133,7 @@ describe("#928 AC2: requestCancel", () => {
       expect(error).toMatchObject({ operation: "requestCancel", code: "store.call-timeout" });
       const [written] = cancelMarksOf(first);
       // the retry (another instance): the mark is there, written again as it is
-      expect(await second.cancel("t-2")).toEqual({ cancelled: true });
+      expect(await second.cancel("t-2")).toEqual({ cancelled: true, isUndoPending: true });
       expect(cancelMarksOf(first)).toEqual([written]);
       expect(written).toBeDefined();
 

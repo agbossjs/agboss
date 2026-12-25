@@ -23,6 +23,10 @@ export interface StepEntry {
   readonly itemIndex?: number | undefined;
   /** The tool call's id (a tool call's body); `undefined` for a node's visit. */
   readonly callId?: string | undefined;
+  /** The lease it runs under (`FrameLease.scopeKey`): its root's, or a queued child's own (#1850). */
+  readonly scopeKey?: string | undefined;
+  /** Whether it is the visit of an action that declares an undo (#1850); told of `visits` only. */
+  readonly isUndoable?: boolean;
 }
 
 /** An open entry and how its close is awaited. */
@@ -44,6 +48,7 @@ function entryOf(frame: FrameSpec): StepEntry {
     visitNumber: step.visitNumber,
     itemIndex: step.itemIndex,
     callId: step.callId,
+    scopeKey: execution.lease?.scopeKey,
   };
 }
 
@@ -63,13 +68,26 @@ const abortOf = (signal: AbortSignal): Promise<void> =>
 
 export class StepEntries {
   readonly #trees = new Map<string, Set<OpenEntry>>();
+  #visits: StepEntries | undefined;
+
+  /**
+   * The nodes' visits, each from before its body to after what it leaves to undo is written (#1850). A body closes a little
+   * before its visit wrote its undo entry: whoever must see that entry awaits the visits. Never awaited from inside one.
+   */
+  get visits(): StepEntries {
+    return (this.#visits ??= new StepEntries());
+  }
 
   /**
    * Runs the body `work` of the step in `frame` as an open entry of its tree, closed when the
    * body's promise settles (also when it throws); the result is the body's, as it is.
    */
-  track<TResult>(frame: FrameSpec, work: () => Promise<TResult>): Promise<TResult> {
-    const entry = entryOf(frame);
+  track<TResult>(
+    frame: FrameSpec,
+    work: () => Promise<TResult>,
+    known?: Pick<StepEntry, "isUndoable">,
+  ): Promise<TResult> {
+    const entry = { ...entryOf(frame), ...known };
     const key = keyOf(entry);
     const body = work();
     const open: OpenEntry = {
@@ -87,6 +105,16 @@ export class StepEntries {
       if (tree.size === 0 && this.#trees.get(key) === tree) this.#trees.delete(key);
     });
     return body;
+  }
+
+  /** Opens an entry of the step in `frame` by hand; the function closes it. */
+  enter(frame: FrameSpec, known?: Pick<StepEntry, "isUndoable">): () => void {
+    let leave = (): void => undefined;
+    const left = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    void this.track(frame, () => left, known);
+    return leave;
   }
 
   /** The tree's running bodies now. */
@@ -136,6 +164,21 @@ export class StepEntries {
       await Promise.race([Promise.all(open.map((each) => each.closed)), bound]);
     }
     return [];
+  }
+}
+
+/** `work` as a visit (`StepEntries.visits`) that ends once what it leaves to undo is written: a node's, or a branch's. */
+export async function inVisit<TResult>(
+  steps: StepEntries | undefined,
+  frame: FrameSpec,
+  known: Pick<StepEntry, "isUndoable">,
+  work: () => Promise<TResult>,
+): Promise<TResult> {
+  const leave = steps?.visits.enter(frame, known);
+  try {
+    return await work();
+  } finally {
+    leave?.();
   }
 }
 

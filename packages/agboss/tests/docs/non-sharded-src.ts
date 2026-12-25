@@ -312,7 +312,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "the re-exports of the storage drivers and of what they report of their schema (#1321, #1624): `export { … } from`, no code",
-    ["src/stores/storage-driver-exports.ts"],
+    ["src/stores/storage-driver-exports.ts", "src/stores/row-rule-exports.ts"],
   ),
   ...reviewed(
     "the storage settings of a container that is no application's (`agboss check`, a workflow on its own, #1321): reads the one listing application's driver settings from the process variables, leaves a missing variable out; no spend, lease, fence or limit decision of its own — which store holds them is decided in the sharded storage-assembly; covered by tests/storage/storage-application.test.ts",
@@ -400,6 +400,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/app/tree-move-types.ts",
       "src/app/tree-origin.ts",
       "src/app/tree-resume.ts",
+      "src/app/cancel-types.ts",
       "src/app/types.ts",
       "src/app/watch-types.ts",
       "src/app/workflow-lifecycle.ts",
@@ -1684,7 +1685,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",
     [
-      "src/turns/{idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,write-transaction,writes}.ts",
+      "src/turns/{idle-threads,index,pause-answer-writes,record-end,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,write-transaction,writes}.ts",
     ].flatMap((glob) => expandBraces(glob)),
   ),
   ...reviewed(

@@ -12,10 +12,10 @@ import {
   takeoverLimitReached,
   type TakeoverLimitError,
 } from "../takeover-limit.js";
-import { childTakeOf } from "./child-registry.js";
+import { takeChildLease } from "./child-take.js";
 import type { ChildWatchParts } from "./child-watch.js";
 import { isTreeStill } from "./pre-held.js";
-import type { QueuedChildParts } from "./queued-child-run.js";
+import type { QueuedChildParts } from "./queued-child-failure.js";
 
 /**
  * The takeover of a child whose worker died (#1878): counted under the child's own lease, before the child is queued again, as a root's is
@@ -92,16 +92,14 @@ async function isHeldAtLimit(
   return heldForChild(parts, deps, row, { threadId: run.threadId, reached });
 }
 
-/** The lease of a running child whose worker lost it; `undefined` when another has it, the claim moved on, or the tree is held, paused at once or over. */
+/** The lease of a running child whose worker lost it; `undefined` when another has it, the claim moved on, or the tree is held, paused or over. */
 export async function reclaimedLease(
   parts: ReclaimParts,
   row: QueuedChildExecution,
 ): Promise<HeldExecutionLease | undefined> {
-  // a tree that is held (#1763) or paused at once runs no child, nor one that ended (#1892): its worker would meet the same again at once
+  // a tree that is held (#1763) or paused (#1859) runs no child, nor one that ended (#1892): its worker would meet the same again at once
   if (await isTreeStill(parts, row)) return undefined;
-  const take = { ...childTakeOf(parts.queue, row, true), isReading: true };
-  const tree = { tenantId: row.tenantId, rootExecutionId: row.executionId };
-  const lease = await parts.leases.tryHold(tree, take);
+  const lease = await takeChildLease(parts, row, true);
   if (lease === undefined) return undefined;
   if (!(await orReleased(lease, () => isHeldAtLimit(parts, row, lease)))) return lease;
   await lease.release();

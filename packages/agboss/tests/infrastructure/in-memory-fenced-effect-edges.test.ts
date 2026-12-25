@@ -9,7 +9,7 @@ import { ExecutionError } from "../../src/core/error-families/run-errors.js";
  */
 import { EffectErasedError } from "../../src/core/erasure-errors.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
-import { effectKeyIdentityOf } from "../../src/infrastructure/fenced-effect-key.js";
+import { stepIdentityOf } from "../../src/infrastructure/step-rows.js";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
 import { storeMismatch } from "../../src/infrastructure/idempotency-errors.js";
@@ -342,8 +342,8 @@ describe("#1471: erasure and scope keys on the in-memory fenced-effect store", (
     await effects.runOnce(keyed, () => ({ ok: 1 }));
     await effects.runOnce(bare, () => ({ ok: 2 }));
 
-    const keyedRow = database.fencedEffectResults.get(effectKeyIdentityOf(keyed));
-    const bareRow = database.fencedEffectResults.get(effectKeyIdentityOf(bare));
+    const keyedRow = database.fencedEffectResults.get(stepIdentityOf(keyed));
+    const bareRow = database.fencedEffectResults.get(stepIdentityOf(bare));
     expect(keyedRow).toMatchObject({
       tenantId: "default",
       rootExecutionId: "execution-1",

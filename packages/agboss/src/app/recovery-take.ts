@@ -4,6 +4,7 @@ import type { LeaseTaken } from "./head-checkpoint.js";
 import { rootTakeOf, type HeldExecutionLease, type LeaseTake } from "./execution-leases.js";
 import type { TreeCall } from "./live-runs.js";
 import { recordEndedOf, type RecoveryPass } from "./recovery-pass.js";
+import { treeOf } from "./tree-ends.js";
 import type { AdmitRecovery, TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { oweDeath } from "./takeover-owed.js";
 
@@ -22,6 +23,17 @@ export function recoveryTakeOf(
     isReading: true,
   };
 }
+
+/** The lease of a root a call starts: taken once it is free, a holder that was lost before told of. */
+export const heldRoot = (
+  { deps, leases }: Pick<TreeMoveParts, "deps" | "leases">,
+  state: TreeState,
+): Promise<HeldExecutionLease> =>
+  leases.hold(
+    treeOf(state),
+    undefined,
+    rootTakeOf(deps.pause, state, LeaseTakeoverReason.Recovered),
+  );
 
 /** How a resume takes the lease of the tree it answers. */
 export const resumeTakeOf = (

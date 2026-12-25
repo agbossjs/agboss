@@ -42,7 +42,10 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
       await ingress.ready();
       const root = await ingress.enqueue(SearchStart, INPUT as never);
 
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+      expect(await ingress.cancel(root.threadId)).toEqual({
+        cancelled: true,
+        isUndoPending: false,
+      });
 
       const queue = ingress.resolve(RootExecutionQueueRepository);
       expect(await queue.findByTenantIdAndExecutionId("default", root.executionId)).toBeUndefined();
@@ -53,7 +56,10 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
       expect(history.map((one) => one.toStatus)).toEqual(["queued", "cancelled"]);
       expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
       // asked again: nothing left to cancel
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: false });
+      expect(await ingress.cancel(root.threadId)).toEqual({
+        cancelled: false,
+        isUndoPending: false,
+      });
     },
   );
 
@@ -114,7 +120,7 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
       const row = (await ingress.resolve(RootExecutionQueueRepository).countByStatus()).queued;
       expect(row).toBe(1);
 
-      expect(await ingress.cancel("t-early")).toEqual({ cancelled: true });
+      expect(await ingress.cancel("t-early")).toEqual({ cancelled: true, isUndoPending: false });
       release();
       await expect(enqueued).resolves.toMatchObject({ status: "queued" });
 
@@ -137,7 +143,7 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
       const queue = ingress.resolve(RootExecutionQueueRepository);
       expect(await queue.claimNextQueued()).toMatchObject({ executionId: root.executionId });
 
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true, isUndoPending: true });
       expect(await queue.findByTenantIdAndExecutionId("default", root.executionId)).toMatchObject({
         status: "running",
       });
@@ -182,7 +188,10 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
 
       // the worker's claim waits at the gate while the root is queued and cancelled
       const root = await ingress.enqueue(SearchStart, INPUT as never);
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+      expect(await ingress.cancel(root.threadId)).toEqual({
+        cancelled: true,
+        isUndoPending: false,
+      });
       release();
 
       await poll(() => claims.length).toBeGreaterThan(0);
@@ -219,7 +228,7 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
       // the worker holds the claim, its own record write not done yet: the cancel finds no queued row to withdraw
       await poll(() => reached).toBe(true);
 
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true, isUndoPending: true });
       release();
 
       await poll(() => statusOf(worker, "default", root.executionId)).toBe("cancelled");

@@ -54,6 +54,11 @@ export class HolderWord {
     else if (isUnreached(cause) && this.#watch.hasRun) await this.#give(GivenUpWhy.Unreached);
   }
 
+  /** The word for a lease left to run out as its instance stops: nobody died. */
+  forStopped(): Promise<void> {
+    return this.#give(GivenUpWhy.Stopped);
+  }
+
   async #give(why: GivenUpWhy): Promise<void> {
     const token = this.parts.token();
     if (token === undefined) return;

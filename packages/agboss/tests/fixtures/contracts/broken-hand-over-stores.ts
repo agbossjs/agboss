@@ -3,17 +3,14 @@ import type { StoreDescriptor } from "../../../src/infrastructure/execution-leas
 /**
  * A fenced-effect store whose lease check takes no lock and is not made again at its commit
  * (#695) — the way a port to a database whose transactions read without locking (MongoDB: a read
- * in a transaction locks nothing) gets it wrong. Its calls on one lease scope or business key are
- * serialized, its result is one row per key, so the zombie's race of the same key passes; only a
+ * in a transaction locks nothing) gets it wrong. Its calls on one step (whatever lease runs it,
+ * #1868) or business key are serialized, its result is one row per key, so the zombie's race of the same key passes; only a
  * hand-over **while** its work runs — the new holder writing nothing — shows the write landing after
  * the take. Its work may wait (its rows' insert is asynchronous).
  */
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
-import {
-  effectKeyIdentityOf,
-  replayedFromOf,
-  storedKeyFactsOf,
-} from "../../../src/infrastructure/fenced-effect-key.js";
+import { replayedFromOf, storedKeyFactsOf } from "../../../src/infrastructure/fenced-effect-key.js";
+import { stepIdentityOf } from "../../../src/infrastructure/step-rows.js";
 import {
   FencedEffectRepository,
   IdempotencyRunStatus,
@@ -46,7 +43,7 @@ export interface Stored {
   readonly origin?: unknown;
 }
 
-/** The tail of each lock's queue: one transaction at a time per scope or business key. */
+/** The tail of each lock's queue: one transaction at a time per step or business key. */
 const queues = new WeakMap<object, Map<string, Promise<unknown>>>();
 
 export class UnlockedCheckEffects extends FencedEffectRepository {
@@ -78,7 +75,7 @@ export class UnlockedCheckEffects extends FencedEffectRepository {
     key: EffectKey,
     work: FencedEffectWork<TResult>,
   ): Promise<IdempotencyRunOutcome<TResult>> {
-    const lock = key.businessKey === undefined ? key.scopeKey : effectKeyIdentityOf(key);
+    const lock = stepIdentityOf(key);
     const tails = queues.get(this.results) ?? new Map<string, Promise<unknown>>();
     queues.set(this.results, tails);
     const call = Promise.allSettled([tails.get(lock)]).then(() => this.#transaction(key, work));
@@ -96,7 +93,7 @@ export class UnlockedCheckEffects extends FencedEffectRepository {
     // the lease checked once, before the work — a read that locks nothing
     checkInMemoryFence(this.seam.database, this.seam.storeClock, key);
     raiseInMemoryMark(this.seam.database, this.seam.storeClock, key);
-    const row = effectKeyIdentityOf(key);
+    const row = stepIdentityOf(key);
     const found = this.results.get(row);
     if (found !== undefined) {
       const replayedFrom = replayedFromOf(key, found);

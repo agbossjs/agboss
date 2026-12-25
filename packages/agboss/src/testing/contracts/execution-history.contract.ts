@@ -11,6 +11,7 @@ import { HISTORY_COMPACTION_CASES } from "./execution-history-compaction.cases.j
 import { HISTORY_SUMMARY_CASES } from "./execution-history-summary.cases.js";
 import { HISTORY_FEEDBACK_CASES } from "./execution-history-feedback.cases.js";
 import { HISTORY_QUERY_CASES } from "./execution-history-query.cases.js";
+import { HISTORY_OWED_CASES } from "./execution-history-owed.cases.js";
 import { HISTORY_STEER_CASES } from "./execution-history-steer.cases.js";
 import { HISTORY_RETENTION_CASES } from "./execution-history-retention.cases.js";
 import { HISTORY_CALLS_CASES } from "./execution-history-calls.cases.js";
@@ -127,6 +128,7 @@ export function executionHistoryContract(target: ContractTarget<ExecutionHistory
       { title: "query", cases: HISTORY_QUERY_CASES },
       { title: "feedback", cases: HISTORY_FEEDBACK_CASES },
       { title: "operator directives (#1529)", cases: HISTORY_STEER_CASES },
+      { title: "what an ending tree still owes (#1850)", cases: HISTORY_OWED_CASES },
       { title: "compaction", cases: [...HISTORY_COMPACTION_CASES, BATCH_COMPACTION_CASE] },
       { title: "tree summary", cases: HISTORY_SUMMARY_CASES },
       { title: "a workflow's own retention (#1318)", cases: HISTORY_RETENTION_CASES },

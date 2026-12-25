@@ -1,5 +1,10 @@
 import { ComponentKind } from "../../flow/runtime/records.js";
-import type { CompensationEntry, CompensationReason } from "../../flow/compensation.js";
+import type {
+  CompensationEntry,
+  CompensationReason,
+  CompensationRecord,
+} from "../../flow/compensation.js";
+import type { ExecutionError } from "../../core/error-families/run-errors.js";
 import { COMPENSATION_TIMEOUT } from "../../flow/compensation.js";
 import type { ExecutionFacts, FrameLease } from "../../flow/context/frame.js";
 import {
@@ -18,6 +23,7 @@ import { systemClock } from "../../infrastructure/clock.js";
 import type { AppDeps } from "../app-deps.js";
 import { contextsOf, type TreeState as CheckpointState } from "../pause-frame.js";
 import type { TreeState } from "../tree-move-types.js";
+import type { UndoTakeover } from "../undo-takeover.js";
 import type { ActionRun } from "../../pii/action-reading.js";
 
 /**
@@ -27,6 +33,25 @@ import type { ActionRun } from "../../pii/action-reading.js";
  * workflow, found by its checkpoint namespace, under its parents up to the root (#1860) — and its
  * workflow's graph and container.
  */
+
+/** Why the tree ends, and the lease's signal its undo runs under. */
+export interface TreeUnwindCall<TCause> {
+  readonly cause: TCause;
+  readonly signal: AbortSignal;
+  /** The lease the undo runs under: its actions fence with it (#471). */
+  readonly lease: FrameLease;
+  /** `TreeMoveParts.isLook`: it waits for no child on another instance. */
+  readonly isLook?: boolean | undefined;
+  /** Told what is still open before the first undo runs (#1878). */
+  readonly takeover?: UndoTakeover | undefined;
+}
+
+/** What the tree's end raises and the undo records its error event carries. */
+export interface TreeUnwound<TCause> {
+  /** The cause, or `ExecutionError.CompensationFailed` (caused by it) when an undo failed. */
+  readonly error: TCause | ExecutionError.CompensationFailed;
+  readonly compensations: readonly CompensationRecord[];
+}
 
 /** A tree's sites: by execution id, its namespace in the checkpoint (`""` for the root). */
 export interface TreeUndoSites {

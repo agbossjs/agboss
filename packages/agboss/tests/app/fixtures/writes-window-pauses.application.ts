@@ -28,7 +28,7 @@ import {
   ExecutionRecordStatus,
   InMemoryExecutionRecordRepository,
 } from "../../../src/infrastructure/execution-record.repository.js";
-import type { TurnOutcome } from "../../../src/turns/index.js";
+import { RecordEnd, type TurnOutcome } from "../../../src/turns/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { days, seconds, hours } from "../../../src/units/index.js";
@@ -104,7 +104,7 @@ export const pausesWindow: {
 
 /** One write of a record (#1187). */
 export interface RecordWrite {
-  /** `complete` (unconditional), or a compare-and-set: `rest` (a holder's, to paused) or `mark` (to running). */
+  /** `complete` (an end, under the holder's lease), or a compare-and-set: `rest` (a holder's, to paused) or `mark` (to running). */
   readonly op: "complete" | "rest" | "mark";
   readonly status: string;
   readonly instanceId: string;
@@ -138,6 +138,17 @@ export async function recordWrite(
   const landed = await made();
   pausesWindow.records.push({ ...write, landed });
   return landed;
+}
+
+/** The same for a write that ends a run under its holder's lease (#1850): landed when it says it wrote. */
+export async function recordEndWrite(
+  write: Pick<RecordWrite, "status" | "instanceId">,
+  made: () => Promise<RecordEnd>,
+): Promise<RecordEnd> {
+  await pausesWindow.beforeRecordWrite?.({ op: "complete", ...write });
+  const end = await made();
+  pausesWindow.records.push({ op: "complete", ...write, landed: end === RecordEnd.Written });
+  return end;
 }
 
 /** A channel's send: the pause id kept, the test's hook run. */
@@ -203,12 +214,11 @@ export class PausesWindowMemoryRecords extends InMemoryExecutionRecordRepository
     this.#instanceId = applicationContext.instanceId;
   }
 
-  override async complete(turnId: string, outcome: TurnOutcome): Promise<void> {
-    const write = { op: "complete" as const, status: outcome.status, instanceId: this.#instanceId };
-    await recordWrite(write, async () => {
-      await super.complete(turnId, outcome);
-      return true;
-    });
+  override completeUnderLease(
+    ...end: Parameters<InMemoryExecutionRecordRepository["completeUnderLease"]>
+  ): Promise<RecordEnd> {
+    const write = { status: end[1].status, instanceId: this.#instanceId };
+    return recordEndWrite(write, () => super.completeUnderLease(...end));
   }
 
   override completeIfStatus(

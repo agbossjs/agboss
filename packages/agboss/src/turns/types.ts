@@ -1,3 +1,4 @@
+import type { FinishingLease, RecordEnd } from "./record-end.js";
 import type { DatabaseSync } from "node:sqlite";
 import { type Usd } from "../units/index.js";
 import type { BuildStore } from "./build-types.js";
@@ -247,17 +248,30 @@ export interface TurnStore extends MemoryStore, BuildStore {
     context?: StatusContext,
   ): Promise<boolean>;
   /**
-   * Completes a Turn with its final outcome only while `isInterrupted` says its tree (the Turn's
-   * tenant and run) carries no stop or cancel mark — asked inside the write's own transaction, so a
-   * mark the same backend writes in a transaction of its own serializes with it (#1341b); none given:
-   * a Turn store with no lease row beside it, no mark is seen. `false` when it refused: nothing written.
+   * Completes a Turn that is not over yet with its final outcome, only while `isInterrupted` says its tree (the Turn's
+   * tenant and run) carries no stop or cancel mark and no lease of another holder than `lease` (#1850) — asked inside the write's own
+   * transaction, so a mark or a take the same backend writes in a transaction of its own serializes with it (#1341b); none
+   * given: a Turn store with no lease row beside it, no mark is seen. `false` when it refused: nothing written.
    */
   completeUnlessInterrupted(
     turnId: string,
     outcome: TurnOutcome,
     context?: StatusContext,
-    isInterrupted?: (tree: TurnTree) => boolean,
+    lease?: FinishingLease,
+    isInterrupted?: (tree: TurnTree, lease?: FinishingLease) => boolean,
   ): Promise<boolean>;
+  /**
+   * Completes a Turn that is not over yet with how its run ended without a finish (#1850: failed, cancelled, stopped), only while
+   * `isLeaseLost` does not say that its tree is another holder's than `lease` — asked inside the write's own transaction, as in
+   * `completeUnlessInterrupted`. A stop or cancel mark refuses nothing: this write carries it out. What became of it: `RecordEnd`.
+   */
+  completeUnderLease(
+    turnId: string,
+    outcome: TurnOutcome,
+    context?: StatusContext,
+    lease?: FinishingLease,
+    isLeaseLost?: (tree: TurnTree, lease?: FinishingLease) => boolean,
+  ): Promise<RecordEnd>;
   /** The last `limit` Turns of a thread (its tenant and id), oldest first. */
   readonly lastTurns: (tenantId: string, threadId: string, limit: number) => Promise<Turn[]>;
   readonly byIds: (ids: readonly string[]) => Promise<Turn[]>;

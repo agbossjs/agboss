@@ -3,6 +3,8 @@
  * `true` are written under one token, and a queue that cannot see the leases takes a former holder's `true`. At a cap of 1 the first one
  * holds the child, and with it the tree; the next renewal of the lease writes the state again and heals both.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { executionLeasesOf, type HeldExecutionLease } from "../../src/app/execution-leases.js";
 import type { MarkedRows } from "../../src/app/waiting-mark.js";
@@ -71,13 +73,17 @@ async function parentAtWork(kind: "in-memory" | "SQLite", areLeasesElsewhere: bo
   await queue.claimFirstByStatusQueuedOrderByDepthDesc();
   await queue.saveIfAbsent(queuedChild("child", { tenantId: "a", depth: 2 }));
   const waitingRows: MarkedRows = { queue, areLeasesElsewhere };
-  const holders = executionLeasesOf(leases, clock, { waitingRows });
+  const holders = executionLeasesOf(leases, clock, { ...NO_LOSS, waitingRows });
   const share = { ...CAP_OF_ONE, areLeasesElsewhere };
   return {
     clock,
     queue,
     hold: async (): Promise<HeldExecutionLease> => {
-      const lease = await holders.hold({ tenantId: "a", rootExecutionId: "parent" });
+      const lease = await holders.hold(
+        { tenantId: "a", rootExecutionId: "parent" },
+        undefined,
+        TEST_TAKE,
+      );
       held.push(lease);
       return lease;
     },

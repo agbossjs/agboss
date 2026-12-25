@@ -252,11 +252,8 @@ export class CheckedIdGenerator extends IdGenerator {
     // a JavaScript project's generator may return anything: no text is no key's length
     const rule = keyTextRuleOf(id);
     if (rule === undefined) return id as string;
-    throw new ExecutionError.InvalidMintedId({
-      generator: this.minting.constructor.name,
-      method,
-      rule,
-    });
+    const generator = this.minting.constructor.name;
+    throw new ExecutionError.InvalidMintedId({ generator, method, rule });
   }
 }
 

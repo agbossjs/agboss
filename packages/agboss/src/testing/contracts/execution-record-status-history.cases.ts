@@ -18,9 +18,9 @@ import { nulCaseName, NUL_TEXT } from "./nul-text.js";
  * set that shares one backend passes both in one transaction (`LeaseCheck.Atomic`'s sibling rule).
  */
 
-const WORKFLOW = "desk-workflow";
+export const WORKFLOW = "desk-workflow";
 
-const outcome = (status: ExecutionRecordStatus): TurnOutcome => ({
+export const outcome = (status: ExecutionRecordStatus): TurnOutcome => ({
   replyWith: "",
   status,
   stopReason: "",
@@ -29,7 +29,7 @@ const outcome = (status: ExecutionRecordStatus): TurnOutcome => ({
   costUsd: usd(0),
 });
 
-const record = (threadId: string, tenantId = "default"): NewTurn => ({
+export const record = (threadId: string, tenantId = "default"): NewTurn => ({
   ...outcome(ExecutionRecordStatus.Running),
   runId: "run-1",
   threadId,
@@ -44,7 +44,9 @@ const record = (threadId: string, tenantId = "default"): NewTurn => ({
 });
 
 /** What a history says, without the times. */
-const shapeOf = (history: readonly ThreadStatusTransition[]) =>
+export const shapeOf = (
+  history: readonly ThreadStatusTransition[],
+): readonly Pick<ThreadStatusTransition, "seq" | "fromStatus" | "toStatus" | "trigger">[] =>
   history.map(({ seq, fromStatus, toStatus, trigger }) => ({
     seq,
     fromStatus,
@@ -55,25 +57,6 @@ const shapeOf = (history: readonly ThreadStatusTransition[]) =>
 const ended = (): Promise<boolean> => Promise.resolve(true);
 
 const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
-  {
-    name: "#1341b: completeUnlessInterrupted on a tree with no stop or cancel mark writes the finish like complete — its history row in the same transaction, read by either instance",
-    run: async ({ first, second }) => {
-      const thread = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });
-      const written = await first.append(record(thread));
-
-      const isWritten = await second.completeUnlessInterrupted(
-        written.id,
-        outcome(ExecutionRecordStatus.Answered),
-      );
-
-      expect(isWritten).toBe(true);
-      expect((await first.byIds([written.id]))[0]?.status).toBe("answered");
-      expect(shapeOf(await first.statusHistory("default", thread))).toEqual([
-        { seq: 1, fromStatus: null, toStatus: "running", trigger: "start" },
-        { seq: 2, fromStatus: "running", toStatus: "finished", trigger: "finish" },
-      ]);
-    },
-  },
   {
     name: "#1341d: a run's record writes are its history — started, asked, resumed, finished — read by either instance",
     run: async ({ first, second }) => {

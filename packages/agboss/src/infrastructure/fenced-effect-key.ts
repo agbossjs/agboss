@@ -160,7 +160,7 @@ export function businessKeyHashOf(businessKey: string): string | undefined {
 export const BUSINESS_KEY_HANDLE_LABEL = "agboss/business-key-handle/v1";
 
 /**
- * Where a key's row is found (#508): by its step — the scope, the step's idempotency key, the
+ * Where a key's row is written (#508; found by `stepIdentityOf`, #1868): by its step — the scope, the step's idempotency key, the
  * name — or, with a business key, by the tenant, the name and the business key. One text, the
  * parts joined by NUL (exported for stores outside the core, #526: a key-value store's row key).
  */

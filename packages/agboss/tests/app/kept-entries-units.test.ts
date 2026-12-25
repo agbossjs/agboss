@@ -1,18 +1,32 @@
 /** #1763 — what an instance alone knows of a tree's undo is kept at every hold, and the newest word on each entry is read. */
 import { describe, expect, it, vi } from "vitest";
 import { keptEntries } from "../../src/app/compensation/kept-entries.js";
-import { heldChildTree } from "../../src/app/remote/queued-child-failure.js";
+import { childEffectsKept } from "../../src/app/remote/child-effects-kept.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
+import { lossKept } from "../../src/app/remote/child-losses.js";
+import { heldChildTree, thrownPassOf } from "../../src/app/remote/queued-child-failure.js";
+import { settledChildren } from "../../src/app/remote/settled-children.js";
 import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
 import { CompensationEntryStatus, type CompensationEntry } from "../../src/flow/compensation.js";
 import { entriesInCheckpoint } from "../../src/flow/runtime/compensation/checkpoint-entries.js";
+import { unknownEffectsOf } from "../../src/flow/runtime/compensation/unknown-effects.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { CompensationRegistry } from "../../src/flow/runtime/compensation/registry.js";
 import { SqliteCheckpointSaver } from "../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { emptyCheckpoint } from "../../src/langchain-adapter/index.js";
 import { runConfig } from "../../src/run/paused.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { seconds } from "../../src/units/index.js";
 import { connectionTo, temporarySqlitePath } from "../infrastructure/contracts/store-kinds.js";
 
 const ROOT = "root-1";
 const STATE = { tenantId: "acme", runId: ROOT, threadId: "t-1", startedVersion: "1" };
+/** A node whose action declares its undo. */
+const UNDOABLE = {
+  declaration: { kind: ComponentKind.Action, options: { compensateWith: Date } },
+};
 const TREE = { tenantId: "acme", rootExecutionId: ROOT };
 const { Open, Closed } = CompensationEntryStatus;
 
@@ -78,11 +92,11 @@ describe("#1763: the entries kept for the undo a hold puts off", () => {
   });
 });
 
-describe("#1763: a worker whose child met a hold", () => {
+describe("#1763, #1850: a worker whose child's pass threw", () => {
   it.each([
     ["the child still runs: the tree is held", false],
     ["its tree was cancelled: the tree's own undo raises the hold", true],
-  ])("keeps what it knows first; %s", async (_, isAborted) => {
+  ])("met a hold: keeps what it knows first; %s", async (_, isAborted) => {
     const { deps, kept, registry } = await setup();
     registry.write(TREE, [entryOf("book", Open, 1)]);
     const keptAtHold = vi.fn();
@@ -92,19 +106,102 @@ describe("#1763: a worker whose child met a hold", () => {
     });
     const parts = { registry: { rootOf: () => ({ deps }) }, leases: { raiseFrameworkHold } };
     const claimed = {
-      row: { rootWorkflow: "root", tenantId: "acme", rootExecutionId: ROOT },
+      deps: { graph: { nodes: new Map([["book", UNDOABLE]]) } },
+      row: { rootWorkflow: "root", tenantId: "acme", rootExecutionId: ROOT, executionId: ROOT },
       run: { threadId: "t-1" },
     };
+    const signal = isAborted ? AbortSignal.abort() : new AbortController().signal;
+    const lease = {
+      renewNow: () => Promise.resolve(),
+      signal: new AbortController().signal,
+      scopeKey: "child",
+    };
+    const interruption = new AbortController().signal;
+    await childEffectsKept({
+      ...{ parts, claimed, rootDeps: deps, lease, signal, interruption },
+    } as never);
     const isHeld = await heldChildTree(
       parts as never,
-      { renewNow: () => Promise.resolve() },
       new CheckpointUnsealError({ reason: UnsealReason.KeyLost }),
-      isAborted ? AbortSignal.abort() : new AbortController().signal,
+      signal,
       claimed as never,
     );
     const book = [{ key: "book", status: Open }];
     expect(isHeld).toBe(!isAborted);
     expect(await kept()).toEqual(book);
     expect(keptAtHold.mock.calls).toEqual(isAborted ? [] : [[book]]);
+  });
+});
+
+describe("#1850: a child taken over from a lost worker", () => {
+  const ROW = {
+    ...{ tenantId: "acme", rootExecutionId: ROOT, executionId: "child-1" },
+    ...{ rootWorkflow: "root", workflow: "paying-workflow", run: "{}" },
+  };
+  /** The parts of a worker that cannot read the child, after a worker of it was lost. */
+  const afterLoss = async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const queue = { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([ROW]) };
+    const log = { error: vi.fn(), warn: vi.fn() };
+    const parts = { ...{ trees, queue, log, serde: {} }, registry: { depsOf: () => undefined } };
+    await lossKept(parts as never, ROW as never, false);
+    const named = async () => (await unknownEffectsOf({ trees, tree: TREE })).effects;
+    return { log, named, parts, trees };
+  };
+
+  it("cancelled: what could not be kept and what the lost one had under way are both named", async () => {
+    const { deps, registry } = await setup();
+    const { named, parts, trees } = await afterLoss();
+    // of an execution the checkpoint does not know: there is no place to keep it
+    registry.write(TREE, [{ ...entryOf("book", Open, 1), executionId: "child-2" }]);
+    await childEffectsKept({
+      ...{ parts, signal: AbortSignal.abort(), interruption: new AbortController().signal },
+      claimed: {
+        deps: { graph: { nodes: new Map([["book", UNDOABLE]]) } },
+        ...{ row: ROW, run: { threadId: "t-1" } },
+      },
+      rootDeps: { ...(deps as object), compensation: { registry, trees } },
+      lease: {
+        renewNow: () => Promise.resolve(),
+        ...{ signal: new AbortController().signal, scopeKey: "child" },
+      },
+    } as never);
+    const settling = {
+      ...parts,
+      ...{ clock: new VirtualClock(), timeout: seconds(30) },
+      leases: { pauseOf: () => Promise.resolve({}) },
+      queue: {
+        findAllByTenantIdAndRootExecutionId: () =>
+          Promise.resolve([{ ...ROW, status: ExecutionRecordStatus.Failed }]),
+      },
+    };
+    const both = [
+      { name: "book-action", executionId: "child-2" },
+      { name: "paying-workflow", executionId: "child-1" },
+    ];
+    expect(
+      await settledChildren(settling as never, {
+        ...{ tree: TREE, signal: new AbortController().signal },
+      }),
+    ).toEqual(both);
+    expect(await named()).toEqual(both);
+  });
+
+  it("not readable here: the child fails, and what the lost one had under way is named and told", async () => {
+    const { log, named, parts } = await afterLoss();
+    const pass = await thrownPassOf(
+      parts as never,
+      {
+        ...{ row: ROW, error: new Error("not a workflow of this application") },
+        ...{ lease: {}, signal: new AbortController().signal },
+      } as never,
+    );
+    expect(pass?.end.status).toBe(ExecutionRecordStatus.Failed);
+    expect(await named()).toEqual([{ name: "paying-workflow", executionId: "child-1" }]);
+    expect(log.error).toHaveBeenCalledExactlyOnceWith(
+      "execution.undo-not-kept",
+      expect.stringContaining("check what paying-workflow did by hand"),
+      { executionId: ROOT, tenantId: "acme" },
+    );
   });
 });

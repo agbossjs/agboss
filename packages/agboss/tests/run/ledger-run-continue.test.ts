@@ -1,3 +1,4 @@
+import { RecordEnd } from "../../src/turns/index.js";
 import { usd } from "../../src/units/index.js";
 /**
  * #1366 (ledger-run shard) — the spend a recovered and a resumed pass starts from, each rule on its own: what
@@ -100,8 +101,13 @@ describe("#1366: recovery continues an execution from its last checkpoint", () =
       Promise.resolve({ values: checkpoint.values, tasks: checkpoint.tasks ?? [], next: [] }),
     );
     vi.mocked(readingGraphOf).mockReturnValue({ getState, checkpointer } as never);
-    const complete = vi.fn(() => Promise.resolve());
-    return { deps: { turns: { complete } } as never, getTuple, getState, complete };
+    const complete = vi.fn(() => Promise.resolve(RecordEnd.Written));
+    return {
+      deps: { turns: { completeUnderLease: complete } } as never,
+      getTuple,
+      getState,
+      complete,
+    };
   };
 
   it("continues from the state it finds: its usage is the spend already in the ledger", async () => {
@@ -239,14 +245,19 @@ describe("#1366: recovery continues an execution from its last checkpoint", () =
       expect((failure as Error).message).toBe(
         "execution run-1 stopped before its first checkpoint: nothing to continue",
       );
-      expect(complete).toHaveBeenCalledWith("turn-1", {
-        replyWith: "",
-        status: "failed",
-        stopReason: "execution run-1 stopped before its first checkpoint: nothing to continue",
-        route: [],
-        steps: [],
-        costUsd: usd(0),
-      });
+      expect(complete).toHaveBeenCalledWith(
+        "turn-1",
+        {
+          replyWith: "",
+          status: "failed",
+          stopReason: "execution run-1 stopped before its first checkpoint: nothing to continue",
+          route: [],
+          steps: [],
+          costUsd: usd(0),
+        },
+        undefined,
+        undefined,
+      );
       expect(continueRun).not.toHaveBeenCalled();
     },
   );

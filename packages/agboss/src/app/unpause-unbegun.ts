@@ -26,7 +26,7 @@ async function openRowOf(
 /**
  * `app.unpause` of a root whose record a worker moved to `running` and that has no checkpoint (#1890): the worker met the pause before
  * the first step, or died there. There is nothing to continue, so the root goes back to the queue, under its tree's lease: a worker that
- * is still parking it finishes first. `undefined` when the root began, is over, is held or was lifted meanwhile: the tree's move decides.
+ * is still parking it finishes first. `undefined` when the root began, is over, is held, was lifted meanwhile or is another holder's by now: the tree's move decides.
  */
 export async function requeuedUnbegun(
   parts: UnbegunParts,
@@ -45,7 +45,7 @@ export async function requeuedUnbegun(
     if (row === undefined || (await rootBarOf(leases, row)) !== "paused") return undefined;
     if ((await leases.pauseOf(tree)).hold !== undefined) return undefined;
     if (!(await isUnbegun(deps, state))) return undefined;
-    await queuedAgain(deps, state);
+    if (!(await queuedAgain(deps, state, lease))) return undefined;
     return await liftedToQueue(parts, row, by, row.claimedAt);
   } finally {
     await lease.release();

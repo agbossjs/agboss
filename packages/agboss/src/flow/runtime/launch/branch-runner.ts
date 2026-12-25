@@ -1,6 +1,5 @@
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
-import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { runInFrame } from "../../context/frame.js";
 import { failedVisitOf, visitStepsOf, visitTimerOf, type VisitSite } from "../visit-step.js";
@@ -10,16 +9,19 @@ import { checkVisit } from "../limits.js";
 import { recordsOf, type GraphNode, type NodeOutcome, type NodeRunner } from "../node-runner.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "../state.js";
 import { inTreeSlot, startedVersionOf } from "../step-frame.js";
+import { passThroughUnsettled } from "./branch-loss.js";
+import { inVisit } from "../step-entries.js";
+import { isUndoableNode } from "../compensation/held-entries.js";
 import type { VisitDeps } from "../visit.js";
 import { stepScopeOf } from "../carried-scope.js";
 import { markCarriedRecorded, unrecordedSpendOf } from "../carried-spend.js";
 import { recordBranchLostPasses } from "../lost-pass-records.js";
 import {
   failureOfBranch,
+  keptErrorOf,
   branchRecordOf,
   executionSignalOf,
   failedStatusOf,
-  passThroughRefused,
   passThroughStops,
   type BranchErrors,
 } from "./branch-end.js";
@@ -62,7 +64,7 @@ export interface BranchDeps extends VisitDeps, BranchQuorumDeps {
 }
 
 /** One branch's run: where it stands, and what it gave or spent so far. */
-interface BranchRun {
+export interface BranchRun {
   readonly node: RuntimeNode;
   readonly state: ExecutionStateType;
   readonly config: RunnableConfig | undefined;
@@ -137,21 +139,25 @@ async function ran(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
   const gate = { scheduler: deps.scheduler, branch: run.scheduled, signal };
   // a slot of the tree (#264) after the launch's; a quorum's deadline excludes the wait (#279)
   const slot = { slots: deps.slots, graph: deps.graph, node, state: view, config, ...frame };
-  const { outcome, marked, entries } = await inTreeSlot(
-    { ...slot, watch: live.quorum?.queued },
-    async () => {
-      // the view's spend: the execution's at the launch plus the siblings that ended (#273 S71)
-      const { component } = frame.step;
-      run.ranAsStep = await checkVisit(view, node, deps.limits, deps.workflow, component);
-      return runInFrame(frame, async () => {
-        // a test's completion gate (#262 S33): none in production
-        const answered = await gated(gate, () => runner(view, config));
-        // #1281: open before its arbiters run, so a failed mark carries them to the join
-        const opened = await answeredEntriesOf(run, { view, frame, config }, answered);
-        const done = { outcome: answered, entries: opened };
-        return { ...done, marked: await markedAnswer(run, done, arbiters) };
-      });
-    },
+  const work = async () => {
+    // the view's spend: the execution's at the launch plus the siblings that ended (#273 S71)
+    const { component } = frame.step;
+    run.ranAsStep = await checkVisit(view, node, deps.limits, deps.workflow, component);
+    return runInFrame(frame, async () => {
+      // a test's completion gate (#262 S33): none in production
+      const answered = await gated(gate, () => runner(view, config));
+      // #1281: open before its arbiters run, so a failed mark carries them to the join
+      const opened = await answeredEntriesOf(run, { view, frame, config }, answered);
+      const done = { outcome: answered, entries: opened };
+      return { ...done, marked: await markedAnswer(run, done, arbiters) };
+    });
+  };
+  // #1850: a worker whose child was told to stop waits for its paying branches, as for its steps
+  const { outcome, marked, entries } = await inVisit(
+    deps.stepEntries,
+    frame,
+    { isUndoable: isUndoableNode(node) },
+    () => inTreeSlot({ ...slot, watch: live.quorum?.queued }, work),
   );
   return answeredEnd(run, outcome, marked, entries, run.visited());
 }
@@ -162,7 +168,7 @@ async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
   const site = run.visited?.();
   const frame = site?.frame;
   passThroughStops(run.config, run.state.runId, error, frame);
-  passThroughRefused(run.live, error);
+  await passThroughUnsettled(run, error, frame);
   const { live, ticket } = run;
   // the spend the error carries is the original one's (an aborted loop's calls so far)
   const scope = stepScopeOf(frame);
@@ -181,9 +187,7 @@ async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
   const update = { ...branchVisitOf(run), usage, ...failedVisitOf(site, error, usage) };
   // the join may fail with this same error: what it carried is the update's now
   markCarriedRecorded(error, scope);
-  // a cancelled branch failed at nothing of its own: its launch was aborted (#644) — no error kept
-  const own = status === BranchStatus.Cancelled ? {} : { error: quotedErrorRecordOf(failure) };
-  return { status, read: [], ...own, update };
+  return { status, read: [], ...keptErrorOf(status, failure), update };
 }
 
 async function runBranch(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {

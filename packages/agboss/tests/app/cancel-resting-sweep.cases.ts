@@ -136,7 +136,10 @@ export function cancelRestingCases(
       await sweeps(clock, 3);
 
       await expectCancelled(tree);
-      expect(await instance(apps, 1).cancel(tree.thread)).toEqual({ cancelled: false });
+      expect(await instance(apps, 1).cancel(tree.thread)).toEqual({
+        cancelled: false,
+        isUndoPending: false,
+      });
     },
   );
 
@@ -287,7 +290,10 @@ export function cancelRestingCases(
           const marked = await read(...args);
           if (!isEnded) {
             isEnded = true;
-            expect(await canceller.cancel(tree.thread)).toEqual({ cancelled: true });
+            expect(await canceller.cancel(tree.thread)).toEqual({
+              cancelled: true,
+              isUndoPending: true,
+            });
           }
           return marked;
         });

@@ -152,7 +152,12 @@ export function outboundFrame(options: OutboundFrameOptions = {}): OutboundFrame
         lease,
         fingerprintKeys,
       },
-      step: { ...base.step, idempotencyKey: key.idempotencyKey },
+      step: {
+        ...base.step,
+        idempotencyKey: key.idempotencyKey,
+        // an undo's key (#909): made in the frame of a step that compensates one
+        ...(key.isCompensation === true ? { compensates: base.step } : {}),
+      },
     };
   };
   /** The text of each business key a test made, by its digest. */

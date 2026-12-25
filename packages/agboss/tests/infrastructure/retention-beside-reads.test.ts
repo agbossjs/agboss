@@ -144,7 +144,7 @@ describe.each(STORES)(
         for (let hour = 0; hour < 60 && !point.isAt(); hour += 1) await clock.advance(hours(1));
         expect(point.isAt()).toBe(true);
 
-        expect(await app.cancel(threadId)).toEqual({ cancelled: false });
+        expect(await app.cancel(threadId)).toEqual({ cancelled: false, isUndoPending: false });
         // as it was, or gone
         const during = await kept();
         expect(during ?? before).toEqual(before);
@@ -153,7 +153,7 @@ describe.each(STORES)(
         release();
         await clock.advance(hours(26));
         expect(await kept()).toBeUndefined();
-        expect(await app.cancel(threadId)).toEqual({ cancelled: false });
+        expect(await app.cancel(threadId)).toEqual({ cancelled: false, isUndoPending: false });
         expect(await lastOf()).toEqual(ended);
       });
   },

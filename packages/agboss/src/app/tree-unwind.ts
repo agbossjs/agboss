@@ -1,9 +1,9 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { FrameLease } from "../flow/context/frame.js";
-import type { CompensationRecord } from "../flow/compensation.js";
+import type { CompensationEntry, CompensationRecord } from "../flow/compensation.js";
 import type { AppDeps } from "./app-deps.js";
 import type { TreeState } from "./tree-move-types.js";
-import { isStop } from "./interrupt-requests.js";
+import { isStop, withReasonAsked } from "./interrupt-requests.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { pausedErrorOf } from "./paused-tree.js";
 import { deferredPause } from "./deferred-end.js";
@@ -37,6 +37,8 @@ export async function undoneTreeEnd<TError>(
     readonly error: TError;
     readonly signal: AbortSignal;
     readonly lease: FrameLease;
+    /** `TreeMoveParts.isLook`: the undo waits for no other instance. */
+    readonly isLook?: boolean | undefined;
     /** For an undo that ends a tree taken over (#1878); absent: its own pass undoes. */
     readonly takeover?: UndoTakeover;
   },
@@ -76,7 +78,8 @@ export function unwindingDeps(
 ): AppDeps {
   const { compensation } = deps;
   if (compensation === undefined) return deps;
-  const rootUnwind = async (error: unknown): Promise<unknown> => {
+  const rootUnwind = async (thrown: unknown): Promise<unknown> => {
+    const error = await withReasonAsked(thrown, at.interrupted);
     // #1694: a fenced holder undoes nothing — it marks the undo under way (durable) and ends its pass
     // as the pause; whatever ended its run (a cancel, a failure) is ended at rest on a lease taken
     // anew, above the fence, its undo run there once (`deferred-end.ts`)
@@ -87,5 +90,10 @@ export function unwindingDeps(
     }
     return undoneTreeEnd(deps, state, { error, signal: at.signal, lease: at.lease }, at.undo);
   };
-  return { ...deps, compensation: { ...compensation, rootUnwind, interrupted: at.interrupted } };
+  const nothingLeft = async (kept: readonly CompensationEntry[]): Promise<void> => {
+    const { assertNothingLeft } = await lazyLoad(import("./compensation/finish-check.js"));
+    await assertNothingLeft(deps, state, { ...at, kept });
+  };
+  const { interrupted } = at;
+  return { ...deps, compensation: { ...compensation, rootUnwind, interrupted, nothingLeft } };
 }

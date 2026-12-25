@@ -1,5 +1,5 @@
 import { effectKeyForTesting } from "../../contracts/effect-key.js";
-import { effectKeyIdentityOf } from "../../../infrastructure/fenced-effect-key.js";
+import { stepIdentityOf } from "../../../infrastructure/step-rows.js";
 import type { EffectKey } from "../../../infrastructure/fenced-effect.repository.js";
 import {
   callClaimed,
@@ -39,7 +39,7 @@ export function callKeyOf(input: Readonly<Record<string, unknown>>): CallKeyFact
     tree: treeOf(key.tenantId, key.leaseExecutionId),
     token: key.token,
     scope: key.scopeKey,
-    identity: effectKeyIdentityOf(key),
+    identity: stepIdentityOf(key),
     leaseExecutionId: key.leaseExecutionId,
   };
 }

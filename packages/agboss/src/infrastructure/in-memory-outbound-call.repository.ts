@@ -17,8 +17,9 @@ import {
   raiseInMemoryMark,
 } from "./in-memory-fenced-effect.repository.js";
 import { pendingOutboundCallOf } from "./fenced-effect-key.js";
-import { checkNotErased, recordedIn, rowOf } from "./in-memory-outbound-call-rows.js";
+import { changedIn, checkNotErased, recordedIn, rowOf } from "./in-memory-outbound-call-rows.js";
 import { inMemoryPageOf, type OutboundCallStatusQuery } from "./outbound-call-pages.js";
+import { callOfStep } from "./step-rows.js";
 import type { Page } from "../app/page.js";
 import {
   checkInMemoryCancel,
@@ -81,9 +82,21 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
   }
 
   findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined> {
+    return this.#read(key);
+  }
+
+  findByKeyAndAttemptOwner(
+    key: EffectKey,
+    attemptOwner: string,
+  ): Promise<OutboundCallRecord | undefined> {
+    return this.#read(key, attemptOwner);
+  }
+
+  #read(key: EffectKey, attemptOwner?: string): Promise<OutboundCallRecord | undefined> {
     return this.#fenced(key, () => {
-      const found = this.database.outboundCalls.get(rowOf(this.database, key));
+      const kept = this.database.outboundCalls.get(rowOf(this.database, key));
       checkNotErased(this.database, rowOf(this.database, key));
+      const found = callOfStep(key, kept === undefined ? [] : [kept], attemptOwner);
       // a copy of the row, read now (#658)
       return found === undefined ? undefined : { ...structuredClone(found), readAt: this.#now() };
     });
@@ -217,17 +230,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
   ): Promise<boolean> {
     return this.#fenced(key, () => {
       if (isSend) checkInMemoryCancel(this.database, key);
-      const row = rowOf(this.database, key);
-      checkNotErased(this.database, row);
-      const found = this.database.outboundCalls.get(row);
-      const changed = found === undefined ? undefined : change(found);
-      if (changed === undefined) return false;
-      const owner = { token: key.token, leaseExecutionId: key.leaseExecutionId };
-      this.database.outboundCalls.set(row, { ...changed, ...owner });
-      // an ended intent has an expiry (`null`: never); a claimed one — pending again — none
-      if (expiresAt === undefined) this.database.outboundCallExpiries.delete(row);
-      else this.database.outboundCallExpiries.set(row, expiresAt);
-      return true;
+      return changedIn(this.database, key, change, expiresAt);
     });
   }
 

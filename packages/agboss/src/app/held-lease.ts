@@ -56,6 +56,8 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   readonly #waiting: WaitingMark;
   /** Whether a store that gave no answer, and not this process standing still, ends the lease (#1878). */
   readonly #word: HolderWord;
+  /** Its word that it was left to run out by a stop, once it is written (#1850, #1878). */
+  #leaving: Promise<void> | undefined;
   /** The outbound calls' attempts in flight under it (#508): released only once they settled. */
   readonly #attempts: LeaseAttempts;
 
@@ -162,8 +164,11 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   enterStep(options?: { readonly isUndo?: boolean }): Promise<() => void> {
     // an `AfterStep` stop (#1341b): the step in flight finishes, no new one starts — an undo,
     // the clean-up of what ran, still takes the lease back (#484 s07)
-    const stopped = options?.isUndo === true ? undefined : this.stoppedAfterStep;
-    return stopped === undefined ? this.#yields.enterStep() : Promise.reject(stopped);
+    if (options?.isUndo === true) return this.#yields.enterStep();
+    const stopped = this.stoppedAfterStep;
+    if (stopped !== undefined) return Promise.reject(stopped);
+    // checked once the lease is this holder's again (#1859): what it reads is read under it
+    return this.checkedStep(this.#yields.enterStep());
   }
 
   async yieldWhile<T>(wait: () => Promise<T>): Promise<T> {
@@ -199,10 +204,15 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     });
   }
 
+  leaveToExpire(cause: unknown): void {
+    this.#leaving = this.#word.forStopped();
+    this.#lost.abort(new ExecutionLeaseLostError({ rootExecutionId: this.rootExecutionId, cause }));
+  }
+
   async release({ isRetired = false }: { readonly isRetired?: boolean } = {}): Promise<void> {
     // its attempts in flight first, renewed on meanwhile, within their bounds (#508)
     const isSettled = await this.#attempts.settled(this.#lost.signal, this.taking.stopping);
-    await this.reports.settled();
+    await Promise.all([this.reports.settled(), this.#leaving]);
     const lease = { executionId: this.rootExecutionId, tenantId: this.tenantId };
     const token = this.#current?.token;
     if (this.#abandonment.told(this.taking.events?.log, { ...lease, token })) return;

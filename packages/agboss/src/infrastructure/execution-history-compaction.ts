@@ -1,3 +1,4 @@
+import { reportsAfterSave } from "./execution-history-owed.js";
 import {
   ExecutionHistoryStatus,
   ExecutionSteerStatus,
@@ -115,8 +116,8 @@ export function steeredRecordOf(
 
 /**
  * What a `save` writes over the stored row (#1030, #1529): the record, with what only the row holds kept —
- * its first `startedAt`, its feedback, its anomaly marks and its operators' directives; the record as given
- * when there is no row yet.
+ * its first `startedAt`, its feedback, its anomaly marks and its operators' directives, and the tokens of what was
+ * reported as owed (#1850); the record as given when there is no row yet.
  */
 export const savedOverStored = (
   record: ExecutionHistoryRecord,
@@ -130,6 +131,7 @@ export const savedOverStored = (
         feedback: stored.feedback,
         anomalies: stored.anomalies,
         ...(stored.steers === undefined ? {} : { steers: stored.steers }),
+        ...reportsAfterSave(record, stored.owedEffectReports),
       };
 
 /** Compacts, in place, up to `limit` records of `rows` that `isCompactable` allows; how many (#865). */

@@ -1,3 +1,5 @@
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 /**
@@ -95,7 +97,7 @@ const unknown = (operation: string): StoreError.CallTimeout =>
     source: StoreOutcomeSource.Framework,
   });
 
-async function held(keepGivenUp?: KeepGivenUp, take?: LeaseTake) {
+async function held(keepGivenUp?: KeepGivenUp, take: LeaseTake = TEST_TAKE) {
   const clock = new VirtualClock();
   const database = new InMemoryDatabase();
   const application = applicationContextOf({
@@ -111,11 +113,8 @@ async function held(keepGivenUp?: KeepGivenUp, take?: LeaseTake) {
     mask: (event) => Promise.resolve(event),
     ...{ log, clock, recording: import("../../src/app/audit-log.js") },
   };
-  const lease = await executionLeasesOf(store, clock, { events, keepGivenUp }).hold(
-    TREE,
-    undefined,
-    take,
-  );
+  const taker = { ...NO_LOSS, events, keepGivenUp };
+  const lease = await executionLeasesOf(store, clock, taker).hold(TREE, undefined, take);
   const abandon = (cause: StoreWithoutVerdict = unknown("acquire")) =>
     lease.abandon?.(cause) ?? Promise.resolve();
   return { clock, database, store, audit, entries, lease, abandon };
@@ -184,6 +183,19 @@ describe("#928 AC1: abandon", () => {
     expect(reason).toMatchObject({ cause, rootExecutionId: TREE.rootExecutionId });
     expect(isHandedOver(reason)).toBe(true);
     expect(lease.token).toBe(1);
+  });
+
+  it("#1850: a lease left to run out by a stop: its word is written before the release ends, nothing given back", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const { lease, store } = await held(keptGivenUpIn(trees));
+
+    lease.leaveToExpire(new Error("the app is stopping"));
+    await lease.release();
+
+    const own = { tree: TREE, executionId: TREE.rootExecutionId, token: 1 };
+    expect(await whyGivenUp(trees, own)).toBe(GivenUpWhy.Stopped);
+    expect(store.calls.release).toBe(0);
+    expect(isHandedOver(lease.signal.reason)).toBe(true);
   });
 
   it("AC1: abandon is idempotent: two concurrent calls, one hand-over, the first cause kept", async () => {

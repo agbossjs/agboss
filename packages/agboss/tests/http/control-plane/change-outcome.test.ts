@@ -258,6 +258,18 @@ describe("#1626 G9: the outcome says what became of the change", () => {
     expect(await outcomeOf()).toMatchObject({ outcome: "succeeded", result: status });
   });
 
+  it.each([true, false])(
+    "#1850: a cancel answers whether the undo is still pending: %s",
+    async (isUndoPending) => {
+      fake.outcomes.set("cancel", { cancelled: true, isUndoPending });
+      const answer = await asAdmin("/threads/t1/cancel");
+      expect(answer).toMatchObject({
+        status: 200,
+        body: { ok: true, data: { cancelled: true, isUndoPending } },
+      });
+    },
+  );
+
   it("a cancelled erasure says what its job is", async () => {
     fake.outcomes.set("erasureStatus", { jobId: "j1", selector: { tenantId: "acme" } });
     fake.outcomes.set("cancelErasure", { jobId: "j1", status: "cancelled" });

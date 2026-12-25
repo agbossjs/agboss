@@ -1,10 +1,16 @@
-import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
+import type {
+  ExecutionTree,
+  ExecutionTreeRepository,
+} from "../infrastructure/execution-tree.repository.js";
+import type { PauseMarks, TreeMarks } from "../infrastructure/execution-lease-contract.js";
 import { isCancelRequested } from "./cancel-requests.js";
 import type { ExecutionLeases, HeldExecutionLease, RenewalCheck } from "./execution-leases.js";
 import {
   InterruptKind,
+  type InterruptRequest,
   interruptErrorOf,
   interruptOf,
+  interruptOfMarks,
   isStop,
   stopModeOf,
 } from "./interrupt-requests.js";
@@ -31,21 +37,52 @@ export interface CancelWatch {
    */
   readonly abortNow: (cause?: Error) => void;
   /** The lease whose next step an `AfterStep` stop or pause refuses (`watchedBy`). */
-  readonly attach: (lease: Pick<HeldExecutionLease, "stopAfterStep" | "token">) => void;
+  readonly attach: (lease: WatchedLease) => void;
+}
+
+/** What the watch reads the marks of a tree's lease row with. */
+type MarkReads = Pick<ExecutionLeases, "isCancelRequested" | "stopOf" | "markedOf">;
+
+/** The lease a watch is attached to, as it reads it. */
+type WatchedLease = Pick<HeldExecutionLease, "stopAfterStep" | "token" | "isYielded">;
+
+/**
+ * The request of the tree's key; with none, the marks of its lease row, in one read. A cancel or a stop whose caller died between its
+ * mark and its key, or an erasure's, stops a running step at its next fenced write; a holder that only waits for remote children
+ * writes nothing the mark could refuse, and they start nothing under it (#1882), so there the mark is the request.
+ */
+async function askedOf(
+  trees: ExecutionTreeRepository,
+  tree: ExecutionTree,
+  {
+    leases,
+    held,
+  }: { readonly leases?: MarkReads | undefined; readonly held?: WatchedLease | undefined },
+): Promise<{
+  readonly request?: InterruptRequest | undefined;
+  readonly marks?: TreeMarks | undefined;
+}> {
+  const request = await interruptOf(trees, tree, leases);
+  if (request !== undefined) return { request };
+  const marks = await leases?.markedOf(tree).catch(() => undefined);
+  return marks !== undefined && held?.isYielded === true
+    ? { request: interruptOfMarks(marks), marks }
+    : { marks };
 }
 
 export function cancelWatchOf(
   trees: ExecutionTreeRepository,
   state: TreeState,
-  leases?: Pick<ExecutionLeases, "isCancelRequested" | "stopOf" | "pauseOf">,
+  leases?: MarkReads,
 ): CancelWatch {
   const controller = new AbortController();
-  let held: Pick<HeldExecutionLease, "stopAfterStep" | "token"> | undefined;
+  let held: WatchedLease | undefined;
   const isRequested = (): Promise<boolean> => isCancelRequested(trees, treeOf(state));
   // an operator's pause, from the lease row — the database is the authority (D6): `Immediate` aborts
   // the run, `AfterStep` lets the step in flight finish and starts none
-  const pauseFound = async (): Promise<void> => {
-    const paused = await pausedTreeOf(leases, treeOf(state), state.threadId);
+  const pauseFound = async (marks: PauseMarks = {}): Promise<void> => {
+    const marked = { pauseOf: () => Promise.resolve(marks) };
+    const paused = await pausedTreeOf(marked, treeOf(state), state.threadId);
     if (paused === undefined) return;
     if (paused.mode === InterruptMode.Immediate) controller.abort(paused.error);
     else held?.stopAfterStep(paused.error);
@@ -68,9 +105,10 @@ export function cancelWatchOf(
     },
     check: async () => {
       if (controller.signal.aborted) return;
-      const request = await interruptOf(trees, treeOf(state), leases);
+      const tree = treeOf(state);
+      const { request, marks } = await askedOf(trees, tree, { leases, held });
       // `Cancel > Stop > Pause` (#1341c): the operator's pause is looked for only when no cancel or stop is
-      if (request === undefined) return pauseFound();
+      if (request === undefined) return pauseFound(marks);
       const error = interruptErrorOf(request, state.threadId);
       // a stop's mode is the lease row's (it escalates there; the key keeps the first one)
       const mode = await stopModeOf(request, leases, treeOf(state));

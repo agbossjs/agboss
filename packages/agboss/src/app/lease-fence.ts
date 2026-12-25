@@ -258,6 +258,29 @@ export async function renewalOf(
   return { sentAt, renewed };
 }
 
+/** A held lease that can be left to run out in its store instead of being given back (#1850). */
+export interface LeftToExpire {
+  /** Stops holding without a release: whoever takes the lease next, once it ran out, is told that its holder was lost. */
+  leaveToExpire(cause: unknown): void;
+}
+
+/** What a take does about a holder that was lost before it (#1850). */
+export interface TakenAfterLoss {
+  /**
+   * Run as soon as the store gave a lease whose last holder let it run out, before anything else: a loss is told once. When
+   * it rejects there is no lease: it runs out in the store again, and the next take is told of the loss as well. `isUnreadable`: too many
+   * processes died while they read the tree (#1878), so it is not to be read here either.
+   */
+  readonly onLost?: ((isUnreadable: boolean) => Promise<void>) | undefined;
+}
+
+/** Where a held lease counts itself (#485, `agboss.instance.leases.held`): until `until` aborts. */
+export interface HeldLeases {
+  hold(until: AbortSignal): void;
+  /** The same count for the queued roots a root worker holds back (#1609). */
+  readonly roots?: Pick<HeldLeases, "hold">;
+}
+
 /** The two loops of a held lease, until `working` ends: its renewals, and its expiry when none is confirmed in time. */
 export function keptInBackground(
   clock: Clock,

@@ -1,3 +1,5 @@
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 /**
@@ -107,7 +109,11 @@ async function heldBy(
 ): Promise<HeldExecutionLease> {
   const gate = new LeaseGate();
   gate.close();
-  return executionLeasesOf(store, gate.clockOf(clock), events).hold(TREE);
+  return executionLeasesOf(store, gate.clockOf(clock), { ...NO_LOSS, ...events }).hold(
+    TREE,
+    undefined,
+    TEST_TAKE,
+  );
 }
 
 const settled = async (): Promise<void> => {
@@ -436,7 +442,7 @@ describe("#533: a yield, its store's answers, and the reclaim", () => {
       clock: leases.clock,
       recording: import("../../src/app/audit-log.js"),
     };
-    const lease = await heldBy(leases, { events });
+    const lease = await heldBy(leases, { ...NO_LOSS, events });
     const { wait, end } = heldWait();
     const waiting = lease.yieldWhile(wait);
     await settled();

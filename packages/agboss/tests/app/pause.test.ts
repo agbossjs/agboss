@@ -216,7 +216,7 @@ describe("#1341c: app.pause / app.unpause of a running execution", () => {
 
     const cancelled = await app.cancel(threadId, { reason: "withdrawn" });
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: false });
     expect((await statusesOf(app, threadId)).at(-1)).toBe("cancelled");
   });
 });

@@ -81,6 +81,7 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
+// one project, made by the first test and changed by the later ones; each has its own time, a slow runner needs 1.6 times the usual
 describe("agboss create / agboss generate end to end", () => {
   it("AC1: create → a project that compiles, passes its tests and lint, and whose workflow assembles", async () => {
     mkdirSync(tmp, { recursive: true });
@@ -181,6 +182,9 @@ describe("agboss create / agboss generate end to end", () => {
     expect((await vitestOf(project, ["--project", "integration"])).ok).toBe(true);
     expect((await vitestOf(project, ["--project", "suites"])).ok).toBe(true);
     expect(scripts().test).toBe("vitest run --project unit --project integration");
+  }, 240_000);
+
+  it("#998: the check and the gate say nothing on the fresh project, and need no .env", async () => {
     // #998: the language and the gate say nothing on a fresh project — no in-memory ledger, no warning, but that its
     // models are aliases (#1461): a pull request is warned, and only the project can pin or allow them
     for (const args of [["check"], ["gate", "check", "pull-request"]]) {
@@ -202,6 +206,9 @@ describe("agboss create / agboss generate end to end", () => {
       expect(cloned.ok, cloned.out).toBe(true);
     }
     writeFileSync(env, kept, { mode: 0o600 });
+  }, 240_000);
+
+  it("#998: the fresh project builds, and the compiled application starts on its SQLite file", async () => {
     // #998: `npm run build` compiles src/ into dist/ with the prompt files beside their agents
     const build = await shellOf(project, scripts().build ?? "");
     expect(build.ok, build.out).toBe(true);

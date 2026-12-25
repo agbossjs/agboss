@@ -3,6 +3,9 @@ import { z } from "zod";
 import { isGone } from "./sqlite-erasure-late.js";
 import { givenBack } from "./sqlite-tenant-queue-state.js";
 import type { OpenChild, OpenChildPage } from "../child-queue-results.js";
+import type { QueuedChildExecution } from "../child-execution-queue.repository.js";
+import type { ExecutionTree } from "../execution-tree.repository.js";
+import { childOf } from "./sqlite-child-queue-rows.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 
 const { Queued, Running } = ExecutionRecordStatus;
@@ -57,6 +60,16 @@ function openOf(row: unknown): OpenChild {
     rootExecutionId: parsed.root_execution_id,
   };
 }
+
+/** Every row of a tree's children, whatever their status (#1850). */
+export const childrenOfTree = (
+  database: DatabaseSync,
+  { tenantId, rootExecutionId }: ExecutionTree,
+): readonly QueuedChildExecution[] =>
+  database
+    .prepare("SELECT * FROM child_execution_queue WHERE tenant_id = ? AND root_execution_id = ?")
+    .all(tenantId, rootExecutionId)
+    .map((row) => childOf(row));
 
 /** One page of the `Queued` and `Running` children, by their tenant and id. */
 export function openPageOf(database: DatabaseSync, limit: number, after = ""): OpenChildPage {

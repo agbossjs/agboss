@@ -163,7 +163,7 @@ describe("#266 AC4: a call without room waits", () => {
     signalled.catch(() => undefined);
 
     await clock.advance(seconds(1));
-    expect(await app.cancel("thread-4")).toEqual({ cancelled: true });
+    expect(await app.cancel("thread-4")).toEqual({ cancelled: true, isUndoPending: true });
     aborted.abort(new Error("the caller left"));
     await expect(cancelled).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     await expect(signalled).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });

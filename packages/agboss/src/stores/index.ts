@@ -55,6 +55,7 @@ export type { ExecutionFence } from "../flow/context/execution-fence.js";
 // the rows at an outbound-call store's boundary (#505): an intent, its claim, its lease
 export { OutboundCallLeaseState } from "../infrastructure/execution-audit-log.repository.js";
 export type {
+  OutboundCallAttempt,
   OutboundCallClaim,
   OutboundCallIntent,
   OutboundCallEnding,
@@ -215,12 +216,8 @@ export {
   endedStatuses,
   markedRecordOf,
 } from "../infrastructure/execution-history-compaction.js";
-// when a fenced effect's own work, not the store, used the time of its call up (#1878), and the words for it
-export { SLOW_WORK_SHARE, SLOW_WORK_TEXT } from "../infrastructure/fenced-work-time.js";
-// the keyset of the held-tree listing (#1458): the cursor a store writes and reads back
-export { heldCursorOf, heldCursorParsed } from "../infrastructure/execution-hold.js";
-export { holdReasonOfWord, KNOWN_HOLD_WORDS } from "../infrastructure/execution-hold.js";
-export { matchesSearch } from "../infrastructure/execution-history-search.js";
+// the rules of a step's rows, of what an ending execution owes and of the held-tree listing
+export * from "./row-rule-exports.js";
 // the tenant an application that passes none has (#1471: what an erasure of its rows names)
 export { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 export { PiiKeyPurpose } from "../pii/key-hierarchy.js";

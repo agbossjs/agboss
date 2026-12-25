@@ -7,6 +7,7 @@
  * database) and on a SQLite file (two connections, each a `BEGIN IMMEDIATE`). A cancel or stop after
  * the finish is written leaves the finish, and the thread's next execution is not affected.
  */
+import { RecordEnd } from "../../src/turns/index.js";
 import { describe, expect, it } from "vitest";
 import { cancelTransitionOf } from "../../src/app/cancel-marks.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
@@ -27,7 +28,7 @@ import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/
 import { SqliteExecutionRecordRepository } from "../../src/infrastructure/sqlite/sqlite-execution-record.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import type { TurnOutcome } from "../../src/turns/index.js";
-import { usd } from "../../src/units/index.js";
+import { seconds, usd } from "../../src/units/index.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
@@ -152,6 +153,84 @@ describe.each([
           ),
         ).toBe(false);
         expect((await operator.records.byIds([record.id]))[0]?.status).toBe("running");
+      }
+    });
+
+    it("#1850: a finish of a holder whose lease another instance took is refused, while the tree is undone and after it ended", async () => {
+      const [holder, other] = pair();
+      const { record, tree } = await runningOn(holder);
+      const { Answered, Failed } = ExecutionRecordStatus;
+      const lost = await holder.leases.acquire("default", tree.rootExecutionId, seconds(30));
+      if (lost === undefined) throw new Error("the holder has the lease");
+      // the holder stalls after its last look; the lease is another's before its write
+      await holder.leases.release(lost);
+      const taken = await other.leases.acquire("default", tree.rootExecutionId, seconds(30));
+      const finish = () =>
+        holder.records.completeUnlessInterrupted(record.id, outcome(Answered), undefined, lost);
+
+      expect(taken?.token).toBe(lost.token + 1);
+      expect(await finish()).toBe(false);
+      expect((await other.records.byIds([record.id]))[0]?.status).toBe("running");
+      await other.records.complete(record.id, outcome(Failed));
+      expect(await finish()).toBe(false);
+      expect((await other.records.byIds([record.id]))[0]?.status).toBe("failed");
+    });
+
+    it("#1850: the holder's own finish is written, and one over a record that ended is refused whatever lease it names", async () => {
+      const [holder] = pair();
+      const { record, tree } = await runningOn(holder);
+      const { Answered } = ExecutionRecordStatus;
+      const lease = await holder.leases.acquire("default", tree.rootExecutionId, seconds(30));
+      if (lease === undefined) throw new Error("the holder has the lease");
+      const finish = (own?: typeof lease) =>
+        holder.records.completeUnlessInterrupted(record.id, outcome(Answered), undefined, own);
+
+      expect(await finish(lease)).toBe(true);
+      expect(await finish(lease)).toBe(false);
+      expect(await finish()).toBe(false);
+    });
+
+    it("#1850: the failure of a holder whose lease another instance took is refused, whether that one still works or has ended the tree", async () => {
+      const [holder, other] = pair();
+      const { record, tree } = await runningOn(holder);
+      const { Answered, Failed } = ExecutionRecordStatus;
+      const lost = await holder.leases.acquire("default", tree.rootExecutionId, seconds(30));
+      if (lost === undefined) throw new Error("the holder has the lease");
+      await holder.leases.release(lost);
+      const taken = await other.leases.acquire("default", tree.rootExecutionId, seconds(30));
+      const fail = () =>
+        holder.records.completeUnderLease(record.id, outcome(Failed), undefined, lost);
+
+      expect(await fail()).toBe(RecordEnd.LeaseLost);
+      expect((await other.records.byIds([record.id]))[0]?.status).toBe("running");
+      const answered = outcome(Answered);
+      expect(
+        await other.records.completeUnlessInterrupted(record.id, answered, undefined, taken),
+      ).toBe(true);
+      expect(await fail()).toBe(RecordEnd.LeaseLost);
+      expect((await other.records.byIds([record.id]))[0]?.status).toBe("answered");
+    });
+
+    it("#1850: a cancel or stop mark does not refuse the end that carries it out", async () => {
+      const { Cancelled, Stopped } = ExecutionRecordStatus;
+      for (const end of [Cancelled, Stopped]) {
+        const [holder, operator] = pair();
+        const { thread, record, tree } = await runningOn(holder);
+        const lease = await holder.leases.acquire("default", tree.rootExecutionId, seconds(30));
+        const by = { ownerId: null };
+        if (end === Cancelled)
+          await operator.leases.requestCancel(tree, cancelTransitionOf(thread, by));
+        else
+          await operator.leases.requestStop(
+            tree,
+            InterruptMode.Immediate,
+            stopTransitionOf(thread, by),
+          );
+
+        expect(
+          await holder.records.completeUnderLease(record.id, outcome(end), undefined, lease),
+        ).toBe(RecordEnd.Written);
+        expect((await operator.records.byIds([record.id]))[0]?.status).toBe(end);
       }
     });
 

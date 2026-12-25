@@ -1,6 +1,5 @@
-import { effectKeyIdentityOf } from "../infrastructure/fenced-effect-key.js";
+import { stepIdentityOf } from "../infrastructure/step-rows.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
-import type { EffectKey } from "../infrastructure/fenced-effect.repository.js";
 import { OutboundCallStatus } from "../infrastructure/outbound-call.repository.js";
 import { isHandedOver } from "./handed-over.js";
 import { outcomeOf, told, type CallRun, type LiveCall } from "./outbound-call-parts.js";
@@ -13,9 +12,6 @@ import { OutboundCallSendStatus, type OutboundCallOutcome } from "./outbound-cal
  * resends it; another fingerprint under that business key is a conflict, never joined. A step
  * aborted (a lost lease, a cancel, its timeout) owns its call no more.
  */
-
-/** What a call of this instance is known by while it is made: its key's row (a business key's). */
-const liveKeyOf = (key: EffectKey): string => `${key.tenantId}\u0000${effectKeyIdentityOf(key)}`;
 
 /**
  * The outcome of the call this instance is making now: shared when it succeeded, its error when
@@ -74,7 +70,8 @@ export async function joinedOrMade<TRequest, TResult>(
   make: () => Promise<OutboundCallOutcome<TResult>>,
 ): Promise<OutboundCallOutcome<TResult>> {
   const { parts, key } = run;
-  const live = liveKeyOf(key);
+  // what it is known by while it is made: its step, whatever the lease (#1868), or its business key
+  const live = stepIdentityOf(key);
   const joined = parts.live.get(live);
   if (joined !== undefined) return joinedTo(run, joined, make);
   const call = { fingerprint: key.fingerprint, outcome: make(), answer: run.answer };

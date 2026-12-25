@@ -11,7 +11,7 @@ import { applicationContextOf } from "../../src/flow/context/application-context
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import type { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import {
-  inMemoryInterruptedOf,
+  inMemoryEndGuardOf,
   raisedFenceOnReclaim,
 } from "../../src/infrastructure/in-memory-tree-fence.js";
 import {
@@ -20,7 +20,7 @@ import {
   type TreeFenceRow,
 } from "../../src/infrastructure/in-memory-database.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
-import { sqliteInterruptedOf, stopModeOf } from "../../src/infrastructure/sqlite/sqlite-stop.js";
+import { sqliteEndGuardOf, stopModeOf } from "../../src/infrastructure/sqlite/sqlite-stop.js";
 import {
   memoryStatusLog,
   sqliteStatusLog,
@@ -60,7 +60,7 @@ function inMemory(): Store {
     clock,
     leases,
     history: () => memoryStatusLog(database.statusTransitions).historyOf(THREAD),
-    isInterrupted: () => inMemoryInterruptedOf(database)(TREE),
+    isInterrupted: () => inMemoryEndGuardOf(database).isInterrupted(TREE),
   };
 }
 
@@ -72,7 +72,7 @@ function sqlite(): Store {
     clock,
     leases,
     history: () => sqliteStatusLog(connection.database).historyOf(THREAD),
-    isInterrupted: () => sqliteInterruptedOf(connection.database)(TREE),
+    isInterrupted: () => sqliteEndGuardOf(connection.database).isInterrupted(TREE),
   };
 }
 

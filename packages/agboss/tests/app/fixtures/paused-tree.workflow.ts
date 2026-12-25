@@ -348,3 +348,15 @@ export class PausedTreeApplication {}
   retention: { executionRecords: hours(24) },
 })
 export class FarPausedTreeApplication {}
+
+/** The same on the test's SQLite file. */
+@Application({
+  name: "far-paused-tree-sqlite-application",
+  version: "1.0.0",
+  storage: sqliteTestStorage(),
+  workflows: [FarLeafWorkflow, RemoteWorkflow],
+  observers: [TreeLog],
+  budgets: TEST_BUDGETS,
+  retention: { executionRecords: hours(24) },
+})
+export class FarPausedTreeSqliteApplication {}

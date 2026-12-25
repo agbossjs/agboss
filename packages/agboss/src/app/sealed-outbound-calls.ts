@@ -76,6 +76,14 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     return found === undefined ? undefined : this.#opened(found);
   }
 
+  async findByKeyAndAttemptOwner(
+    key: EffectKey,
+    attemptOwner: string,
+  ): Promise<OutboundCallRecord | undefined> {
+    const found = await readable(this.calls.findByKeyAndAttemptOwner(key, attemptOwner));
+    return found === undefined ? undefined : this.#opened(found);
+  }
+
   async saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean> {
     const { tenantId, name } = key;
     const site: SealSite = {
@@ -95,7 +103,8 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     claim: OutboundCallClaim,
   ): Promise<boolean> {
     if (claim.request !== undefined) {
-      const request = await this.#sealedOf(key, "request", claim.request);
+      // the row the claim is compared with, as the store finds it
+      const request = await this.#sealedOf(key, expected.attemptOwner, "request", claim.request);
       if (request === undefined) return false;
       return readable(this.calls.markPending(key, expected, { ...claim, request }));
     }
@@ -108,7 +117,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     result: string,
     expiresAt: Date | null,
   ): Promise<boolean> {
-    const sealed = await this.#sealedOf(key, "result", result);
+    const sealed = await this.#sealedOf(key, attemptOwner, "result", result);
     if (sealed === undefined) return false;
     return readable(this.calls.markCompleted(key, attemptOwner, sealed, expiresAt));
   }
@@ -119,7 +128,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     failure: OutboundCallFailure,
     expiresAt: Date | null,
   ): Promise<boolean> {
-    const message = await this.#sealedOf(key, "failure", failure.message);
+    const message = await this.#sealedOf(key, attemptOwner, "failure", failure.message);
     if (message === undefined) return false;
     return readable(this.calls.markFailed(key, attemptOwner, { ...failure, message }, expiresAt));
   }
@@ -174,17 +183,18 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
   }
 
   /**
-   * What an attempt starts or ended with, sealed; `undefined` when no call is recorded under `key`. It is bound to the tree of the
-   * row, which under a business key another execution may have recorded: read first. A row's tree never changes, and an
-   * attempt is owned in one row only, so the store's compare-and-set still decides.
+   * What an attempt starts or ended with, sealed; `undefined` when `attemptOwner` owns no call of `key`. It is bound to the tree
+   * of the row that attempt owns (#1868), which another execution may have recorded: read first. A row's tree never changes,
+   * and an attempt is owned in one row only, so the store's compare-and-set still decides.
    */
   async #sealedOf(
     key: EffectKey,
+    attemptOwner: string,
     part: SealSite["part"],
     text: string,
   ): Promise<string | undefined> {
     if (this.#keys.length === 0) return plainOf(text);
-    const found = await readable(this.calls.findByKey(key));
+    const found = await readable(this.calls.findByKeyAndAttemptOwner(key, attemptOwner));
     return found === undefined ? undefined : this.#sealed({ ...found, part }, text);
   }
 

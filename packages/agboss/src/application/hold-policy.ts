@@ -58,6 +58,11 @@ export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
   readonly ttl?: never;
 }
 
+/** The policy of a tree with an effect of unknown outcome (#1850): only a person can look, so it is told, never lifted nor cancelled. */
+export interface UnknownEffectHoldPolicy extends Omit<UnreadableHoldPolicy, "autoLift"> {
+  readonly autoLift?: never;
+}
+
 /** The policy of a tree held for a reason this build does not know: nothing is done about it but telling somebody. */
 export interface UnrecognisedHoldPolicy extends Pick<HoldReasonPolicy, "escalation"> {
   /** Not offered: what this build cannot name it cannot prove repaired. */
@@ -125,6 +130,8 @@ export interface HoldPolicy {
   readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
   /** A provider served another model snapshot: lifted by default onto an attested or overridden build. */
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
+  /** Whether an action took effect is not known: escalated by default, never lifted or cancelled by the policy. */
+  readonly [HoldReason.EffectOutcomeUnknown]?: UnknownEffectHoldPolicy;
   /** A recorded answer reached no step: escalated by default; a lift tries the answer once more. */
   readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
   /** Its process died again and again at one step: escalated by default, never lifted on its own. */
@@ -167,9 +174,16 @@ const LIFTED_BY_DEFAULT: ReadonlySet<HoldReason> = new Set([
   HoldReason.ModelSnapshotMismatch,
 ]);
 
-/** The reasons a timer never cancels for: the undo cannot be read, or the cause is not known. */
+/** The reasons a timer never cancels for: the undo cannot be read, cannot know what it would leave (#1850), or the cause is not known. */
 const NEVER_TIMED: ReadonlySet<HoldReason> = new Set([
   HoldReason.CheckpointUnreadable,
+  HoldReason.EffectOutcomeUnknown,
+  HoldReason.Unrecognised,
+]);
+
+/** The reasons never lifted by themselves: a lift of an unknown effect says that a person looked (#1850); what this build cannot name it does not lift. */
+const NEVER_LIFTED: ReadonlySet<HoldReason> = new Set([
+  HoldReason.EffectOutcomeUnknown,
   HoldReason.Unrecognised,
 ]);
 
@@ -202,8 +216,8 @@ const autoLiftOf = (
   lift: Partial<HoldAutoLiftPolicy>,
   reason: HoldReason,
 ): ResolvedHoldPolicy["autoLift"] => ({
-  // what this build cannot name it does not lift, whatever a JavaScript caller wrote (`[hold-policy.action-on-unrecognised]` at assembly)
-  enabled: reason !== HoldReason.Unrecognised && (lift.enabled ?? LIFTED_BY_DEFAULT.has(reason)),
+  // whatever a JavaScript caller wrote (`[hold-policy.action-on-unrecognised]` at assembly)
+  enabled: !NEVER_LIFTED.has(reason) && (lift.enabled ?? LIFTED_BY_DEFAULT.has(reason)),
   minHoldAge: lift.minHoldAge ?? (0 as Milliseconds),
   maxAttempts: lift.maxAttempts ?? DEFAULT_MAX_AUTO_LIFT_ATTEMPTS,
 });
