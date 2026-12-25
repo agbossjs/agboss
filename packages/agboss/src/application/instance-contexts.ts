@@ -1,12 +1,8 @@
-import type { ApplicationContainer } from "../components/container/container.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
-import type { FrameworkLog } from "../infrastructure/logger.js";
-import type * as InstanceSteps from "./instance-steps.js";
 import { randomUUID } from "node:crypto";
 import type { AppDepsOptions } from "../app/app-deps.js";
 import { applicationContextOf } from "../flow/context/application-context.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
-import { lazyLoad, type Clock } from "../infrastructure/clock.js";
+import type { Clock } from "../infrastructure/clock.js";
 import { markKeepsNoRecords } from "../infrastructure/execution-history-export.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { InstanceSeams } from "./instance-seams.js";
@@ -34,15 +30,3 @@ export function contextsOf(
   const { tenantContext, executionContext } = assembled;
   return { application, tenantContext, executionContext };
 }
-
-/** The instance's step slots and running step bodies (#332, #367), loaded with the instance; what its bounds saw fail comes with its stores (#1878). */
-export const partsOf = async (
-  { bounds }: ApplicationContainer,
-  infrastructure: Infrastructure,
-  assembled: AssembledApplication,
-  ...[clock, log, contexts, seams]: [Clock, FrameworkLog, RuntimeContexts, InstanceSeams]
-): Promise<InstanceSteps.SharedInstanceParts> => {
-  const { instancePartsOf } = await lazyLoad(import("./instance-steps.js"));
-  const stores = { ...infrastructure, outages: bounds?.outages };
-  return instancePartsOf(assembled, clock, log, stores, contexts, seams);
-};

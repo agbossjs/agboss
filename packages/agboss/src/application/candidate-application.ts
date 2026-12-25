@@ -85,7 +85,8 @@ async function lentBaseOf(host: CandidateHost, candidate: AssembledApplication) 
   const { instancePartsOf } = await lazyLoad(import("./instance-steps.js"));
   const contexts = { application: { instanceId: instance.remoteChildren.instanceId } };
   const { clock } = pii.infrastructure;
-  const fresh = await instancePartsOf(candidate, clock, pii.log, pii.infrastructure, contexts);
+  const stores = { ...pii.infrastructure, outages: base.bounds?.outages };
+  const fresh = await instancePartsOf(candidate, clock, pii.log, stores, contexts);
   return {
     ...base,
     // the instance's mask has these policies already: a profile lists none of its own

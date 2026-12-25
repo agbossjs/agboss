@@ -75,7 +75,8 @@ export async function instanceBaseOf(
   });
   const { log, mask, infrastructure } = pii;
   seams.rotation?.attach(log);
-  const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts, seams);
+  const stores = { ...infrastructure, outages: shared.bounds?.outages };
+  const instance = await instancePartsOf(assembled, clock, log, stores, contexts, seams);
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
   const observed = await observersOf(seen, container, options);
   const own = await buildPartsOf(assembled, observed, {

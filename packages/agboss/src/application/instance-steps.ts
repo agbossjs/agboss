@@ -50,8 +50,8 @@ export interface InstanceStores {
   readonly pausedExecutions: PausedExecutionRepository;
   /** The calls that left the system: what a step cut off with its instance is known to have done (#1850). */
   readonly outboundCalls: OutboundCallRepository;
-  /** What the instance's calls to its stores failed at lately (#1878). */
-  readonly outages?: TakeoverLimit["outages"];
+  /** What the instance's calls to its stores failed at lately (#1878): named by every caller, or an outage would explain no takeover. */
+  readonly outages: TakeoverLimit["outages"];
 }
 
 /**

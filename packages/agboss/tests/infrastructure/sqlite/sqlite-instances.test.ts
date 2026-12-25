@@ -258,11 +258,12 @@ describe("#850: a resume that died between recording its answer and moving the t
     );
     for (const one of apps) await one.ready();
     const paused = await execute(app, OrderWorkflowStart, { text: "charge" });
-    // the resume's first read finds it pending; its read before the mark, answered
+    // the resume's reads for its workflow, its build and its respondent find it pending; its read before the mark, answered
     const reads = vi.spyOn(SqlitePausedExecutionRepository.prototype, "findByTenantIdAndPauseId");
-    reads.mockImplementationOnce(function (this: SqlitePausedExecutionRepository, ...args) {
-      return realFind.apply(this, args);
-    });
+    for (let read = 1; read <= 3; read += 1)
+      reads.mockImplementationOnce(function (this: SqlitePausedExecutionRepository, ...args) {
+        return realFind.apply(this, args);
+      });
     reads.mockImplementationOnce(async function (this: SqlitePausedExecutionRepository, ...args) {
       const found = await realFind.apply(this, args);
       return found && { ...found, status: PauseStatus.Resolved };

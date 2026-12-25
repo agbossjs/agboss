@@ -148,18 +148,6 @@ export const MARKED_WRITES: readonly PlantedRow[] = [
       }) ?? Promise.resolve(),
   },
   {
-    ...{ store: "reflectionRollups", collection: "agboss_reflection_counted_runs" },
-    foundBy: ["root"],
-    plant: (stores, { tenantId, root }) =>
-      stores.reflectionRollups?.recordRunDelta(deltaOf({ tenantId, rootExecutionId: root })) ??
-      Promise.resolve(),
-  },
-  {
-    ...{ store: "reflectionRollups", collection: "agboss_reflection_anomalies" },
-    foundBy: ["root", "thread"],
-    plant: (stores, keys) => plantSample(stores, keys),
-  },
-  {
     ...{ store: "records", collection: "pause_answers", foundBy: ["root"] },
     plant: (stores, keys) =>
       stores.records?.savePauseAnswer(

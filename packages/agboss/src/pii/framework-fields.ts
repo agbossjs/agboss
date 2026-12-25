@@ -18,7 +18,7 @@ const FRAMEWORK_FIELDS: ReadonlySet<string> = new Set(
     "fileTranscripts filter finish firstAskedAt frame fusion graph heldAt heldBy heldByBuildId " +
     "hmac hold holdEpoch holdReason id idempotencyKey inheritedUsage inline input inputTokens " +
     "isBlocked isExternallyPaused isFramework isHeld isList isOptional isResultTruncated isSent " +
-    "isTaken itemIndex items itemType judge key kind lastError launchedBy launchId ledger " +
+    "isShadow isTaken itemIndex items itemType judge key kind lastError launchedBy launchId ledger " +
     "ledgerKey lexical liftAt limit limits lineage listeners maskedError maxAttempts maxExpiresAt " +
     "maxExtensions maxReassignments maxTotalTimeout mediaType message messages mode model name " +
     "next nextActionAt node nodeId nodes observed operation orgId origin outdated outdatedValues output " +
