@@ -1,6 +1,9 @@
 import { inspect } from "node:util";
+import type { SecretDriver } from "../cloud/secret-driver.js";
 import type { OptionalSecretRef, SecretRef } from "./env-ref.js";
-import { missingVariableError } from "./environment-rules.js";
+import { invalidValueError, missingVariableError } from "./environment-rules.js";
+import type { SecretBindingTarget, SecretsOptions } from "./overrides.js";
+import type { SecretSourceProvider } from "./secret-runtime.js";
 
 /** What a `Secret` prints as, everywhere: logs, traces, JSON, `agboss describe`, error messages. */
 export const SECRET_MASK = "***";
@@ -88,10 +91,52 @@ export class OptionalSecretReference {
   constructor(readonly variable: string) {}
 }
 
-/** `secret("X")` and `secret.optional("X")`: what `defineEnv` takes, and a `Secret` for an old environment file. */
+/** `secret("X")`, `secret.optional("X")` and `secret.from(source, target)`: what `defineEnv` and component options take. */
 export interface SecretReader {
   (variable: string): Secret & SecretRef;
   optional(variable: string): OptionalSecretRef;
+  /**
+   * Single-profile shorthand (#1619): binds a secret directly to a cloud store driver or custom
+   * `SecretSourceProvider` instead of a process variable. Prefetched fail-closed at startup and
+   * rotated live while the application runs; `reveal()` stays synchronous.
+   */
+  from(
+    source: SecretDriver | SecretSourceProvider,
+    target: SecretBindingTarget,
+    options?: SecretsOptions,
+  ): Secret & SecretRef;
+}
+
+/** Where a `secret.from(source, target, options?)` reference reads its value from (#1619). */
+export interface DirectSecretBinding {
+  readonly source: SecretDriver | SecretSourceProvider;
+  readonly target: SecretBindingTarget;
+  readonly refreshInterval?: SecretsOptions["refreshInterval"] | undefined;
+  readonly timeout?: SecretsOptions["timeout"] | undefined;
+}
+
+const directBindings = new WeakMap<Secret, DirectSecretBinding>();
+let nextDirectId = 0;
+
+function directTargetLabel(target: SecretBindingTarget): string {
+  if (typeof target === "string") return target;
+  if (typeof target === "object" && "secretId" in target) {
+    const id =
+      typeof target.secretId === "string" ? target.secretId : `$${target.secretId.variable}`;
+    return target.jsonKey === undefined ? id : `${id}#${target.jsonKey}`;
+  }
+  return `$${target.variable}`;
+}
+
+function assertDirectBinding(source: unknown, target: unknown): void {
+  if (typeof source !== "object" || source === null)
+    throw invalidValueError("secret.from: source must be a SecretDriver or SecretSourceProvider");
+  if ("kind" in source && (source as { readonly kind: unknown }).kind === "process")
+    throw invalidValueError(
+      'secret.from: fromProcess holds no secret — use secret("VARIABLE") for a process variable',
+    );
+  if (target === "" || target === undefined || target === null)
+    throw invalidValueError("secret.from: target must be a secret id, EnvRef, or selector");
 }
 
 /**
@@ -104,8 +149,32 @@ export const secret: SecretReader = Object.assign(
   {
     optional: (variable: string): OptionalSecretRef =>
       new OptionalSecretReference(variable) as OptionalSecretRef,
+    from: (
+      source: SecretDriver | SecretSourceProvider,
+      target: SecretBindingTarget,
+      options: SecretsOptions = {},
+    ): Secret & SecretRef => {
+      assertDirectBinding(source, target);
+      nextDirectId += 1;
+      const variable = `secret.from(${source.kind}:${directTargetLabel(target)})#${String(nextDirectId)}`;
+      const instance = secretAccess().create(variable, undefined) as Secret & SecretRef;
+      directBindings.set(
+        instance,
+        Object.freeze({
+          source,
+          target,
+          refreshInterval: options.refreshInterval,
+          timeout: options.timeout,
+        }),
+      );
+      return instance;
+    },
   },
 );
+
+/** The direct cloud binding of a `secret.from(…)` reference, if it is one (#1619). */
+export const directSecretOf = (value: unknown): DirectSecretBinding | undefined =>
+  value instanceof Secret ? directBindings.get(value) : undefined;
 
 /** The process variable of a `secret(…)` or `secret.optional(…)` reference. */
 export const variableOfSecretRef = (ref: SecretRef | OptionalSecretRef): string =>

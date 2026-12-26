@@ -227,11 +227,9 @@ export const fromProcess: SecretSourceProvider = Object.freeze({
 /** What `defineConfig({ secrets })` and `@Application({ secrets })` take: one `configureSecrets(…)` or a list. */
 export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
 
-/**
- * The keys of `layers`, the first the weakest (`@Application({ secrets })`, then each profile in order): a later layer
- * wins for a key of the same `defineEnv`, so a profile moves a secret to another store or id.
- */
-export function mergedSecrets(layers: readonly (SecretsOption | undefined)[]): SecretKeyBinding[] {
+function layeredSecrets(
+  layers: readonly (SecretsOption | undefined)[],
+): Map<EnvContract, Map<string, SecretKeyBinding>> {
   const byKey = new Map<EnvContract, Map<string, SecretKeyBinding>>();
   for (const layer of layers)
     for (const { contract, source, bindings, refreshInterval, timeout } of (
@@ -242,7 +240,26 @@ export function mergedSecrets(layers: readonly (SecretsOption | undefined)[]): S
         keys.set(key, { contract, key, source, target, refreshInterval, timeout });
       byKey.set(contract, keys);
     }
-  return [...byKey.values()].flatMap((keys) =>
+  return byKey;
+}
+
+/**
+ * The keys of `layers`, the first the weakest (`@Application({ secrets })`, then each profile in order): a later layer
+ * wins for a key of the same `defineEnv`, so a profile moves a secret to another store or id.
+ */
+export function mergedSecrets(layers: readonly (SecretsOption | undefined)[]): SecretKeyBinding[] {
+  return [...layeredSecrets(layers).values()].flatMap((keys) =>
     [...keys.values()].filter((keyed) => keyed.source !== fromProcess),
   );
+}
+
+/** The secret references a later layer explicitly unbound with `fromProcess` (#1619). */
+export function unboundSecretRefs(
+  layers: readonly (SecretsOption | undefined)[],
+): ReadonlySet<unknown> {
+  const unbound = new Set<unknown>();
+  for (const [contract, keys] of layeredSecrets(layers))
+    for (const [key, keyed] of keys)
+      if (keyed.source === fromProcess) unbound.add(Reflect.get(contract, key));
+  return unbound;
 }

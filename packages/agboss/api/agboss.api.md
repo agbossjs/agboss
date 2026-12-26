@@ -12586,6 +12586,7 @@ export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
 export interface SecretReader {
     // (undocumented)
     (variable: string): Secret & SecretRef;
+    from(source: SecretDriver | SecretSourceProvider, target: SecretBindingTarget, options?: SecretsOptions): Secret & SecretRef;
     // (undocumented)
     optional(variable: string): OptionalSecretRef;
 }

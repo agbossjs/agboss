@@ -238,6 +238,7 @@ export interface DescribedApplication {
     // (undocumented)
     readonly pauseListeners: readonly DescribedPauseListener[];
     readonly schedules?: readonly DescribedSchedule[];
+    readonly secrets?: readonly DescribedSecret[];
     readonly storage?: readonly DescribedStorage[];
     readonly tree: readonly DescribedWorkflowTree[];
     // (undocumented)
@@ -435,6 +436,24 @@ export interface DescribedSchedule {
     readonly start: string;
     // (undocumented)
     readonly workflow: string;
+}
+
+// @public
+export interface DescribedSecret {
+    // (undocumented)
+    readonly jsonKey?: string;
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly renewal: "rotating" | "asked-once" | "pinned";
+    // (undocumented)
+    readonly secretId: string;
+    // (undocumented)
+    readonly store: string;
+    // (undocumented)
+    readonly version?: string;
+    // (undocumented)
+    readonly versionId?: string;
 }
 
 // @public
@@ -1174,19 +1193,6 @@ export interface WorstCaseChild {
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "warnings".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "channels".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "name".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "description".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "kind".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "tool".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "when".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "name".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "model".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "description".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "maxVisits".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "name".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "model".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "description".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "tools".
-// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "version".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "piiPolicies".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "flow".
@@ -1228,6 +1234,13 @@ export interface WorstCaseChild {
 // src/describe/schedules.ts - (ae-undocumented) Missing documentation for "misfirePolicy".
 // src/describe/schedules.ts - (ae-undocumented) Missing documentation for "misfireGrace".
 // src/describe/schedules.ts - (ae-undocumented) Missing documentation for "enabled".
+// src/describe/secret-lines.ts - (ae-undocumented) Missing documentation for "key".
+// src/describe/secret-lines.ts - (ae-undocumented) Missing documentation for "store".
+// src/describe/secret-lines.ts - (ae-undocumented) Missing documentation for "secretId".
+// src/describe/secret-lines.ts - (ae-undocumented) Missing documentation for "jsonKey".
+// src/describe/secret-lines.ts - (ae-undocumented) Missing documentation for "version".
+// src/describe/secret-lines.ts - (ae-undocumented) Missing documentation for "versionId".
+// src/describe/secret-lines.ts - (ae-undocumented) Missing documentation for "renewal".
 // src/describe/snapshot-flow.ts - (ae-undocumented) Missing documentation for "value".
 // src/describe/snapshot-flow.ts - (ae-undocumented) Missing documentation for "from".
 // src/describe/snapshot-flow.ts - (ae-undocumented) Missing documentation for "to".
@@ -1315,6 +1328,19 @@ export interface WorstCaseChild {
 // src/describe/tree.ts - (ae-undocumented) Missing documentation for "children".
 // src/describe/tree.ts - (ae-undocumented) Missing documentation for "launch".
 // src/describe/tree.ts - (ae-undocumented) Missing documentation for "maxDepth".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "name".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "description".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "tool".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "when".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "name".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "model".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "description".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "maxVisits".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "name".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "model".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "description".
+// src/describe/workflow-types.ts - (ae-undocumented) Missing documentation for "tools".
 // src/describe/worst-bounds.ts - (ae-undocumented) Missing documentation for "start".
 // src/describe/worst-bounds.ts - (ae-undocumented) Missing documentation for "tokens".
 // src/flow/analyse/steps.ts - (ae-undocumented) Missing documentation for "least".

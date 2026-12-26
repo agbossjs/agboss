@@ -90,6 +90,7 @@ export type { ChannelImplementationReason, DescribedChannel } from "./channels.j
 export type { DescribedChild, DescribedLaunch, DescribedWorkflowTree } from "./tree.js";
 export type { EffectKind, EffectSnapshot } from "./effects.js";
 export type { DescribedSchedule } from "./schedules.js";
+export type { DescribedSecret } from "./secret-lines.js";
 export type { DescribedModelProvider } from "./model-providers.js";
 export type { DescribedStorage } from "../storage/storage-assembly.js";
 export type { DescribedLimits } from "./limits.js";
