@@ -51,7 +51,11 @@ const caseOf = (target: ErasureContractTarget, row: PlantedRow): ProbeCase => ({
   run: () =>
     inWorld(target, async ({ world }) => {
       const { stores } = world;
-      if (stores[row.store] === undefined) return;
+      // a set without this store holds no row of it: said, so a runner that requires assertions reads a pass
+      if (stores[row.store] === undefined) {
+        expect(stores[row.store], `${row.store} is not in this set`).toBeUndefined();
+        return;
+      }
       await row.plant(stores, KEYS);
 
       for (const by of row.foundBy)
