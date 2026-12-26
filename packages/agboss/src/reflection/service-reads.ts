@@ -1,3 +1,4 @@
+import type { SealKeys } from "../app/sealed-checkpointer.js";
 import { parsedStoredJson } from "../core/stored-json.js";
 import type { ReflectionRollupRepository } from "../infrastructure/reflection-rollup.repository.js";
 import type {
@@ -14,6 +15,7 @@ import {
   type ReflectionHotspot,
 } from "./hotspot-detector.js";
 import { WIDEST_BUCKET_MS } from "./policy.js";
+import { openedPreviewOf, untrustedPreviewOf } from "./preview-seal.js";
 import type {
   ReflectionAllTenantsRequest,
   ReflectionAnomalyEntry,
@@ -188,13 +190,22 @@ export async function anomaliesIn(
   return samples.map(entryOf);
 }
 
-/** The newest sample of an execution with the structure of its run. */
+/** The newest sample of an execution with the structure of its run, and its untrusted masked preview when `showText: true`. */
 export async function sampleIn(
   store: ReflectionRollupRepository,
   request: ReflectionSampleRequest,
+  previewKeys?: SealKeys,
 ): Promise<ReflectionSampleReport | undefined> {
   const sample = await store.findAnomalyByExecutionId(request.tenantId, request.executionId);
   if (sample === undefined) return undefined;
+  const opened =
+    request.showText === true && sample.maskedPreviewPayload !== null
+      ? openedPreviewOf(
+          previewKeys,
+          { tenantId: sample.tenantId, executionId: sample.executionId },
+          sample.maskedPreviewPayload,
+        )
+      : undefined;
   return {
     ...entryOf(sample),
     structure: parsedStoredJson({
@@ -202,5 +213,6 @@ export async function sampleIn(
       text: sample.structuralSummaryJson,
       ids: { execution: sample.executionId },
     }),
+    ...(opened === undefined ? {} : { preview: untrustedPreviewOf(sample.executionId, opened) }),
   };
 }

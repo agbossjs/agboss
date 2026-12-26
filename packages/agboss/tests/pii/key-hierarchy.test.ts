@@ -69,6 +69,7 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
       "agboss/pii/outbound-call-seal/v1",
       "agboss/rag/search-identity/v1",
       "agboss/history/record-seal/v1",
+      "agboss/pii/anomaly-preview-seal/v1",
     ]);
   });
 

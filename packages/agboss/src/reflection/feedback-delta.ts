@@ -75,6 +75,6 @@ const sampleOf = (
   spendMicros: Math.round(run.spend.totalUsd * 1_000_000),
   durationMs: durationOf(run.durationMs),
   structuralSummaryJson: summaryOf(run),
-  maskedPreviewPayload: null,
+  maskedPreviewPayload: run.maskedPreviewPayload ?? null,
   expiresAt: new Date(recordedAt.getTime() + settings.anomalyTtlMs),
 });

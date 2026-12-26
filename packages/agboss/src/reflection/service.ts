@@ -11,6 +11,7 @@ import type {
   ReflectionScope,
 } from "../infrastructure/reflection-rollup-types.js";
 import type { HotspotReport, HotspotThresholds } from "./hotspot-detector.js";
+import type { ReflectionUntrustedPreview } from "./preview-seal.js";
 import {
   ReflectionScoring,
   type ReflectionScoreReport,
@@ -25,6 +26,7 @@ export type {
   HotspotThresholds,
   ReflectionHotspot,
 } from "./hotspot-detector.js";
+export type { ReflectionUntrustedPreview } from "./preview-seal.js";
 export type {
   ReflectionScoreReport,
   ReflectionScoreRequest,
@@ -88,15 +90,19 @@ export type ReflectionAnomalyEntry = Omit<
   "structuralSummaryJson" | "maskedPreviewPayload" | "expiresAt" | "ownerId"
 >;
 
-/** One sample with the structure of its run (names, a status, codes). */
+/** One sample with the structure of its run (names, a status, codes) and, when `showText: true`, its masked preview wrapped as untrusted. */
 export interface ReflectionSampleReport extends ReflectionAnomalyEntry {
   readonly structure: unknown;
+  /** Present only when `showText: true` and a masked preview could be opened. */
+  readonly preview?: ReflectionUntrustedPreview | undefined;
 }
 
 /** The execution a sample is read of. */
 export interface ReflectionSampleRequest {
   readonly tenantId: string;
   readonly executionId: string;
+  /** When `true`, includes the masked input/output preview wrapped as `{ untrusted: true, origin: "production-trace", executionId, preview }`. */
+  readonly showText?: boolean | undefined;
 }
 
 const loadedReads = (): Promise<typeof Reads> => lazyLoad(import("./service-reads.js"));
@@ -160,9 +166,9 @@ export class ReflectionService {
     return (await readsFor(request)).anomaliesIn(this.store, request);
   }
 
-  /** The newest sample of an execution with the structure of its run; no preview, no text. */
+  /** The newest sample of an execution with the structure of its run; masked preview only when `showText: true`. */
   async getSample(request: ReflectionSampleRequest): Promise<ReflectionSampleReport | undefined> {
-    return (await readsFor(request)).sampleIn(this.store, request);
+    return (await readsFor(request)).sampleIn(this.store, request, this.scoring.previewKeys());
   }
 
   /**

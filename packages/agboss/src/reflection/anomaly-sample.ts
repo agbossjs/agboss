@@ -107,7 +107,7 @@ export function anomalyOf(
     spendMicros,
     durationMs: durationOf(facts.durationMs),
     structuralSummaryJson: summaryOf(facts),
-    maskedPreviewPayload: null,
+    maskedPreviewPayload: facts.maskedPreviewPayload ?? null,
     expiresAt: new Date(facts.endedAt.getTime() + settings.anomalyTtlMs),
   };
 }

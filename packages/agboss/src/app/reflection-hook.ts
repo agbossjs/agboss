@@ -18,6 +18,7 @@ import type { AppDeps } from "./app-deps.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 import type { HistoryEnd } from "./execution-history.js";
 import type { RecordedState } from "./recorded-state.js";
+import { isAnomalyCandidate, maskedPreviewOf } from "./reflection-preview.js";
 import { executionEventAt } from "./run-events.js";
 import { treePausesOf } from "./run-pauses.js";
 import type { TreeState } from "./tree-move-types.js";
@@ -182,8 +183,34 @@ export function reflectEnded(
   }
   const isResting = end.status === ExecutionHistoryStatus.Paused;
   const launched = launchNodesOf(values.children);
-  reflection.recordEnded(run, async () => ({
-    ...(await ownerFactsOf(deps, thread)),
-    ...(isResting ? {} : await pauseFactsOf(deps, state, run, launched)),
-  }));
+  const keepRing = !isResting && reflection.settings.anomalyReservoirPerBucket > 0;
+  reflection.recordEnded(run, () =>
+    lateEndedFactsOf(deps, state, run, values, end, { thread, launched, isResting, keepRing }),
+  );
+}
+
+/** Reads the run's owner, pauses and optional masked preview in the background. */
+async function lateEndedFactsOf(
+  deps: AppDeps,
+  state: TreeState,
+  run: EndedRunFacts,
+  values: RecordedState,
+  end: HistoryEnd,
+  plan: {
+    readonly thread: {
+      readonly workflow: string;
+      readonly tenantId: string;
+      readonly threadId: string;
+    };
+    readonly launched: ReadonlyMap<string, string>;
+    readonly isResting: boolean;
+    readonly keepRing: boolean;
+  },
+): Promise<LateRunFacts> {
+  const owner = await ownerFactsOf(deps, plan.thread);
+  const pauses = plan.isResting ? {} : await pauseFactsOf(deps, state, run, plan.launched);
+  const keep =
+    plan.keepRing && owner.isOwnerUnknown !== true && isAnomalyCandidate(run, pauses.pauses);
+  const maskedPreviewPayload = keep ? await maskedPreviewOf(deps, state, values, end) : null;
+  return { ...owner, ...pauses, maskedPreviewPayload };
 }

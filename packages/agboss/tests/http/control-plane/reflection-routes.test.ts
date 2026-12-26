@@ -140,14 +140,24 @@ describe("#1664: what the application is asked", () => {
     ]);
   });
 
-  it("reads one sample by its execution, and 404 when none is kept", async () => {
+  it("reads one sample by its execution, passes showText when requested, and 404 when none is kept", async () => {
     await read("/samples/run%2F1?tenantId=acme");
+    await read("/samples/run-1?tenantId=acme&showText=false");
+    await read("/samples/run-1?tenantId=acme&showText=true");
     fake.outcomes.set("getSample", undefined);
     const gone = await read("/samples/run-9");
 
     expect(fake.calls[0]).toEqual({
       method: "getSample",
       args: [{ tenantId: "acme", executionId: "run/1" }],
+    });
+    expect(fake.calls[1]).toEqual({
+      method: "getSample",
+      args: [{ tenantId: "acme", executionId: "run-1" }],
+    });
+    expect(fake.calls[2]).toEqual({
+      method: "getSample",
+      args: [{ tenantId: "acme", executionId: "run-1", showText: true }],
     });
     expect(gone.status).toBe(404);
     expect(gone.body.error?.code).toBe("records.not-found");
@@ -166,7 +176,7 @@ describe("#1664: what the application is asked", () => {
     "/anomalies?limit=0",
     "/anomalies?limit=1001",
     "/anomalies?limit=x",
-    "/samples/run-1?showText=true",
+    "/samples/run-1?showText=yes",
   ])("GET %s is 400 and asks the application nothing", async (path) => {
     const refused = await read(path);
 

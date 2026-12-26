@@ -9,7 +9,8 @@ import { requireCapability, scopeOf, tenantOf } from "./scope.js";
 
 /**
  * The reflection routes of `/control/v1` (#1664): what the application's runs add up to, read from its counters at no model
- * cost. Reads of the caller's tenants; the totals of every tenant are an `admin`'s. Names, codes and numbers only.
+ * cost. Reads of the caller's tenants; the totals of every tenant are an `admin`'s. Names, codes and numbers by default; a
+ * masked input/output preview is returned only when `showText=true`, wrapped as `{ untrusted: true, origin: "production-trace" }`.
  */
 
 const invalid = (message: string): ControlPlaneRefusal =>
@@ -115,10 +116,11 @@ function anomalies(context: RouteContext): Promise<unknown> {
 }
 
 async function sample(context: RouteContext): Promise<unknown> {
-  queryOf(context.query, { own: ["tenantId"] });
+  const { showText } = queryOf(context.query, { flags: ["showText"], own: ["tenantId"] });
   const found = await context.app.reflection.getSample({
     tenantId: tenantOf(context),
     executionId: pathValue(context, "executionId"),
+    ...(showText === true ? { showText: true } : {}),
   });
   if (found === undefined)
     throw new ControlPlaneRefusal(404, "records.not-found", "no sample of this execution is kept");

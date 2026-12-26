@@ -178,8 +178,23 @@ async function reflectFeedback(
   try {
     const { identityOf, ownerFactsOf } = await lazyLoad(import("../app/reflection-hook.js"));
     const { factsOfRecord } = await lazyLoad(import("../reflection/record-facts.js"));
+    const { boundedPreviewJson, sealedPreviewOf } = await lazyLoad(
+      import("../reflection/preview-seal.js"),
+    );
+    const maskedPreviewPayload =
+      reflection.settings.anomalyReservoirPerBucket > 0
+        ? sealedPreviewOf(
+            own.deps.steering.seal,
+            { tenantId, executionId },
+            boundedPreviewJson(
+              "output" in found
+                ? { input: found.input, output: found.output }
+                : { input: found.input },
+            ),
+          )
+        : null;
     reflection.recordFeedback(
-      factsOfRecord(found, identityOf(own.deps)),
+      { ...factsOfRecord(found, identityOf(own.deps)), maskedPreviewPayload },
       { recordedAt: new Date(entry.recordedAt), score: entry.score },
       () => ownerFactsOf(own.deps, { workflow: found.workflow.name, tenantId, threadId }),
     );

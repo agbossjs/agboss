@@ -1,5 +1,6 @@
 import type { AssembledApplication } from "../application/assemble.js";
 import type { AppDeps } from "../app/app-deps.js";
+import type { SealKeys } from "../app/sealed-checkpointer.js";
 import { Injectable } from "../components/decorators.js";
 import type { Class } from "../components/injection.js";
 import { AGBossError } from "../core/errors.js";
@@ -96,6 +97,8 @@ export interface ScoringInstance {
   readonly clock: Clock;
   /** The deps of the application's workflows. */
   readonly workflows: readonly AppDeps[];
+  /** Keys for opening sealed anomaly previews when `@DatabaseStorage({ piiSecret })` is configured (#1664 AC4). */
+  readonly previewSeal?: SealKeys | undefined;
 }
 
 /**
@@ -111,6 +114,11 @@ export class ReflectionScoring {
   async score(request: ReflectionScoreRequest): Promise<ReflectionScoreReport> {
     const { scoredSample } = await lazyLoad(import("./score-sample.js"));
     return scoredSample(instances.get(this), request);
+  }
+
+  /** Keys for opening sealed anomaly previews on this instance, if `piiSecret` is configured. */
+  previewKeys(): SealKeys | undefined {
+    return instances.get(this)?.previewSeal;
   }
 }
 

@@ -21,6 +21,7 @@ export function boundScoringOf(
     ...{ assembled, env: processEnv, store: infrastructure.reflectionRollups },
     clock: businessClockOf(infrastructure),
     workflows: workflows.map((one) => one.deps),
+    ...(infrastructure.steerSeal === undefined ? {} : { previewSeal: infrastructure.steerSeal }),
   });
   return scoring;
 }
