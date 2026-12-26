@@ -170,7 +170,9 @@ export interface ApplicationBudgets extends OverlaidBudgets {
   readonly outboundCalls?:
     | Pick<
         OutboundCallRepository,
-        "findAllByTenantIdAndRootExecutionId" | "findAllByTenantIdAndStatus"
+        | "findAllByTenantIdAndRootExecutionId"
+        | "findAllByTenantIdAndStatus"
+        | "findAllPendingByCounters"
       >
     | undefined;
   /** The application's `Clock` (#262): the period a call is counted in. */

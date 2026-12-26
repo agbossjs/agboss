@@ -84,7 +84,7 @@ async function admitted(
 ): Promise<readonly ExecutionBudgetRecord[]> {
   const now = application.clock.now();
   const reserved = reservedByCounterOf(
-    await storedReservationsOf(application.outboundCalls, records, tenantId),
+    await storedReservationsOf(application.outboundCalls, records, tenantId, now),
   );
   for (const record of records) {
     const counter = counterOf(record, now);

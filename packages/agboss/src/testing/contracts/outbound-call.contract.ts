@@ -19,6 +19,7 @@ import { outboundUndoCases } from "./outbound-call-undo.cases.js";
 import { outboundSettleCases } from "./outbound-call-settle.cases.js";
 import { outboundSettleRaceCases } from "./outbound-call-settle-race.cases.js";
 import { outboundCostCases } from "./outbound-call-cost.cases.js";
+import { outboundPendingCounterCases } from "./outbound-call-pending-counters.cases.js";
 import { outboundTextCases } from "./outbound-call-text.cases.js";
 import { outboundTimeCases } from "./outbound-call-time.cases.js";
 import { outboundWriteCases } from "./outbound-call-write.cases.js";
@@ -77,6 +78,7 @@ export function registerOutboundCallContract(
       outboundSettleCases(),
       outboundSettleRaceCases(ROUNDS),
       outboundCostCases(),
+      outboundPendingCounterCases(),
       outboundLateWriteCases(),
     ],
     (stores) => stores.calls.ping(),

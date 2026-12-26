@@ -7494,6 +7494,8 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     // (undocumented)
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
+    findAllPendingByCounters(counters: readonly CostCounter[]): Promise<readonly PendingCallCost[]>;
+    // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
     // (undocumented)
     findByKeyAndAttemptOwner(key: EffectKey, attemptOwner: string): Promise<OutboundCallRecord | undefined>;
@@ -9679,6 +9681,7 @@ export abstract class OutboundCallRepository {
     abstract deleteExpired(now: Date): Promise<number>;
     abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     abstract findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
+    abstract findAllPendingByCounters(counters: readonly CostCounter[]): Promise<readonly PendingCallCost[]>;
     abstract findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
     abstract findByKeyAndAttemptOwner(key: EffectKey, attemptOwner: string): Promise<OutboundCallRecord | undefined>;
     abstract findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
@@ -13301,6 +13304,8 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     // (undocumented)
     findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
+    // (undocumented)
+    findAllPendingByCounters(counters: readonly CostCounter[]): Promise<readonly PendingCallCost[]>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
     // (undocumented)
@@ -17175,6 +17180,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndIdempotencyKey".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "settle".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "pendingSince".
+// src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findAllPendingByCounters".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndRootExecutionId".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndStatus".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "leaseStateOf".
@@ -17423,6 +17429,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndIdempotencyKey".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "settle".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "pendingSince".
+// src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findAllPendingByCounters".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndRootExecutionId".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "leaseStateOf".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".

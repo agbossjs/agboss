@@ -66,6 +66,7 @@ export type {
   OutboundCallSettling,
   OutboundCallStatusQuery,
   OutboundCallStep,
+  PendingCallCost,
   StalePendingCalls,
 } from "../infrastructure/outbound-call.repository.js";
 // the in-memory fenced-effect store's transaction (a subclass of it, a test of a store's set)

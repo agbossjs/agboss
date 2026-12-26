@@ -3173,6 +3173,7 @@ export abstract class OutboundCallRepository {
     abstract deleteExpired(now: Date): Promise<number>;
     abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     abstract findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
+    abstract findAllPendingByCounters(counters: readonly CostCounter[]): Promise<readonly PendingCallCost[]>;
     abstract findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
     abstract findByKeyAndAttemptOwner(key: EffectKey, attemptOwner: string): Promise<OutboundCallRecord | undefined>;
     abstract findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
@@ -3765,6 +3766,16 @@ export interface PendingApproval extends PendingPauseBase {
     // (undocumented)
     readonly kind: PauseKind.Approval;
     readonly toolCall: PauseToolCallSummary;
+}
+
+// @public
+export interface PendingCallCost {
+    // (undocumented)
+    readonly cost: OutboundCallCost;
+    // (undocumented)
+    readonly idempotencyKey: string;
+    // (undocumented)
+    readonly tenantId: string;
 }
 
 // @public
@@ -6595,6 +6606,9 @@ export interface WrittenTree {
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attemptOwner".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "ending".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "idempotencyKey".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "cost".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "count".
 // src/infrastructure/pause-mailboxes.ts - (ae-undocumented) Missing documentation for "recipient".
 // src/infrastructure/pause-mailboxes.ts - (ae-undocumented) Missing documentation for "at".

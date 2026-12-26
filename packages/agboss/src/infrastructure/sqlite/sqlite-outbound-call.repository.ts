@@ -8,22 +8,19 @@ import type { OutboundCallLeaseState } from "../execution-audit-log.repository.j
 import type { Page } from "../../app/page.js";
 import { Injectable } from "../../components/decorators.js";
 import { StoreClock, lazyLoad } from "../clock.js";
+import type { CostCounter } from "../cost-ledger.repository.js";
 import type { EffectKey } from "../fenced-effect.repository.js";
 import {
   OutboundCallRepository,
   OutboundCallStatus,
   type OutboundCallStatusQuery,
-  type OutboundCallLease,
-  type OutboundCallFailure,
-  type OutboundCallIntent,
-  type OutboundCallRecord,
-  type OutboundCallReliance,
-  type OutboundCallClaim,
-  type OutboundCallEnding,
-  type OutboundCallSettling,
-  type OutboundCallState,
-  type StalePendingCalls,
 } from "../outbound-call.repository.js";
+import type { OutboundCallClaim, OutboundCallEnding } from "../outbound-call-record.js";
+import type { OutboundCallLease, OutboundCallState } from "../outbound-call-record.js";
+import type { OutboundCallFailure, OutboundCallIntent } from "../outbound-call-record.js";
+import type { OutboundCallRecord, OutboundCallReliance } from "../outbound-call-record.js";
+import type { OutboundCallSettling, PendingCallCost } from "../outbound-call-record.js";
+import type { StalePendingCalls } from "../outbound-call-record.js";
 import { pendingOutboundCallOf } from "../fenced-effect-key.js";
 import { sqliteCallsOfTree, sqlitePageOf } from "./sqlite-outbound-call-pages.js";
 import { recordFound } from "./sqlite-outbound-call-schema.js";
@@ -63,6 +60,10 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
 
   /** What reads and ends a call outside its lease (#1843), loaded so too. */
   readonly #settling = lazyLoad(import("./sqlite-outbound-call-settle.js"));
+
+  get #db() {
+    return this.connection.database;
+  }
 
   /** The store's time as a record keeps it (#658: when a read by key read). */
   #now(): string {
@@ -167,28 +168,32 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     return this.#fenced(key, () => reliedCall(this.connection.database, key, request, this.#now()));
   }
 
-  async findByTenantIdAndIdempotencyKey(
+  async #withSettling<T>(
+    work: (settling: typeof import("./sqlite-outbound-call-settle.js")) => T,
+  ): Promise<T> {
+    const settling = await this.#settling;
+    return this.connection.serve(() => work(settling));
+  }
+
+  findByTenantIdAndIdempotencyKey(
     tenantId: string,
     idempotencyKey: string,
   ): Promise<OutboundCallRecord | undefined> {
-    const { sentWith } = await this.#settling;
-    return this.connection.serve(
-      () => sentWith(this.connection.database, tenantId, idempotencyKey)[0]?.record,
+    return this.#withSettling((s) => s.sentWith(this.#db, tenantId, idempotencyKey)[0]?.record);
+  }
+
+  settle(settling: OutboundCallSettling): Promise<boolean> {
+    return this.#withSettling((s) =>
+      this.connection.transaction(() => s.settledInFile(this.#db, settling, this.#now())),
     );
   }
 
-  async settle(settling: OutboundCallSettling): Promise<boolean> {
-    const { settledInFile } = await this.#settling;
-    return this.connection.serve(() =>
-      this.connection.transaction(() =>
-        settledInFile(this.connection.database, settling, this.#now()),
-      ),
-    );
+  pendingSince(before: Date): Promise<StalePendingCalls> {
+    return this.#withSettling((s) => s.pendingInFile(this.#db, before));
   }
 
-  async pendingSince(before: Date): Promise<StalePendingCalls> {
-    const { pendingInFile } = await this.#settling;
-    return this.connection.serve(() => pendingInFile(this.connection.database, before));
+  findAllPendingByCounters(counters: readonly CostCounter[]): Promise<readonly PendingCallCost[]> {
+    return this.#withSettling((s) => s.pendingByCountersInFile(this.#db, counters));
   }
 
   findAllByTenantIdAndRootExecutionId(
@@ -215,9 +220,8 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
   }
 
   deleteExpired(now: Date): Promise<number> {
-    const { database } = this.connection;
     return Promise.resolve(
-      this.connection.transaction(() => expiredEffects(database, "outbound_calls", now.getTime())),
+      this.connection.transaction(() => expiredEffects(this.#db, "outbound_calls", now.getTime())),
     );
   }
 

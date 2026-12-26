@@ -28,18 +28,13 @@ import { prunedCallsAt } from "./in-memory-effect-expiry.js";
 import { markedCall, reliedCall } from "./in-memory-effect-undo.js";
 import type { RelianceRequest, UndoMarkAnswer, UndoMarkRequest } from "./effect-undo.js";
 import type { OutboundCallLeaseState } from "./execution-audit-log.repository.js";
-import type {
-  OutboundCallClaim,
-  OutboundCallLease,
-  OutboundCallEnding,
-  OutboundCallFailure,
-  OutboundCallIntent,
-  OutboundCallRecord,
-  OutboundCallReliance,
-  OutboundCallSettling,
-  OutboundCallState,
-  StalePendingCalls,
-} from "./outbound-call-record.js";
+import type { CostCounter } from "./cost-ledger.repository.js";
+import type { OutboundCallClaim, OutboundCallEnding } from "./outbound-call-record.js";
+import type { OutboundCallLease, OutboundCallState } from "./outbound-call-record.js";
+import type { OutboundCallFailure, OutboundCallIntent } from "./outbound-call-record.js";
+import type { OutboundCallRecord, OutboundCallReliance } from "./outbound-call-record.js";
+import type { OutboundCallSettling, PendingCallCost } from "./outbound-call-record.js";
+import type { StalePendingCalls } from "./outbound-call-record.js";
 
 /**
  * The built-in default (#505): the intents in the instance's `InMemoryDatabase`, beside the
@@ -166,22 +161,31 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     return this.#fenced(key, () => reliedCall(this.database, key, request, this.#now()));
   }
 
-  async findByTenantIdAndIdempotencyKey(
+  async #withSettling<T>(
+    work: (settling: typeof import("./in-memory-outbound-call-settle.js")) => T,
+  ): Promise<T> {
+    return work(await this.#settling);
+  }
+
+  findByTenantIdAndIdempotencyKey(
     tenantId: string,
     idempotencyKey: string,
   ): Promise<OutboundCallRecord | undefined> {
-    const { inMemorySentWith } = await this.#settling;
-    return structuredClone(inMemorySentWith(this.database, tenantId, idempotencyKey)[0]?.record);
+    return this.#withSettling((s) =>
+      structuredClone(s.inMemorySentWith(this.database, tenantId, idempotencyKey)[0]?.record),
+    );
   }
 
-  async settle(settling: OutboundCallSettling): Promise<boolean> {
-    const { inMemorySettled } = await this.#settling;
-    return inMemorySettled(this.database, settling, this.#now());
+  settle(settling: OutboundCallSettling): Promise<boolean> {
+    return this.#withSettling((s) => s.inMemorySettled(this.database, settling, this.#now()));
   }
 
-  async pendingSince(before: Date): Promise<StalePendingCalls> {
-    const { inMemoryPendingSince } = await this.#settling;
-    return inMemoryPendingSince(this.database, before);
+  pendingSince(before: Date): Promise<StalePendingCalls> {
+    return this.#withSettling((s) => s.inMemoryPendingSince(this.database, before));
+  }
+
+  findAllPendingByCounters(counters: readonly CostCounter[]): Promise<readonly PendingCallCost[]> {
+    return this.#withSettling((s) => s.inMemoryPendingByCounters(this.database, counters));
   }
 
   /** The key of the write guard: an operator who settled a call is an actor (#1471). */

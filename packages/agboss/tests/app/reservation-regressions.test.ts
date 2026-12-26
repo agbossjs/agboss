@@ -7,6 +7,7 @@ import { z } from "zod";
 import { BudgetPeriod, BudgetScope } from "../../src/budgets/budget.js";
 import { storedReservationsOf } from "../../src/budgets/budget-reservations.js";
 import { BudgetMeter } from "../../src/budgets/execution-budgets.js";
+import { LimitError } from "../../src/core/error-families/limit-errors.js";
 import {
   bookCompletedTreePrices,
   bookSettledCallPrice,
@@ -267,17 +268,20 @@ describe("#1843: reservations, ordering and erasure", () => {
   it("Q3: skips scanning tenant pending calls for token-only budgets", async () => {
     const findAllByTenantIdAndStatus = vi.fn();
     const findAllByTenantIdAndRootExecutionId = vi.fn();
+    const findAllPendingByCounters = vi.fn();
     const reserved = await storedReservationsOf(
-      { findAllByTenantIdAndStatus, findAllByTenantIdAndRootExecutionId },
+      { findAllByTenantIdAndStatus, findAllByTenantIdAndRootExecutionId, findAllPendingByCounters },
       [tenantRecord(undefined, 1000)],
       "default",
+      new Date("2026-12-25T12:00:00.000Z"),
     );
     expect(reserved.size).toBe(0);
     expect(findAllByTenantIdAndStatus).not.toHaveBeenCalled();
     expect(findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
+    expect(findAllPendingByCounters).not.toHaveBeenCalled();
   });
 
-  it("Q4a: scans same-tenant pending calls for an Application dollar budget even without a Tenant budget", async () => {
+  it("Q4a: sees same-tenant pending calls for an Application dollar budget via findAllPendingByCounters without a tenant scan", async () => {
     const { calls, leases } = makeMemoryStores();
     const lease = await leaseOf({ leases }, "exec-app-only");
     const k = keyOf(lease, "app-charge");
@@ -300,8 +304,62 @@ describe("#1843: reservations, ordering and erasure", () => {
         },
       }),
     );
-    const reserved = await storedReservationsOf(calls, [appRecord(10)], "default");
+    const tenantScan = vi.spyOn(calls, "findAllByTenantIdAndStatus");
+    const reserved = await storedReservationsOf(
+      calls,
+      [appRecord(10)],
+      "default",
+      new Date("2026-12-25T12:00:00.000Z"),
+    );
+    expect(tenantScan).not.toHaveBeenCalled();
     expect(reserved.get("k-app")?.usd).toBe(6);
+  });
+
+  it("Q4b: refuses a second tenant's call that would overspend an Application dollar cap with another tenant's pending call (including identical idempotencyKey)", async () => {
+    const now = new Date("2026-12-25T12:00:00.000Z");
+    const clock = new VirtualClock(now);
+    const storeClock = storeClockOf(clock);
+    const db = new InMemoryDatabase();
+    const leases = new InMemoryExecutionLeaseRepository(storeClock, testAppContext(), db);
+    const calls = new InMemoryOutboundCallRepository(storeClock, db, leases);
+    const ledger = new InMemoryCostLedgerRepository();
+
+    const leaseA = await leaseOf({ leases }, "exec-a", undefined, "tenant-a");
+    const keyA = keyOf(leaseA, "charge", "shared-idempotency-key");
+    const appCounter = {
+      budget: "app-daily",
+      scope: BudgetScope.Application,
+      key: "my-app",
+      period: "2026-12-25",
+    };
+    await calls.saveIfAbsent(
+      keyA,
+      intentOf(keyA, {
+        idempotencyKey: "shared-idempotency-key",
+        cost: {
+          usd: 80,
+          ledgerId: "outbound:tenant-a:price",
+          service: "outbound:payments",
+          counters: [appCounter],
+        },
+      }),
+    );
+
+    const meterB = new BudgetMeter(
+      [appRecord(100)],
+      ledger,
+      clock,
+      0,
+      undefined,
+      [],
+      calls,
+      "tenant-b",
+    );
+    await meterB.refresh();
+    expect(meterB.remaining()).toBe(20);
+    expect(() => {
+      meterB.reserve("shared-idempotency-key", 80, [appCounter]);
+    }).toThrow(LimitError.Budget);
   });
 
   it("Q5: erasing a pending priced call clears its cost so it cannot stay reserved forever", async () => {
@@ -331,7 +389,12 @@ describe("#1843: reservations, ordering and erasure", () => {
       scope: { kind: ErasureKind.Tenant, tenantId: "default" },
       keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
-    const reserved = await storedReservationsOf(calls, [tenantRecord(10)], "default");
+    const reserved = await storedReservationsOf(
+      calls,
+      [tenantRecord(10)],
+      "default",
+      new Date("2026-12-25T12:00:00.000Z"),
+    );
     expect(reserved.size).toBe(0);
   });
 
@@ -365,11 +428,16 @@ describe("#1843: reservations, ordering and erasure", () => {
       scope: { kind: ErasureKind.Tenant, tenantId: "default" },
       keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
-    const reserved = await storedReservationsOf(calls, [tenantRecord(10)], "default");
+    const reserved = await storedReservationsOf(
+      calls,
+      [tenantRecord(10)],
+      "default",
+      new Date("2026-12-25T12:00:00.000Z"),
+    );
     expect(reserved.size).toBe(0);
   });
 
-  it("Q5: BudgetMeter loads pending reservations before reading the ledger so no transient undercount occurs", async () => {
+  it("Q5: BudgetMeter loads pending reservations (including findAllPendingByCounters) before reading the ledger so no transient undercount occurs", async () => {
     const order: string[] = [];
     const ledger = new InMemoryCostLedgerRepository();
     const origFind = ledger.findUsageByCounter.bind(ledger);
@@ -383,9 +451,13 @@ describe("#1843: reservations, ordering and erasure", () => {
         return Promise.resolve({ items: [] });
       },
       findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]),
+      findAllPendingByCounters: () => {
+        order.push("app-reservations");
+        return Promise.resolve([]);
+      },
     };
     const meter = new BudgetMeter(
-      [tenantRecord(10)],
+      [tenantRecord(10), appRecord(100)],
       ledger,
       systemClock,
       0,
@@ -395,7 +467,7 @@ describe("#1843: reservations, ordering and erasure", () => {
       "default",
     );
     await meter.refresh();
-    expect(order).toEqual(["reservations", "ledger"]);
+    expect(order).toEqual(["reservations", "app-reservations", "ledger", "ledger"]);
   });
 });
 

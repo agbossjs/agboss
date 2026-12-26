@@ -206,6 +206,13 @@ export interface OutboundCallSettling {
   readonly expiresAt: Date | null;
 }
 
+/** A pending call's declared price across tenants (`OutboundCallRepository.findAllPendingByCounters`). */
+export interface PendingCallCost {
+  readonly tenantId: string;
+  readonly idempotencyKey: string;
+  readonly cost: OutboundCallCost;
+}
+
 /** The calls left pending too long, over every tenant (`OutboundCallRepository.pendingSince`). */
 export interface StalePendingCalls {
   readonly count: number;

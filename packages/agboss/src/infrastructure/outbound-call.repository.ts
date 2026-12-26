@@ -6,6 +6,7 @@ import type { OutboundCallStatusQuery } from "./outbound-call-pages.js";
 import type { Page } from "../app/page.js";
 import type { OutboundCallLeaseState } from "./execution-audit-log.repository.js";
 import type { RelianceRequest, UndoMarkAnswer, UndoMarkRequest } from "./effect-undo.js";
+import type { CostCounter } from "./cost-ledger.repository.js";
 import type {
   OutboundCallClaim,
   OutboundCallLease,
@@ -15,6 +16,7 @@ import type {
   OutboundCallReliance,
   OutboundCallSettling,
   OutboundCallState,
+  PendingCallCost,
   StalePendingCalls,
 } from "./outbound-call-record.js";
 
@@ -52,6 +54,7 @@ export type {
   OutboundCallSettling,
   OutboundCallState,
   OutboundCallStep,
+  PendingCallCost,
   StalePendingCalls,
 } from "./outbound-call-record.js";
 
@@ -176,6 +179,15 @@ export abstract class OutboundCallRepository {
    * without that time: that was recorded before it), an erased one left out: how many, and the oldest.
    */
   abstract pendingSince(before: Date): Promise<StalePendingCalls>;
+
+  /**
+   * Every `Pending`, not erased call of every tenant whose `cost.counters` holds at least one of
+   * `counters` (identity: `counterKeyOf` — `budget`, `scope`, `key`, `period`). Each call once;
+   * a call without `cost` is never listed; empty `counters` returns an empty list.
+   */
+  abstract findAllPendingByCounters(
+    counters: readonly CostCounter[],
+  ): Promise<readonly PendingCallCost[]>;
 
   /** Every call of one tree of a tenant, in the order recorded. */
   abstract findAllByTenantIdAndRootExecutionId(
