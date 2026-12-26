@@ -3,15 +3,16 @@ import { counterKeyOf, type CostCounter } from "../infrastructure/cost-ledger.re
 import {
   MAX_OUTBOUND_CALL_PAGE,
   OutboundCallStatus,
+  type OutboundCallCost,
   type OutboundCallRecord,
   type OutboundCallRepository,
 } from "../infrastructure/outbound-call.repository.js";
-import type { ExecutionBudgetRecord } from "./budget-check.js";
+import { counterOf, type ExecutionBudgetRecord } from "./budget-check.js";
 
 /** The store reads needed to compute pending outbound-call price reservations (#1843). */
 export type OutboundReservationStore = Pick<
   OutboundCallRepository,
-  "findAllByTenantIdAndRootExecutionId" | "findAllByTenantIdAndStatus"
+  "findAllByTenantIdAndRootExecutionId" | "findAllByTenantIdAndStatus" | "findAllPendingByCounters"
 >;
 
 /** One pending outbound call's declared price reservation (#1843). */
@@ -20,16 +21,39 @@ export interface ReservedCall {
   readonly counters: ReadonlySet<string>;
 }
 
-/** Records a pending call's declared price if finite and positive; ignores invalid/non-positive values. */
-function addPending(into: Map<string, ReservedCall>, call: OutboundCallRecord): void {
-  if (call.status !== OutboundCallStatus.Pending) return;
+/** Current tenant keeps raw `idempotencyKey` (matches local holds); other tenants are tagged so identical keys never collide. */
+const entryKeyOf = (currentTenantId: string, tenantId: string, idempotencyKey: string): string =>
+  tenantId === currentTenantId
+    ? idempotencyKey
+    : `\u0000${JSON.stringify([tenantId, idempotencyKey])}`;
+
+/** Records a call's declared price if finite and positive; deduplicates by tenant + idempotencyKey. */
+function addCost(
+  into: Map<string, ReservedCall>,
+  currentTenantId: string,
+  call: {
+    readonly tenantId: string;
+    readonly idempotencyKey: string;
+    readonly cost?: OutboundCallCost | undefined;
+  },
+): void {
   const cost = call.cost;
   if (cost === undefined || !Number.isFinite(cost.usd) || cost.usd <= 0) return;
-  if (into.has(call.idempotencyKey)) return;
-  into.set(call.idempotencyKey, {
+  const key = entryKeyOf(currentTenantId, call.tenantId, call.idempotencyKey);
+  if (into.has(key)) return;
+  into.set(key, {
     usd: cost.usd,
     counters: new Set(cost.counters.map(counterKeyOf)),
   });
+}
+
+function addPending(
+  into: Map<string, ReservedCall>,
+  currentTenantId: string,
+  call: OutboundCallRecord,
+): void {
+  if (call.status !== OutboundCallStatus.Pending) return;
+  addCost(into, currentTenantId, call);
 }
 
 /** Reads every pending call of `tenantId` using keyset paging. */
@@ -61,43 +85,69 @@ const keyOfScope = (
 const hasDollarCap = (records: readonly ExecutionBudgetRecord[], scope: BudgetScope): boolean =>
   records.some((record) => record.scope === scope && record.maxSpend !== undefined);
 
-const needsTenantScan = (records: readonly ExecutionBudgetRecord[]): boolean =>
-  hasDollarCap(records, BudgetScope.Tenant) || hasDollarCap(records, BudgetScope.Application);
-
 const executionRootToScan = (records: readonly ExecutionBudgetRecord[]): string | undefined =>
   hasDollarCap(records, BudgetScope.Execution)
     ? keyOfScope(records, BudgetScope.Execution)
     : undefined;
 
+function applicationCountersOf(
+  records: readonly ExecutionBudgetRecord[],
+  now: Date,
+): readonly CostCounter[] {
+  const byKey = new Map<string, CostCounter>();
+  for (const record of records) {
+    if (record.scope !== BudgetScope.Application || record.maxSpend === undefined) continue;
+    const counter = counterOf(record, now);
+    byKey.set(counterKeyOf(counter), counter);
+  }
+  return [...byKey.values()];
+}
+
+async function loadOwnReservations(
+  store: OutboundReservationStore,
+  tenantId: string,
+  records: readonly ExecutionBudgetRecord[],
+  reserved: Map<string, ReservedCall>,
+): Promise<void> {
+  if (hasDollarCap(records, BudgetScope.Tenant)) {
+    for (const call of await tenantPendingCallsOf(store, tenantId))
+      addPending(reserved, tenantId, call);
+    return;
+  }
+  const rootId = executionRootToScan(records);
+  if (rootId === undefined) return;
+  for (const call of await store.findAllByTenantIdAndRootExecutionId(tenantId, rootId))
+    addPending(reserved, tenantId, call);
+}
+
 /**
- * Loads all stored pending outbound-call price reservations relevant to `records` (#1843):
- * deduplicated by `idempotencyKey`, never negative. What is stored decides, not memory.
- * Skips store reads for token-only budgets; scans the tenant's pending calls for both
- * `Tenant` and `Application` dollar caps (cross-tenant aggregation needs a new store method).
+ * Loads all stored pending outbound-call price reservations relevant to `records` (#1843).
+ * Skips store reads for token-only budgets. For an `Application` dollar cap, reads
+ * `findAllPendingByCounters` across all tenants and skips the tenant scan unless a `Tenant`
+ * dollar cap also requires it. Current tenant entries keep raw `idempotencyKey` to dedupe with
+ * local holds; other tenants' entries are tagged so identical keys never collide.
  */
 export async function storedReservationsOf(
   store: OutboundReservationStore | undefined,
   records: readonly ExecutionBudgetRecord[],
-  knownTenantId?: string,
+  knownTenantId: string | undefined,
+  now: Date,
 ): Promise<Map<string, ReservedCall>> {
   const reserved = new Map<string, ReservedCall>();
   const tenantId = knownTenantId ?? keyOfScope(records, BudgetScope.Tenant);
   if (store === undefined || records.length === 0 || tenantId === undefined) return reserved;
-  if (needsTenantScan(records)) {
-    for (const call of await tenantPendingCallsOf(store, tenantId)) addPending(reserved, call);
-  } else {
-    const rootId = executionRootToScan(records);
-    if (rootId !== undefined) {
-      for (const call of await store.findAllByTenantIdAndRootExecutionId(tenantId, rootId))
-        addPending(reserved, call);
-    }
+  await loadOwnReservations(store, tenantId, records, reserved);
+  const appCounters = applicationCountersOf(records, now);
+  if (appCounters.length > 0) {
+    for (const call of await store.findAllPendingByCounters(appCounters))
+      addCost(reserved, tenantId, call);
   }
   return reserved;
 }
 
 /**
  * Sums the reserved USD for `counterKey` across stored and local reservations (#1843),
- * deduplicated by `idempotencyKey`, skipping `released`, and never negative.
+ * deduplicated by key, skipping `released`, and never negative.
  */
 export function reservedUsdFor(
   counterKey: string,
@@ -144,9 +194,10 @@ export class ReservationHold {
   async load(
     store: OutboundReservationStore | undefined,
     records: readonly ExecutionBudgetRecord[],
-    knownTenantId?: string,
+    knownTenantId: string | undefined,
+    now: Date,
   ): Promise<void> {
-    this.#stored = await storedReservationsOf(store, records, knownTenantId);
+    this.#stored = await storedReservationsOf(store, records, knownTenantId, now);
   }
 
   hasActive(idempotencyKey: string): boolean {
