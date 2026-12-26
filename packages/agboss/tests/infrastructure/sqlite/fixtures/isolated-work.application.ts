@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Application } from "../../../../src/application/application.js";
@@ -35,14 +35,18 @@ const options = {
 } as const;
 const { IsolatedWorker } = ChildPlacement;
 
-/** Works for `ms`, and logs its begin and its end. */
+/** Works for `ms` (or waits for `release` when held by the driver), and logs its begin and its end. */
 async function work(ms: number): Promise<void> {
+  const dir = process.env.AGBOSS_ISOLATED_TEST_DIR ?? "";
   const log = (phase: string): void => {
-    const path = join(process.env.AGBOSS_ISOLATED_TEST_DIR ?? "", "probe.log");
-    appendFileSync(path, `${JSON.stringify({ pid: process.pid, phase })}\n`);
+    appendFileSync(join(dir, "probe.log"), `${JSON.stringify({ pid: process.pid, phase })}\n`);
   };
   log("work-start");
-  await sleep(ms);
+  if (process.env.AGBOSS_ISOLATED_TEST_HOLD === "1") {
+    const release = join(dir, "release");
+    while (!existsSync(release)) await sleep(50);
+  }
+  if (ms > 0) await sleep(ms);
   log("work-end");
 }
 
