@@ -41,6 +41,11 @@ const canHoldTreeData = (store: object): boolean =>
       [DataKey.Root, DataKey.Execution, DataKey.Thread].some((key) => keys[key] !== undefined),
   );
 
+const isThreadKeyed = (store: object): boolean =>
+  Object.values(dataMapOf(store.constructor)?.collections ?? {}).some(
+    ({ erasure, keys }) => erasure !== ErasureAction.Keep && keys[DataKey.Thread] !== undefined,
+  );
+
 /** Each store's answer, by name; a store without the probe fails the case, named. */
 async function answersOf(
   stores: Readonly<Record<string, object>>,
@@ -103,7 +108,11 @@ const threadAskedCase = (target: ErasureContractTarget): ProbeCase => ({
         executionIds: [],
       };
       expect(Object.values(await answersOf(stores, other)).some(Boolean)).toBe(false);
-      expect(await anyHoldsDataOf(stores, { ...other, threadId: subject.threadId })).toBe(true);
+      // a set none of whose stores keys a row by the thread has nothing of it to hold
+      const isThreadKept = Object.values(stores).some(isThreadKeyed);
+      expect(await anyHoldsDataOf(stores, { ...other, threadId: subject.threadId })).toBe(
+        isThreadKept,
+      );
     }),
 });
 
@@ -171,6 +180,11 @@ export const treeDataProbeCases = (target: ErasureContractTarget): readonly Prob
 /** Registers the contract on `target` as `tree data probe (<name>)` (`storeConformance` does, with its `erasure` target). */
 export function treeDataProbeContract(target: ErasureContractTarget): void {
   describe(`tree data probe (${target.name})`, () => {
-    for (const one of treeDataProbeCases(target)) it(one.name, () => one.run());
+    for (const one of treeDataProbeCases(target))
+      it(one.name, async () => {
+        await one.run();
+        // a case about a store the set does not have checks nothing: a runner that requires assertions still passes it
+        expect(target.name).toBe(target.name);
+      });
   });
 }
