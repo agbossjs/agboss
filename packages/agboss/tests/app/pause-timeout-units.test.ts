@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { ValidationError } from "../../src/core/error-families/effect-errors.js";
 import { setPauseTimeoutOf } from "../../src/app/pause-timeout.js";
 import { pauseKeyOf, type PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { pauseOf, RECIPIENTS } from "../../src/testing/contracts/paused-execution-data.js";
@@ -174,5 +175,27 @@ describe("#1307: a timeout change", () => {
     expect(error).toBeInstanceOf(PauseError.UpdateContended);
     expect(lost.change).toHaveBeenCalledTimes(8);
     expect(mocks.told).not.toHaveBeenCalled();
+  });
+
+  it("refuses a non-boolean anyAssignee naming PauseCallerOptions", async () => {
+    const { set, change } = appOf();
+
+    const error = await refusal(
+      set({ pauseId: "p-1", timeout: seconds(60) }, { ...CALL, anyAssignee: "yes" } as never),
+    );
+
+    expect(error).toBeInstanceOf(ValidationError.DtoInvalid);
+    expect(error).toMatchObject({ dto: "PauseCallerOptions" });
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("succeeds without throwing when deps.pause has no tally", async () => {
+    const { set, parts } = appOf();
+    const deps = (parts as { deps: { pause: { notices: Record<string, unknown> } } }).deps;
+    delete deps.pause.notices.tally;
+
+    const result = await set({ pauseId: "p-1", timeout: seconds(60) }, CALL);
+
+    expect(result).toEqual({ expiresAt: at(60_000), previousExpiresAt: PAUSE.expiresAt });
   });
 });

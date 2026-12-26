@@ -190,6 +190,7 @@ export async function heldWhileFrozen(
       state,
       lease,
       undefined,
+      // Stryker disable next-line ArrowFunction: equivalent: frozenMarksWhileHeld awaits readOutput and heldWhileFrozen discards it
       () => Promise.resolve(undefined),
     )) !== undefined
   );
@@ -210,8 +211,13 @@ export async function frozenOutputOf(
     });
     return frozen === undefined ? undefined : withFreezeMarks(frozen.output, frozen.marks);
   }
-  const frozen = await frozenMarksWhileHeld(parts, state, lease, options, () =>
-    Promise.resolve(undefined),
+  const frozen = await frozenMarksWhileHeld(
+    parts,
+    state,
+    lease,
+    options,
+    // Stryker disable next-line ArrowFunction: equivalent: frozenMarksWhileHeld awaits readOutput and frozenOutputOf discards frozen.output
+    () => Promise.resolve(undefined),
   );
   if (frozen === undefined) return undefined;
   const output = await currentOutputOf(parts.deps, parts.paused, state);

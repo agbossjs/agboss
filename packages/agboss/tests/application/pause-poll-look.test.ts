@@ -13,6 +13,7 @@ import {
   pollLookOf,
   type PollSources,
 } from "../../src/application/pause-poll-look.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 const AT = "2026-01-01T00:00:00.000Z";
@@ -337,5 +338,41 @@ describe("#1492: the poll look", () => {
 describe("#1492: PollLook is exported as the class the timers build", () => {
   it("a look is a class of its own", () => {
     expect(typeof PollLook).toBe("function");
+  });
+
+  it("reports a poll refusal to leave when returned, skips it when undefined, and tolerates an absent leave callback", async () => {
+    const pause = due("acme", "root-1", "p-1");
+    const leave = vi.fn(() => Promise.resolve());
+    const runWith = (left: WakeRefusalReason | undefined, onLeave?: typeof leave) => {
+      const sources = {
+        pauses: { findDuePolls: scanOf([pause]) },
+        records: { findByTenantIdAndRunId: () => Promise.resolve({ workflow: "desk-workflow" }) },
+        polls: new Map([["desk-workflow", () => Promise.resolve(left)]]),
+        clock: { now: () => new Date(AT) },
+        log: { warn: vi.fn() },
+        signal: new AbortController().signal,
+        ...(onLeave === undefined ? {} : { leave: onLeave }),
+      };
+      return new PollLook(asFixture<PollSources>(sources));
+    };
+
+    const reported = runWith(WakeRefusalReason.Incompatible, leave);
+    await reported.run();
+    await reported.settled();
+    expect(leave).toHaveBeenCalledExactlyOnceWith(
+      pause,
+      WakeRefusalKind.Poll,
+      WakeRefusalReason.Incompatible,
+    );
+
+    leave.mockClear();
+    const quiet = runWith(undefined, leave);
+    await quiet.run();
+    await quiet.settled();
+    expect(leave).not.toHaveBeenCalled();
+
+    const withoutLeave = runWith(WakeRefusalReason.Incompatible);
+    await withoutLeave.run();
+    await expect(withoutLeave.settled()).resolves.toBeUndefined();
   });
 });

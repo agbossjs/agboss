@@ -351,6 +351,23 @@ describe("#1341c, #1458: the output a frozen tree's resume rests with", () => {
     expect(out).toEqual({ ...paused, isExternallyPaused: true, reason: "ops" });
     expect(order).toEqual(["assertHeld", "record", "read", "assertHeld", "release"]);
 
+    // isBeforePass returns undefined when no pause or hold mark is present
+    const release3 = vi.fn(() => Promise.resolve());
+    const unfrozenParts = asFixture<Pick<TreeMoveParts, "deps" | "leases" | "paused">>({
+      deps: { turns: { findByTenantIdAndRunId, completeIfStatus } },
+      leases: { pauseOf: () => Promise.resolve({}) },
+      paused: { find: () => Promise.resolve(undefined) },
+    });
+    expect(
+      await frozenOutputOf(
+        unfrozenParts,
+        STATE,
+        asFixture<HeldExecutionLease>({ release: release3, assertHeld }),
+        { isBeforePass: true },
+      ),
+    ).toBeUndefined();
+    expect(release3).not.toHaveBeenCalled();
+
     // assertHeld failure before write stops recordFrozen and releases lease
     const lost = new Error("lease lost");
     const assertLost = vi.fn(() => {
