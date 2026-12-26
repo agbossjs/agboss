@@ -1,6 +1,10 @@
 import type { PausesQuery } from "../../app/types.js";
 import type { ExecutionsQuery } from "../../app/executions-query.js";
-import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history.repository.js";
+import { withoutReports } from "../../infrastructure/execution-history-owed.js";
+import {
+  ExecutionHistoryRepository,
+  type ExecutionHistoryRecord,
+} from "../../infrastructure/execution-history.repository.js";
 import type { ListHeldQuery } from "../../app/hold-types.js";
 import { DEFAULT_EXPECTATION_WINDOW_MS } from "../../describe/expected-bounds.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
@@ -39,19 +43,32 @@ async function pauses(context: RouteContext): Promise<unknown> {
 }
 
 const EXECUTIONS = {
-  texts: ["workflow", "startedAfter", "startedBefore", "cursor"],
+  texts: ["workflow", "threadId", "startedAfter", "startedBefore", "cursor"],
   numbers: ["limit"],
   flags: ["compact"],
   lists: ["status"],
   own: ["tenantId", "allTenants"],
 } as const;
 
+const asItems = (items: readonly ExecutionHistoryRecord[], compact: unknown) =>
+  compact === true ? items.map(compactExecutionOf) : items;
+
 async function executions(context: RouteContext): Promise<unknown> {
-  const { compact, ...asked } = queryOf(context.query, EXECUTIONS);
+  const { compact, threadId, ...asked } = queryOf(context.query, EXECUTIONS);
+  const all = context.query.get("allTenants");
+  if (threadId !== undefined) {
+    if ((all !== null && all !== "false") || Object.keys(asked).length > 0)
+      throw new ControlPlaneRefusal(400, "control.query-invalid", "threadId takes only tenantId");
+    const tenantId = tenantOf(context);
+    requireKeptRecords(context);
+    const history = context.app.resolve(ExecutionHistoryRepository);
+    const found = await history.findAllByTenantIdAndThreadId(tenantId, threadId as string);
+    return { items: asItems(found.map(withoutReports), compact) };
+  }
   const scope = scopeOf(context);
   requireKeptRecords(context);
   const page = await context.app.listExecutions({ ...(asked as ExecutionsQuery), ...scope });
-  return compact === true ? { ...page, items: page.items.map(compactExecutionOf) } : page;
+  return { ...page, items: asItems(page.items, compact) };
 }
 
 const STATS = {

@@ -297,6 +297,72 @@ describe("#1626: threads, holds and executions", () => {
     expect((full.body.data as { items: object[] }).items[0]).toHaveProperty("secret", "payload");
   });
 
+  it("lists one thread's executions in a single tenant, stripping owedEffectReports and refusing incompatible filters", async () => {
+    const record = {
+      executionId: "e1",
+      threadId: "t-1",
+      tenantId: "acme",
+      workflow: { name: "w", version: "1" },
+      start: { name: "s" },
+      status: "finished",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      feedback: [],
+      anomalies: [],
+      treeSummary: { totalUsd: 1, totalTokens: 2, activeDurationMs: 3 },
+      owedEffectReports: [{ leaseExecutionId: "e1", token: 1, waitsFor: "w", effects: [] }],
+      secret: "payload",
+    };
+    fake.outcomes.set("threadHistory", [record]);
+    const full = await get(
+      served,
+      "/control/v1/executions?threadId=t-1&compact=false&tenantId=acme",
+      TOKENS.acme,
+    );
+    expect(full.status).toBe(200);
+    expect(full.body.data).toEqual({
+      items: [expect.objectContaining({ executionId: "e1", secret: "payload" })],
+    });
+    expect((full.body.data as { items: object[] }).items[0]).not.toHaveProperty(
+      "owedEffectReports",
+    );
+    expect(fake.calls[0]).toEqual({
+      method: "history.findAllByTenantIdAndThreadId",
+      args: ["acme", "t-1"],
+    });
+
+    const compact = await get(
+      served,
+      "/control/v1/executions?threadId=t-1&compact=true&allTenants=false&tenantId=acme",
+      TOKENS.acme,
+    );
+    expect(compact.status).toBe(200);
+    expect((compact.body.data as { items: Record<string, unknown>[] }).items[0]).toMatchObject({
+      executionId: "e1",
+      threadId: "t-1",
+      workflow: "w",
+    });
+    expect((compact.body.data as { items: object[] }).items[0]).not.toHaveProperty("secret");
+
+    for (const bad of [
+      "threadId=t-1&allTenants=true",
+      "threadId=t-1&allTenants=maybe",
+      "threadId=t-1&workflow=w",
+      "threadId=t-1&status=finished",
+      "threadId=t-1&startedAfter=2026-01-01T00:00:00Z",
+      "threadId=t-1&startedBefore=2026-01-01T00:00:00Z",
+      "threadId=t-1&cursor=c",
+      "threadId=t-1&limit=5",
+    ])
+      expect((await get(served, `/control/v1/executions?${bad}`, TOKENS.viewer)).status, bad).toBe(
+        400,
+      );
+
+    expect(
+      (await get(served, "/control/v1/executions?threadId=t-1&tenantId=other", TOKENS.acme)).status,
+    ).toBe(403);
+    expect(fake.calls).toHaveLength(2);
+  });
+
   it("reads expectations in a window, for one tenant or every tenant", async () => {
     await get(
       served,

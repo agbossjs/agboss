@@ -489,11 +489,7 @@ describe("#1626: what a hostile project, an agent or a server cannot do", () => 
   });
 
   it("refuses the commands that never go remote when a remote is named, instead of acting on the local application", async () => {
-    for (const argv of [
-      ["doctor"],
-      ["db", "status"],
-      ["executions", "fork", "e1", "--from-step", "a-step"],
-    ]) {
+    for (const argv of [["doctor"], ["db", "status"]]) {
       const { result, body } = await run(argv, TOKEN.operator, { AGBOSS_REMOTE_URL: origin });
       expect([argv.join(" "), result.code, body.error?.code]).toEqual([
         argv.join(" "),

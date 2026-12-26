@@ -47,7 +47,7 @@ async function asked(argv: readonly string[]): Promise<Asked> {
 
 describe("#1626: with --remote no option is dropped", () => {
   const table = { ...HOLDS, ...SCHEDULES, ...PAUSES, ...THREADS, ...EXECUTIONS, ...ERASE, ...REST };
-  // `executions fork` is local-only and calls `refuseRemote` (#1621, #1626, 016ea9ee3)
+  // `executions fork` is hybrid: `--remote` only fetches source records while overrides execute locally (#1621 AC3)
   const remoteCommands = Object.entries(table).filter(([command]) => command !== "executions fork");
 
   it.each(remoteCommands)("agboss %s", async (command, { base, reaches }) => {

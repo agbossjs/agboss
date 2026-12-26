@@ -86,21 +86,25 @@ export function assertRemoteSafe(context: CommandContext): void {
     baseOf(url, flagOption(context.values, "allow-insecure-http"));
 }
 
-/** The remote the command goes to: its base and its token, after every local option has been refused. */
-export async function remoteTargetOf(context: CommandContext): Promise<RemoteTarget> {
+/** The remote the command goes to: its base and its token, after every local option has been refused (unless `allowLocalOptions` for a hybrid command that executes locally). */
+export async function remoteTargetOf(
+  context: CommandContext,
+  options: { readonly allowLocalOptions?: boolean } = {},
+): Promise<RemoteTarget> {
   const text = remoteUrlOf(context) ?? "";
-  for (const name of LOCAL_ONLY) {
-    const given =
-      name === "ephemeral"
-        ? flagOption(context.values, name)
-        : textOption(context.values, name) !== undefined;
-    if (given)
-      throw refusal(
-        "remote.local-option-unsupported",
-        `--${name} says which local application to boot: a remote call has none`,
-        "drop it, or drop --remote",
-      );
-  }
+  if (options.allowLocalOptions !== true)
+    for (const name of LOCAL_ONLY) {
+      const given =
+        name === "ephemeral"
+          ? flagOption(context.values, name)
+          : textOption(context.values, name) !== undefined;
+      if (given)
+        throw refusal(
+          "remote.local-option-unsupported",
+          `--${name} says which local application to boot: a remote call has none`,
+          "drop it, or drop --remote",
+        );
+    }
   if (context.io.remote !== undefined) return context.io.remote;
   const base = baseOf(text, flagOption(context.values, "allow-insecure-http"));
   return { base, token: await remoteTokenOf(context), flags: flagsOf(context) };
