@@ -190,6 +190,21 @@ export async function anomaliesIn(
   return samples.map(entryOf);
 }
 
+/** The sample's text, opened, while the run's history still keeps it. */
+async function keptPreviewOf(
+  sample: ReflectionAnomalySample,
+  policy: PreviewReadPolicy | undefined,
+): Promise<unknown> {
+  if (sample.maskedPreviewPayload === null) return undefined;
+  const endedAt = await policy?.endedAtOf?.(sample.tenantId, sample.executionId);
+  if (!isPreviewKept({ workflow: sample.workflow, endedAt }, policy)) return undefined;
+  return openedPreviewOf(
+    policy?.keys,
+    { tenantId: sample.tenantId, executionId: sample.executionId },
+    sample.maskedPreviewPayload,
+  );
+}
+
 /** The newest sample of an execution with the structure of its run, and its untrusted masked preview when `showText: true`. */
 export async function sampleIn(
   store: ReflectionRollupRepository,
@@ -198,20 +213,7 @@ export async function sampleIn(
 ): Promise<ReflectionSampleReport | undefined> {
   const sample = await store.findAnomalyByExecutionId(request.tenantId, request.executionId);
   if (sample === undefined) return undefined;
-  const isAsked = request.showText === true && sample.maskedPreviewPayload !== null;
-  const endedAt = isAsked
-    ? await policy?.endedAtOf?.(sample.tenantId, sample.executionId)
-    : undefined;
-  const opened =
-    request.showText === true &&
-    sample.maskedPreviewPayload !== null &&
-    isPreviewKept({ workflow: sample.workflow, endedAt }, policy)
-      ? openedPreviewOf(
-          policy?.keys,
-          { tenantId: sample.tenantId, executionId: sample.executionId },
-          sample.maskedPreviewPayload,
-        )
-      : undefined;
+  const opened = request.showText === true ? await keptPreviewOf(sample, policy) : undefined;
   return {
     ...entryOf(sample),
     structure: parsedStoredJson({
