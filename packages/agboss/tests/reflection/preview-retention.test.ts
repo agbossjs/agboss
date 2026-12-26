@@ -1,3 +1,4 @@
+import { isPreviewKept } from "../../src/reflection/scoring.js";
 /**
  * #1664 security review fixes for masked anomaly previews:
  * 1. `maskedPreviewOf` merges `end.failedVisit` before building `heldValuesHidden`, so a sensitive
@@ -465,4 +466,22 @@ describe("masked anomaly previews follow execution history retention (#1664)", (
       expect(JSON.stringify(shown)).not.toContain(SPIN_INPUT);
     },
   );
+});
+
+describe("#1664: a stored preview is checked again when it is read", () => {
+  const recordedAt = new Date("2026-01-01T00:00:00Z");
+  const sample = { workflow: "w", recordedAt };
+  const policy = (ttls: readonly (readonly [string, number])[], afterMs: number) => ({
+    historyTtls: new Map(ttls),
+    now: () => new Date(recordedAt.getTime() + afterMs),
+  });
+
+  it("is returned within the workflow's retention of today", () => {
+    expect(isPreviewKept(sample, policy([["w", 5_000]], 4_000))).toBe(true);
+  });
+
+  it("is not returned once a shortened retention has passed, or the workflow keeps no history now", () => {
+    expect(isPreviewKept(sample, policy([["w", 5_000]], 6_000))).toBe(false);
+    expect(isPreviewKept(sample, policy([], 0))).toBe(false);
+  });
 });
