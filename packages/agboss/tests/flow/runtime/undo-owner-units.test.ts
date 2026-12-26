@@ -2,19 +2,33 @@
 import { describe, expect, it, vi } from "vitest";
 import { CompensationEntryStatus, type CompensationEntry } from "../../../src/flow/compensation.js";
 import { KeyedEffectKind, type KeyedEffect } from "../../../src/flow/context/keyed-effects.js";
+import { askedFor } from "../../../src/flow/runtime/compensation/undo-asks.js";
 import {
   fallsWith,
+  isForPerson,
   skippedEntries,
   undoChoiceOf,
 } from "../../../src/flow/runtime/compensation/undo-choice.js";
+import { keptAsLeft, leftEntryOf } from "../../../src/flow/runtime/compensation/undo-left.js";
+import { markedFor, type EffectStores } from "../../../src/flow/runtime/compensation/undo-marks.js";
 import {
   fallenWith,
   onlyReplayed,
   ownerOf,
   withKeptOwners,
 } from "../../../src/flow/runtime/compensation/undo-owner.js";
-import { undoVerdictOf } from "../../../src/flow/runtime/compensation/undo-verdict.js";
-import { otherVisitOf, UndoMark } from "../../../src/infrastructure/effect-undo.js";
+import { heldForPerson } from "../../../src/flow/runtime/compensation/undo-person.js";
+import {
+  markedAsLeft,
+  undoVerdictOf,
+} from "../../../src/flow/runtime/compensation/undo-verdict.js";
+import type { FrameSpec } from "../../../src/flow/context/frame.js";
+import type { ExecutionTreeValue } from "../../../src/infrastructure/execution-tree.repository.js";
+import { ComponentKind } from "../../../src/flow/runtime/records.js";
+import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
+import { mintedOwner } from "../../../src/infrastructure/attempt-owner.js";
+import { otherVisitOf, undoerOf, UndoMark } from "../../../src/infrastructure/effect-undo.js";
+import { HandOverSite } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 import { NO_UNDO } from "../../../src/flow/runtime/compensation/entry-status.js";
 import { closedOf, entryOf } from "./fixtures/compensation-entries.js";
@@ -297,5 +311,545 @@ describe("withKeptOwners", () => {
     expect(withKeptOwners([again], [again])).toEqual([again]);
     const { effects: _none, ...bare } = own;
     expect(withKeptOwners([bare], [bare])).toEqual([bare]);
+  });
+
+  it("handles kind/name mismatches, missing effects, self-madeBy, unsorted heirs, keptBy preservation, and declined-only entries", () => {
+    const failed = visitOf(1, undefined, FAILED);
+    const diffKind = visitOf(2, 1, {
+      effects: {
+        keyed: [
+          { ...charge, kind: KeyedEffectKind.Call, madeBy: { nodeId: NODE, visitNumber: 1 } },
+        ],
+        besides: [],
+      },
+    });
+    const diffName = visitOf(3, 1, {
+      effects: {
+        keyed: [{ ...charge, name: "other", madeBy: { nodeId: NODE, visitNumber: 1 } }],
+        besides: [],
+      },
+    });
+    const noEffects = visitOf(4, undefined, { effects: undefined });
+    const madeByUndef = visitOf(5, undefined, {
+      effects: { keyed: [{ ...charge, madeBy: undefined }], besides: [] },
+    });
+    const failedHeir = visitOf(6, 1, FAILED);
+    const lateHeir = visitOf(8, 1);
+    const earlyHeir = visitOf(7, 1);
+    const asker = visitOf(9, 1);
+    const entries = [
+      failed,
+      diffKind,
+      diffName,
+      noEffects,
+      madeByUndef,
+      failedHeir,
+      lateHeir,
+      earlyHeir,
+      asker,
+    ];
+
+    expect(ownerIn(entries, earlyHeir)).toBeUndefined();
+    expect(ownerIn(entries, lateHeir)).toBe(7);
+    expect(ownerIn(entries, asker)).toBe(7);
+    expect(ownerIn(entries, visitOf(7, 1, { key: "other-v-7", sequence: 8 }))).toBe(7);
+
+    const selfMade = visitOf(1, 1);
+    expect(ownershipIn([selfMade], selfMade)).toMatchObject({ isUnsure: true });
+
+    const withKept: CompensationEntry = {
+      ...visitOf(2, 1),
+      effects: {
+        keyed: [
+          {
+            ...charge,
+            madeBy: { nodeId: NODE, visitNumber: 1 },
+            keptBy: { name: "charge", step: NODE, visitNumber: 1 },
+          },
+        ],
+        besides: [],
+      },
+    };
+    expect(withKeptOwners([withKept], [visitOf(1), withKept])).toStrictEqual([withKept]);
+
+    const declinedOnly = visitOf(2, 1, {
+      effects: {
+        keyed: [{ ...charge, madeBy: { nodeId: NODE, visitNumber: 1 }, isDeclined: true }],
+        besides: [],
+      },
+    });
+    expect(onlyReplayed(declinedOnly, [visitOf(1), declinedOnly])).toBeUndefined();
+    const declinedAndReplayed = visitOf(2, 1, {
+      effects: {
+        keyed: [
+          { ...charge, madeBy: { nodeId: NODE, visitNumber: 1 } },
+          {
+            ...charge,
+            name: "declined",
+            madeBy: { nodeId: NODE, visitNumber: 1 },
+            isDeclined: true,
+          },
+        ],
+        besides: [],
+      },
+    });
+    expect(onlyReplayed(declinedAndReplayed, [visitOf(1), declinedAndReplayed])).toHaveLength(1);
+  });
+});
+
+describe("undo-asks, undo-choice, undo-left, undo-marks, undo-person, undo-verdict units", () => {
+  const lease = {
+    scopeKey: "acme/root-1",
+    tenantId: "acme",
+    leaseExecutionId: "root-1",
+    token: 3,
+    holderInstanceId: "inst-1",
+  };
+  const execution = {
+    executionId: "root-1",
+    threadId: "t-1",
+    ownerId: "owner-1",
+    tenant: { tenantId: "acme" },
+    workflow: { name: "wf", version: "1.0.0", startedVersion: "1.0.0" },
+    lease,
+  };
+  const frame = asFixture<Parameters<typeof markedFor>[0]["frame"]>({
+    execution,
+    step: {
+      nodeId: NODE,
+      visitNumber: 1,
+      idempotencyKey: "root-1:reserve:1",
+      component: { name: NODE, kind: ComponentKind.Action },
+    },
+  });
+
+  it("askedFor guards missing stores, handles isLeft, and distinguishes hand-over from other errors", async () => {
+    const entry = visitOf(1);
+    const signal = new AbortController();
+    const baseAsks = {
+      isWholeRoot: () => Promise.resolve(false),
+      isEnding: true,
+      covers: () => true,
+      entries: () => [entry],
+      isLeft: false,
+    };
+
+    const siteArg = asFixture<Parameters<typeof askedFor>[0]["site"]>({
+      execution: { signal: signal.signal },
+    });
+    expect(
+      await askedFor({ site: siteArg, frame, entry }, { ...baseAsks, stores: undefined }),
+    ).toStrictEqual({});
+
+    const leftMark = vi.fn(() => Promise.resolve({ mark: UndoMark.Marked }));
+    expect(
+      await askedFor(
+        { site: siteArg, frame, entry },
+        {
+          ...baseAsks,
+          isLeft: true,
+          stores: asFixture<EffectStores>({ fencedEffects: { markUndoBegun: leftMark } }),
+        },
+      ),
+    ).toStrictEqual({});
+    expect(leftMark).toHaveBeenCalledOnce();
+
+    const boom = new Error("store down");
+    await expect(
+      askedFor(
+        { site: siteArg, frame, entry },
+        {
+          ...baseAsks,
+          stores: asFixture<EffectStores>({
+            fencedEffects: { markUndoBegun: () => Promise.reject(boom) },
+          }),
+        },
+      ),
+    ).rejects.toBe(boom);
+
+    const lost = new ExecutionLeaseLostError({ rootExecutionId: "root-1" });
+    const recordHandOver = vi.fn();
+    signal.abort(lost);
+    await expect(
+      askedFor(
+        {
+          site: siteArg,
+          frame: asFixture<FrameSpec>({
+            ...frame,
+            execution: { ...execution, lease: { ...lease, recordHandOver } },
+          }),
+          entry,
+        },
+        {
+          ...baseAsks,
+          stores: asFixture<EffectStores>({
+            fencedEffects: {
+              markUndoBegun: () => Promise.reject(new Error("aborted")),
+            },
+          }),
+        },
+      ),
+    ).rejects.toBe(lost);
+    expect(recordHandOver).toHaveBeenCalledWith(
+      expect.objectContaining({ error: lost, site: HandOverSite.Compensation }),
+    );
+  });
+
+  it("undoChoiceOf matches all input slots, ignores settled entries, reasons settled replayed entries, checks isForPerson, and skips only open status", () => {
+    const withInputs = (key: string, v1: string, v2: string): CompensationEntry =>
+      entryOf(key, {
+        input: asFixture<CompensationEntry["input"]>({
+          a: { slot: "A", valueId: v1, value: {} },
+          b: { slot: "B", valueId: v2, value: {} },
+        }),
+      });
+    const partial = withInputs("partial", "1", "2");
+    const full = withInputs("full", "1", "9");
+    expect(
+      undoChoiceOf(
+        [partial, full],
+        UNDO,
+        asFixture<Parameters<typeof undoChoiceOf>[2]>({ A: { valueId: "1" } }),
+      )?.about.key,
+    ).toBe("full");
+
+    const settledForeign = visitOf(1, undefined, {
+      undoSkipped: { own: [], others: [{ name: "c", executionId: "e" }] },
+    });
+    const activeForeign = visitOf(2, undefined, {
+      foreign: { own: [], others: [{ name: "d", executionId: "e" }] },
+    });
+    expect(undoChoiceOf([settledForeign, activeForeign], UNDO, {})?.notOwn?.own).toStrictEqual([]);
+
+    const replayed = visitOf(2, 1);
+    const decided = undoChoiceOf([settledForeign, replayed], UNDO, {});
+    expect(decided?.isDecided).toBe(true);
+    expect(decided?.notOwn).toStrictEqual({
+      own: [],
+      others: [],
+      otherSteps: [
+        { name: "charge", undo: UNDO, step: NODE, visitNumber: 1, itemIndex: undefined },
+      ],
+    });
+
+    const mixed = { own: ["a"], others: [{ name: "b", executionId: "e" }] };
+    const base = { about: visitOf(1), entries: [visitOf(1)] };
+    expect(isForPerson(base)).toBe(false);
+    expect(isForPerson({ ...base, notOwn: mixed, isDecided: true })).toBe(false);
+    expect(isForPerson({ ...base, notOwn: mixed })).toBe(true);
+    expect(isForPerson({ ...base, notOwn: { own: [], others: mixed.others } })).toBe(false);
+
+    const skipped = skippedEntries([visitOf(1), closedOf(visitOf(2))], mixed);
+    expect(skipped.map((one) => one.status)).toStrictEqual([
+      CompensationEntryStatus.Committed,
+      CompensationEntryStatus.Closed,
+    ]);
+  });
+
+  it("leftEntryOf and keptAsLeft guard missing effects/trees and persist valid foreign data", async () => {
+    const findByIdInTree = vi.fn<() => Promise<ExecutionTreeValue | undefined>>(() =>
+      Promise.resolve(undefined),
+    );
+    const saveIfAbsentInTree = vi.fn(() => Promise.resolve(true));
+    const trees = asFixture<
+      NonNullable<NonNullable<Parameters<typeof leftEntryOf>[0]["parts"]>["trees"]>
+    >({
+      findByIdInTree,
+      saveIfAbsentInTree,
+    });
+    const tree = { tenantId: "acme", rootExecutionId: "root-1" };
+
+    expect(
+      await leftEntryOf({ tree, parts: { trees } }, visitOf(1, undefined, { effects: undefined })),
+    ).toBeUndefined();
+    expect(findByIdInTree).not.toHaveBeenCalled();
+    expect(await leftEntryOf({ tree, parts: undefined }, visitOf(1))).toBeUndefined();
+    expect(await leftEntryOf({ tree, parts: { trees } }, visitOf(1))).toBeUndefined();
+
+    const stored = { own: ["x"], others: [{ name: "y", executionId: "e-2" }] };
+    findByIdInTree.mockResolvedValueOnce(asFixture(stored));
+    expect(await leftEntryOf({ tree, parts: { trees } }, visitOf(1))).toStrictEqual({
+      ...visitOf(1),
+      foreign: stored,
+    });
+
+    const longEffects = { own: ["x".repeat(300)], others: [] };
+    const kept = await keptAsLeft({ tree, parts: { trees } }, visitOf(1), longEffects);
+    expect(kept.foreign.own[0]?.length).toBeLessThan(300);
+    expect(saveIfAbsentInTree).toHaveBeenCalledOnce();
+    expect(await keptAsLeft({ tree, parts: undefined }, visitOf(1), stored)).toStrictEqual({
+      ...visitOf(1),
+      foreign: stored,
+    });
+  });
+
+  it("markedFor forwards key metadata, handles missing lease, preserves AlreadyBegun, and resolves OtherOwner call retries", async () => {
+    const effect: KeyedEffect = {
+      ...charge,
+      previousBusinessKey: "old-bk",
+      businessKeyHash: "hash-1",
+      expiresAt: "2026-01-01T00:00:00.000Z",
+    };
+    const markWrite = vi.fn<
+      (key: unknown, request: unknown) => Promise<{ mark: UndoMark.AlreadyBegun; begunBy: string }>
+    >(() => Promise.resolve({ mark: UndoMark.AlreadyBegun, begunBy: "b-1" }));
+    const site = {
+      stores: asFixture<Parameters<typeof markedFor>[0]["stores"]>({
+        fencedEffects: { markUndoBegun: markWrite },
+        outboundCalls: {},
+      }),
+      frame,
+      entry: visitOf(1),
+    };
+
+    expect(
+      await markedFor(
+        {
+          ...site,
+          frame: asFixture<FrameSpec>({ ...frame, execution: { ...execution, lease: undefined } }),
+        },
+        effect,
+        {},
+      ),
+    ).toBeUndefined();
+    expect(markWrite).not.toHaveBeenCalled();
+
+    expect(await markedFor(site, effect, {})).toStrictEqual({
+      mark: UndoMark.AlreadyBegun,
+      begunBy: "b-1",
+    });
+    expect(markWrite.mock.calls[0]?.[0]).toMatchObject({
+      holderInstanceId: "inst-1",
+      previousBusinessKey: "old-bk",
+      businessKeyHash: "hash-1",
+      expiresAt: new Date("2026-01-01T00:00:00.000Z"),
+      ownerId: "owner-1",
+      isCompensation: true,
+      origin: { executionId: "root-1", nodeId: NODE, visitNumber: 1 },
+    });
+
+    const callEffect: KeyedEffect = { ...charge, kind: KeyedEffectKind.Call };
+    const markCall = vi.fn();
+    const findByKey = vi.fn();
+    const callSite = {
+      ...site,
+      stores: asFixture<Parameters<typeof markedFor>[0]["stores"]>({
+        fencedEffects: {},
+        outboundCalls: { markUndoBegun: markCall, findByKey },
+      }),
+    };
+
+    markCall.mockResolvedValueOnce({ mark: UndoMark.OtherOwner });
+    findByKey.mockResolvedValueOnce(undefined);
+    expect(await markedFor(callSite, callEffect, {})).toStrictEqual({ mark: UndoMark.Missing });
+
+    markCall.mockResolvedValueOnce({ mark: UndoMark.OtherOwner });
+    findByKey.mockResolvedValueOnce({
+      attempt: 2,
+      attemptOwner: mintedOwner({ executionId: "other-exec", nodeId: "p", visitNumber: 1 }),
+    });
+    expect(await markedFor(callSite, callEffect, {})).toStrictEqual({
+      mark: UndoMark.OtherOwner,
+      executionId: "other-exec",
+    });
+
+    const ownAttempt = mintedOwner({ executionId: "root-1", nodeId: "p", visitNumber: 1 });
+    markCall
+      .mockResolvedValueOnce({ mark: UndoMark.OtherOwner })
+      .mockResolvedValueOnce({ mark: UndoMark.OtherOwner })
+      .mockResolvedValueOnce({ mark: UndoMark.OtherOwner });
+    findByKey.mockResolvedValue({ attempt: 2, attemptOwner: ownAttempt });
+    expect(await markedFor(callSite, callEffect, {})).toStrictEqual({ mark: UndoMark.OtherOwner });
+  });
+
+  it("heldForPerson guards missing notOwn, stores, effects, and undoSkipped", async () => {
+    const entry = visitOf(1);
+    const markUndoBegun = vi.fn(() => Promise.resolve({ mark: UndoMark.Marked }));
+    const tree = { tenantId: "acme", rootExecutionId: "root-1" };
+    const site = {
+      frame,
+      tree,
+      parts: asFixture<Parameters<typeof heldForPerson>[1]["parts"]>({
+        effects: { fencedEffects: { markUndoBegun } },
+      }),
+      all: [entry],
+    };
+
+    await heldForPerson({ about: entry, entries: [entry] }, site);
+    expect(markUndoBegun).not.toHaveBeenCalled();
+
+    const skipped = visitOf(1, undefined, { undoSkipped: { own: [], others: [] } });
+    await expect(
+      heldForPerson(
+        {
+          about: skipped,
+          entries: [skipped],
+          notOwn: { own: [], others: [{ name: "c", executionId: "e" }] },
+        },
+        { ...site, all: [skipped] },
+      ),
+    ).rejects.toThrow();
+    expect(markUndoBegun).not.toHaveBeenCalled();
+  });
+
+  it("undoVerdictOf and markedAsLeft handle empty, AlreadyBegun, OtherOwner, Pending, declined, and unsure effects", async () => {
+    const entry = visitOf(1);
+    const otherEntry = visitOf(2, undefined, { compensator: "other-undo" });
+    const markUndoBegun = vi.fn();
+    const isWholeRoot = vi.fn(() => Promise.resolve(false));
+    const entriesFn = vi.fn(() => [entry, otherEntry]);
+    const baseSite = {
+      stores: asFixture<Parameters<typeof undoVerdictOf>[0]["stores"]>({
+        fencedEffects: { markUndoBegun },
+      }),
+      frame,
+      entry,
+      compensator: UNDO,
+      isWholeRoot,
+      isEnding: false,
+      covers: () => false,
+      entries: entriesFn,
+    };
+
+    expect(await undoVerdictOf({ ...baseSite, effects: { keyed: [], besides: [] } })).toStrictEqual(
+      {},
+    );
+    expect(isWholeRoot).not.toHaveBeenCalled();
+
+    markUndoBegun.mockResolvedValueOnce({
+      mark: UndoMark.AlreadyBegun,
+      begunBy: undoerOf(entry.key),
+    });
+    expect(
+      await undoVerdictOf({ ...baseSite, effects: { keyed: [charge], besides: [] } }),
+    ).toStrictEqual({
+      skipped: {
+        otherSteps: [
+          { name: "charge", undo: UNDO, step: NODE, visitNumber: 1, itemIndex: undefined },
+        ],
+        others: [],
+      },
+    });
+
+    markUndoBegun.mockResolvedValueOnce({
+      mark: UndoMark.AlreadyBegun,
+      begunBy: undoerOf(otherEntry.key),
+    });
+    expect(
+      await undoVerdictOf({ ...baseSite, effects: { keyed: [charge], besides: [] } }),
+    ).toStrictEqual({
+      left: {
+        own: [],
+        others: [],
+        otherSteps: [
+          { name: "charge", undo: "other-undo", step: NODE, visitNumber: 2, itemIndex: undefined },
+        ],
+        reliedOn: undefined,
+        expired: undefined,
+        pending: undefined,
+      },
+    });
+
+    markUndoBegun.mockResolvedValueOnce({ mark: UndoMark.AlreadyBegun, begunBy: "unknown" });
+    expect(
+      await undoVerdictOf({ ...baseSite, effects: { keyed: [charge], besides: [] } }),
+    ).toMatchObject({ left: { otherSteps: [{ name: "charge" }] } });
+
+    const findByKey = vi.fn();
+    const callMark = vi.fn();
+    const callSite = {
+      ...baseSite,
+      stores: asFixture<Parameters<typeof undoVerdictOf>[0]["stores"]>({
+        fencedEffects: { markUndoBegun },
+        outboundCalls: { markUndoBegun: callMark, findByKey },
+      }),
+    };
+    const callCharge: KeyedEffect = { ...charge, kind: KeyedEffectKind.Call };
+    callMark.mockResolvedValueOnce({ mark: UndoMark.OtherOwner });
+    findByKey.mockResolvedValueOnce({
+      attempt: 2,
+      attemptOwner: mintedOwner({ executionId: "e-2", nodeId: "p", visitNumber: 1 }),
+    });
+    expect(
+      await undoVerdictOf({ ...callSite, effects: { keyed: [callCharge], besides: [] } }),
+    ).toStrictEqual({
+      skipped: { otherSteps: [], others: [{ name: "charge", executionId: "e-2" }] },
+    });
+
+    markUndoBegun.mockResolvedValueOnce({ mark: UndoMark.Pending });
+    expect(
+      await undoVerdictOf({ ...baseSite, effects: { keyed: [charge], besides: [] } }),
+    ).toMatchObject({ left: { own: ["charge"], pending: ["charge"] } });
+
+    const declined = { ...charge, name: "declined", isDeclined: true as const };
+    markUndoBegun.mockResolvedValueOnce({ mark: UndoMark.Marked });
+    callMark.mockResolvedValueOnce({ mark: UndoMark.OtherOwner });
+    findByKey.mockResolvedValueOnce({
+      attempt: 2,
+      attemptOwner: mintedOwner({ executionId: "e-2", nodeId: "p", visitNumber: 1 }),
+    });
+    expect(
+      await undoVerdictOf({ ...callSite, effects: { keyed: [declined, callCharge], besides: [] } }),
+    ).toStrictEqual({
+      skipped: { otherSteps: [], others: [{ name: "charge", executionId: "e-2" }] },
+    });
+
+    callMark.mockResolvedValueOnce({ mark: UndoMark.OtherOwner });
+    findByKey.mockResolvedValueOnce({
+      attempt: 2,
+      attemptOwner: mintedOwner({ executionId: "e-2", nodeId: "p", visitNumber: 1 }),
+    });
+    markUndoBegun.mockResolvedValueOnce({ mark: UndoMark.Marked });
+    await undoVerdictOf({
+      ...callSite,
+      effects: { keyed: [callCharge, { ...charge, name: "second" }], besides: [] },
+    });
+    expect(markUndoBegun.mock.calls.at(-1)?.[1]).toMatchObject({ isHeld: true });
+
+    markUndoBegun.mockResolvedValueOnce({ mark: UndoMark.Missing });
+    callMark.mockResolvedValueOnce({ mark: UndoMark.OtherOwner });
+    findByKey.mockResolvedValueOnce({
+      attempt: 2,
+      attemptOwner: mintedOwner({ executionId: "e-2", nodeId: "p", visitNumber: 1 }),
+    });
+    expect(
+      await undoVerdictOf({ ...callSite, effects: { keyed: [declined, callCharge], besides: [] } }),
+    ).toStrictEqual({
+      skipped: { otherSteps: [], others: [{ name: "charge", executionId: "e-2" }] },
+    });
+
+    expect(
+      await undoVerdictOf({
+        ...baseSite,
+        frame: asFixture<FrameSpec>({ ...frame, execution: { ...execution, lease: undefined } }),
+        effects: { keyed: [charge], besides: [] },
+      }),
+    ).toStrictEqual({});
+
+    markUndoBegun.mockReset();
+    markUndoBegun.mockResolvedValue({ mark: UndoMark.Marked });
+    const replayed = visitOf(2, 1);
+    await markedAsLeft(
+      { stores: baseSite.stores, frame, entry: replayed, entries: [entry, replayed] },
+      {
+        keyed: [
+          declined,
+          { ...charge, madeBy: { nodeId: NODE, visitNumber: 1 } },
+          { ...charge, name: "unsure", madeBy: { nodeId: NODE, visitNumber: 9 } },
+          { ...charge, name: "own" },
+        ],
+        besides: [],
+      },
+    );
+    expect(markUndoBegun).toHaveBeenCalledTimes(2);
+    expect(markUndoBegun.mock.calls.map(([k]) => (k as { name: string }).name)).toStrictEqual([
+      "unsure",
+      "own",
+    ]);
+    expect(markUndoBegun.mock.calls[0]?.[1]).toStrictEqual({
+      isHeld: true,
+      maker: "root-1",
+      by: undoerOf(replayed.key),
+    });
   });
 });

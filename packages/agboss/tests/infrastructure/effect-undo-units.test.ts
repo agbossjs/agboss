@@ -35,6 +35,28 @@ import { stepIdentityOf } from "../../src/infrastructure/step-rows.js";
 import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
 import { keyOf } from "../../src/testing/contracts/fenced-effect-data.js";
 import type { ExecutionLease } from "../../src/infrastructure/execution-lease.repository.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
+import {
+  EffectMaker,
+  effectsOfStep,
+  keyedEffectsOf,
+} from "../../src/flow/context/effect-makers.js";
+import type { StepDescriptor } from "../../src/flow/context/execution-context.js";
+import type { FrameSpec } from "../../src/flow/context/frame.js";
+import { KeyedEffectKind } from "../../src/flow/context/keyed-effects.js";
+import {
+  givenInStep,
+  replayWriterOf,
+  writerOfJoined,
+} from "../../src/infrastructure/fenced-effect-writer.js";
+import { prunedCallsAt, prunedFencedAt } from "../../src/infrastructure/in-memory-effect-expiry.js";
+import { StoreOutcomeSource } from "../../src/infrastructure/store-call-timeout.js";
+import {
+  StoredMixedEffects,
+  StoredSkippedUndo,
+  StoredStepEffects,
+} from "../../src/infrastructure/stored-effects.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { hours } from "../../src/units/index.js";
 
 const lease: ExecutionLease = {
@@ -470,5 +492,335 @@ describe("in-memory-effect-undo", () => {
       makerId: undefined,
       reliedBy: undefined,
     });
+  });
+});
+
+const frameOf = (executionId: string): FrameSpec => {
+  const step = asFixture<StepDescriptor>({
+    nodeId: "pay",
+    visitNumber: 1,
+    idempotencyKey: `${executionId}:pay:1`,
+  });
+  return {
+    execution: { executionId },
+    step,
+  } as FrameSpec;
+};
+
+describe("fenced-effect-writer", () => {
+  it("replayWriterOf handles cleared rows, missing origins, invalid unmarked origins, and attaches the undo target", () => {
+    const key = bizKey();
+    const ownKey = effectKeyForTesting(keyOf(lease), {
+      name: "charge",
+      businessKey: undefined,
+      origin: { executionId: "exec-1", nodeId: "pay", visitNumber: 1 },
+    });
+
+    let caught: unknown;
+    try {
+      replayWriterOf(key, {
+        fingerprint: key.fingerprint,
+        origin: key.origin,
+        result: "",
+        undoState: EffectUndoState.Refused,
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(IdempotencyError.EffectUndone);
+    expect(effectUndoTargetOf(caught)).toStrictEqual({ kind: "fenced", key });
+
+    let noOriginUndone: unknown;
+    try {
+      replayWriterOf(key, {
+        fingerprint: key.fingerprint,
+        origin: undefined,
+        undoState: EffectUndoState.Begun,
+      });
+    } catch (error) {
+      noOriginUndone = error;
+    }
+    expect(noOriginUndone).toBeInstanceOf(IdempotencyError.EffectUndone);
+
+    expect(
+      replayWriterOf(key, {
+        fingerprint: key.fingerprint,
+        origin: key.origin,
+        result: "Stryker was here!",
+      }),
+    ).toStrictEqual({});
+    expect(
+      replayWriterOf(ownKey, {
+        fingerprint: ownKey.fingerprint,
+        origin: "not-an-origin",
+      }),
+    ).toStrictEqual({});
+    expect(replayWriterOf(key, { fingerprint: key.fingerprint, origin: undefined })).toStrictEqual({
+      isWriterUnknown: true,
+    });
+    expect(replayWriterOf(key, { fingerprint: key.fingerprint, origin: null })).toStrictEqual({
+      isWriterUnknown: true,
+    });
+    expect(replayWriterOf(ownKey, { fingerprint: ownKey.fingerprint, origin: null })).toStrictEqual(
+      {},
+    );
+  });
+
+  it("writerOfJoined preserves unknown writer and falls back from replayedFrom to leader origin", () => {
+    const leader = bizKey({ origin: { executionId: "exec-a", nodeId: "a", visitNumber: 1 } });
+    const follower = bizKey({ origin: { executionId: "exec-b", nodeId: "b", visitNumber: 1 } });
+    const earlier = { executionId: "exec-c", nodeId: "c", visitNumber: 2 };
+
+    expect(writerOfJoined(follower, leader, { isWriterUnknown: true })).toStrictEqual({
+      isWriterUnknown: true,
+    });
+    expect(writerOfJoined(follower, leader, { replayedFrom: earlier })).toStrictEqual({
+      replayedFrom: earlier,
+    });
+    expect(writerOfJoined(follower, leader, {})).toStrictEqual({ replayedFrom: leader.origin });
+    expect(writerOfJoined(leader, leader, {})).toStrictEqual({});
+  });
+
+  it("givenInStep handles missing frame, non-business keys, compensations, unknown outcomes, retries, and undone reliance", async () => {
+    const ownKey = effectKeyForTesting(keyOf(lease), {
+      name: "charge",
+      businessKey: undefined,
+      origin: { executionId: "exec-1", nodeId: "pay", visitNumber: 1 },
+    });
+    let relyCalls = 0;
+    const noFrame = await givenInStep(ownKey, undefined, {
+      run: () => Promise.resolve({ token: 1 }),
+      relyOn: () => {
+        relyCalls += 1;
+        return Promise.resolve({ reliance: Reliance.Missing });
+      },
+    });
+    expect(noFrame).toStrictEqual({ token: 1 });
+    expect(relyCalls).toBe(0);
+
+    const noBizUnknown = await givenInStep(ownKey, frameOf("exec-1"), {
+      run: () => Promise.resolve({ token: 1, isWriterUnknown: true as const }),
+      relyOn: () => {
+        relyCalls += 1;
+        return Promise.resolve({ reliance: Reliance.Missing });
+      },
+    });
+    expect(noBizUnknown.token).toBe(1);
+    expect(relyCalls).toBe(0);
+
+    const compKey = bizKey({
+      isCompensation: true,
+      origin: { executionId: "exec-1", nodeId: "undo", visitNumber: 1 },
+    });
+    await givenInStep(compKey, frameOf("exec-1"), {
+      run: () =>
+        Promise.resolve({
+          token: 1,
+          replayedFrom: { executionId: "exec-1", nodeId: "pay", visitNumber: 1 },
+        }),
+      relyOn: () => {
+        relyCalls += 1;
+        return Promise.resolve({ reliance: Reliance.Missing });
+      },
+    });
+    expect(relyCalls).toBe(0);
+
+    const unknownFrame = frameOf("exec-1");
+    await expect(
+      givenInStep(ownKey, unknownFrame, {
+        run: () =>
+          Promise.reject(
+            new StoreError.OutcomeUnknown({
+              store: "s",
+              operation: "op",
+              source: StoreOutcomeSource.Transport,
+            }),
+          ),
+        relyOn: () => Promise.resolve({ reliance: Reliance.Missing }),
+      }),
+    ).rejects.toThrow();
+    expect(effectsOfStep(unknownFrame.step)).toHaveLength(1);
+
+    const knownFrame = frameOf("exec-1");
+    await expect(
+      givenInStep(ownKey, knownFrame, {
+        run: () => Promise.reject(new StoreError.UnreadableRecord({ record: "r", fields: "f" })),
+        relyOn: () => Promise.resolve({ reliance: Reliance.Missing }),
+      }),
+    ).rejects.toThrow(StoreError.UnreadableRecord);
+    expect(effectsOfStep(knownFrame.step)).toHaveLength(0);
+
+    const unknownWriterFrame = frameOf("exec-1");
+    const relyRequests: unknown[] = [];
+    let runs = 0;
+    const retried = await givenInStep(bizKey(), unknownWriterFrame, {
+      run: () => {
+        runs += 1;
+        if (runs <= 3) return Promise.resolve({ token: runs, isWriterUnknown: true as const });
+        return Promise.resolve({ token: runs });
+      },
+      relyOn: (request) => {
+        relyRequests.push(request);
+        if (runs === 1)
+          return Promise.resolve({
+            reliance: Reliance.Relied,
+            record: { token: 99, isWriterUnknown: true as const },
+          });
+        if (runs === 2)
+          return Promise.resolve({
+            reliance: Reliance.Relied,
+            record: { token: 2 },
+          });
+        return Promise.resolve({ reliance: Reliance.Missing });
+      },
+    });
+    expect(retried).toStrictEqual({ token: 4 });
+    expect(relyRequests).toStrictEqual([{}, {}, {}]);
+    expect(effectsOfStep(unknownWriterFrame.step)).toStrictEqual([
+      {
+        name: "charge",
+        maker: EffectMaker.Own,
+        keyed: {
+          kind: KeyedEffectKind.Write,
+          name: "charge",
+          businessKey: "biz-1",
+          businessKeyHash: "hash-1",
+          maker: "exec-1",
+          expiresAt: null,
+        },
+      },
+    ]);
+
+    const undoneFrame = frameOf("exec-1");
+    let undoneErr: unknown;
+    try {
+      await givenInStep(bizKey(), undoneFrame, {
+        run: () => Promise.resolve({ token: 1, isWriterUnknown: true as const }),
+        relyOn: () => Promise.resolve({ reliance: Reliance.Undone }),
+      });
+    } catch (error) {
+      undoneErr = error;
+    }
+    expect(undoneErr).toBeInstanceOf(IdempotencyError.EffectUndone);
+    expect(undoneErr).toMatchObject({ effect: "charge", businessKeyHash: "hash-1" });
+    expect(effectUndoTargetOf(undoneErr)).toStrictEqual({ kind: "fenced", key: bizKey() });
+    expect(keyedEffectsOf(undoneFrame.step)).toStrictEqual([]);
+  });
+});
+
+describe("in-memory-effect-expiry", () => {
+  it("prunes marks, deletes erased marked fenced rows, and empties non-erased marked rows", () => {
+    const database = new InMemoryDatabase();
+    const k1 = bizKey({ name: "a" });
+    const k2 = bizKey({ name: "b" });
+    const r1 = stepIdentityOf(k1);
+    const r2 = stepIdentityOf(k2);
+    database.fencedEffectResults.set(r1, {
+      scopeKey: k1.scopeKey,
+      token: 1,
+      storedAt: 1,
+      expiresAt: 10,
+      result: '"secret"',
+      undoState: EffectUndoState.Begun,
+      isErased: true,
+      tenantId: "acme",
+      rootExecutionId: "root-1",
+    });
+    database.fencedEffectResults.set(r2, {
+      scopeKey: k2.scopeKey,
+      token: 1,
+      storedAt: 1,
+      expiresAt: 10,
+      result: '"secret"',
+      undoState: EffectUndoState.Begun,
+      tenantId: "acme",
+      rootExecutionId: "root-1",
+    });
+    database.fencedEffectMarks.set("scope-1", {
+      highestToken: 1,
+      storedAt: 1,
+      expiresAt: 10,
+    });
+
+    expect(prunedFencedAt(database, 10)).toBe(3);
+    expect(database.fencedEffectResults.has(r1)).toBe(false);
+    expect(database.fencedEffectResults.get(r2)).toMatchObject({ result: "", expiresAt: null });
+    expect(database.fencedEffectMarks.has("scope-1")).toBe(false);
+  });
+
+  it("prunes call expiries and order entries, deleting erased marked calls and emptying non-erased ones", () => {
+    const database = new InMemoryDatabase();
+    const k1 = bizKey({ name: "c1" });
+    const k2 = bizKey({ name: "c2" });
+    const k3 = bizKey({ name: "c3" });
+    const r1 = stepIdentityOf(k1);
+    const r2 = stepIdentityOf(k2);
+    const r3 = stepIdentityOf(k3);
+    database.outboundCalls.set(r1, callRecord({ undoState: EffectUndoState.Begun }));
+    database.outboundCallScopes.set(r1, { isErased: true });
+    database.outboundCallExpiries.set(r1, 10);
+    database.outboundCallOrder.set(r1, 1);
+
+    database.outboundCalls.set(r2, callRecord({ undoState: EffectUndoState.Begun }));
+    database.outboundCallScopes.set(r2, {});
+    database.outboundCallExpiries.set(r2, 10);
+    database.outboundCallOrder.set(r2, 2);
+
+    database.outboundCallExpiries.set(r3, 10);
+    database.outboundCallOrder.set(r3, 3);
+
+    expect(prunedCallsAt(database, 10)).toBe(3);
+    expect(database.outboundCalls.has(r1)).toBe(false);
+    expect(database.outboundCallExpiries.has(r1)).toBe(false);
+    expect(database.outboundCallOrder.has(r1)).toBe(false);
+    expect(database.outboundCalls.get(r2)?.request).toBe("");
+    expect(database.outboundCallExpiries.has(r2)).toBe(false);
+    expect(database.outboundCallExpiries.has(r3)).toBe(false);
+    expect(database.outboundCallOrder.has(r3)).toBe(false);
+  });
+});
+
+describe("stored-effects schemas", () => {
+  it("validates required fields for mixed effects, skipped undo, and step effects", () => {
+    const validStep = {
+      keyed: [
+        {
+          kind: KeyedEffectKind.Call,
+          name: "charge",
+          businessKey: "bk",
+          expiresAt: null,
+          madeBy: { nodeId: "pay", visitNumber: 1 },
+          isDeclined: true as const,
+        },
+      ],
+      besides: ["note"],
+    };
+    expect(StoredStepEffects.parse(validStep)).toStrictEqual(validStep);
+    expect(() => StoredStepEffects.parse({})).toThrow();
+    expect(() => StoredStepEffects.parse({ keyed: [{}], besides: [] })).toThrow();
+    expect(() =>
+      StoredStepEffects.parse({
+        keyed: [{ ...validStep.keyed[0], madeBy: {} }],
+        besides: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      StoredStepEffects.parse({
+        keyed: [{ ...validStep.keyed[0], isDeclined: false }],
+        besides: [],
+      }),
+    ).toThrow();
+
+    const validSkipped = { otherSteps: [], others: [] };
+    expect(StoredSkippedUndo.parse(validSkipped)).toStrictEqual(validSkipped);
+
+    const validMixed = {
+      own: ["a"],
+      others: [{ name: "b" }],
+      reliedOn: [{ name: "c", executionIds: ["exec-2"] }],
+    };
+    expect(StoredMixedEffects.parse(validMixed)).toStrictEqual(validMixed);
+    expect(() => StoredMixedEffects.parse({})).toThrow();
+    expect(() => StoredMixedEffects.parse({ own: [], others: [], reliedOn: [{}] })).toThrow();
   });
 });
