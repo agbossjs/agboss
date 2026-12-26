@@ -83,7 +83,8 @@ export function changedFor(
 ): boolean {
   if (isSend) checkSqliteCancel(database, key);
   const found = recordFound(database, key, attemptOwner);
-  const changed = found === undefined ? undefined : change(found);
-  if (found === undefined || changed === undefined) return false;
+  if (found === undefined) return false;
+  const changed = change(found);
+  if (changed === undefined) return false;
   return writtenOver(database, key, { changed, found, expiresAt });
 }

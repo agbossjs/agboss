@@ -108,8 +108,10 @@ export function reliedCall(
 ): OutboundCallReliance {
   const call = callOf(database, key);
   if (call === undefined) return { reliance: Reliance.Missing };
-  if (!isReliedOn(key, request, call.found)) return { reliance: Reliance.Undone };
-  const kept = callOf(database, key)?.record ?? call.record;
+  const { isGiven, reliedBy } = relianceOn(reliantOf(key), call.found, request);
+  if (!isGiven) return { reliance: Reliance.Undone };
+  if (reliedBy !== undefined) call.found.write({ reliedBy: structuredClone(reliedBy) });
+  const kept = reliedBy === undefined ? call.record : { ...call.record, reliedBy };
   return { reliance: Reliance.Relied, record: { ...structuredClone(kept), readAt } };
 }
 
