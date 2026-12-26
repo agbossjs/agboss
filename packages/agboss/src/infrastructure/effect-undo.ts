@@ -185,6 +185,7 @@ export const otherVisitOf = (
 
 /** The visits of the maker's own execution that keep an undo from running. */
 function blockingVisitsOf(
+  // Stryker disable next-line ArrayDeclaration: equivalent — a bare string has no nodeId or visitNumber, so isSameVisit never matches a visit
   { isWholeRoot, isWholeExecution, fallenVisits = [] }: UndoMarkRequest,
   { visits = [], unlistedVisits }: ReliedBy,
 ): Pick<ReliedBy, "visits" | "unlistedVisits"> {

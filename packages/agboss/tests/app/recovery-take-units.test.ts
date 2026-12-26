@@ -3,7 +3,10 @@
  * recorded since the look does not fit this build.
  */
 import { describe, expect, it, vi } from "vitest";
-import { recoveryTakeOf } from "../../src/app/recovery-take.js";
+import { admittedUnder, recoveryTakeOf, resumeTakeOf } from "../../src/app/recovery-take.js";
+import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 
 const STATE = { runId: "root-1", threadId: "t-1", tenantId: "acme", startedVersion: "1.0.0" };
 
@@ -26,5 +29,109 @@ describe("the take of a recovery", () => {
 
   it("an application without the check takes a tree that runs", async () => {
     expect(await takeOf("running").isOver?.()).toBe(false);
+  });
+});
+
+describe("resumeTakeOf", () => {
+  it("takes the root as Resumed and marks it as reading", () => {
+    expect(resumeTakeOf(undefined, STATE)).toEqual({
+      reason: LeaseTakeoverReason.Resumed,
+      isTakeover: false,
+      isReading: true,
+    });
+  });
+});
+
+describe("admittedUnder", () => {
+  const found = {
+    interrupted: { ...STATE, turnId: "turn-1" },
+    call: { signal: new AbortController().signal },
+    state: STATE,
+  };
+
+  it("returns found untouched when admit is undefined", async () => {
+    const result = await admittedUnder(
+      { deps: {}, trees: {} } as never,
+      { release: vi.fn() } as never,
+      found,
+      undefined,
+    );
+    expect(result).toBe(found);
+  });
+
+  it("merges origin, contexts and ownerId when present and preserves found when absent", async () => {
+    const present = await admittedUnder(
+      { deps: {}, trees: {} } as never,
+      { release: vi.fn() } as never,
+      found,
+      () =>
+        Promise.resolve({
+          origin: "mesh" as never,
+          contexts: { k: "v" } as never,
+          ownerId: "alice",
+        }),
+    );
+    expect(present.interrupted).toMatchObject({ origin: "mesh", contexts: { k: "v" } });
+    expect(present.state).toMatchObject({ origin: "mesh", contexts: { k: "v" } });
+    expect(present.call.ownerId).toBe("alice");
+
+    const seeded = {
+      interrupted: { ...found.interrupted, origin: "http" as never, contexts: { a: 1 } as never },
+      call: found.call,
+      state: { ...found.state, origin: "http" as never, contexts: { a: 1 } as never },
+    };
+    const absent = await admittedUnder(
+      { deps: {}, trees: {} } as never,
+      { release: vi.fn() } as never,
+      seeded,
+      () => Promise.resolve({ origin: undefined, contexts: undefined, ownerId: "bob" }),
+    );
+    expect(absent.interrupted).toMatchObject({ origin: "http", contexts: { a: 1 } });
+    expect(absent.state).toMatchObject({ origin: "http", contexts: { a: 1 } });
+    expect(absent.call.ownerId).toBe("bob");
+  });
+
+  it("owes the previous holder's death under the root tree before releasing on failure", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const release = vi.fn(() => Promise.resolve());
+    const refusal = new Error("incompatible");
+
+    await expect(
+      admittedUnder(
+        { deps: { takeoverLimit: { max: 3 } }, trees } as never,
+        { taken: { previousToken: 7 }, release } as never,
+        found,
+        () => Promise.reject(refusal),
+      ),
+    ).rejects.toBe(refusal);
+
+    expect(release).toHaveBeenCalledOnce();
+    expect(
+      await trees.findByIdInTree(
+        { tenantId: "acme", rootExecutionId: "root-1" },
+        "@agboss/takeover-owed/root-1/0/0",
+      ),
+    ).toEqual({ token: 7, isSpared: false });
+  });
+
+  it("does not write an owed death when no previous token was taken over", async () => {
+    const saveIfAbsentInTree = vi.fn(() => Promise.resolve(true));
+    const release = vi.fn(() => Promise.resolve());
+    const refusal = new Error("incompatible");
+
+    await expect(
+      admittedUnder(
+        {
+          deps: { takeoverLimit: { max: 3 } },
+          trees: { findByIdInTree: () => Promise.resolve(undefined), saveIfAbsentInTree },
+        } as never,
+        { taken: undefined, release } as never,
+        found,
+        () => Promise.reject(refusal),
+      ),
+    ).rejects.toBe(refusal);
+
+    expect(saveIfAbsentInTree).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
   });
 });

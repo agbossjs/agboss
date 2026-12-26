@@ -137,4 +137,30 @@ describe("Idempotency guards on held and undo steps", () => {
     ).rejects.toBe(hold);
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("sendOnce refuses with the hold before validating options when the step already met a hold (#1763)", async () => {
+    const idempotency = idempotencyOf();
+    const send = vi.fn(() => Promise.resolve({ ok: true }));
+    const hold = new CheckpointUnsealError({ reason: UnsealReason.KeyLost });
+    let caught: unknown;
+
+    await expect(
+      runInFrame(heldFrame(), async () => {
+        keepStepHold(hold);
+        caught = await idempotency
+          .sendOnce({
+            name: "pay",
+            target: "stripe",
+            request: {},
+            timeout: seconds(0),
+            ttl: hours(1),
+            send,
+            recovery: OutboundRecovery.replayWithin(seconds(30)),
+          })
+          .catch((error: unknown) => error);
+      }),
+    ).rejects.toBe(hold);
+    expect(caught).toBe(hold);
+    expect(send).not.toHaveBeenCalled();
+  });
 });

@@ -6,10 +6,14 @@
  * cutoff is kept; `ping()` resolves.
  */
 import { describe, expect, it } from "vitest";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
+import { scopeKeyOf } from "../../src/app/lease-lost.js";
+import { ExecutionPauseFencedError } from "../../src/app/lease-stopped.js";
 import { EffectErasedError } from "../../src/core/erasure-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
+import { BeginUndoAnswer, UndoScope } from "../../src/infrastructure/execution-undo.js";
 import { stepIdentityOf } from "../../src/infrastructure/step-rows.js";
 import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
 import {
@@ -195,5 +199,78 @@ describe("#533: the in-memory outbound-call store", () => {
     await expect(stores.calls.markCompleted(key, "owner-1", "{}", null)).rejects.toBeInstanceOf(
       EffectErasedError,
     );
+  });
+});
+
+describe("in-memory undo edges", () => {
+  it("refuses UndoScope.Tree under a child lease with the exact TypeError message", async () => {
+    const stores = storesOn();
+    const tree = { tenantId: "default", rootExecutionId: "root-1" };
+    await stores.leases.claimExecutionId({
+      tenantId: tree.tenantId,
+      executionId: "child-1",
+      rootExecutionId: tree.rootExecutionId,
+    });
+    const child = await heldIn(stores, "child-1");
+
+    await expect(
+      stores.leases.beginUndo(
+        tree,
+        {
+          leaseExecutionId: child.rootExecutionId,
+          token: child.token,
+          holderInstanceId: child.holderInstanceId,
+        },
+        { undoId: "u-tree", scope: UndoScope.Tree },
+      ),
+    ).rejects.toThrow("the undo of a whole tree begins under the lease of its root only");
+  });
+
+  it("treats a lease expiring at exact now as lost for beginUndo and finishUndo", async () => {
+    const stores = storesOn();
+    const tree = { tenantId: "default", rootExecutionId: "root-1" };
+    const lease = await stores.leases.acquire(tree.tenantId, tree.rootExecutionId, seconds(10));
+    if (lease === undefined) throw new Error("the lease is held");
+    const caller = {
+      leaseExecutionId: lease.rootExecutionId,
+      token: lease.token,
+      holderInstanceId: lease.holderInstanceId,
+    };
+    await stores.clock.advance(seconds(10));
+
+    expect(
+      await stores.leases.beginUndo(tree, caller, { undoId: "u-exp", scope: UndoScope.Part }),
+    ).toBe(BeginUndoAnswer.LeaseLost);
+    expect(await stores.leases.finishUndo(tree, caller, "u-exp")).toBe(false);
+  });
+
+  it("fences a child undo when no root lease row exists and populates ExecutionPauseFencedError details", async () => {
+    const stores = storesOn();
+    const tree = { tenantId: "default", rootExecutionId: "root-1" };
+    await stores.leases.claimExecutionId({
+      tenantId: tree.tenantId,
+      executionId: "child-1",
+      rootExecutionId: tree.rootExecutionId,
+    });
+    const child = await heldIn(stores, "child-1");
+    await stores.leases.requestPause(tree, { mode: InterruptMode.Immediate, reason: "maint" });
+    const caller = {
+      leaseExecutionId: child.rootExecutionId,
+      token: child.token,
+      holderInstanceId: child.holderInstanceId,
+    };
+
+    const caught = await stores.leases
+      .beginUndo(tree, caller, { undoId: "u-paused", scope: UndoScope.Part })
+      .catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(ExecutionPauseFencedError);
+    expect(caught).toMatchObject({
+      tenantId: tree.tenantId,
+      rootExecutionId: tree.rootExecutionId,
+      scopeKey: scopeKeyOf(tree.tenantId, child.rootExecutionId),
+      leaseExecutionId: child.rootExecutionId,
+      token: child.token,
+      effect: "undo",
+    });
   });
 });

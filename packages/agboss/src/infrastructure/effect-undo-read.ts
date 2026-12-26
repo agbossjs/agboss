@@ -24,14 +24,16 @@ const errorTargets = new WeakMap<object, EffectUndoTarget>();
 const FENCED_UNDO_READER = Symbol("agboss.fencedUndoReader");
 type FencedUndoReader = (key: EffectKey) => Promise<FoundUndoState | undefined>;
 
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+
 /** Associates a thrown `IdempotencyError.EffectUndone` with the store row that refused it. */
 export function noteEffectUndoTarget(error: unknown, target: EffectUndoTarget): void {
-  if (typeof error === "object" && error !== null) errorTargets.set(error, target);
+  if (isObject(error)) errorTargets.set(error, target);
 }
 
 /** Returns the store row recorded for `error`, if any. */
 export const effectUndoTargetOf = (error: unknown): EffectUndoTarget | undefined =>
-  typeof error === "object" && error !== null ? errorTargets.get(error) : undefined;
+  isObject(error) ? errorTargets.get(error) : undefined;
 
 /** Registers a read-only undo-state lookup for a `FencedEffectRepository` instance. */
 export function registerFencedUndoReader(store: object, read: FencedUndoReader): void {

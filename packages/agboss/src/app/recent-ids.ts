@@ -17,8 +17,10 @@ export class RecentIds {
     this.#ids.delete(id);
     this.#ids.add(id);
     if (this.#ids.size <= this.most) return;
-    const [oldest] = this.#ids;
-    if (oldest !== undefined) this.#ids.delete(oldest);
+    for (const oldest of this.#ids) {
+      this.#ids.delete(oldest);
+      break;
+    }
   }
 }
 

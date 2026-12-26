@@ -140,6 +140,7 @@ export class HeldLease extends UndoingLease implements HeldExecutionLease {
       clearCurrent: () => {
         this.#current = undefined;
       },
+      // Stryker disable next-line BlockStatement: equivalent: onApplied sets #current immediately after turns.run resolves and before any queued turn runs (LeaseTurns chains turn.catch)
       setCurrent: (next: ExecutionLease | undefined) => {
         this.#current = next;
       },
@@ -210,7 +211,7 @@ export class HeldLease extends UndoingLease implements HeldExecutionLease {
   #applyNewLease(
     next: ExecutionLease,
     sentAt: ReturnType<typeof sentAtOf>,
-    notifyTaken = false,
+    notifyTaken: boolean,
   ): void {
     this.#current = next;
     this.#isYieldedNow = false;

@@ -24,6 +24,7 @@ import {
   listedRecordOf,
   recordTextOf,
 } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
+import { pendingInFile } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-settle.js";
 import { changedFor } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-write.js";
 import { migrateTurnDatabase } from "../../../src/turns/index.js";
 import { effectKeyForTesting } from "../../../src/testing/contracts/effect-key.js";
@@ -67,6 +68,13 @@ describe("#1689: sqlite-baseline-schema hasWholeBaseline and ADDED_COLUMNS defin
     partial.exec("CREATE TABLE execution_leases (tenant_id TEXT)");
     expect(hasWholeBaseline(partial)).toBe(false);
     partial.close();
+
+    // Full baseline minus one table (not referenced by ADDED_COLUMNS)
+    const missingTable = new DatabaseSync(":memory:");
+    ensureBaselineSchema(missingTable);
+    missingTable.exec("DROP TABLE a2a_direct_messages");
+    expect(hasWholeBaseline(missingTable)).toBe(false);
+    missingTable.close();
 
     // Full baseline minus one added column
     const full = new DatabaseSync(":memory:");
@@ -178,6 +186,12 @@ describe("#1616, #1892: sqlite-child-execution-queue statics, fairness, demand a
       fairness: fairness(1),
     });
     expect(claimed?.fairCharge).toBeTypeOf("number");
+    expect(
+      queuedIsolatedOf(conn.database, 10, { fairness: fairness(1), at: NOW.getTime() }),
+    ).toEqual([]);
+    expect(
+      queuedIsolatedOf(conn.database, 10, { at: NOW.getTime() }).map((c) => c.executionId),
+    ).toEqual(["c-2"]);
     // second isolated claim blocked by maxPerTenant: 1
     expect(
       isolatedClaimOf(conn, {
@@ -208,21 +222,22 @@ describe("#1616, #1892: sqlite-child-execution-queue statics, fairness, demand a
     });
 
     // requeue running child with claimedAt returns fair charge via givenBack
-    const beforeCharge = conn.database
-      .prepare("SELECT virtual_time FROM tenant_queue_state WHERE tenant_id = 't-a'")
-      .get() as { virtual_time: number } | undefined;
+    const virtualTimeOf = () =>
+      (
+        conn.database
+          .prepare("SELECT virtual_time FROM tenant_queue_state WHERE tenant_id = 't-a'")
+          .get() as { virtual_time: number }
+      ).virtual_time;
+    const beforeCharge = virtualTimeOf();
+    const charge = Number(claimed?.fairCharge);
+    expect(charge).toBeGreaterThan(0);
     expect(
       savedChildOf(
         conn.database,
         childRow("t-a", "c-1", { status: ExecutionRecordStatus.Running, claimedAt: NOW }),
       ),
     ).toBe(true);
-    const afterCharge = conn.database
-      .prepare("SELECT virtual_time FROM tenant_queue_state WHERE tenant_id = 't-a'")
-      .get() as { virtual_time: number } | undefined;
-    if (beforeCharge !== undefined && afterCharge !== undefined) {
-      expect(afterCharge.virtual_time).toBeLessThanOrEqual(beforeCharge.virtual_time);
-    }
+    expect(virtualTimeOf()).toBe(beforeCharge - charge);
 
     // openPageOf edge cases: default after = "", last item cursor uses at(-1), limit 0 emits no cursor
     await repo.saveIfAbsent(childRow("0-first", "e-0"));
@@ -299,6 +314,72 @@ describe("#1843: sqlite-outbound-call schema and write edge cases", () => {
       },
     };
     expect(() => listedRecordOf(badRow)).toThrow(boom);
+  });
+
+  it("pendingInFile counts only non-erased pending calls started before cutoff and returns the oldest", () => {
+    const conn = connectionTo(temporarySqlitePath());
+    const insert = conn.database.prepare(
+      `INSERT INTO outbound_calls
+       (scope_key, idempotency_key, name, tenant_id, root_execution_id, status, record, erased)
+       VALUES (?, ?, 'charge', 't', ?, ?, ?, ?)`,
+    );
+    const rec = (id: string, status: string, recordedAt: string) =>
+      JSON.stringify({
+        tenantId: "t",
+        rootExecutionId: id,
+        executionId: id,
+        workflow: "wf",
+        target: "stripe",
+        operation: "charge",
+        name: "charge",
+        idempotencyKey: `${id}:pay:1:charge`,
+        request: "{}",
+        status,
+        attempt: 1,
+        attemptOwner: "o",
+        token: 1,
+        leaseExecutionId: id,
+        step: { nodeId: "pay", visitNumber: 1 },
+        recordedAt,
+      });
+
+    insert.run(
+      "t:r-old",
+      "k-old",
+      "r-old",
+      "pending",
+      rec("r-old", "pending", "2026-01-01T00:00:00.000Z"),
+      0,
+    );
+    insert.run(
+      "t:r-new",
+      "k-new",
+      "r-new",
+      "pending",
+      rec("r-new", "pending", "2026-01-01T02:00:00.000Z"),
+      0,
+    );
+    insert.run(
+      "t:r-done",
+      "k-done",
+      "r-done",
+      "completed",
+      rec("r-done", "completed", "2025-12-31T00:00:00.000Z"),
+      0,
+    );
+    insert.run(
+      "t:r-erased",
+      "k-erased",
+      "r-erased",
+      "pending",
+      rec("r-erased", "pending", "2025-12-30T00:00:00.000Z"),
+      1,
+    );
+
+    const stale = pendingInFile(conn.database, new Date("2026-01-01T01:00:00.000Z"));
+    expect(stale.count).toBe(1);
+    expect(stale.oldest?.rootExecutionId).toBe("r-old");
+    conn.onDestroy();
   });
 
   it("changedFor returns false when the call row is missing", () => {

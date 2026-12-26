@@ -42,4 +42,4 @@ jobs:
     with:
       shards: ${{ needs.plan.outputs.shards }}
       cold: true
-      max-parallel: 20
+      max-parallel: 17 # of 20 runners: pull-request checks are never queued behind a whole mutation run

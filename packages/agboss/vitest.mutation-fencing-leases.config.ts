@@ -21,7 +21,7 @@ export default defineConfig({
       "tests/infrastructure/outbound-call-actors.test.ts",
       "tests/infrastructure/pause-fence-units.test.ts",
       "tests/infrastructure/sqlite/sqlite-hold-same-tick.test.ts",
-      "tests/infrastructure/sqlite/{sqlite-fenced-effect,sqlite-fencing-edges,sqlite-run-once-hold}.test.ts",
+      "tests/infrastructure/sqlite/{sqlite-fenced-effect,sqlite-fencing-edges,sqlite-fencing-undo-hold,sqlite-run-once-hold}.test.ts",
       "tests/infrastructure/steer-fence-stores.test.ts",
       "tests/infrastructure/tree-data-probe-contract.test.ts",
       "tests/infrastructure/tree-fence-stores.test.ts",

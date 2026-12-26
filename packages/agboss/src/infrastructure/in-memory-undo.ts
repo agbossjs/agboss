@@ -53,12 +53,8 @@ function holdsLease(
 /** Refuses a caller an `Immediate` pause or a hold fenced: the root by its token, a child by the root's. */
 function refusedIfFenced(database: InMemoryDatabase, tree: ExecutionTree, lease: UndoLease): void {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-  const fenced = database.treeFences.get(key)?.fencedThroughToken;
-  if (fenced === undefined) return;
-  const token =
-    lease.leaseExecutionId === tree.rootExecutionId
-      ? lease.token
-      : (database.executionLeases.get(key)?.lease.token ?? 0);
+  const fenced = database.treeFences.get(key)?.fencedThroughToken ?? -1;
+  const token = database.executionLeases.get(key)?.lease.token ?? 0;
   if (token <= fenced)
     throw pauseFencedOf({
       tenantId: tree.tenantId,

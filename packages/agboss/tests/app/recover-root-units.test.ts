@@ -8,7 +8,7 @@
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { describe, expect, it, vi } from "vitest";
 import type { AppDeps } from "../../src/app/app-deps.js";
-import { problemOf, recoverRootOf } from "../../src/app/recover-root.js";
+import { endMarkedOf, problemOf, recoverRootOf } from "../../src/app/recover-root.js";
 import { recordEndedOf, recoveryPassOf, RootCalls } from "../../src/app/recovery-pass.js";
 import type { TreeMoves } from "../../src/app/tree-moves.js";
 import { ResumeDecision, type IncompatibleResume } from "../../src/run/resume-guard.js";
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   restingPointOfRoot: vi.fn(),
   withTreeOrigin: vi.fn<(deps: unknown, state: object) => Promise<object>>(),
   requests: [] as { readonly point: () => unknown }[],
+  gateOptions: [] as unknown[],
 }));
 
 // the gate as it is, but for the requests it was asked, which carry the resting point to read
@@ -29,6 +30,7 @@ vi.mock("../../src/app/resume-gate.js", async (importOriginal) => {
     ...actual,
     decideResume: (...args: Parameters<typeof actual.decideResume>) => {
       mocks.requests.push(args[1]);
+      mocks.gateOptions.push(args[2]);
       return actual.decideResume(...args);
     },
   };
@@ -59,8 +61,11 @@ function partsOf(owner?: string) {
   const moves = {
     endIfEnding: vi.fn((_interrupted: InterruptedRun) => Promise.resolve(false)),
     recovered: vi.fn(
-      (_interrupted: InterruptedRun, _call: unknown, _admit: () => Promise<unknown>) =>
-        Promise.resolve(undefined),
+      (
+        _interrupted: InterruptedRun,
+        _call: unknown,
+        _admit: (lease: unknown) => Promise<unknown>,
+      ) => Promise.resolve(undefined),
     ),
   };
   const deps: AppDeps = {
@@ -236,10 +241,72 @@ describe("#633: recoverRootOf", () => {
     expect(owned.deps.turns.threadOwner).not.toHaveBeenCalled();
     expect(onTaken).not.toHaveBeenCalled();
 
-    const admit = (moves: typeof owned.moves) => moves.recovered.mock.calls[0]?.[2]();
+    const heldLease = { token: 42 };
+    mocks.gateOptions.length = 0;
+    const admit = (moves: typeof owned.moves) => moves.recovered.mock.calls[0]?.[2](heldLease);
     await expect(admit(owned.moves)).resolves.toEqual({ origin: "mesh", ownerId: "alice" });
     await expect(admit(unowned.moves)).resolves.toEqual({ origin: "mesh", ownerId: undefined });
+    expect(mocks.gateOptions.slice(-2)).toEqual([{ lease: heldLease }, { lease: heldLease }]);
     expect(onTaken).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("endMarkedOf", () => {
+  it("a record of no run returns false without reading origin or ending", async () => {
+    const { moves, deps } = partsOf();
+    mocks.withTreeOrigin.mockClear();
+    const endMarked = endMarkedOf({ deps, moves: moves as never });
+
+    await expect(endMarked(recordOf({ runId: null }))).resolves.toBe(false);
+    expect(mocks.withTreeOrigin).not.toHaveBeenCalled();
+    expect(moves.endIfEnding).not.toHaveBeenCalled();
+  });
+
+  it("uses the record's configVersion or falls back to deps.config.version and forwards endIfEnding", async () => {
+    const { moves, deps } = partsOf();
+    mocks.withTreeOrigin
+      .mockReset()
+      .mockImplementation((_deps, state: object) => Promise.resolve({ ...state, origin: "http" }));
+    moves.endIfEnding.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const endMarked = endMarkedOf({ deps, moves: moves as never });
+
+    await expect(endMarked(recordOf({ configVersion: "0.9.0" }))).resolves.toBe(true);
+    await expect(endMarked(recordOf({ configVersion: null }))).resolves.toBe(false);
+
+    expect(mocks.withTreeOrigin.mock.calls.map(([, state]) => state)).toEqual([
+      {
+        runId: "root-1",
+        threadId: "thread-1",
+        tenantId: "acme",
+        turnId: "tern-1",
+        startedVersion: "0.9.0",
+      },
+      {
+        runId: "root-1",
+        threadId: "thread-1",
+        tenantId: "acme",
+        turnId: "tern-1",
+        startedVersion: "2.0.0",
+      },
+    ]);
+    expect(moves.endIfEnding.mock.calls.map(([state]) => state)).toEqual([
+      {
+        runId: "root-1",
+        threadId: "thread-1",
+        tenantId: "acme",
+        turnId: "tern-1",
+        startedVersion: "0.9.0",
+        origin: "http",
+      },
+      {
+        runId: "root-1",
+        threadId: "thread-1",
+        tenantId: "acme",
+        turnId: "tern-1",
+        startedVersion: "2.0.0",
+        origin: "http",
+      },
+    ]);
   });
 });
 
@@ -286,12 +353,16 @@ describe("#633: recoveryPassOf", () => {
   const call = { signal } as never;
   const resume = { values: {}, pauseIds: ["pause-1"], taken: [], decisions: [], answerers: [] };
 
-  function passParts(status: string, stored: unknown) {
+  function passParts(
+    status: string,
+    stored: unknown,
+    answerFit?: { readonly isAnyLeft: (value: unknown) => boolean },
+  ) {
     const find = vi.fn(() => Promise.resolve(stored));
     const deps: AppDeps = {
       turns: { byIds: () => Promise.resolve([{ status }]) },
     } as never;
-    return { find, parts: { deps, paused: { find } } as never };
+    return { find, parts: { deps, paused: { find }, answerFit } as never };
   }
 
   it("its record no longer runs: no pass, nothing read", async () => {
@@ -306,6 +377,17 @@ describe("#633: recoveryPassOf", () => {
     const { parts } = passParts("running", { run: { runId: "root-1" } });
 
     expect((await recoveryPassOf(parts, interrupted, call))?.resume).toBe(resume);
+  });
+
+  it("an answer this build cannot use leaves the tree with no pass", async () => {
+    mocks.treeResumeNow.mockResolvedValue(resume);
+    const isAnyLeft = vi.fn(() => true);
+    const { parts } = passParts("running", { run: { runId: "root-1" } }, { isAnyLeft });
+
+    const pass = await recoveryPassOf(parts, interrupted, call);
+
+    expect(pass).toBeUndefined();
+    expect(isAnyLeft).toHaveBeenCalledExactlyOnceWith(resume);
   });
 
   it("answers but no stored run, another run's, or no answers: from the last checkpoint", async () => {
