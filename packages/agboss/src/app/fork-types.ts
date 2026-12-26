@@ -108,6 +108,8 @@ export interface ForkSourceEffect {
 
 /** What a fork runs with in place of what the application declares, for this one run (#1621); a dry run's only. */
 export interface ForkOverrides {
+  /** Ephemeral profile(s) layered over the instance's own (`"economy"`, `"prod,economy"`, or `["prod", "economy"]`). */
+  readonly profile?: string | readonly string[];
   /** The prompt of an agent, by its name: a text, checked as a prompt in the code is. */
   readonly prompts?: Readonly<Record<string, PromptOverride>>;
   /**
@@ -157,8 +159,13 @@ export interface ForkExecutionRequest {
    */
   readonly dryRun?: boolean | DryRunOptions;
   /**
-   * Prompts, models and mocks of this fork alone, in a dry run; a name the workflow does not have is
-   * `fork.unknown-override-target`. A live fork refuses prompts and models (`fork.unkept-override`): they are not kept with it.
+   * Required (`true`) when `dryRun === false` and the source state holds masked/surrogated values rather than an unmasked live
+   * checkpoint; without it the fork refuses with `fork.surrogate-live-refused`.
+   */
+  readonly allowSurrogateLiveEffects?: boolean;
+  /**
+   * Prompts, models, profile and mocks of this fork alone, in a dry run; a name the workflow does not have is
+   * `fork.unknown-override-target`. A live fork refuses profile, prompts and models (`fork.unkept-override`): they are not kept with it.
    */
   readonly overrides?: ForkOverrides;
   /**

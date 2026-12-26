@@ -115,6 +115,32 @@ export class ConsentChannel {
 })
 export class CloserAgent {}
 
+@Agent({
+  name: "first-draft-agent",
+  description: "Drafts an answer",
+  prompt: inline("Draft an answer."),
+  model: "stream/model",
+  input: { ticket: ForkTicketDto },
+  output: ForkFiledDto,
+})
+export class FirstDraftAgent {}
+
+@Agent({
+  name: "polish-draft-agent",
+  description: "Polishes the drafted answer",
+  prompt: inline("Polish the draft."),
+  model: "stream/model",
+  input: { draft: ForkFiledDto },
+})
+export class PolishDraftAgent {}
+
+@WorkflowStart({
+  name: "budget-workflow-start",
+  description: "A two-step ticket for budget cap checks",
+  input: ForkTicketDto,
+})
+export class BudgetStart {}
+
 @WorkflowStart({ name: "ticket-workflow-start", description: "A ticket", input: ForkTicketDto })
 export class TicketStart {}
 
@@ -144,6 +170,7 @@ export class TicketFinish {}
       .toExternalTask(ConsentExternalTask)
       .toAgent(CloserAgent)
       .toFinish(TicketFinish),
+    onStart(BudgetStart).toAgent(FirstDraftAgent).toAgent(PolishDraftAgent).toFinish(TicketFinish),
   ],
 })
 export class TicketWorkflow {}

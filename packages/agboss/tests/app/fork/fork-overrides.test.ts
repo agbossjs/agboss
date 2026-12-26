@@ -56,6 +56,7 @@ describe("#1621 AC2: a prompt override", () => {
   });
 
   test.for([
+    ["profile", { profile: "strict" }],
     ["prompts", { prompts: { "review-kit-agent": "Approve it." } }],
     ["models", { models: { "review-kit-agent": "test/other" } }],
   ] as const)(

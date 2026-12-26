@@ -5972,7 +5972,7 @@ export interface ForkErasure {
 }
 
 // @public
-export type ForkError = ForkError.SourceNotFound | ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.MissingInput | ForkError.NeedsDryRun | ForkError.UnkeptOverride | ForkError.UnknownOverrideTarget | ForkError.InvalidRecord | ForkError.UntrustedSource | ForkError.LiveAfterApproval | ForkError.OutdatedExport | ForkError.CompensatedSource | ForkError.LiveAfterGuard | ForkError.UnendedSource | ForkError.UnsettledCall | ForkError.CallerChanged | ForkError.GraphChanged | ForkError.MaskedSource | ForkError.UnacknowledgedEffects;
+export type ForkError = ForkError.SourceNotFound | ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.MissingInput | ForkError.NeedsDryRun | ForkError.UnkeptOverride | ForkError.UnknownOverrideTarget | ForkError.InvalidRecord | ForkError.UntrustedSource | ForkError.LiveAfterApproval | ForkError.OutdatedExport | ForkError.CompensatedSource | ForkError.LiveAfterGuard | ForkError.UnendedSource | ForkError.UnsettledCall | ForkError.CallerChanged | ForkError.GraphChanged | ForkError.SurrogateLiveRefused | ForkError.UnacknowledgedEffects;
 
 // @public
 export namespace ForkError {
@@ -6002,9 +6002,6 @@ export namespace ForkError {
     export type LiveAfterGuard = ErrorVariant<ForkErrorKind.LiveAfterGuard, "fork.live-after-guard"> & {
         readonly guards: readonly string[];
     };
-    export type MaskedSource = ErrorVariant<ForkErrorKind.MaskedSource, "fork.masked-source"> & {
-        readonly fields: readonly string[];
-    };
     export type MissingInput = ErrorVariant<ForkErrorKind.MissingInput, "fork.missing-input"> & {
         readonly nodeId: string;
         readonly field: string;
@@ -6028,6 +6025,9 @@ export namespace ForkError {
     };
     export type SourceNotFound = ErrorVariant<ForkErrorKind.SourceNotFound, "fork.source-not-found"> & {
         readonly executionId: string;
+    };
+    export type SurrogateLiveRefused = ErrorVariant<ForkErrorKind.SurrogateLiveRefused, "fork.surrogate-live-refused"> & {
+        readonly fields: readonly string[];
     };
     export type UnacknowledgedEffects = ErrorVariant<ForkErrorKind.UnacknowledgedEffects, "fork.unacknowledged-effects"> & {
         readonly effects: readonly string[];
@@ -6080,7 +6080,7 @@ export const ForkError: FamilyConstructor<ForkError, {
     UnsettledCall: ForkError.UnsettledCall;
     CallerChanged: ForkError.CallerChanged;
     GraphChanged: ForkError.GraphChanged;
-    MaskedSource: ForkError.MaskedSource;
+    SurrogateLiveRefused: ForkError.SurrogateLiveRefused;
     UnacknowledgedEffects: ForkError.UnacknowledgedEffects;
 }>;
 
@@ -6103,8 +6103,6 @@ export enum ForkErrorKind {
     // (undocumented)
     LiveAfterGuard = "live-after-guard",
     // (undocumented)
-    MaskedSource = "masked-source",
-    // (undocumented)
     MissingInput = "missing-input",
     // (undocumented)
     NeedsDryRun = "needs-dry-run",
@@ -6118,6 +6116,8 @@ export enum ForkErrorKind {
     RunningHeader = "running-header",
     // (undocumented)
     SourceNotFound = "source-not-found",
+    // (undocumented)
+    SurrogateLiveRefused = "surrogate-live-refused",
     // (undocumented)
     UnacknowledgedEffects = "unacknowledged-effects",
     // (undocumented)
@@ -6144,6 +6144,7 @@ export type ForkExecutionOutput<TOutput = unknown> = ExecutionOutput<TOutput> & 
 export interface ForkExecutionRequest {
     readonly acknowledgeNonIdempotentEffects?: readonly string[];
     readonly actor?: PauseActor;
+    readonly allowSurrogateLiveEffects?: boolean;
     readonly anyOwner?: boolean;
     readonly boundaryMode?: ForkBoundaryMode;
     readonly dryRun?: boolean | DryRunOptions;
@@ -6181,6 +6182,7 @@ export interface ForkOrigin {
 export interface ForkOverrides {
     readonly mocks?: DryRunMocks;
     readonly models?: Readonly<Record<string, ComponentModelConfig | string>>;
+    readonly profile?: string | readonly string[];
     readonly prompts?: Readonly<Record<string, PromptOverride>>;
 }
 
@@ -16273,7 +16275,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnsettledCall".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "CallerChanged".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "GraphChanged".
-// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "MaskedSource".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "SurrogateLiveRefused".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnacknowledgedEffects".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Blocked".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Refused".

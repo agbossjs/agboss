@@ -1,4 +1,5 @@
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { ProfileSelection } from "../config/profile-names.js";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildOptions } from "../app/app-deps.js";
 import { ExecutionRole } from "../app/execution-role.js";
@@ -43,7 +44,7 @@ const storesOf = (assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv
 /** The application under `profile`, refused when the profile moves it to other stores: a set runs on the instance's. */
 export async function candidateOf(
   { assembled, options, seams }: Pick<CandidateHost, "assembled" | "options" | "seams">,
-  profile: string,
+  profile: ProfileSelection,
 ): Promise<AssembledApplication> {
   const candidate = await assembled.withCandidateProfile?.(profile);
   if (candidate === undefined)
@@ -107,7 +108,7 @@ async function lentBaseOf(host: CandidateHost, candidate: AssembledApplication) 
 /** The started workflow set of `profile` in the instance `host`. */
 export async function candidateApplicationOf(
   host: CandidateHost,
-  profile: string,
+  profile: ProfileSelection,
   build: BuildApplication,
 ): Promise<BuiltApplication> {
   const candidate = await candidateOf(host, profile);

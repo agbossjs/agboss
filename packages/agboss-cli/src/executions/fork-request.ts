@@ -157,6 +157,8 @@ function assertMode(context: CommandContext, isLive: boolean): void {
   if (!isLive) {
     if (isGiven(context, "ack-effects"))
       throw conflict("option --ack-effects is for a fork with --live-effects");
+    if (isGiven(context, "confirm-surrogate-live"))
+      throw conflict("option --confirm-surrogate-live is for a fork with --live-effects");
     return;
   }
   const stray = DRY_RUN_ONLY.find((name) => isGiven(context, name));
@@ -214,6 +216,8 @@ export function forkPlanOf(context: CommandContext): ForkPlan {
       ...boundaryModeOf(context),
       ...capOf(context),
       ...dryRunOf(context, isLive),
+      ...(flagOption(values, "confirm-surrogate-live") ? { allowSurrogateLiveEffects: true } : {}),
+      ...(flagOption(values, "surrogate-pii") ? { surrogatePii: true } : {}),
       ...(acknowledged === undefined ? {} : { acknowledgeNonIdempotentEffects: acknowledged }),
     },
   };

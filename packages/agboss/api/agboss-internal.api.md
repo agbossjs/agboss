@@ -274,7 +274,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly tenantContext: TenantContextClass;
     // (undocumented)
     readonly version: string;
-    readonly withCandidateProfile?: (profile: string) => Promise<AssembledApplication>;
+    readonly withCandidateProfile?: (profile: ProfileSelection) => Promise<AssembledApplication>;
     readonly workflows: readonly AssembledWorkflow[];
 }
 

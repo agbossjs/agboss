@@ -1,3 +1,4 @@
+import type { ProfileSelection } from "../config/profile-names.js";
 import { ForkError } from "../core/error-families/fork-errors.js";
 import { tenantRead } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
@@ -9,6 +10,7 @@ import { checkContexts, contextsOf } from "./fork-contexts.js";
 import { effectsOfFork } from "./fork-effects.js";
 import { assertLiveForkable, assertStillForkable, type LiveForkParts } from "./fork-live.js";
 import { overlaidWorkflowOf } from "./fork-overlays.js";
+import { profileTargetOf } from "./fork-profile.js";
 import { provenanceOf } from "./fork-provenance.js";
 import { rehydrate } from "./fork-rehydrate.js";
 import { forkReplayOf, type ForkReplay } from "./fork-replay.js";
@@ -44,6 +46,13 @@ export interface ForkSources extends ForkRecordSources {
   readonly actorKeyring?: ActorKeyring | undefined;
   /** The id of a live fork's own thread. */
   readonly newThreadId: () => string;
+  /** Builds a temporary workflow set under `overrides.profile` for a dry-run fork (#1621). */
+  readonly withProfile?:
+    | ((profile: ProfileSelection) => Promise<{
+        readonly workflows: readonly BuiltApp[];
+        readonly close: () => Promise<void>;
+      }>)
+    | undefined;
   /** The instance's own `execute`: it routes the start to its workflow and answers a dry run. */
   readonly execute: (
     start: Class,
@@ -80,21 +89,31 @@ export async function forkIn(
   return tenantRead(tenantId, async () => {
     const source = await forkSourceOf(sources, request, { tenantId, caller });
     const { workflow, record } = source;
-    checkMockTargets(dryRunOf(request).mocks, workflow, sources.workflows);
-    const on = await overlaidWorkflowOf(workflow, sources.workflows, request.overrides);
-    const rebuilt = await rebuiltOf(sources, request, source, tenantId);
-    const start = workflow.deps.graph.nodes.get(record.start.name)?.component;
-    if (start === undefined)
-      throw new ForkError.UnknownStep({ nodeId: record.start.name, targets: [] });
-    const replay = forkReplayOf(request.boundaryMode ?? "live", rebuilt.forkable, rebuilt.state);
-    const options = optionsOf(sources, request, { ...rebuilt, replay }, tenantId);
-    const fork = provenanceOf(request, rebuilt);
-    await request.onReady?.(fork);
-    const run = (): Promise<ExecutionOutput> =>
-      sources.execute(start, rebuilt.state.startInput, options, on === workflow ? undefined : on);
-    if (replay === undefined) return { ...(await run()), fork };
-    const result = await replay.run(run);
-    return { ...result, fork: { ...fork, replay: replay.counts } };
+    const { targetWorkflow, targetWorkflows, close } = await profileTargetOf(
+      sources,
+      workflow,
+      record.executionId,
+      request.overrides?.profile,
+    );
+    try {
+      checkMockTargets(dryRunOf(request).mocks, targetWorkflow, targetWorkflows);
+      const on = await overlaidWorkflowOf(targetWorkflow, targetWorkflows, request.overrides);
+      const rebuilt = await rebuiltOf(sources, request, source, tenantId);
+      const start = workflow.deps.graph.nodes.get(record.start.name)?.component;
+      if (start === undefined)
+        throw new ForkError.UnknownStep({ nodeId: record.start.name, targets: [] });
+      const replay = forkReplayOf(request.boundaryMode ?? "live", rebuilt.forkable, rebuilt.state);
+      const options = optionsOf(sources, request, { ...rebuilt, replay }, tenantId);
+      const fork = provenanceOf(request, rebuilt);
+      await request.onReady?.(fork);
+      const run = (): Promise<ExecutionOutput> =>
+        sources.execute(start, rebuilt.state.startInput, options, on === workflow ? undefined : on);
+      if (replay === undefined) return { ...(await run()), fork };
+      const result = await replay.run(run);
+      return { ...result, fork: { ...fork, replay: replay.counts } };
+    } finally {
+      await close();
+    }
   });
 }
 
@@ -129,7 +148,12 @@ async function rebuiltOf(
       : undefined;
   const checked = async () => {
     if (live !== undefined) await assertLiveForkable(live);
-    return forkMemoryOf(source, history, live !== undefined);
+    return forkMemoryOf(
+      source,
+      history,
+      live !== undefined,
+      request.allowSurrogateLiveEffects === true,
+    );
   };
   const memory = await checked().catch(async (error: unknown) => {
     // an erasure since takes away what the checks read: it is what the caller is told, not what they missed

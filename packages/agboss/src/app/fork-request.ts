@@ -38,7 +38,7 @@ export function checkRequest(request: ForkExecutionRequest): void {
   if (dryRun !== false) return;
   if (overrides.mocks !== undefined) throw new ForkError.NeedsDryRun({ option: "overrides.mocks" });
   if (boundaryMode !== "live") throw new ForkError.NeedsDryRun({ option: "boundaryMode" });
-  for (const option of ["prompts", "models"] as const)
+  for (const option of ["profile", "prompts", "models"] as const)
     if (overrides[option] !== undefined)
       throw new ForkError.UnkeptOverride({ option: `overrides.${option}` });
 }

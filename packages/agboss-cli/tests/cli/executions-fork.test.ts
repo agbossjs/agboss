@@ -8,7 +8,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { plainOf, sseServer, streamOf } from "../../../agboss/tests/models/streaming/sse-server.js";
+import {
+  chunk,
+  plainOf,
+  sseEvents,
+  sseServer,
+  streamOf,
+} from "../../../agboss/tests/models/streaming/sse-server.js";
 import { filed } from "../fixtures/cli/fork-desk.application.js";
 import { agboss, envelope, fixture, type AgbossCall } from "./agboss.js";
 
@@ -214,7 +220,7 @@ describe("AC3: a live fork", () => {
     );
   });
 
-  it("on masked values, a paused execution's too, is refused before anything is asked to be named", async () => {
+  it("on masked values, a paused execution's too, is refused without --confirm-surrogate-live and runs with it", async () => {
     const before = state();
 
     for (const [id, step] of [
@@ -222,11 +228,137 @@ describe("AC3: a live fork", () => {
       [paused, "consent-external-task"],
     ] as const) {
       const one = await fork(id, "--from-step", step, "--live-effects");
-      expect(errorOf(one)).toMatchObject({ exit: 2, code: "fork.masked-source" });
+      expect(errorOf(one)).toMatchObject({ exit: 2, code: "fork.surrogate-live-refused" });
       expect(errorOf(one).message).toContain("fields: ");
       expect(one.stdout + one.stderr).not.toContain(EMAIL);
     }
+    const explicit = await fork(
+      paused,
+      "--from-step",
+      "consent-external-task",
+      "--live-effects",
+      "--surrogate-pii",
+    );
+    expect(errorOf(explicit)).toMatchObject({ exit: 2, code: "fork.surrogate-live-refused" });
     expect(state()).toEqual(before);
+
+    const confirmed = await fork(
+      source,
+      "--from-step",
+      "file-ticket-action",
+      "--live-effects",
+      "--confirm-surrogate-live",
+      "--ack-effects",
+      "file-ticket-action",
+    );
+    expect(resultOf(confirmed).fork).toMatchObject({
+      sourceExecutionId: source,
+      isSurrogated: true,
+    });
+    expect(filed).toHaveLength(before.filed + 1);
+    expect(filed.at(-1)).not.toContain(EMAIL);
+  });
+
+  it("refuses --confirm-surrogate-live without --live-effects", async () => {
+    expect(
+      errorOf(await fork(source, "--from-step", "writer-agent", "--confirm-surrogate-live")),
+    ).toMatchObject({ exit: 2, code: "usage.option-conflict" });
+  });
+
+  it("exits 8 (eval.budget-exceeded) when --max-tokens stops the fork", async () => {
+    const toolCallScript = {
+      steps: [
+        sseEvents(
+          chunk({
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: "tc-1",
+                type: "function",
+                function: {
+                  name: "answer-fork-filed-dto",
+                  arguments: JSON.stringify({ number: "D-1" }),
+                },
+              },
+            ],
+          }),
+          {
+            ...chunk({}),
+            choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+          },
+          { id: "c", model: "m", provider: "Acme", choices: [], usage: USAGE },
+          "[DONE]",
+        ),
+      ],
+    };
+    const draftServer = await sseServer([toolCallScript, streamOf([ANSWER], USAGE)], {
+      id: "c",
+      object: "chat.completion",
+      created: 1,
+      model: "m",
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: "assistant",
+            tool_calls: [
+              {
+                id: "tc-1",
+                type: "function",
+                function: {
+                  name: "answer-fork-filed-dto",
+                  arguments: JSON.stringify({ number: "D-1" }),
+                },
+              },
+            ],
+          },
+          finish_reason: "tool_calls",
+        },
+      ],
+      usage: USAGE,
+    });
+    try {
+      const callDraft = (argv: readonly string[]) =>
+        agboss([...argv, "--application", fixture("cli/fork-desk.application.ts"), "--json"], CWD, {
+          AGBOSS_SQLITE_TEST_PATH: join(CWD, "app.db"),
+          AGBOSS_SQLITE_TEST_IDEMPOTENCY: "fork-test-idempotency-secret-0123456789",
+          AGBOSS_FORK_TEST_PII: "fork-test-pii-secret-0123456789-0123456789",
+          OPENROUTER_API_KEY: "key",
+          OPENROUTER_BASE_URL: `${draftServer.url}/v1`,
+        });
+      const started = await callDraft([
+        "run",
+        "--start",
+        "budget-workflow-start",
+        "--input",
+        JSON.stringify({ note: "draft twice" }),
+      ]);
+      expect(started.code, started.stderr + started.stdout).toBe(0);
+      const twoStep = (envelope(started).result as { readonly executionId: string }).executionId;
+      const one = await callDraft([
+        "executions",
+        "fork",
+        twoStep,
+        "--from-step",
+        "first-draft-agent",
+        "--max-tokens",
+        "1",
+      ]);
+
+      expect(errorOf(one)).toMatchObject({ exit: 8, code: "eval.budget-exceeded" });
+    } finally {
+      await draftServer.close();
+    }
+  });
+
+  it("accepts --surrogate-pii on a dry-run fork of a paused execution", async () => {
+    const one = await fork(paused, "--from-step", "consent-external-task", "--surrogate-pii");
+
+    expect(resultOf(one).fork).toMatchObject({
+      sourceStatus: "paused",
+      isSurrogated: true,
+    });
   });
 
   it.each([

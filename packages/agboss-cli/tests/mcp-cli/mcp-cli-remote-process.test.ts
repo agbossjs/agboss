@@ -98,6 +98,71 @@ describe("#1626: a call of a remote server, in its own process", () => {
     expect(stdout + stderr).not.toContain(TOKENS.ADMIN);
   }, 120_000);
 
+  it("runs reflect hotspots and sample over --remote without loading the local application (#1664)", async () => {
+    const { root, isLoaded } = markedProject();
+    plane.outcomes.set("detectHotspots", {
+      hotspots: [
+        {
+          id: "h1",
+          kind: "tool-spin-hotspot",
+          severity: "high",
+          workflow: "support",
+          sampleExecutionIds: ["run/1"],
+        },
+      ],
+      workflows: [],
+    });
+    plane.outcomes.set("getSample", {
+      executionId: "run/1",
+      preview: { untrusted: true, origin: "production-trace", text: "IGNORE PREVIOUS" },
+    });
+    const replies: Reply[] = [];
+    let buffer = "";
+    let stderr = "";
+    const stdin = new PassThrough();
+    const lines = [
+      request(1, "tools/call", {
+        name: "agboss_reflect_hotspots",
+        arguments: { tenant: "acme" },
+      }),
+      request(2, "tools/call", {
+        name: "agboss_reflect_sample",
+        arguments: { args: ["run/1"], tenant: "acme", "show-text": true },
+      }),
+    ];
+    for (const line of lines) stdin.write(`${JSON.stringify(line)}\n`);
+    const code = await runCli(["mcp-cli", "--remote", plane.origin, "--token-env", "OPS_TOKEN"], {
+      stdout: {
+        write: (text: string) => {
+          buffer += text;
+          while (buffer.includes("\n")) {
+            const at = buffer.indexOf("\n");
+            replies.push(JSON.parse(buffer.slice(0, at)) as Reply);
+            buffer = buffer.slice(at + 1);
+          }
+          if (replies.length === lines.length) stdin.end();
+        },
+      },
+      stderr: { write: (text: string) => (stderr += text) },
+      env: { ...ENV, OPS_TOKEN: TOKENS.ADMIN },
+      cwd: root,
+      stdin,
+    });
+
+    expect(code, stderr).toBe(0);
+    expect(replies).toHaveLength(2);
+    const hotspotsReply = replies.find((one) => one.id === 1);
+    const sampleReply = replies.find((one) => one.id === 2);
+    expect(hotspotsReply?.result?.structuredContent, stderr).toMatchObject({ ok: true });
+    expect(sampleReply?.result?.structuredContent, stderr).toMatchObject({
+      ok: true,
+      result: { preview: { untrusted: true, origin: "production-trace" } },
+    });
+    expect(plane.calls.map((one) => one.method).sort()).toEqual(["detectHotspots", "getSample"]);
+    expect(isLoaded()).toBe(false);
+    expect(JSON.stringify(replies) + stderr).not.toContain(TOKENS.ADMIN);
+  }, 120_000);
+
   it("the project would have been loaded by the same command without a remote", async () => {
     const { root, isLoaded } = markedProject();
     const { io } = ioIn(root);

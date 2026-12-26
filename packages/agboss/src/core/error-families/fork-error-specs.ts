@@ -47,8 +47,8 @@ export const FORK_SPECS = {
   GraphChanged: [
     "the workflow is not provably the one the source ran up to the step: fork live from its start, or as a dry run",
   ],
-  MaskedSource: [
-    "the source's record holds masked values, and a live fork would send them on: fork it as a dry run",
+  SurrogateLiveRefused: [
+    "the source's record holds masked values replaced by surrogates, and a live fork would send them on: fork as a dry run, pass surrogatePii: false on a paused/held checkpoint, or set allowSurrogateLiveEffects: true (--confirm-surrogate-live) to confirm",
   ],
   UnacknowledgedEffects: [
     "a live fork can do again what no business key is proven to hold back: name exactly these effects in acknowledgeNonIdempotentEffects",

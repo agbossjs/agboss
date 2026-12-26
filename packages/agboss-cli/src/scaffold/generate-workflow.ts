@@ -37,21 +37,31 @@ export function planNewWorkflow(root: string, name: string, o: GenerateOptions):
   const listedIn = { className: application.className, path: application.module.path };
   const module = `${dir}/${workflow.kebab}.workflow.ts`;
   const className = `${workflow.pascal}Workflow`;
-  return {
-    create:
-      o.template === "reflection"
-        ? planReflectionWorkflow(workflow.full, { dir, srcDir, application: listedIn })
-        : planWorkflow(spec, { dir, srcDir, routerName, application: listedIn }),
-    modify: [
-      wire(
-        application.module,
+  const isReflection = o.template === "reflection";
+  const workflowWired = wire(
+    application.module,
+    "Application",
+    "workflows",
+    className,
+    className,
+    importPath(application.module.path, module),
+  );
+  const scheduleClass = `${workflow.pascal}Schedule`;
+  const scheduleModule = `${dir}/${workflow.kebab}.schedule.ts`;
+  const appWired = isReflection
+    ? wire(
+        workflowWired,
         "Application",
-        "workflows",
-        className,
-        className,
-        importPath(application.module.path, module),
-      ),
-      withScripts(root, workflowScripts(workflow, `:${workflow.kebab}`)),
-    ],
+        "schedules",
+        scheduleClass,
+        scheduleClass,
+        importPath(application.module.path, scheduleModule),
+      )
+    : workflowWired;
+  return {
+    create: isReflection
+      ? planReflectionWorkflow(workflow.full, { dir, srcDir, application: listedIn })
+      : planWorkflow(spec, { dir, srcDir, routerName, application: listedIn }),
+    modify: [appWired, withScripts(root, workflowScripts(workflow, `:${workflow.kebab}`))],
   };
 }
