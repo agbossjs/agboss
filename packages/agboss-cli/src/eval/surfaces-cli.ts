@@ -36,6 +36,8 @@ export interface Selection {
   readonly withPolicy?: boolean;
   /** The intent changes are items of the ledger (#1449) and go with the selection of `review`, `approve` and the gate, never with a baseline's surfaces. */
   readonly withIntents?: boolean;
+  /** Set to `false` by commands that never read `sourceProblems`, so static digesting is skipped when no suite matches. */
+  readonly withSourceProblems?: boolean;
 }
 
 const wantsPolicy = (selection: Selection): boolean =>
@@ -93,7 +95,7 @@ export async function collectSurfaces(
     projectPolicy = policy.hash;
     if (wantsPolicy(selection)) list.push(policy);
     if (selection.policyOnly !== true) {
-      const suites = await suiteSurfaces(context, loaded, known, selection.suite);
+      const suites = await suiteSurfaces(context, loaded, known, selection.suite, selection);
       sourceProblems = suites.sourceProblems;
       list.push(...suites.surfaces);
       suiteFiles = suites.files;
@@ -154,7 +156,10 @@ function selectionOf(context: CommandContext): Selection {
 
 export async function evalSurfacesCommand(context: CommandContext): Promise<CommandOutcome> {
   const selection = selectionOf(context);
-  const { surfaces, root } = await collectSurfaces(context, selection);
+  const { surfaces, root } = await collectSurfaces(context, {
+    ...selection,
+    withSourceProblems: false,
+  });
   const boundary = runnerBoundaryWarningOf(root, gatesOf(root));
   if (boundary !== undefined && wantsPolicy(selection)) context.say(`warning: ${boundary}`);
   const judge = selection.judge;

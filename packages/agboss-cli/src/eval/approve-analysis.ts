@@ -87,7 +87,11 @@ export const projectHasBaseline = (context: CommandContext, command = "eval revi
   hasBaselineOf(context, baseRefOf(context, command));
 
 /** The surfaces, the trust files and every item's derived state; with `--suite` only that suite's items and what it uses. */
-export async function analyse(context: CommandContext, command = "eval review"): Promise<Analysis> {
+export async function analyse(
+  context: CommandContext,
+  command = "eval review",
+  options: { readonly withSourceProblems?: boolean } = {},
+): Promise<Analysis> {
   const suite = textOption(context.values, "suite");
   const {
     surfaces,
@@ -104,6 +108,7 @@ export async function analyse(context: CommandContext, command = "eval review"):
     withPolicy: true,
     withIntents: true,
     suite,
+    ...(options.withSourceProblems === false ? { withSourceProblems: false } : {}),
   });
   const trust = readTrust(context, root);
   const statuses = deriveStates(

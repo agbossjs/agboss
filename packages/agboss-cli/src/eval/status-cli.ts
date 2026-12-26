@@ -177,7 +177,7 @@ export async function evalStatusCommand(context: CommandContext): Promise<Comman
   );
   const checkProblems = assembly.kind === "ok" ? [] : assembly.problems;
   const found = sortedByName(await loadEvalSuites(loaded.application, loadOptions(context)));
-  const analysis = await analyse(context, COMMAND);
+  const analysis = await analyse(context, COMMAND, { withSourceProblems: false });
   const drafts = draftsOf(analysis.suiteFiles);
   const suites = await suitesOf(context, loaded, found, drafts);
   const waiting = waitingOf(analysis.statuses, analysis.surfaces);

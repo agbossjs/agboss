@@ -67,7 +67,7 @@ export async function evalReviewCommand(context: CommandContext): Promise<Comman
       "eval review is for a person at a terminal: agboss eval review --list --json is the read-only view for a script or an agent",
     );
   const limit = limitOf(textOption(context.values, "limit"));
-  const found = await analyse(context);
+  const found = await analyse(context, "eval review", { withSourceProblems: false });
   const waiting = waitingOf(found.statuses, found.surfaces);
   const groups = groupChanges(waiting);
   const since = waiting.flatMap((one) => one.since ?? []).sort()[0];

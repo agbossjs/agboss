@@ -228,7 +228,44 @@ describe("#396 PR 2: agboss eval run", () => {
 });
 
 describe("#862: agboss eval run on a suite of one node", () => {
-  const NODE = [...RUN, "--suite", "lookup-agent-eval-suite"] as const;
+  // a small project root of its own so the analyzer does not parse the whole core package through evals.fixture.ts's relative imports
+  const NODE_PROJECT = mkdtempSync(join(tmpdir(), "agboss-eval-node-"));
+  const NODE_APP = join(NODE_PROJECT, "app.ts");
+  const NODE_EVAL = new URL("../../../agboss/src/eval/index.ts", import.meta.url).pathname;
+  writeFileSync(join(NODE_PROJECT, "package.json"), "{}");
+  writeProjectTsconfig(NODE_PROJECT);
+  writeFileSync(NODE_APP, `export { EvalsApplication } from ${JSON.stringify(APPLICATION)};\n`);
+  mkdirSync(join(NODE_PROJECT, "eval-suites"));
+  writeFileSync(
+    join(NODE_PROJECT, "eval-suites", "lookup-agent.eval-suite.ts"),
+    [
+      `import { EvalSuite, evalCase, toolCall } from ${JSON.stringify(NODE_EVAL)};`,
+      `import { LookupAgent, LookupTool } from ${JSON.stringify(APPLICATION)};`,
+      "@EvalSuite({",
+      '  name: "lookup-agent-eval-suite",',
+      '  description: "The lookup agent alone, its tool answered by the case",',
+      "  target: LookupAgent,",
+      "  cases: [",
+      "    evalCase({",
+      '      name: "looks-order-7-up",',
+      '      input: "Where is order 7?",',
+      '      given: { tools: [{ tool: LookupTool, returns: [{ status: "shipped" }] }] },',
+      '      tools: { required: [toolCall(LookupTool, { orderId: "7" })] },',
+      "    }),",
+      "  ],",
+      "})",
+      "export class LookupAgentEvalSuite {}",
+      "",
+    ].join("\n"),
+  );
+  const NODE = [
+    "eval",
+    "run",
+    "--application",
+    NODE_APP,
+    "--suite",
+    "lookup-agent-eval-suite",
+  ] as const;
 
   it("runs the agent alone: no application is built, a model nothing answers for fails the run closed", async () => {
     const call = await agboss([...NODE, "--json"], CWD);
