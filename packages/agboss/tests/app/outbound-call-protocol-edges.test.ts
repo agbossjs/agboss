@@ -333,6 +333,14 @@ describe("outbound-call-protocol edges", () => {
     expect(intent).toMatchObject({ ttl: null });
     expect("cost" in (intent ?? {})).toBe(false);
 
+    // finite ttl is stored as-is (not nulled)
+    const finite = await makeCallRun({ ttl: hours(2) });
+    const finiteSaveSpy = vi.spyOn(finite.frame.store, "saveIfAbsent");
+    await runInFrame(finite.framed, () =>
+      sendOutboundCall(finite.parts, finite.key, finite.run.options),
+    );
+    expect(finiteSaveSpy.mock.calls[0]?.[1]).toMatchObject({ ttl: hours(2) });
+
     // saveIfAbsent throws -> finally releases cost
     const failedSave = await makeCallRun({ costPerCall: usd(0.5) });
     vi.spyOn(failedSave.frame.store, "saveIfAbsent").mockRejectedValueOnce(new Error("db down"));
@@ -365,17 +373,19 @@ describe("outbound-call-protocol edges", () => {
     expect(unknownSend.released).toEqual([]);
   });
 
-  it("returns undefined on saveIfAbsent collision for compensations and retries instead of throwing InFlight", async () => {
+  it("returns undefined on saveIfAbsent collision for compensations and retries past MAX_READS instead of throwing InFlight", async () => {
     const comp = await makeCallRun({ isCompensation: true });
     const realSleep = comp.parts.clock.sleep.bind(comp.parts.clock);
-    vi.spyOn(comp.parts.clock, "sleep").mockImplementation((ms, signal) =>
-      ms === seconds(15) ? realSleep(ms, signal) : Promise.resolve(),
-    );
+    const sleepSpy = vi
+      .spyOn(comp.parts.clock, "sleep")
+      .mockImplementation((ms, signal) =>
+        ms === seconds(15) ? realSleep(ms, signal) : Promise.resolve(),
+      );
     const realSave = comp.frame.store.saveIfAbsent.bind(comp.frame.store);
     let calls = 0;
     vi.spyOn(comp.frame.store, "saveIfAbsent").mockImplementation((k, intent) => {
       calls += 1;
-      return calls > 1 ? realSave(k, intent) : Promise.resolve(false);
+      return calls > 4 ? realSave(k, intent) : Promise.resolve(false);
     });
     vi.spyOn(comp.frame.store, "findByKey").mockResolvedValue(undefined);
 
@@ -383,7 +393,46 @@ describe("outbound-call-protocol edges", () => {
       sendOutboundCall(comp.parts, comp.key, comp.run.options),
     );
     expect(outcome.status).toBe("sent");
-    expect(calls).toBe(2);
+    expect(calls).toBe(5);
+    expect(sleepSpy.mock.calls.filter(([ms]) => ms === seconds(1))).toHaveLength(4);
+  });
+
+  it("throws InFlight after MAX_READS retries for non-compensation calls without sleeping for a holder", async () => {
+    const regular = await makeCallRun({ isCompensation: false });
+    const regularKey = await runInFrame(regular.framed, () =>
+      Promise.resolve(keyedByRequest(regular.key, regular.run.options.request)),
+    );
+    const failed = asFixture<OutboundCallRecord>({
+      tenantId: "default",
+      rootExecutionId: "exec-1",
+      executionId: "exec-1",
+      name: "charge",
+      target: "bank",
+      operation: "transfer",
+      idempotencyKey: "k-1",
+      fingerprint: regularKey.fingerprint,
+      status: OutboundCallStatus.Failed,
+      attempt: 1,
+      attemptOwner: "owner-1",
+      leaseExecutionId: "exec-1",
+      token: 1,
+    });
+    const realSleep = regular.parts.clock.sleep.bind(regular.parts.clock);
+    const sleepSpy = vi
+      .spyOn(regular.parts.clock, "sleep")
+      .mockImplementation((ms, signal) =>
+        ms === seconds(15) ? realSleep(ms, signal) : Promise.resolve(),
+      );
+    vi.spyOn(regular.frame.store, "findByKey").mockResolvedValue(failed);
+    const markSpy = vi.spyOn(regular.frame.store, "markPending").mockResolvedValue(false);
+
+    await expect(
+      runInFrame(regular.framed, () =>
+        sendOutboundCall(regular.parts, regular.key, regular.run.options),
+      ),
+    ).rejects.toBeInstanceOf(OutboundCallError.InFlight);
+    expect(markSpy).toHaveBeenCalledTimes(3);
+    expect(sleepSpy.mock.calls.filter(([ms]) => ms === seconds(1))).toHaveLength(0);
   });
 
   it("asserts not undone before sending and handles KeyReplay resend maker & ttl", async () => {
@@ -490,8 +539,9 @@ describe("outbound-call-protocol edges", () => {
     expect(effectsOfStep(ownReplay.framed.step)).toMatchObject([{ maker: EffectMaker.Own }]);
   });
 
-  it("retries when a call is Live (checkedCall returns Live)", async () => {
-    const live = await makeCallRun();
+  it("retries without reconciling when a compensation call is Live (checkedCall returns Live)", async () => {
+    const reconcile = vi.fn(() => Promise.resolve(Reconciliation.unknown("must not reconcile")));
+    const live = await makeCallRun({ isCompensation: true, reconcile });
     const liveKey = await runInFrame(live.framed, () =>
       Promise.resolve(keyedByRequest(live.key, live.run.options.request)),
     );
@@ -510,15 +560,23 @@ describe("outbound-call-protocol edges", () => {
       leaseExecutionId: "other-exec",
       token: 1,
     });
+    const realSleep = live.parts.clock.sleep.bind(live.parts.clock);
+    const sleepSpy = vi
+      .spyOn(live.parts.clock, "sleep")
+      .mockImplementation((ms, signal) =>
+        ms === seconds(15) ? realSleep(ms, signal) : Promise.resolve(),
+      );
     vi.spyOn(live.frame.store, "findByKey")
       .mockResolvedValueOnce(found)
       .mockResolvedValueOnce(undefined);
     live.parts.owners.add("other-owner");
 
-    const error = await rejectionOf(
-      runInFrame(live.framed, () => sendOutboundCall(live.parts, live.key, live.run.options)),
+    const outcome = await runInFrame(live.framed, () =>
+      sendOutboundCall(live.parts, live.key, live.run.options),
     );
-    expect(error).toBeInstanceOf(OutboundCallError.InFlight);
+    expect(outcome.status).toBe("sent");
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(sleepSpy.mock.calls.filter(([ms]) => ms === seconds(1))).toHaveLength(1);
   });
 });
 

@@ -5,7 +5,7 @@
  * mark like a fenced effect's; an attempt ends once; an intent that ended exactly at the sweep's
  * cutoff is kept; `ping()` resolves.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { scopeKeyOf } from "../../src/app/lease-lost.js";
 import { ExecutionPauseFencedError } from "../../src/app/lease-stopped.js";
@@ -21,6 +21,7 @@ import {
   takenOverFromOf,
 } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
+import { inMemoryPendingByCounters } from "../../src/infrastructure/in-memory-outbound-call-settle.js";
 import { OutboundCallStatus } from "../../src/infrastructure/outbound-call.repository.js";
 import { InMemoryOutboundCallRepository } from "../../src/infrastructure/in-memory-outbound-call.repository.js";
 import { keyOf } from "../../src/testing/contracts/fenced-effect-data.js";
@@ -199,6 +200,14 @@ describe("#533: the in-memory outbound-call store", () => {
     await expect(stores.calls.markCompleted(key, "owner-1", "{}", null)).rejects.toBeInstanceOf(
       EffectErasedError,
     );
+  });
+
+  it("inMemoryPendingByCounters returns [] early without scanning outboundCalls when counters is empty", () => {
+    const stores = storesOn();
+    const iterSpy = vi.spyOn(stores.database.outboundCalls, Symbol.iterator);
+
+    expect(inMemoryPendingByCounters(stores.database, [])).toEqual([]);
+    expect(iterSpy).not.toHaveBeenCalled();
   });
 });
 

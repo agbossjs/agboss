@@ -363,6 +363,7 @@ describe("outbound-call-endings: refuseSettled, replayed, cancelledBy", () => {
     const runPlain = makeRun();
     await runInFrame(runPlain.frame, async () => {
       await expect(cancelledBy(runPlain)(plain)).rejects.toBe(plain);
+      expect("error" in runPlain.frame.hold).toBe(false);
       expect(() => {
         assertStepMayCall();
       }).not.toThrow();
