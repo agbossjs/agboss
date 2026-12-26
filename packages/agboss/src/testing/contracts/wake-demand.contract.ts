@@ -78,23 +78,31 @@ async function smallestOf(
   return trees;
 }
 
+/** Seeds one case walks: a search of one case outgrows the runner's timeout on a real database. */
+const SEEDS_PER_CASE = 5;
+
 function registerSearch(target: WakeDemandContractTarget, seeds: number): void {
-  it(`search: ${String(seeds)} seeds of ${String(TREES)} random trees — every source counts what the model says, by build and by workflow`, async () => {
-    for (let seed = 1; seed <= seeds; seed += 1) {
-      const random = randomOf(seed);
-      const trees = Array.from({ length: TREES }, (_, index) =>
-        randomTree(`tree-${String(index)}`, random),
-      );
-      if (isAgreed(await readOf(target, trees, QUERIES), trees)) continue;
-      const smallest = await smallestOf(target, trees);
-      const demands = await readOf(target, smallest, QUERIES);
-      expect(
-        demands,
-        `seed ${String(seed)}: the counts of ${JSON.stringify(smallest)} are not the model's`,
-      ).toEqual(QUERIES.map((query) => expectedOf(smallest, query)));
-    }
-    expect(seeds).toBeGreaterThan(0);
-  });
+  for (let first = 1; first <= seeds; first += SEEDS_PER_CASE) {
+    const last = Math.min(seeds, first + SEEDS_PER_CASE - 1);
+    it(`search: seeds ${String(first)}-${String(last)} of ${String(TREES)} random trees — every source counts what the model says, by build and by workflow`, async () => {
+      for (let seed = first; seed <= last; seed += 1) await searchSeed(target, seed);
+      expect(last).toBeGreaterThanOrEqual(first);
+    });
+  }
+}
+
+async function searchSeed(target: WakeDemandContractTarget, seed: number): Promise<void> {
+  const random = randomOf(seed);
+  const trees = Array.from({ length: TREES }, (_, index) =>
+    randomTree(`tree-${String(index)}`, random),
+  );
+  if (isAgreed(await readOf(target, trees, QUERIES), trees)) return;
+  const smallest = await smallestOf(target, trees);
+  const demands = await readOf(target, smallest, QUERIES);
+  expect(
+    demands,
+    `seed ${String(seed)}: the counts of ${JSON.stringify(smallest)} are not the model's`,
+  ).toEqual(QUERIES.map((query) => expectedOf(smallest, query)));
 }
 
 function registerErasures(target: WakeDemandContractTarget): void {

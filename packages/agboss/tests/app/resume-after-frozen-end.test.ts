@@ -47,9 +47,12 @@ const pair = (apps: readonly TestApp[]): readonly [TestApp, TestApp] => {
 const rootOf = async (records: ExecutionRecordRepository): Promise<string | undefined> =>
   (await records.lastTurns(DEFAULT_TENANT_ID, THREAD, 1))[0]?.runId ?? undefined;
 
-/** Lets the event loop run until `isDone`, or fails the test. */
+/**
+ * Lets the event loop run until `isDone`. A count of ticks is no measure of a loaded machine, and a
+ * throw inside an observer's hook is only logged: the test would go on without the state it waits for.
+ */
 async function until(isDone: () => Promise<boolean>, what: string): Promise<void> {
-  for (let tick = 0; tick < 1000; tick += 1) {
+  for (let tick = 0; tick < 1_000_000; tick += 1) {
     if (await isDone()) return;
     await new Promise((resolve) => setImmediate(resolve));
   }

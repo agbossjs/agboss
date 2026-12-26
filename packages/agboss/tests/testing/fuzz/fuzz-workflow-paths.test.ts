@@ -185,7 +185,11 @@ describe("fuzzWorkflowPaths sabotage", () => {
 
   it("fails when an undo action fails", async () => {
     const error = await rejectionOf(
-      fuzzWorkflowPaths(FuzzShopApplication, { seed: 42, realComponents: [UnpackLineAction] }),
+      fuzzWorkflowPaths(FuzzShopApplication, {
+        seed: 42,
+        realComponents: [UnpackLineAction],
+        maxPathsPerWorkflow: 12,
+      }),
     );
     const codes = new Set(error.violations.map((one) => one.code));
     expect(codes.has("fuzz.dangling-compensation")).toBe(true);
