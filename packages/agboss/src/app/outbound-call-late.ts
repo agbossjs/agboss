@@ -125,7 +125,7 @@ export async function answerKept<TRequest, TResult>(
   } catch (error) {
     // the hand-over is what stops the step, whatever the store says of the settlement
     if (error instanceof ExecutionError.Fenced)
-      await replacesSettlement(run, ended, stored).catch(() => false);
+      await replacesSettlement(run, ended, stored).catch(() => undefined);
     throw error;
   }
   return replacesSettlement(run, ended, stored);
@@ -150,7 +150,7 @@ export async function lookupKept<TRequest, TResult>(
     }
   } catch (error) {
     if (error instanceof ExecutionError.Fenced)
-      await replacesSettlement(run, ended, stored).catch(() => false);
+      await replacesSettlement(run, ended, stored).catch(() => undefined);
     throw error;
   }
   if (await replacesSettlement(run, ended, stored)) return true;

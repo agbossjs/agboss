@@ -340,10 +340,20 @@ describe("BudgetMeter reservations and countersNow", () => {
     const { meter } = makeMeter([record]);
     const c = meter.countersNow(NOW);
 
-    meter.reserve("k-zero", 0, c);
-    meter.reserve("k-neg", -2, c);
-    meter.reserve("k-nan", Number.NaN, c);
-    expect(meter.remaining()).toBe(10);
+    for (const [key, amount] of [
+      ["k-zero", 0],
+      ["k-neg", -2],
+      ["k-nan", Number.NaN],
+      ["k-inf", Number.POSITIVE_INFINITY],
+    ] as const) {
+      meter.reserve(key, amount, c);
+      expect(meter.remaining()).toBe(10);
+      // Invalid amounts must not occupy the key either (a valid reserve under it still reduces remaining)
+      meter.reserve(key, 6, c);
+      expect(meter.remaining()).toBe(4);
+      meter.releaseReservation(key);
+      expect(meter.remaining()).toBe(10);
+    }
 
     meter.reserve("k-1", 6, c);
     expect(meter.remaining()).toBe(4);

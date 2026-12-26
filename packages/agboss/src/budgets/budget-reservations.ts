@@ -37,6 +37,7 @@ async function tenantPendingCallsOf(
   store: OutboundReservationStore,
   tenantId: string,
 ): Promise<readonly OutboundCallRecord[]> {
+  // Stryker disable next-line ArrayDeclaration: equivalent: addPending drops any element whose status is not Pending, so a stray string is ignored
   const calls: OutboundCallRecord[] = [];
   let cursor: string | undefined;
   for (;;) {
@@ -82,7 +83,7 @@ export async function storedReservationsOf(
 ): Promise<Map<string, ReservedCall>> {
   const reserved = new Map<string, ReservedCall>();
   const tenantId = knownTenantId ?? keyOfScope(records, BudgetScope.Tenant);
-  if (store === undefined || records.length === 0 || tenantId === undefined) return reserved;
+  if (store === undefined || tenantId === undefined) return reserved;
   if (needsTenantScan(records)) {
     for (const call of await tenantPendingCallsOf(store, tenantId)) addPending(reserved, call);
   } else {

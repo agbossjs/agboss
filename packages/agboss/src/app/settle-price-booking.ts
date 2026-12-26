@@ -26,12 +26,13 @@ export interface TreePriceSurface extends SettlePriceSurface {
 /** Whether a completed A2A call's stored result was refused before execution (and is therefore uncharged). */
 export function isUnchargedStoredCall(call: OutboundCallRecord): boolean {
   if (call.cost?.ledgerId.startsWith("a2a:") !== true || call.result === undefined) return false;
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(call.result);
-    return typeof parsed === "object" && parsed !== null && Reflect.get(parsed, "refused") === true;
+    parsed = JSON.parse(call.result);
   } catch {
     return false;
   }
+  return typeof parsed === "object" && parsed !== null && Reflect.get(parsed, "refused") === true;
 }
 
 function madeAtOf(call: OutboundCallRecord, fallback?: string): Date | undefined {
