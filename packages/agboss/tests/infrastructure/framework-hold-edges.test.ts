@@ -6,7 +6,13 @@
  * rows no operation writes.
  */
 import { describe, expect, it } from "vitest";
-import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { randomIdGenerator } from "../../src/infrastructure/clock.js";
+import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
+import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
+import { usd } from "../../src/units/index.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import type { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
@@ -229,5 +235,122 @@ describe("#1458: SQLite rows no operation of this build writes", () => {
         holdEpoch: 1,
       });
     });
+  });
+});
+
+describe("#786: in-memory hold action planning and wake methods", () => {
+  it("planHoldAction updates only a live hold at the matching epoch, and clearFrameworkHold deletes holdActionAt", async () => {
+    const clock = new VirtualClock();
+    const database = new InMemoryDatabase();
+    const leases = new InMemoryExecutionLeaseRepository(
+      storeClockOf(clock),
+      applicationOn(":memory:"),
+      database,
+    );
+    const key = treeKeyOf(TREE.tenantId, TREE.rootExecutionId);
+
+    // no fence row yet: must not throw or create a row
+    await leases.planHoldAction(TREE, { holdEpoch: 1, at: 100 });
+    expect(database.treeFences.get(key)).toBeUndefined();
+
+    // hold raised at epoch 1: wrong epoch leaves holdActionAt alone, matching epoch updates it
+    const first = await leases.raiseFrameworkHold(TREE, { reason: HoldReason.NoCompatibleBuild });
+    await leases.planHoldAction(TREE, { holdEpoch: 99, at: 500 });
+    expect(database.treeFences.get(key)?.holdActionAt).toBe(first.heldAt);
+    await leases.planHoldAction(TREE, { holdEpoch: first.holdEpoch, at: first.heldAt + 250 });
+    expect(database.treeFences.get(key)?.holdActionAt).toBe(first.heldAt + 250);
+
+    // lift latched: planHoldAction must not overwrite holdActionAt even for matching epoch
+    await leases.latchHoldLift(TREE);
+    await leases.planHoldAction(TREE, { holdEpoch: first.holdEpoch, at: first.heldAt + 999 });
+    expect(database.treeFences.get(key)?.holdActionAt).toBe(first.heldAt + 250);
+
+    // clearing removes holdActionAt; planning on a cleared fence row (no hold) must not throw
+    await leases.clearFrameworkHold(TREE);
+    expect(database.treeFences.get(key)?.holdActionAt).toBeUndefined();
+    await leases.planHoldAction(TREE, { holdEpoch: first.holdEpoch, at: 42 });
+    expect(database.treeFences.get(key)?.holdActionAt).toBeUndefined();
+  });
+
+  it("countDueHoldActions, wakeVersionOf, refuseWake, findWaitingRows, countRefusedWork, and sweepWakeRefusals delegate to the database", async () => {
+    const clock = new VirtualClock();
+    const database = new InMemoryDatabase();
+    const app = applicationOn(":memory:");
+    const storeClock = storeClockOf(clock);
+    const leases = new InMemoryExecutionLeaseRepository(storeClock, app, database);
+    const records = new InMemoryExecutionRecordRepository(clock, randomIdGenerator, database);
+    const rootQueue = new InMemoryRootExecutionQueueRepository(storeClock, app, database);
+
+    await records.createThread({
+      tenantId: TREE.tenantId,
+      workflow: "wf",
+      threadId: THREAD.threadId,
+      rootExecutionId: TREE.rootExecutionId,
+    });
+    await records.append({
+      tenantId: TREE.tenantId,
+      threadId: THREAD.threadId,
+      runId: TREE.rootExecutionId,
+      workflow: "wf",
+      task: "task",
+      replyWith: "",
+      status: ExecutionRecordStatus.Running,
+      stopReason: "",
+      route: [],
+      steps: [],
+      costUsd: usd(0),
+      promptVersion: "1",
+      modelVersion: "1",
+      replayOf: null,
+      configVersion: "1.0.0",
+      configHash: "hash",
+    });
+
+    const hold = await leases.raiseFrameworkHold(TREE, { reason: HoldReason.NoCompatibleBuild });
+    expect(await leases.countDueHoldActions()).toBe(1);
+    await leases.planHoldAction(TREE, { holdEpoch: hold.holdEpoch, at: hold.heldAt + 5_000 });
+    expect(await leases.countDueHoldActions()).toBe(0);
+
+    await rootQueue.enqueue({
+      tenantId: TREE.tenantId,
+      executionId: "queued-root-1",
+      threadId: "th-q1",
+      workflow: "wf",
+      start: "start",
+      status: ExecutionRecordStatus.Queued,
+      payload: "{}",
+      tenantWeight: 1,
+      queuedAt: clock.now(),
+    });
+    const waiting = await leases.findWaitingRows(WakeRefusalKind.QueuedRoot, {
+      query: {},
+      limit: 10,
+    });
+    expect(waiting.items).toHaveLength(1);
+    expect(waiting.items[0]?.rowId).toBe("queued-root-1");
+
+    const row = {
+      kind: WakeRefusalKind.Root,
+      tenantId: TREE.tenantId,
+      rowId: TREE.rootExecutionId,
+    };
+    const version = await leases.wakeVersionOf(row);
+    expect(version).toBe("0");
+    expect(
+      await leases.refuseWake({
+        ...row,
+        rootExecutionId: TREE.rootExecutionId,
+        application: app.name,
+        version: version ?? "0",
+        reason: WakeRefusalReason.Failed,
+        wait: { first: seconds(60), most: seconds(60) },
+      }),
+    ).toBe(true);
+    expect(await leases.countRefusedWork()).toEqual([
+      { kind: WakeRefusalKind.Root, reason: WakeRefusalReason.Failed, count: 1 },
+    ]);
+
+    await leases.acquire(TREE.tenantId, TREE.rootExecutionId, seconds(30));
+    expect(await leases.sweepWakeRefusals()).toBe(1);
   });
 });

@@ -107,7 +107,7 @@ export const LEASE_FENCE_GC_COLLECTED_CASES: readonly ContractCase<ExecutionLeas
       expect(await first.requestCancel(tree)).toBe(true);
       // one bound to a hold (#1552) is not: nobody holds a collected tree, at any epoch
       expect(await first.requestCancel(tree, undefined, { expectedHoldEpoch: 1 })).toBe(false);
-      await first.requestStop(tree, InterruptMode.Immediate);
+      expect(await first.requestStop(tree, InterruptMode.Immediate)).toBe(true);
       await first.requestPause(tree, { mode: InterruptMode.Immediate, reason: "late" });
       expect(await first.recordSteer(tree, steerRecordingOf("late-steer"))).toStrictEqual({
         superseded: undefined,
