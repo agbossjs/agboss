@@ -16,6 +16,7 @@ import {
   scopeOf,
   tenantOf,
 } from "./scope.js";
+import { listThreadExecutions } from "./thread-executions.js";
 
 /** The read routes of `/control/v1` (#1626): what a `viewer` may do. Each one is scoped to the caller's tenants. */
 
@@ -39,19 +40,26 @@ async function pauses(context: RouteContext): Promise<unknown> {
 }
 
 const EXECUTIONS = {
-  texts: ["workflow", "startedAfter", "startedBefore", "cursor"],
+  texts: ["workflow", "threadId", "startedAfter", "startedBefore", "cursor"],
   numbers: ["limit"],
   flags: ["compact"],
   lists: ["status"],
   own: ["tenantId", "allTenants"],
 } as const;
 
+const asItems = (items: readonly ExecutionHistoryRecord[], compact: unknown) =>
+  compact === true ? items.map(compactExecutionOf) : items;
+
 async function executions(context: RouteContext): Promise<unknown> {
-  const { compact, ...asked } = queryOf(context.query, EXECUTIONS);
+  const { compact, threadId, ...asked } = queryOf(context.query, EXECUTIONS);
+  if (threadId !== undefined)
+    return listThreadExecutions(context, threadId as string, asked, (items) =>
+      asItems(items, compact),
+    );
   const scope = scopeOf(context);
   requireKeptRecords(context);
   const page = await context.app.listExecutions({ ...(asked as ExecutionsQuery), ...scope });
-  return compact === true ? { ...page, items: page.items.map(compactExecutionOf) } : page;
+  return { ...page, items: asItems(page.items, compact) };
 }
 
 const STATS = {
