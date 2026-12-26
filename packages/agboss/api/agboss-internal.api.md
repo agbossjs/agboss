@@ -7,6 +7,8 @@
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
+import { Checkpoint } from '@langchain/langgraph-checkpoint';
+import { CheckpointMetadata } from '@langchain/langgraph-checkpoint';
 import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
 import type { Context } from '@opentelemetry/api';
 import type { DatabaseSync } from 'node:sqlite';
@@ -4932,6 +4934,33 @@ export interface ScoreTracesOptions {
 }
 
 // @public
+export class SealingCheckpointSaver extends BaseCheckpointSaver {
+    constructor(saver: BaseCheckpointSaver, keys: SealKeys, codec?: PayloadCodec);
+    // (undocumented)
+    deleteThread(threadId: string): Promise<void>;
+    // (undocumented)
+    getNextVersion(current: number | undefined): number;
+    // (undocumented)
+    getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
+    // (undocumented)
+    list(...listArguments: ListArguments): AsyncGenerator<CheckpointTuple>;
+    // (undocumented)
+    put(config: RunnableConfig, checkpoint: Checkpoint, metadata: CheckpointMetadata, newVersions: PutArguments[3]): Promise<RunnableConfig>;
+    // (undocumented)
+    putWrites(...input: PutWritesArguments): Promise<void>;
+    // (undocumented)
+    readonly saver: BaseCheckpointSaver;
+}
+
+// @public
+export interface SealKeys {
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly previousKey?: string | undefined;
+}
+
+// @public
 export const SEED_COUNTS: Readonly<Record<"strict" | "bootstrap", Readonly<Record<JudgeFixtureKind, number>>>>;
 
 // @public
@@ -6452,6 +6481,15 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "dryRun".
 // src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "actor".
 // src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "ScheduleChangeOutput".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "key".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "previousKey".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "saver".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "getTuple".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "list".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "put".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "putWrites".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "deleteThread".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "getNextVersion".
 // src/application/application-starts.ts - (ae-undocumented) Missing documentation for "name".
 // src/application/application-starts.ts - (ae-undocumented) Missing documentation for "description".
 // src/application/application-starts.ts - (ae-undocumented) Missing documentation for "component".
