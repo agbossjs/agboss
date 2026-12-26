@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { ComponentKind } from "../runtime/records.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import { STEPS_PER_WORKING_NODE } from "../../graph/limits.js";
@@ -136,7 +137,7 @@ function boundViolations(graph: FlowGraph, maxSteps: number): readonly RuleViola
   const fitting = graph.starts.filter((start) => (exits.get(start) ?? Infinity) <= maxSteps);
   const branches = [...throughCounts(graph, exits, fitting)]
     .filter(([node, steps]) => steps > maxSteps && weightOf(graph.nodes.get(node)) > 0)
-    .sort(([first], [second]) => first.localeCompare(second))
+    .sort(([first], [second]) => byName(first, second))
     .map(([node, steps]) => {
       const message = `every path through ${node} takes at least ${String(steps)} steps, but maxSteps is ${limit}`;
       return violation("limits.branch-exceeds-max-steps", message, [node]);

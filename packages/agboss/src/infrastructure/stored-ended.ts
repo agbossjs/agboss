@@ -1,6 +1,10 @@
 import { StoredRagCall } from "./stored-rag-call.js";
 import { z } from "zod";
-import { ChildExecutionStatus, type EndedChildRecord } from "../flow/runtime/child-records.js";
+import {
+  ChildExecutionStatus,
+  type ChildExecutionRecord,
+  type EndedChildRecord,
+} from "../flow/runtime/child-records.js";
 import {
   StoredCostReport,
   StoredError,
@@ -18,8 +22,8 @@ import { StoredComponent } from "./stored-step.js";
 const text = z.string();
 const count = z.number();
 
-/** What a child that ended keeps but its children (#263). */
-export const storedEndedShape = {
+/** What a child that ended keeps but its status fields and children (#263). */
+const storedEndedBaseShape = {
   executionId: text,
   parentExecutionId: text,
   rootExecutionId: text,
@@ -29,10 +33,6 @@ export const storedEndedShape = {
   launchedBy: z.object({ nodeId: text, visitNumber: count }),
   start: StoredComponent,
   input: z.unknown(),
-  status: z.enum(ChildExecutionStatus),
-  finish: StoredComponent.optional(),
-  output: z.unknown().optional(),
-  error: StoredError.optional(),
   path: z.array(text),
   spend: StoredCostReport,
   toolCalls: z.array(StoredToolCall),
@@ -44,7 +44,46 @@ export const storedEndedShape = {
   steps: z.array(StoredExecutionStep),
 };
 
+/** Discriminated Zod schema for an ended child execution (#1341), with optional extra fields (`pauses`). */
+const endedUnionOf = <TChild extends z.ZodType, TExtra extends z.ZodRawShape>(
+  children: z.ZodArray<TChild>,
+  extra: TExtra,
+) => {
+  const base = { ...storedEndedBaseShape, ...extra, children };
+  return z.discriminatedUnion("status", [
+    z.object({
+      ...base,
+      status: z.literal(ChildExecutionStatus.Finished),
+      finish: StoredComponent,
+      output: z.unknown(),
+    }),
+    z.object({
+      ...base,
+      status: z.literal(ChildExecutionStatus.Failed),
+      error: StoredError,
+    }),
+    z.object({
+      ...base,
+      status: z.literal(ChildExecutionStatus.Stopped),
+      reason: text.optional(),
+      error: StoredError.optional(),
+    }),
+    z.object({
+      ...base,
+      status: z.literal(ChildExecutionStatus.Cancelled),
+      reason: text.optional(),
+      error: StoredError.optional(),
+    }),
+  ]);
+};
+
 /** A child execution that ended, as its parent's state keeps it (#263): its own children nested. */
 export const StoredEndedChild: z.ZodType<EndedChildRecord> = z.lazy(() =>
-  z.object({ ...storedEndedShape, children: z.array(StoredEndedChild) }),
+  endedUnionOf(z.array(StoredEndedChild), {}),
 );
+
+/** A child execution that ended, as a history record keeps it: with its pauses (#267 S124 c). */
+export const storedChildWithPauses = <TPause extends z.ZodType>(
+  pauses: z.ZodArray<TPause>,
+  children: z.ZodArray<z.ZodType<ChildExecutionRecord<z.infer<TPause>>>>,
+): z.ZodType<ChildExecutionRecord<z.infer<TPause>>> => endedUnionOf(children, { pauses });

@@ -25,7 +25,7 @@ import {
   StoredToolCall,
   StoredWorkflow,
 } from "./stored-record-parts.js";
-import { storedCallsShape, storedEndedShape } from "./stored-ended.js";
+import { storedCallsShape, storedChildWithPauses } from "./stored-ended.js";
 import { StoredAuditEvent } from "./stored-audit-event.js";
 export { auditEventRecordOfJson } from "./stored-audit-event.js";
 import { PauseAnswerRecordSchema, readStored, StoredComponent } from "./stored-step.js";
@@ -57,7 +57,7 @@ const executed = {
 };
 
 const Child: z.ZodType<ChildExecutionRecord> = z.lazy(() =>
-  z.object({ ...storedEndedShape, pauses: executed.pauses, children: z.array(Child) }),
+  storedChildWithPauses(executed.pauses, z.array(Child)),
 );
 
 /** A call that left the system (#505), as the history keeps it. */

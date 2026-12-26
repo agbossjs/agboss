@@ -544,14 +544,13 @@ describe("#1366: the cost a child's record and a turn report", () => {
     expect("error" in out).toBe(false);
   });
 
-  it("a child that ended as finished with no state to read has no finish to record", () => {
-    const out = childRecordOf(child, undefined, {
-      status: ChildExecutionStatus.Finished,
-      usage: [],
-    });
-
-    expect("finish" in out).toBe(false);
-    expect("output" in out).toBe(false);
+  it("a child that ended as finished with no state to read throws instead of recording a finishless record", () => {
+    expect(() =>
+      childRecordOf(child, undefined, {
+        status: ChildExecutionStatus.Finished,
+        usage: [],
+      }),
+    ).toThrow(/ended as finished without a state/);
   });
 
   it("a child that failed with a state has no finish though its state has one", () => {
@@ -573,6 +572,7 @@ describe("#1366: the cost a child's record and a turn report", () => {
     const out = childRecordOf(child, state as never, {
       status: ChildExecutionStatus.Failed,
       usage: [],
+      error: new Error("broke"),
     });
 
     expect("finish" in out).toBe(false);

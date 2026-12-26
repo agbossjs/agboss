@@ -9,18 +9,14 @@ import type {
 } from "./interrupt-types.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { Class } from "../components/injection.js";
-import type {
-  ExecutionInputOf,
-  ExecutionOptionsArgs,
-  ExecutionOutputOf,
-} from "../flow/generated-types.js";
+import type { ExecutionInputOf, ExecutionOptionsArgs } from "../flow/generated-types.js";
 import type { TenantValues } from "../flow/context/context-values.js";
 import type { PauseActor, PauseToolCallSummary } from "../channels/pause-contexts.js";
 import type { PendingPauseBase } from "../pause/index.js";
 import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructure/pause-record.js";
 import type { ExecutionStreamEvent, TraceCallOptions } from "../run/types.js";
 import type { Milliseconds } from "../units/index.js";
-import type { ExecutionOutput } from "./execution-output.js";
+import type { ExecutionOutput, WorkflowExecutionOutput } from "./execution-output.js";
 import type { CancelOptions, CancelOutput } from "./cancel-types.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
 import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
@@ -242,7 +238,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
     start: TStart,
     input: ExecutionInputOf<InstanceType<TStart>>,
     ...options: ExecutionOptionsArgs<InstanceType<TStart>>
-  ): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
+  ): Promise<WorkflowExecutionOutput<TStart>>;
   /**
    * Answers one pause (#267): found by `(options.tenantId, request.pauseId)` anywhere in its
    * execution tree (unknown, or another tenant's → `PauseError.UnknownPause`), checked against who may

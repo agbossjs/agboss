@@ -129,6 +129,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/hold-marks.ts"],
   ),
   ...reviewed(
+    "a type guard (#1341): checks `result.status === ExecutionStatus.Finished && result.finish.name === nameOf(finish)` — no decision of money, a limit, a deadline, a step, a fence or a cancel; covered by tests/app/is-finish.test.ts and tests/app/execution-output.test-d.ts",
+    ["src/app/is-finish.ts"],
+  ),
+  ...reviewed(
     "the assembly rule `[pii.secret-required]` for a durable database (#1401): which PII surfaces an application has and whether its storage names `piiSecret` — a build-time check of declarations, nothing a run's guarantees rest on; covered by tests/application/pii-secret-durable.test.ts",
     ["src/application/pii-secret-rule.ts"],
   ),
@@ -1790,10 +1794,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "holds spend, rate-limit or deadline sites (a2a poll delay max) - not mutated: covered by tests/a2a/client/a2a-wait-poll-delay.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/a2a/client/a2a-wait.ts"],
-  ),
-  ...reviewed(
-    "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 130 mutants, 127 killed in the final run; the 3 that had lived in the first run each got a test (3), an equivalence reason (0) or was classed message text (0); covered by tests/files/file-bytes-slots.test.ts, tests/a2a/files/a2a-file-slots.test.ts, tests/sweep-1366h/a2a/files/a2a-file-slots-shares.test.ts; survivors listed in the #1366 round-8 notes",
-    ["src/a2a/files/a2a-file-slots.ts"],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (msg files count >=; msg file size >=; msg files total >=; and 1 more) - not mutated: covered by tests/a2a/server/a2a-message-file-limits.test.ts, each sabotage of it (4 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",

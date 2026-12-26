@@ -232,4 +232,27 @@ describe("#1662: the shipped skills ask before they decide a policy", () => {
       "Question: is not one question",
     );
   });
+
+  it("AC3: implemented 0.1.4 capabilities are documented in shipped skills", () => {
+    const allText = Object.values(shipped()).join("\n");
+    const required = [
+      "StepLogger",
+      "agboss observability",
+      "executions fork",
+      "executions watch",
+      "fuzzWorkflowPaths",
+      "verifyCrashRecovery",
+      "agboss test",
+      "mcp-cli",
+      "deploy generate",
+      "deploy check",
+      "DatabaseAuthProvider",
+      "CloudSqlIamAuth",
+      "RdsIamAuth",
+      "RedisIamAuth",
+      "MongoIamAuth",
+      "agboss experiments",
+    ];
+    expect(required.filter((term) => !allText.includes(term))).toEqual([]);
+  });
 });
