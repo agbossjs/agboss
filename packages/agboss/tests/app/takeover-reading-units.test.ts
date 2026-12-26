@@ -1,7 +1,19 @@
 /** #1878: the notes of the takes that read a tree: the chain of the tokens, and how far back each holder died while it read. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { treesReadBy, RecentIds } from "../../src/app/recent-ids.js";
 import type { AppDeps } from "../../src/app/app-deps.js";
+import { HolderWord } from "../../src/app/holder-word.js";
+import {
+  assertRead,
+  ClosedCheckpointSaver,
+  keptUnread,
+  unreadOf,
+  withoutCheckpoint,
+} from "../../src/app/unread-tree.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
+import { VirtualClock } from "../../src/testing/clock.js";
 import { forgottenTakeovers } from "../../src/app/takeover-streak.js";
 import { GivenUpWhy } from "../../src/app/lease-abandon.js";
 import { takeoverNotesIn } from "../../src/app/takeover-reading.js";
@@ -149,5 +161,130 @@ describe("#1878: the trees a process has read", () => {
 
     expect(treesReadBy(one).has("root-1")).toBe(true);
     expect(treesReadBy(other).has("root-1")).toBe(false);
+  });
+});
+
+describe("#1878: unread trees (unread-tree.ts)", () => {
+  it("keeps and reads back unread state under its lift-scoped key, defaulting unknown reasons to TakeoverLimit", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    await keptUnread(trees, ROOT, {
+      reason: HoldReason.TakeoverCeiling,
+      streak: { counted: 2, spared: 1 },
+    });
+
+    expect(await trees.findByIdInTree(ROOT, "@agboss/takeover-unread/0")).toEqual({
+      reason: HoldReason.TakeoverCeiling,
+      counted: 2,
+      spared: 1,
+    });
+    expect(await unreadOf(trees, ROOT)).toEqual({
+      reason: HoldReason.TakeoverCeiling,
+      streak: { counted: 2, spared: 1 },
+    });
+
+    await forgottenTakeovers(trees, ROOT, 1);
+    expect(await unreadOf(trees, ROOT)).toBeUndefined();
+    await trees.saveIfAbsentInTree(ROOT, "@agboss/takeover-unread/1", null);
+    expect(await unreadOf(trees, ROOT)).toBeUndefined();
+
+    await forgottenTakeovers(trees, ROOT, 2);
+    await keptUnread(trees, ROOT, {
+      reason: HoldReason.TakeoverLimit,
+      streak: { counted: 3, spared: 0 },
+    });
+    expect(await unreadOf(trees, ROOT)).toEqual({
+      reason: HoldReason.TakeoverLimit,
+      streak: { counted: 3, spared: 0 },
+    });
+  });
+
+  it("assertRead resolves when readable and throws HoldUndoBlocked naming the root when unread", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    await expect(assertRead(trees, ROOT)).resolves.toBeUndefined();
+
+    await keptUnread(trees, ROOT, {
+      reason: HoldReason.TakeoverLimit,
+      streak: { counted: 3, spared: 0 },
+    });
+    await expect(assertRead(trees, ROOT)).rejects.toMatchObject({
+      name: ExecutionError.HoldUndoBlocked.name,
+      message:
+        "execution root-1 cannot be cancelled: reading its checkpoint took its processes down, so its undo cannot be read — repair that, lift the hold and cancel again, or stop it (app.stop)",
+    });
+  });
+
+  it("ClosedCheckpointSaver blocks reads with Malformed CheckpointUnsealError and delegates writes/deletes", async () => {
+    const put = vi.fn(() => Promise.resolve({ configurable: { thread_id: "t-1" } }));
+    const putWrites = vi.fn(() => Promise.resolve());
+    const deleteThread = vi.fn(() => Promise.resolve());
+    const inner = { serde: {}, put, putWrites, deleteThread };
+    const saver = new ClosedCheckpointSaver(inner as never);
+
+    await expect(saver.getTuple()).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof CheckpointUnsealError &&
+        error.reason === UnsealReason.Malformed &&
+        error.cause instanceof Error &&
+        error.cause.message === "reading it took its processes down",
+    );
+    expect(() => saver.list()).toThrow(CheckpointUnsealError);
+    await expect(saver.put({} as never, {} as never, {} as never, {})).resolves.toEqual({
+      configurable: { thread_id: "t-1" },
+    });
+    await saver.putWrites({} as never, [], "task-1");
+    await saver.deleteThread("t-1");
+    expect(put).toHaveBeenCalledOnce();
+    expect(putWrites).toHaveBeenCalledOnce();
+    expect(deleteThread).toHaveBeenCalledExactlyOnceWith("t-1");
+  });
+
+  it("withoutCheckpoint returns parts unchanged without pause and wraps only checkpointer when present", () => {
+    const noPause = { deps: {} };
+    expect(withoutCheckpoint(noPause as never)).toBe(noPause);
+
+    const marker = { id: "pauses-marker" };
+    const withPause = {
+      deps: { pause: { checkpointer: { serde: {} }, pauses: marker } },
+    };
+    const closed = withoutCheckpoint(withPause as never) as {
+      deps: { pause: { checkpointer: unknown; pauses: unknown } };
+    };
+    expect(closed.deps.pause.checkpointer).toBeInstanceOf(ClosedCheckpointSaver);
+    expect(closed.deps.pause.pauses).toBe(marker);
+  });
+});
+
+describe("#1878: HolderWord", () => {
+  it("gives nothing when the lease token is already undefined", async () => {
+    const keepGivenUp = vi.fn(() => Promise.resolve());
+    const word = new HolderWord({
+      taking: { clock: new VirtualClock(), keepGivenUp } as never,
+      lost: new AbortController().signal,
+      working: new AbortController().signal,
+      tree: ROOT,
+      take: undefined,
+      token: () => undefined,
+    });
+
+    await word.forStopped();
+    expect(keepGivenUp).not.toHaveBeenCalled();
+  });
+
+  it("uses the tree's rootExecutionId when take is undefined", async () => {
+    const keepGivenUp = vi.fn(() => Promise.resolve());
+    const word = new HolderWord({
+      taking: { clock: new VirtualClock(), keepGivenUp } as never,
+      lost: new AbortController().signal,
+      working: new AbortController().signal,
+      tree: ROOT,
+      take: undefined,
+      token: () => 5,
+    });
+
+    await word.forStopped();
+    expect(keepGivenUp).toHaveBeenCalledExactlyOnceWith(
+      { tree: ROOT, executionId: "root-1", token: 5 },
+      GivenUpWhy.Stopped,
+    );
   });
 });

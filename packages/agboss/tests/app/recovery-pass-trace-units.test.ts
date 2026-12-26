@@ -4,11 +4,23 @@
  * time.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { recoveryPassOf } from "../../src/app/recovery-pass.js";
+import {
+  answeredPassOf,
+  LEFT,
+  recoveryPassOf,
+  restedLeft,
+  takenPassOf,
+  unlessLeft,
+} from "../../src/app/recovery-pass.js";
+import { ExecutionStatus } from "../../src/app/types.js";
+import { ResumeReason } from "../../src/core/observability.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import { runningOutcome } from "../../src/run/execute.js";
 import { NotPausedError } from "../../src/run/resume-agent.js";
 import type { InterruptedRun } from "../../src/run/continue-agent.js";
 import type { Clock } from "../../src/infrastructure/clock.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { usd } from "../../src/units/index.js";
 
 const mocks = vi.hoisted(() => ({
   treeResumeNow: vi.fn(),
@@ -26,6 +38,10 @@ vi.mock("../../src/run/continue-agent.js", async (actual) => ({
   ...(await actual<typeof import("../../src/run/continue-agent.js")>()),
   continueAgent: mocks.continueAgent,
 }));
+vi.mock("../../src/run/waiting-pauses.js", () => ({
+  waitingInterruptsOf: () => Promise.resolve([]),
+}));
+vi.mock("../../src/run/run-budgets.js", () => ({ readingGraphOf: () => ({}) }));
 vi.mock("../../src/run/resume-agent.js", async (actual) => ({
   ...(await actual<typeof import("../../src/run/resume-agent.js")>()),
   resumeAgent: mocks.resumeAgent,
@@ -155,5 +171,168 @@ describe("#1614: a child took its answer and ended between the plan of the pass 
 
     await expect(passFailing(broken)).rejects.toBe(broken);
     expect(mocks.continueAgent).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1614: restedLeft, LEFT, unlessLeft, answeredPassOf, and takenPassOf", () => {
+  const state = {
+    runId: "root-1",
+    threadId: "thread-1",
+    tenantId: "acme",
+    startedVersion: "1.0.0",
+  };
+  const storedRun = {
+    run: { runId: "root-1", turnId: "turn-1", path: ["start"], cost: { totalUsd: usd(1.5) } },
+  };
+  const resume = {
+    values: {},
+    pauseIds: ["pause-1"],
+    decisions: [],
+    taken: [{ pauseId: "pause-1" }],
+  };
+
+  it("LEFT is 'left' and unlessLeft maps only LEFT to undefined", () => {
+    expect(LEFT).toBe("left");
+    expect(unlessLeft(LEFT)).toBeUndefined();
+    expect(unlessLeft("")).toBe("");
+    const pass = { ok: true };
+    expect(unlessLeft(pass)).toBe(pass);
+  });
+
+  it("restedLeft returns early when there is no work below or the status is not Paused", async () => {
+    const leftBelow = vi.fn(() => Promise.resolve());
+    const find = vi.fn(() => Promise.resolve(storedRun));
+    const completeIfStatus = vi.fn(() => Promise.resolve(true));
+    const parts = {
+      deps: { turns: { completeIfStatus } },
+      paused: { find },
+      answerFit: { leftBelow },
+    } as never;
+
+    await restedLeft(parts, state, { status: ExecutionStatus.Paused } as never, false);
+    await restedLeft(parts, state, { status: ExecutionStatus.Finished } as never, true);
+
+    expect(leftBelow).not.toHaveBeenCalled();
+    expect(find).not.toHaveBeenCalled();
+    expect(completeIfStatus).not.toHaveBeenCalled();
+  });
+
+  it("restedLeft marks running when stored matches the run and handles missing answerFit or mismatched stored run", async () => {
+    const leftBelow = vi.fn(() => Promise.resolve());
+    const completeIfStatus = vi.fn(() => Promise.resolve(true));
+    const find = vi.fn();
+    const parts = {
+      deps: { turns: { completeIfStatus } },
+      paused: { find },
+      answerFit: { leftBelow },
+    } as never;
+
+    find.mockResolvedValueOnce(storedRun);
+    await restedLeft(parts, state, { status: ExecutionStatus.Paused } as never, true);
+    expect(leftBelow).toHaveBeenCalledExactlyOnceWith(state);
+    expect(completeIfStatus).toHaveBeenCalledExactlyOnceWith(
+      "turn-1",
+      ExecutionRecordStatus.Paused,
+      runningOutcome(["start"], usd(1.5)),
+    );
+
+    completeIfStatus.mockClear();
+    find.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ run: { runId: "other-run" } });
+    await restedLeft(
+      { deps: { turns: { completeIfStatus } }, paused: { find } } as never,
+      state,
+      { status: ExecutionStatus.Paused } as never,
+      true,
+    );
+    await restedLeft(parts, state, { status: ExecutionStatus.Paused } as never, true);
+    expect(completeIfStatus).not.toHaveBeenCalled();
+  });
+
+  it("answeredPassOf returns LEFT and marks running when answerFit reports an answer left", async () => {
+    mocks.treeResumeNow.mockResolvedValue(resume);
+    const completeIfStatus = vi.fn(() => Promise.resolve(true));
+    const isAnyLeft = vi.fn(() => true);
+    const parts = {
+      deps: { turns: { completeIfStatus } },
+      paused: { find: () => Promise.resolve(storedRun) },
+      answerFit: { isAnyLeft },
+    } as never;
+
+    expect(await answeredPassOf(parts, state, call, undefined, false)).toBe(LEFT);
+    expect(isAnyLeft).toHaveBeenCalledExactlyOnceWith(resume);
+    expect(completeIfStatus).toHaveBeenCalledExactlyOnceWith(
+      "turn-1",
+      ExecutionRecordStatus.Paused,
+      runningOutcome(["start"], usd(1.5)),
+    );
+  });
+
+  it("takenPassOf returns undefined when an answer is left to another build", async () => {
+    mocks.treeResumeNow.mockResolvedValue(resume);
+    const admitAnswered = vi.fn(() => Promise.resolve());
+    const findByTenantIdAndRunId = vi.fn();
+    const parts = {
+      deps: {
+        turns: { completeIfStatus: vi.fn(() => Promise.resolve(true)), findByTenantIdAndRunId },
+      },
+      paused: { find: () => Promise.resolve(storedRun) },
+      answerFit: { isAnyLeft: () => true },
+      admitAnswered,
+    } as never;
+
+    expect(await takenPassOf(parts, state, call, undefined)).toBeUndefined();
+    expect(admitAnswered).not.toHaveBeenCalled();
+    expect(findByTenantIdAndRunId).not.toHaveBeenCalled();
+  });
+
+  it("takenPassOf admits only when not yet judged and uses Answered for an answered pass", async () => {
+    mocks.treeResumeNow.mockResolvedValue(resume);
+    const admitAnswered = vi.fn(() => Promise.resolve());
+    const lease = { token: 3 } as never;
+    const parts = {
+      deps: { turns: { completeIfStatus: vi.fn(() => Promise.resolve(true)) } },
+      paused: { find: () => Promise.resolve(storedRun) },
+      admitAnswered,
+    } as never;
+
+    const unjudged = await takenPassOf(parts, state, call, undefined, lease);
+    expect(unjudged?.reason).toBe(ResumeReason.Answered);
+    expect(admitAnswered).toHaveBeenCalledExactlyOnceWith(state, lease, resume.taken);
+
+    admitAnswered.mockClear();
+    const judged = await takenPassOf(parts, state, call, { ok: true }, lease);
+    expect(judged?.reason).toBe(ResumeReason.Answered);
+    expect(admitAnswered).not.toHaveBeenCalled();
+  });
+
+  it("takenPassOf uses Recovered and passes undefined taken when resuming a stalled pass", async () => {
+    mocks.treeResumeNow.mockResolvedValue(undefined);
+    const admitAnswered = vi.fn(() => Promise.resolve());
+    const lease = { token: 4 } as never;
+    const baseDeps = {
+      turns: {
+        completeIfStatus: vi.fn(() => Promise.resolve(true)),
+        findByTenantIdAndRunId: vi.fn(() =>
+          Promise.resolve({ id: "turn-1", status: ExecutionRecordStatus.Running }),
+        ),
+      },
+      pause: { pauses: { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]) } },
+    };
+    const withAdmit = {
+      deps: baseDeps,
+      paused: { find: () => Promise.resolve(undefined) },
+      admitAnswered,
+    } as never;
+    const withoutAdmit = {
+      deps: baseDeps,
+      paused: { find: () => Promise.resolve(undefined) },
+    } as never;
+
+    const resultWithAdmit = await takenPassOf(withAdmit, state, call, undefined, lease);
+    expect(resultWithAdmit?.reason).toBe(ResumeReason.Recovered);
+    expect(admitAnswered).toHaveBeenCalledExactlyOnceWith(state, lease, undefined);
+
+    const resultWithoutAdmit = await takenPassOf(withoutAdmit, state, call, undefined, lease);
+    expect(resultWithoutAdmit?.reason).toBe(ResumeReason.Recovered);
   });
 });

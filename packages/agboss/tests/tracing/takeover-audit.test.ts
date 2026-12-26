@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { recordedHandOver } from "../../src/app/handed-over.js";
 import { handOverEventOf, recordTakeover } from "../../src/app/audit-log.js";
 import type { AuditLogWriter } from "../../src/app/execution-leases.js";
-import { reportTake } from "../../src/app/take-report.js";
+import { reportTake, unreadTakeOf } from "../../src/app/take-report.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { ExecutionObserverManager } from "../../src/core/observer-manager.js";
 import type { FrameLease, FrameSpec } from "../../src/flow/context/frame.js";
@@ -218,6 +218,25 @@ describe("AC2: the audit rows of a history read back with a valid traceparent, n
     expect(takeoverLinkOf(TRACEPARENT)).toEqual({
       traceparent: TRACEPARENT,
       kind: "lease-takeover",
+    });
+  });
+});
+
+describe("unreadTakeOf", () => {
+  it("keeps undefined as undefined and strips checkpointIdOf and traceparentOf from a take", () => {
+    expect(unreadTakeOf(undefined)).toBeUndefined();
+    expect(
+      unreadTakeOf({
+        reason: LeaseTakeoverReason.Recovered,
+        rootExecutionId: "root-1",
+        checkpointIdOf: () => Promise.resolve("cp-1"),
+        traceparentOf: () => Promise.resolve(TRACEPARENT),
+      }),
+    ).toEqual({
+      reason: LeaseTakeoverReason.Recovered,
+      rootExecutionId: "root-1",
+      checkpointIdOf: undefined,
+      traceparentOf: undefined,
     });
   });
 });
