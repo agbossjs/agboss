@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { declaredHeadersOf } from "../../src/cloud/live-headers.js";
 import { McpError } from "../../src/core/error-families/remote-errors.js";
 import { SecretUnavailableError } from "../../src/environments/secret-runtime.js";
+import type { OutboundHttpRequest } from "../../src/mesh/outbound-http.js";
 import { withAnswerWatch } from "../../src/mesh/remote-answer-watch.js";
 import { callFailureOf, MAY_HAVE_RUN } from "../../src/tools/mcp/call-failure.js";
 import { inCall, mcpFetchOf } from "../../src/tools/mcp/live-fetch.js";
@@ -19,7 +20,7 @@ afterEach(() => {
 /** A server whose key the store holds as `k1` at the start and as `k2` from then on; it admits `k2`. `meshHeader` null: no mesh. */
 async function server(
   dynamic: () => Promise<Record<string, string>> = () => Promise.resolve({}),
-  meshHeader: (() => string | undefined) | null = () => "signed",
+  meshHeader: ((request: OutboundHttpRequest) => string | undefined) | null = () => "signed",
 ) {
   const store = new TestStore("k1");
   const { manager, secrets } = await rotating([["ref", store]]);
@@ -371,4 +372,71 @@ describe("#1619: whether a call that was sent again may have run", () => {
       await manager.close();
     },
   );
+
+  it("handles missing init (GET), rejects batch with one unnamed call, and treats non-string body as non-call", async () => {
+    const headerArgs: unknown[] = [];
+    const s1 = await server(undefined, (request) => {
+      headerArgs.push(request);
+      return "sig";
+    });
+    let count = 0;
+    vi.stubGlobal("fetch", () => {
+      count += 1;
+      return Promise.resolve(new Response("", { status: count === 1 ? 401 : 200 }));
+    });
+    await withAnswerWatch(
+      true,
+      () => s1.send(URL0),
+      (e) => e,
+    );
+    expect(headerArgs[0]).toEqual({ url: URL0, method: "GET", body: undefined });
+    expect(count).toBe(2);
+    await s1.manager.close();
+
+    const s2 = await server(undefined, () => "sig");
+    count = 0;
+    vi.stubGlobal("fetch", () => {
+      count += 1;
+      return Promise.resolve(new Response("", { status: count === 1 ? 401 : 200 }));
+    });
+    const mixedBatch = {
+      method: "POST",
+      body: JSON.stringify([
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "a", _meta: { callId: "c1" } },
+        },
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "b" } },
+      ]),
+    };
+    await withAnswerWatch(
+      true,
+      () => s2.send(URL0, mixedBatch),
+      (e) => e,
+    );
+    expect(count).toBe(1);
+    await s2.manager.close();
+
+    const s3 = await server(undefined, () => "sig");
+    count = 0;
+    vi.stubGlobal("fetch", () => {
+      count += 1;
+      return Promise.resolve(new Response("", { status: count === 1 ? 401 : 200 }));
+    });
+    const nonString = {
+      method: "POST",
+      body: Object.assign(new Uint8Array([]), {
+        toString: () => JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call" }),
+      }),
+    };
+    await withAnswerWatch(
+      true,
+      () => s3.send(URL0, nonString),
+      (e) => e,
+    );
+    expect(count).toBe(2);
+    await s3.manager.close();
+  });
 });

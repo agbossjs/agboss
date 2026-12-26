@@ -13,14 +13,18 @@ import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage
 import { continueAgent, NothingToRecoverError, withInitial } from "../../src/run/continue-agent.js";
 import { continueRun } from "../../src/run/continue-run.js";
 import { isWaiting, pausedLoopsOf } from "../../src/run/paused.js";
-import { readingGraphOf } from "../../src/run/run-budgets.js";
+import { readingGraphOf, inStartFrame } from "../../src/run/run-budgets.js";
+import { memoryBeforeRun } from "../../src/run/compact-before-run.js";
+import { DEFAULT_CONTEXT_VALUES } from "../../src/flow/context/context-values.js";
 import { NotPausedError, resumeAgent } from "../../src/run/resume-agent.js";
 import { openPausesOf } from "../../src/run/waiting-pauses.js";
 
 vi.mock("../../src/run/continue-run.js", () => ({ continueRun: vi.fn() }));
+vi.mock("../../src/run/compact-before-run.js", () => ({ memoryBeforeRun: vi.fn() }));
 vi.mock("../../src/run/run-budgets.js", async (original) => ({
   ...(await original<typeof import("../../src/run/run-budgets.js")>()),
   readingGraphOf: vi.fn(),
+  inStartFrame: vi.fn(() => "start-frame"),
 }));
 vi.mock("../../src/run/paused.js", async (original) => ({
   ...(await original<typeof import("../../src/run/paused.js")>()),
@@ -48,6 +52,7 @@ type Pass = (
   graph: never,
   streaming: never,
   record: (records: readonly UsageRecord[]) => Promise<void>,
+  meter?: { remaining(): number; remainingTokens(): number },
 ) => Promise<unknown>;
 
 const continued = (): {
@@ -289,6 +294,127 @@ describe("#1366: recovery continues an execution from its last checkpoint", () =
     expect(recorded).toHaveBeenCalledWith([record(0.25)]);
     expect(state).toEqual({ usage: next });
   });
+
+  it("loads pending memory once when startedAt is empty and steps is 0, using meter bounds, pii and clock", async () => {
+    const contexts = { tenant: { tenantId: "tenant-1" }, deadline: { at: "d" } };
+    const { deps } = recoveryOf({
+      values: { ...STARTED, budgetUsd: 2, startedAt: "", steps: 0, contexts },
+      tasks: [{ id: "t" }],
+    });
+    const contextValuesOf = vi.fn(() => ["secret"]);
+    const clock = { now: () => new Date("2026-12-01T12:00:00.000Z") };
+    const fullDeps = { ...(deps as object), pii: { contextValuesOf }, clock } as never;
+    const moving = {
+      updateState: vi.fn(() => Promise.resolve()),
+      stream: vi.fn(() => statesOf({ usage: [record(0.5)] })),
+    };
+    const recorded = vi.fn(() => Promise.resolve());
+    const streaming = { callbacks: ["cb"] };
+    const meter = { remaining: () => 1.25, remainingTokens: () => 400 };
+    vi.mocked(memoryBeforeRun).mockResolvedValue({
+      history: "hist",
+      memory: "mem",
+      usage: [record(0.1, "compaction:c")],
+      compacted: [],
+    } as never);
+
+    await continueAgent(interrupted, fullDeps, { signal: undefined });
+    await continued().pass(moving as never, streaming as never, recorded, meter);
+
+    expect(contextValuesOf).toHaveBeenCalledWith(contexts);
+    expect(vi.mocked(inStartFrame)).toHaveBeenCalledWith(fullDeps, {
+      signal: undefined,
+      executionId: "run-1",
+      threadId: "thread-1",
+      start: "chat",
+      contexts,
+    });
+    expect(memoryBeforeRun).toHaveBeenCalledWith(fullDeps, {
+      tenantId: "tenant-1",
+      threadId: "thread-1",
+      rootExecutionId: "run-1",
+      isNewThread: false,
+      budgetUsd: 1.25,
+      budgetTokensLeft: 400,
+      callbacks: ["cb"],
+      record: recorded,
+      sensitive: ["secret"],
+      inFrame: "start-frame",
+    });
+    expect(moving.updateState).toHaveBeenCalledWith(
+      { configurable: { thread_id: "run-1", tenant_id: "tenant-1" } },
+      {
+        history: "hist",
+        memory: "mem",
+        usage: [record(0.1, "compaction:c")],
+        startedAt: "2026-12-01T12:00:00.000Z",
+      },
+      "__start__",
+    );
+  });
+
+  it("loads pending memory with defaults when meter, pii, clock and contexts are absent", async () => {
+    const { deps } = recoveryOf({
+      values: { ...STARTED, budgetUsd: 2, startedAt: "", steps: 0 },
+      tasks: [{ id: "t" }],
+    });
+    const moving = {
+      updateState: vi.fn(() => Promise.resolve()),
+      stream: vi.fn(() => statesOf({ usage: [record(0.5)] })),
+    };
+    const recorded = vi.fn(() => Promise.resolve());
+    const streaming = { callbacks: [] };
+    vi.mocked(memoryBeforeRun).mockResolvedValue({
+      history: "h",
+      memory: "m",
+      usage: [],
+      compacted: [],
+    } as never);
+
+    await continueAgent(interrupted, deps);
+    await continued().pass(moving as never, streaming as never, recorded, undefined);
+
+    expect(vi.mocked(inStartFrame)).toHaveBeenCalledWith(deps, {
+      executionId: "run-1",
+      threadId: "thread-1",
+      start: "chat",
+      contexts: DEFAULT_CONTEXT_VALUES,
+    });
+    expect(memoryBeforeRun).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining({
+        isNewThread: false,
+        budgetUsd: 1.5,
+        budgetTokensLeft: Number.POSITIVE_INFINITY,
+        sensitive: [],
+      }),
+    );
+    const updated = (moving.updateState.mock.calls[0] as unknown[] | undefined)?.[1] as {
+      startedAt: string;
+    };
+    expect(Number.isNaN(Date.parse(updated.startedAt))).toBe(false);
+  });
+
+  it.each([
+    ["startedAt is empty but steps is non-zero", { startedAt: "", steps: 1 }],
+    ["startedAt is set and steps is 0", { startedAt: "2026-01-01T00:00:00.000Z", steps: 0 }],
+    ["startedAt is non-empty text and steps is 0", { startedAt: "Stryker was here!", steps: 0 }],
+  ])("does not reload pending memory when %s", async (_label, extra) => {
+    const { deps } = recoveryOf({
+      values: { ...STARTED, ...extra },
+      tasks: [{ id: "t" }],
+    });
+    const moving = {
+      updateState: vi.fn(() => Promise.resolve()),
+      stream: vi.fn(() => statesOf({ usage: [record(0.5)] })),
+    };
+
+    await continueAgent(interrupted, deps);
+    await continued().pass(moving as never, { callbacks: [] } as never, vi.fn());
+
+    expect(memoryBeforeRun).not.toHaveBeenCalled();
+    expect(moving.updateState).not.toHaveBeenCalled();
+  });
 });
 
 describe("#1366: a resume continues a paused run with what it has spent", () => {
@@ -353,6 +479,7 @@ describe("#1366: a resume continues a paused run with what it has spent", () => 
 
     expect(continued().run).toMatchObject({
       spent: [record(0.25)],
+      waiting: [record(0.25)],
       budgets: undefined,
       deadline: undefined,
     });

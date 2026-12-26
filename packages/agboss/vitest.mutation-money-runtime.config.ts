@@ -25,6 +25,7 @@ export default defineConfig({
       "tests/app/history-end.test.ts",
       // what a stopped pass spent and no state holds (#1872)
       "tests/finops/pass-spend.test.ts",
+      "tests/finops/lost-spend.test.ts",
       "tests/finops/cancelled-spend.test.ts",
       "tests/finops/cancelled-check-spend.test.ts",
       "tests/finops/handed-over-spend.test.ts",

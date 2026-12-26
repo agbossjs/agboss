@@ -16,6 +16,7 @@ import {
 import { holdPolicyViolations } from "../../src/flow/analyse/rules/hold-policy-rules.js";
 import {
   Channel,
+  ChannelInterpreter,
   ChannelOutcome,
   HoldEscalationNotice,
   HoldMissingInputTask,
@@ -286,6 +287,46 @@ describe("#1571: the ask on the edges of its levels", () => {
       assignees: ["ops", "desk"],
       channelIgnoredAt: [AskLevel.Application, AskLevel.Workflow],
     });
+  });
+
+  it("preserves permitAnswer and channelInterpreter (decorated name or class name) in resolved and described ask", () => {
+    @ChannelInterpreter({ name: "ops-interpreter", model: "test-model" } as never)
+    class NamedInterpreter {
+      readonly mark = "named";
+    }
+    class PlainInterpreter {
+      readonly mark = "plain";
+    }
+    const permitAnswer = () => true;
+
+    const withNamed = resolvedAskMissingInput(
+      policy({ channel: OpsChannel, permitAnswer, channelInterpreter: NamedInterpreter }),
+      undefined,
+    );
+    expect(withNamed.permitAnswer).toBe(permitAnswer);
+    expect(withNamed.channelInterpreter).toBe(NamedInterpreter);
+    expect(describedHoldAskOf(withNamed)).toMatchObject({
+      channelInterpreter: "ops-interpreter",
+    });
+    expect(holdAskLine(withNamed)).toBe(
+      "hold ask: on via ops-ask-channel · interpreter ops-interpreter",
+    );
+
+    const withPlain = resolvedAskMissingInput(
+      policy({ channel: OpsChannel, channelInterpreter: PlainInterpreter }),
+      undefined,
+    );
+    expect(describedHoldAskOf(withPlain)).toMatchObject({
+      channelInterpreter: "PlainInterpreter",
+    });
+    expect(holdAskLine(withPlain)).toBe(
+      "hold ask: on via ops-ask-channel · interpreter PlainInterpreter",
+    );
+
+    const withoutOptional = resolvedAskMissingInput(policy({ channel: OpsChannel }), undefined);
+    expect("permitAnswer" in withoutOptional).toBe(false);
+    expect("channelInterpreter" in withoutOptional).toBe(false);
+    expect("channelInterpreter" in describedHoldAskOf(withoutOptional)).toBe(false);
   });
 });
 

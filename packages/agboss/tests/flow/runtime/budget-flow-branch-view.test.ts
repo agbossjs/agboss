@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import type { ExecutionStateType } from "../../../src/flow/runtime/state.js";
 import { countedServiceSpend } from "../../../src/flow/runtime/limits.js";
+import { Clock } from "../../../src/infrastructure/clock.js";
+import { branchConfigOf, branchSignalOf } from "../../../src/flow/runtime/launch/branch-signal.js";
 import {
   branchFrameOf,
   branchStateOf,
@@ -260,5 +262,115 @@ describe("#1366: the deadline of the quorum a branch runs in", () => {
 
   it("the same instant on both is that instant", () => {
     expect(withQuorumDeadline(stateWith(OWN), AT, 40).contexts.quorumDeadlineAt).toBe(OWN);
+  });
+});
+
+describe("branch-signal and branchFrameOf interrupt/tally services", () => {
+  it("combines leaseSignal in branchSignalOf and respects executionSignal precedence in branchConfigOf", () => {
+    const exec = new AbortController();
+    const launch = new AbortController();
+    const lease = new AbortController();
+    const combined = branchSignalOf(exec.signal, launch.signal, lease.signal);
+    expect(combined.aborted).toBe(false);
+    lease.abort();
+    expect(combined.aborted).toBe(true);
+
+    const runExec = new AbortController();
+    const runSig = new AbortController();
+    const explicit = new AbortController();
+    const fromRunExec = branchConfigOf(
+      {
+        configurable: {
+          run: { runId: "r", signal: runSig.signal, executionSignal: runExec.signal },
+        },
+      } as never,
+      launch.signal,
+      "r",
+    );
+    expect(
+      (fromRunExec.configurable as { run: { executionSignal: AbortSignal } }).run.executionSignal,
+    ).toBe(runExec.signal);
+    const fromExplicit = branchConfigOf(
+      {
+        configurable: {
+          run: { runId: "r", signal: runSig.signal, executionSignal: runExec.signal },
+        },
+      } as never,
+      launch.signal,
+      "r",
+      explicit.signal,
+    );
+    expect(
+      (fromExplicit.configurable as { run: { executionSignal: AbortSignal } }).run.executionSignal,
+    ).toBe(explicit.signal);
+    const fromRunSig = branchConfigOf(
+      { configurable: { run: { runId: "r", signal: runSig.signal } } } as never,
+      launch.signal,
+      "r",
+    );
+    expect(
+      (fromRunSig.configurable as { run: { executionSignal: AbortSignal } }).run.executionSignal,
+    ).toBe(runSig.signal);
+  });
+
+  it("wires executionSignal, interrupt bound sleep/now/timeout/observer, and late-aware tally on branchFrameOf", async () => {
+    const { run, plain, limits } = setup();
+    const execSig = new AbortController().signal;
+    const runSig = new AbortController().signal;
+    const sleep = vi.fn(() => Promise.resolve());
+    const monotonicNow = vi.fn(() => 42);
+    const onInterruptCleanupError = vi.fn(() => Promise.resolve());
+    const clock = Object.assign(Object.create(Clock.prototype) as Clock, { sleep, monotonicNow });
+    Object.assign(plain, {
+      config: {
+        configurable: {
+          clock,
+          run: {
+            runId: "run-1",
+            signal: runSig,
+            executionSignal: execSig,
+          },
+        },
+      },
+      deps: {
+        ...plain.deps,
+        compensation: { interruptTimeout: 1234 },
+        observer: { onInterruptCleanupError },
+      },
+    });
+    vi.mocked(countedServiceSpend).mockImplementation(
+      (_l, _n, _p, r, isLate) => ({ ...r, isLate }) as never,
+    );
+
+    vi.mocked(stepFrameAt).mockReturnValueOnce({
+      execution: {
+        signal: runSig,
+        executionId: "e1",
+        threadId: "th-1",
+        tenant: { tenantId: "t1" },
+        workflow: { name: "w", version: "1" },
+      },
+      step: { step: true, component: { name: "n", kind: "action" } },
+    } as never);
+    const services = branchFrameOf(run, view).frame.services;
+    if (services === undefined) throw new Error("expected services");
+    expect(services.executionSignal).toBe(execSig);
+    if (services.interruptBound === undefined) throw new Error("expected interruptBound");
+    expect(services.interruptBound.timeout).toBe(1234);
+    expect(services.interruptBound.now?.()).toBe(42);
+    await services.interruptBound.sleep(10, runSig);
+    expect(sleep).toHaveBeenCalledWith(10, runSig);
+    expect(monotonicNow).toHaveBeenCalledOnce();
+    const tallied = services.tally?.(record(0.1), true);
+    expect(countedServiceSpend).toHaveBeenCalledWith(
+      limits,
+      plain.node,
+      ["a", "b"],
+      record(0.1),
+      true,
+    );
+    expect(tallied).toMatchObject({ isLate: true });
+    await services.interruptCleanupFailed?.("shutdown" as never, new Error("oops"));
+    expect(onInterruptCleanupError).toHaveBeenCalledOnce();
   });
 });

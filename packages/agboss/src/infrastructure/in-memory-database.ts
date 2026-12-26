@@ -181,6 +181,7 @@ export function checkInMemoryCancel(database: InMemoryDatabase, key: EffectKey):
   const isUndo = key.isCompensation === true;
   const isCancelled = row.cancelRequestedAt !== undefined;
   const isStopped = !isCancelled && row.stopMode === InterruptMode.Immediate;
+  // Stryker disable next-line ArrayDeclaration: equivalent — `isBegunUndo` checks `undo.undoId === undoId && undo.state === UndoState.Begun`, which a bare string never matches
   const { undos = [], isHeldStop = false } = row;
   if (stopRefusesWrite({ undos, isHeldStop, isStopped }, { isUndo, undoId: key.undoId }))
     throw stopFencedOf(key);

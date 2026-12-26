@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   endIfCancelledAtRest: vi.fn(),
   endedAnew: vi.fn(),
   endedDeferredAtRest: vi.fn(),
+  isUndoHeld: vi.fn(),
+  heldUndoOutputOf: vi.fn(),
 }));
 vi.mock("../../src/app/observed-pass.js", () => ({ observedPass: mocks.observedPass }));
 vi.mock("../../src/app/tree-resume.js", () => ({
@@ -63,6 +65,10 @@ vi.mock("../../src/app/cancel-requests.js", () => ({
 }));
 vi.mock("../../src/app/deferred-rest.js", () => ({
   endedDeferredAtRest: mocks.endedDeferredAtRest,
+}));
+vi.mock("../../src/app/held-undo.js", () => ({
+  isUndoHeld: mocks.isUndoHeld,
+  heldUndoOutputOf: mocks.heldUndoOutputOf,
 }));
 
 const STATE = { runId: "root-1", threadId: "t-1", tenantId: "acme", startedVersion: "1" };
@@ -115,6 +121,8 @@ beforeEach(() => {
   mocks.endedDeferredAtRest.mockResolvedValue(undefined);
   mocks.raisedHold.mockResolvedValue({ reason: "raised-reason" });
   mocks.heldOutputOf.mockResolvedValue({ status: ExecutionStatus.Paused, name: "held-output" });
+  mocks.isUndoHeld.mockReturnValue(false);
+  mocks.heldUndoOutputOf.mockResolvedValue({ status: ExecutionStatus.Paused, name: "undo-held" });
   onExecutionPause.mockResolvedValue(undefined);
 });
 
@@ -216,6 +224,34 @@ describe("#1065: a pass and the answers it took", () => {
     await drained(first(undefined));
 
     expect(mocks.markTaken).not.toHaveBeenCalled();
+    expect(mocks.restedLeft).toHaveBeenLastCalledWith(parts, STATE, finished, false);
+  });
+
+  it("a pass with no resume reports hasWorkBelow as false when it rests", async () => {
+    mocks.observedPass.mockResolvedValue(paused);
+
+    await drained(first(undefined));
+
+    expect(mocks.restedLeft).toHaveBeenCalledExactlyOnceWith(parts, STATE, paused, false);
+  });
+
+  it("a non-paused result returned by endedAtTakeOf is returned without announcing a rest", async () => {
+    const cancelled = { status: ExecutionStatus.Cancelled, name: "cancelled-at-take" };
+    mocks.endedAtTakeOf.mockResolvedValue(cancelled);
+
+    expect(await drained(first(resumeOf("p-1")))).toBe(cancelled);
+    expect(mocks.announcedRest).not.toHaveBeenCalled();
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+  });
+
+  it("an unmoved answer holds only on a normal business rest, never on finished, frozen, or held outputs", async () => {
+    mocks.markTaken.mockResolvedValue({ isUnmoved: true, hasWorkBelow: false });
+    for (const outcome of [finished, frozen, { ...paused, isHeld: true }]) {
+      mocks.raisedHold.mockClear();
+      mocks.observedPass.mockResolvedValue(outcome);
+      await drained(first(resumeOf("p-1")));
+      expect(mocks.raisedHold).not.toHaveBeenCalled();
+    }
   });
 
   it("#1614: a drain that rests above a child still at work tells it once; one with nothing below says so", async () => {
@@ -276,7 +312,9 @@ describe("#1065: a pass and the answers it took", () => {
 
   it("another answer recorded meanwhile is taken first, and a cancel at rest ends the tree: neither is held", async () => {
     mocks.observedPass.mockResolvedValueOnce(paused).mockResolvedValueOnce(finished);
-    mocks.markTaken.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mocks.markTaken
+      .mockResolvedValueOnce({ isUnmoved: true, hasWorkBelow: false })
+      .mockResolvedValueOnce({ isUnmoved: false, hasWorkBelow: false });
     mocks.restedPassOf.mockResolvedValueOnce({
       reason: ResumeReason.Answered,
       planned: { pass: "pass-2", resume: resumeOf("p-2") },
@@ -400,6 +438,57 @@ describe("#1065: the rest a cancel or a stop met meanwhile (#1341c)", () => {
     mocks.endedAnew.mockResolvedValue(failure);
 
     await expect(drained()).rejects.toBe(failure);
+  });
+
+  it("fills in the local cancel reason only when endedAnew returned Cancelled without a reason and localReason is set", async () => {
+    const localParts = {
+      deps: { observer: { onExecutionPause }, name: "deps" },
+      leases: { name: "leases" },
+      live: { cancelReasonOf: () => "user-abort" },
+    };
+    mocks.observedPass.mockResolvedValue(frozen);
+    mocks.markedInterruptOf.mockResolvedValue({ kind: "cancel" });
+
+    mocks.endedAnew.mockResolvedValueOnce({ status: ExecutionStatus.Cancelled });
+    const filled = await passesOf(
+      localParts as never,
+      steps,
+      { state: STATE, call: CALL as never },
+      { held: HELD as never, first: first() },
+    );
+    expect(filled).toEqual({ status: ExecutionStatus.Cancelled, reason: "user-abort" });
+
+    const withReason = { status: ExecutionStatus.Cancelled, reason: "store-reason" };
+    mocks.endedAnew.mockResolvedValueOnce(withReason);
+    const kept = await passesOf(
+      localParts as never,
+      steps,
+      { state: STATE, call: CALL as never },
+      { held: HELD as never, first: first() },
+    );
+    expect(kept).toBe(withReason);
+
+    const stopped = { status: ExecutionStatus.Stopped };
+    mocks.endedAnew.mockResolvedValueOnce(stopped);
+    const notCancelled = await passesOf(
+      localParts as never,
+      steps,
+      { state: STATE, call: CALL as never },
+      { held: HELD as never, first: first() },
+    );
+    expect(notCancelled).toBe(stopped);
+  });
+
+  it("returns heldUndoOutputOf when the pass loop throws an undo-held error", async () => {
+    const undoHeld = new Error("undo held");
+    const heldOutput = { status: ExecutionStatus.Paused, name: "undo-held-out" };
+    mocks.observedPass.mockRejectedValue(undoHeld);
+    mocks.isUndoHeld.mockImplementation((err: unknown) => err === undoHeld);
+    mocks.heldUndoOutputOf.mockResolvedValue(heldOutput);
+
+    expect(await drained()).toBe(heldOutput);
+    expect(mocks.heldUndoOutputOf).toHaveBeenCalledExactlyOnceWith(parts, STATE, undoHeld);
+    expect(mocks.raisedHold).not.toHaveBeenCalled();
   });
 
   it("without a mark a frozen tree is parked, not ended", async () => {

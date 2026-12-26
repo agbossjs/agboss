@@ -7,8 +7,14 @@ import { describe, expect, it } from "vitest";
 import { Injectable, InjectionToken, provide } from "../../src/index.js";
 import { A2AAgent, A2AClient } from "../../src/a2a/index.js";
 import { Text } from "../../src/dto/index.js";
+import { PiiAction } from "../../src/index.js";
 import { a2aContractsOf } from "../../src/components/assemble-tools.js";
-import { contractDtosOf, recordDtosOf, rememberPeerDtos } from "../../src/pii/record-dtos.js";
+import {
+  contractDtosOf,
+  mayQuoteContract,
+  recordDtosOf,
+  rememberPeerDtos,
+} from "../../src/pii/record-dtos.js";
 import type { DtoClass } from "../../src/dto/types.js";
 import type { Provider } from "../../src/components/injection.js";
 import type { ProviderModule } from "../../src/components/container/registrations.js";
@@ -156,5 +162,25 @@ describe("B2: the DTOs a kept record is masked by", () => {
     expect([...recordDtosOf(graph).values()]).toEqual([PathDto, ReplyDto]);
     expect(recordDtosOf(graph)).not.toBe(first);
     expect(contractDtosOf(graph, "a-a2a-agent", "input")).toEqual([ReplyDto]);
+  });
+
+  it("mayQuoteContract is false for an unassembled graph or a plain contract, true for an unknown agent or sensitive input/output", () => {
+    class SecretDto {
+      @Text({ prompt: "a secret", sensitive: PiiAction.mask() })
+      secret!: string;
+    }
+    const unassembled = graphOf([PathDto]);
+    expect(mayQuoteContract(unassembled, "a-a2a-agent")).toBe(false);
+
+    const graph = graphOf([PathDto]);
+    rememberPeerDtos(graph, [
+      { agent: "plain", input: AskDto, output: ReplyDto },
+      { agent: "secret-in", input: SecretDto, output: ReplyDto },
+      { agent: "secret-out", input: AskDto, output: SecretDto },
+    ]);
+    expect(mayQuoteContract(graph, "unknown")).toBe(true);
+    expect(mayQuoteContract(graph, "plain")).toBe(false);
+    expect(mayQuoteContract(graph, "secret-in")).toBe(true);
+    expect(mayQuoteContract(graph, "secret-out")).toBe(true);
   });
 });

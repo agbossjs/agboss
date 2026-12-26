@@ -16,7 +16,10 @@ export class SettledNotices {
 
   add(key: string): void {
     this.#keys.add(key);
-    const [oldest] = this.#keys;
-    if (this.#keys.size > this.kept && oldest !== undefined) this.#keys.delete(oldest);
+    if (this.#keys.size <= this.kept) return;
+    for (const oldest of this.#keys) {
+      this.#keys.delete(oldest);
+      break;
+    }
   }
 }

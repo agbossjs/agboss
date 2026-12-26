@@ -13,7 +13,7 @@ import {
 import { TtlOutcome, type Looked } from "../../src/application/hold-policy-actions.js";
 import { resolvedHoldPolicy, type HoldPolicy } from "../../src/application/hold-policy.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
-import { hours, minutes } from "../../src/units/index.js";
+import { hours, minutes, ms } from "../../src/units/index.js";
 
 const HELD_AT = 1_000_000;
 const NOTHING_OWED: LookedOutcome = { ttl: TtlOutcome.Held, isNoticeOwed: false };
@@ -99,7 +99,11 @@ describe("#786: when a hold's policy acts next", () => {
   });
 
   it("a blocked undo is escalated at once, no second notice is left; the cancel is tried again later", () => {
-    const policy = { autoLift: false, ttl: hours(2), escalation: { escalateAfter: hours(9) } };
+    const policy = {
+      autoLift: false,
+      ttl: hours(2),
+      escalation: { escalateAfter: ms(hours(2) + minutes(10)) },
+    };
     const blocked = { ttl: TtlOutcome.UndoBlocked, isNoticeOwed: false };
     expect(nextHoldActionAt(lookedAt(hours(2), policy), blocked)).toBe(
       HELD_AT + hours(2) + TTL_RETRY_AFTER,

@@ -7,7 +7,14 @@
 import type { AgentCard } from "@a2a-js/sdk";
 import { describe, expect, it } from "vitest";
 import { A2APeerKind, type A2ARemotePeer } from "../../../src/a2a/client/a2a-card.js";
-import { callPeerOf, DEFAULT_MESSAGE_RETENTION } from "../../../src/a2a/client/a2a-call-peer.js";
+import {
+  callPeerOf,
+  DEFAULT_MESSAGE_RETENTION,
+  onUnknownOf,
+} from "../../../src/a2a/client/a2a-call-peer.js";
+import { recordComponent, type ComponentMeta } from "../../../src/components/metadata.js";
+import type { ServiceEffectClass } from "../../../src/components/service-effect.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { A2A_MESH_EXTENSION, A2A_SKILLS_EXTENSION } from "../../../src/a2a/a2a-extension-uris.js";
 import { hours, seconds } from "../../../src/units/index.js";
 
@@ -131,5 +138,58 @@ describe("#860: the message retention a card declares", () => {
       DEFAULT_MESSAGE_RETENTION,
       DEFAULT_MESSAGE_RETENTION,
     ]);
+  });
+
+  it("keeps the message retention when every skill replies directly, even when longer than the task retention, and marks task skills trusted", () => {
+    const taskCall = callPeerOf(
+      { card: cardOf({}), peer: PEER },
+      "ask",
+      "ask-application",
+      SIGNATURE,
+    );
+    expect(taskCall.isUntrusted).toBe(false);
+
+    const allMessageLonger = cardOf({ declared: MESSAGE, retention: "PT172800S" });
+    expect(retentionOf(allMessageLonger, "ask")).toBe(hours(48));
+    expect(retentionOf(allMessageLonger)).toBe(hours(48));
+  });
+});
+
+describe("#1843: onUnknownOf", () => {
+  const agentWith = (effect: ServiceEffectClass | undefined) => {
+    const cls = class {
+      readonly effect = effect;
+    };
+    recordComponent(
+      cls,
+      asFixture<ComponentMeta>({ kind: "a2a-agent", meta: { name: "a", effect } }),
+    );
+    return cls;
+  };
+
+  it("returns fail only for a2a-agent classes with pure, reads, or writes-idempotent effects", () => {
+    const pureTool = class {
+      readonly tag = "tool";
+    };
+    recordComponent(
+      pureTool,
+      asFixture<ComponentMeta>({ kind: "tool", meta: { name: "t", effect: "read-only" } }),
+    );
+
+    expect(onUnknownOf(agentWith("pure"))).toBe("fail");
+    expect(onUnknownOf(agentWith("reads"))).toBe("fail");
+    expect(onUnknownOf(agentWith("writes-idempotent"))).toBe("fail");
+    expect(onUnknownOf(agentWith("writes-external"))).toBe("hold");
+    expect(onUnknownOf(agentWith(undefined))).toBe("hold");
+    expect(onUnknownOf(pureTool)).toBe("hold");
+    expect(
+      onUnknownOf(
+        class {
+          readonly plain = true;
+        },
+      ),
+    ).toBe("hold");
+    expect(onUnknownOf("not-a-function")).toBe("hold");
+    expect(onUnknownOf(undefined)).toBe("hold");
   });
 });

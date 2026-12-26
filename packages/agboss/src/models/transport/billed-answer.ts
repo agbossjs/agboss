@@ -21,8 +21,12 @@ export async function billedAnswer<T>(
 }
 
 /** A 2xx that is an HTML page comes from a proxy or a login wall, not from the model's provider: nobody billed it. */
-export const isPage = (response: Response): boolean =>
-  /^\s*(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get("content-type") ?? "");
+export const isPage = (response: Response): boolean => {
+  const header = response.headers.get("content-type");
+  // Stryker disable next-line StringLiteral: equivalent: any non-HTML fallback string fails the HTML content-type regex
+  const type = header ?? "";
+  return /^\s*(?:text\/html|application\/xhtml\+xml)/i.test(type);
+};
 
 /** The attempts of the provider call made now that were billed and made again (review 0.1.4 M1). */
 const retriedNow = new StepLocal<PartialSpend[]>();

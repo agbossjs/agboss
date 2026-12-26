@@ -29,7 +29,7 @@ export function retryAt(
   after: Milliseconds = TTL_RETRY_AFTER,
 ): number {
   const kept = tree.nextActionAt ?? 0;
-  return kept > now && kept <= now + after ? kept : now + after;
+  return kept > now && kept < now + after ? kept : now + after;
 }
 
 /** When the timed cancel acts next: once its `ttl` passed, or again later when it failed or its undo is blocked. */
@@ -48,13 +48,18 @@ export function nextHoldActionAt(looked: Looked, outcome: LookedOutcome): number
   const isLiftTried = autoLift.enabled && holdEpoch <= autoLift.maxAttempts;
   // a blocked undo was escalated at once: both notices are told
   const isSecondLeft = escalation.enabled && outcome.ttl !== TtlOutcome.UndoBlocked;
-  const instants = [
+  const candidates = [
     // of age already: the proof was refused, and only another build changes that
     isLiftTried ? heldAt + autoLift.minHoldAge : undefined,
     isSecondLeft ? heldAt + escalation.escalateAfter : undefined,
     cancelAt(looked),
     outcome.askAt,
     outcome.isNoticeOwed ? retryAt(looked, NOTICE_RETRY_AFTER) : undefined,
-  ].flatMap((at) => (at !== undefined && at > now ? [at] : []));
+  ];
+  const instants: number[] = [];
+  for (const candidate of candidates) {
+    const at = candidate ?? -Infinity;
+    if (at > now) instants.push(at);
+  }
   return instants.length === 0 ? null : Math.min(...instants);
 }

@@ -11,15 +11,22 @@ import { newRunContext, type RunContext } from "../../../src/core/run-context.js
 import { executionScopeOf } from "../../../src/flow/runtime/carried-scope.js";
 import { carrySpend } from "../../../src/flow/runtime/carried-spend.js";
 import type { ChildParent } from "../../../src/flow/runtime/child-failure.js";
-import { assertNotParked, childEndCauseOf } from "../../../src/flow/runtime/child-parked.js";
+import {
+  assertNotParked,
+  childEndCauseOf,
+  givenUpStreamErrorOf,
+} from "../../../src/flow/runtime/child-parked.js";
+import { givenUpEnd } from "../../../src/flow/runtime/given-up.js";
 import { childUnwindingKeyOf } from "../../../src/flow/runtime/compensation/unwinding-marks.js";
 import { drainedBy, undrained } from "../../../src/flow/runtime/drained.js";
+import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { noteNodeFailure } from "../../../src/flow/runtime/run-failure.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { recordToolCost } from "../../../src/finops/usage.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { GraphInterrupt, isGraphDrained } from "../../../src/langchain-adapter/graph.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 const TREE = { tenantId: "acme", rootExecutionId: "root-1" };
 const IDENTITY = {
@@ -125,6 +132,86 @@ describe("#1341c: the pause a child stopped for", () => {
     ];
     for (const [error, signal] of others)
       await expect(assertNotParked(parent, IDENTITY, error, signal)).resolves.toBeUndefined();
+  });
+
+  it("ignores non-Error thrown values when finding the pause on signal.reason, and records empty spend when pause differs from error", async () => {
+    const { parent, record } = parentOf();
+    const met = pause();
+
+    await expect(assertNotParked(parent, IDENTITY, "not-an-error", abortedBy(met))).rejects.toBe(
+      met,
+    );
+    expect(record.mock.calls).toEqual([[[]]]);
+  });
+});
+
+describe("#1850 #1852: givenUpStreamErrorOf marks unwinding only for a live given-up undoable child", () => {
+  function givenUpParent(options: {
+    readonly lease?: { readonly signal?: AbortSignal | undefined } | undefined;
+    readonly canUndo?: boolean;
+  }) {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const options_ = options.canUndo === false ? {} : { compensateWith: "undo-action" };
+    const parent = asFixture<ChildParent>({
+      deps: { compensation: { trees } },
+      frame: {
+        execution: {
+          tenant: { tenantId: "acme" },
+          ...(options.lease === undefined ? {} : { lease: options.lease }),
+        },
+      },
+      undo: {
+        child: {
+          deps: {
+            graph: {
+              nodes: new Map([
+                ["pay", { declaration: { kind: ComponentKind.Action, options: options_ } }],
+              ]),
+              dtos: new Map(),
+            },
+          },
+        },
+      },
+    });
+    const marked = () => trees.findByIdInTree(TREE, childUnwindingKeyOf("child-1"));
+    return { parent, marked };
+  }
+
+  it("writes the unwinding mark when the child is given up and undoable, with no lease, undefined lease signal, or live lease signal", async () => {
+    for (const lease of [undefined, {}, { signal: calm }]) {
+      const { parent, marked } = givenUpParent({ lease });
+      const givenUp = givenUpEnd("child-1");
+      await givenUpStreamErrorOf(parent, IDENTITY, abortedBy(givenUp))(givenUp);
+      expect(await marked()).toMatchObject({ isGivenUp: true });
+    }
+  });
+
+  it("writes no mark for interrupt, aborted lease, hand-over, pause, stop, non-given-up error, or non-undoable child", async () => {
+    const givenUp = givenUpEnd("child-1");
+    const lost = new ExecutionLeaseLostError({ rootExecutionId: "root-1" });
+    const metPause = pause();
+    const metStop = new ExecutionStoppedError();
+    const cases: readonly (readonly [
+      string,
+      unknown,
+      AbortSignal,
+      { lease?: { signal?: AbortSignal }; canUndo?: boolean },
+    ])[] = [
+      ["graph-interrupt", new GraphInterrupt([]), abortedBy(givenUp), {}],
+      ["aborted-lease", givenUp, abortedBy(givenUp), { lease: { signal: AbortSignal.abort() } }],
+      ["hand-over", givenUp, abortedBy(lost), {}],
+      ["pause-thrown", metPause, calm, {}],
+      ["pause-signal", new Error("x"), abortedBy(metPause), {}],
+      ["stop-thrown", metStop, calm, {}],
+      ["stop-signal", new Error("x"), abortedBy(metStop), {}],
+      ["ordinary", new Error("ordinary"), calm, {}],
+      ["not-undoable", givenUp, abortedBy(givenUp), { canUndo: false }],
+    ];
+    for (const [label, thrown, signal, opts] of cases) {
+      const { parent, marked } = givenUpParent(opts);
+      await givenUpStreamErrorOf(parent, IDENTITY, signal)(thrown);
+      expect(await marked(), label).toBeUndefined();
+    }
   });
 });
 

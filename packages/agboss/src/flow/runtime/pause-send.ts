@@ -52,7 +52,11 @@ export type Sent =
 /** The reference a channel gave its pause: a key's text, else `send` is refused — never a stored value nobody can read back. */
 export function checkedExternalRef(channel: string, given: unknown): string | undefined {
   if (given === undefined) return undefined;
-  if (typeof given !== "string" || keyTextRuleOf(given) !== undefined)
+  if (
+    keyTextRuleOf(given) !== undefined ||
+    // Stryker disable next-line ConditionalExpression: equivalent — keyTextRuleOf already rejects every non-string; this only narrows `given` to `string`
+    typeof given !== "string"
+  )
     throw new TypeError(`channel ${channel}: externalRef of awaitReply() is a key's text`);
   return given;
 }

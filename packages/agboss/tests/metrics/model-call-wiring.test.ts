@@ -21,6 +21,9 @@ import {
   modelMetersOn,
 } from "../../src/metrics/model-metrics.js";
 import { ModelCallError } from "../../src/models/circuit-breaker.js";
+import { RETRIED } from "../../src/finops/fallback-mark.js";
+import { tellRetried } from "../../src/models/transport/billed-answer.js";
+import { withPartialSpend } from "../../src/models/transport/stream-partial.js";
 import { outcomeOfFailure } from "../../src/models/calls/call-outcome.js";
 import { countedCall, measuredCall, type CallAbout } from "../../src/models/calls/metered-call.js";
 import { meteredChat } from "../../src/models/calls/metered-chat.js";
@@ -552,6 +555,52 @@ describe("#1612 AC1: a chat model's calls are counted once, by the wrapper", () 
 
     expect(calls).toHaveLength(1);
     expect(Reflect.has(plain, "_streamResponseChunks")).toBe(false);
+  });
+
+  it("marks retried spend on generate answers (and skips empty generations or no retries) and on first stream chunk", async () => {
+    const clock = new VirtualClock();
+    const { meters } = recordingMeters(clock);
+    const spend = {
+      usage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    };
+
+    class RetryingChat extends ScriptedChat {
+      override _generate(_messages?: unknown, _options?: unknown) {
+        tellRetried(withPartialSpend(new Error("429"), spend));
+        return Promise.resolve({ generations: [{ text: "hi", message: new AIMessage("hi") }] });
+      }
+      override async *_streamResponseChunks(_messages?: unknown, _options?: unknown) {
+        tellRetried(withPartialSpend(new Error("429"), spend));
+        yield chunkOf("first");
+        yield chunkOf("second");
+      }
+    }
+
+    const chat = meteredChat(new RetryingChat({ clock, steps: [] }), ABOUT, () => meters);
+    const gen = await chat._generate([], {});
+    expect(Reflect.get(gen.generations[0]?.message.response_metadata ?? {}, RETRIED)).toEqual([
+      spend,
+    ]);
+
+    const chunks: ChatGenerationChunk[] = [];
+    for await (const chunk of chat._streamResponseChunks([], {})) chunks.push(chunk);
+    expect(Reflect.get(chunks[0]?.message.response_metadata ?? {}, RETRIED)).toEqual([spend]);
+    expect(Reflect.get(chunks[1]?.message.response_metadata ?? {}, RETRIED)).toBeUndefined();
+
+    class EmptyRetryingChat extends ScriptedChat {
+      override _generate(_messages?: unknown, _options?: unknown) {
+        tellRetried(withPartialSpend(new Error("429"), spend));
+        return Promise.resolve({ generations: [] });
+      }
+    }
+    const empty = meteredChat(new EmptyRetryingChat({ clock, steps: [] }), ABOUT, () => meters);
+    await expect(empty._generate([], {})).resolves.toEqual({ generations: [] });
+
+    const clean = meteredChat(new ScriptedChat({ clock, steps: [] }), ABOUT, () => meters);
+    const cleanGen = await clean._generate([], {});
+    expect(
+      Reflect.get(cleanGen.generations[0]?.message.response_metadata ?? {}, RETRIED),
+    ).toBeUndefined();
   });
 });
 

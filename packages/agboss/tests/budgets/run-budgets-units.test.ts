@@ -17,6 +17,9 @@ import {
   recorder,
 } from "../../src/run/run-budgets.js";
 import { CALLER_BUDGET, FORK_BUDGET } from "../../src/run/claimed-budgets.js";
+import { SHADOW_BUDGET, openBudgets } from "../../src/run/open-budgets.js";
+import { inShadowRun, shadowScopeOf, type ShadowRun } from "../../src/experiments/shadow-run.js";
+import { OutboundCallStatus } from "../../src/infrastructure/outbound-call.repository.js";
 import { ForkRun, type ForkRunParts } from "../../src/run/fork-run.js";
 import type { AgentExecutionDeps } from "../../src/run/types.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -221,6 +224,28 @@ describe("#1621: the cap of a fork", () => {
     }).toThrow(/fork-budget/u);
   });
 
+  it("sets only the given cap unit and omits the other", async () => {
+    const deps = await fakeDeps({}, { executionBudget: 5 });
+
+    const usdOnly = await openExecutionBudgets(deps, forkOf({ maxSpendUsd: usd(2) }));
+    const tokensOnly = await openExecutionBudgets(deps, forkOf({ maxTokens: 100 }));
+
+    expect(usdOnly.records.at(-1)).toStrictEqual({
+      budget: { name: FORK_BUDGET },
+      scope: BudgetScope.Execution,
+      key: "execution-1",
+      maxSpend: 2,
+    });
+    expect(usdOnly.records.at(-1)).not.toHaveProperty("maxTokens");
+    expect(tokensOnly.records.at(-1)).toStrictEqual({
+      budget: { name: FORK_BUDGET },
+      scope: BudgetScope.Execution,
+      key: "execution-1",
+      maxTokens: 100,
+    });
+    expect(tokensOnly.records.at(-1)).not.toHaveProperty("maxSpend");
+  });
+
   it("none given, there is none", async () => {
     const deps = await fakeDeps({}, { executionBudget: 5 });
 
@@ -354,5 +379,95 @@ describe("#1356: the frame of a start", () => {
     expect(frame?.step.component.type).toBe(deps.graph.type);
     expect(frame?.step.nodeId).toBe("no-such-node");
     expect(frame?.execution.executionId).toBe("execution-1");
+  });
+});
+
+class DummyWorkflow {
+  readonly kind = "dummy";
+}
+
+describe("#1665/#1843: openBudgets for shadow runs and outbound reservations", () => {
+  const shadow: ShadowRun = {
+    experimentId: "exp-1",
+    variantId: "v1",
+    maxSpendUsd: usd(2),
+  };
+
+  it("opens only the variant shadow budget inside a shadow run", async () => {
+    const ledger = new InMemoryCostLedgerRepository();
+    const saved: ExecutionBudgetRecord[] = [];
+    const origSave = ledger.saveLimit.bind(ledger);
+    ledger.saveLimit = async (account, limit) => {
+      saved.push({
+        budget: { name: account.budget },
+        scope: account.scope,
+        key: account.key,
+        ...(limit.maxSpend === undefined ? {} : { maxSpend: limit.maxSpend }),
+      });
+      await origSave(account, limit);
+    };
+    const application: ApplicationBudgets = {
+      budgets: [],
+      applicationName: "shop",
+      resolve: () => ({ maxSpend: () => usd(0) }),
+      ledger,
+      clock,
+    };
+
+    const records = await inShadowRun(shadow, () =>
+      openBudgets(
+        application,
+        DummyWorkflow,
+        { applicationName: "shop", tenantId: "acme", executionId: "exec-s1" },
+        (work) => work(),
+        [own],
+      ),
+    );
+
+    expect(SHADOW_BUDGET).toBe("shadow-experiment");
+    expect(records).toStrictEqual([
+      {
+        budget: { name: "shadow-experiment" },
+        scope: BudgetScope.Execution,
+        key: shadowScopeOf(shadow),
+        maxSpend: 2,
+      },
+    ]);
+    expect(saved).toStrictEqual(records);
+  });
+
+  it("adds stored outbound reservations to raw spend when admitting an execution", async () => {
+    const ledger = new InMemoryCostLedgerRepository();
+    const counter = counterOf(own, clock.now());
+    const application: ApplicationBudgets = {
+      budgets: [],
+      applicationName: "shop",
+      resolve: () => ({ maxSpend: () => usd(0) }),
+      ledger,
+      clock,
+      outboundCalls: {
+        findAllByTenantIdAndRootExecutionId: () =>
+          Promise.resolve([
+            {
+              idempotencyKey: "k-1",
+              tenantId: "acme",
+              rootExecutionId: "execution-1",
+              status: OutboundCallStatus.Pending,
+              cost: { usd: 11, counters: [counter] },
+            } as never,
+          ]),
+        findAllByTenantIdAndStatus: () => Promise.resolve({ items: [] }),
+      },
+    };
+
+    await expect(
+      openBudgets(
+        application,
+        DummyWorkflow,
+        { applicationName: "shop", tenantId: "acme", executionId: "execution-1" },
+        (work) => work(),
+        [own],
+      ),
+    ).rejects.toBeInstanceOf(LimitError.Budget);
   });
 });

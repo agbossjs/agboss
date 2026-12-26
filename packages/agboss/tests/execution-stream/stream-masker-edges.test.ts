@@ -14,7 +14,20 @@ import {
   SEGMENT_CAP,
   StreamObservabilityMasker,
 } from "../../src/run/stream/stream-observability-masker.js";
-import { LOOKAHEAD, settledOf, WINDOW_CAP } from "../../src/run/stream/stream-mask-window.js";
+import {
+  BACKLOG_CAP,
+  LOOKAHEAD,
+  placesUpTo,
+  settledOf,
+  WINDOW_CAP,
+} from "../../src/run/stream/stream-mask-window.js";
+import {
+  cutCandidates,
+  CUT_PLACES,
+  NoCut,
+  provenCutOf,
+} from "../../src/run/stream/stream-segment-cut.js";
+import { afterShown, ShownContext } from "../../src/run/stream/stream-shown-context.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
@@ -268,5 +281,233 @@ describe("the window of the text mask (#1613 AC2)", () => {
     expect(crossing.masked.length).toBeGreaterThan(0);
     expect(crossing.masked + crossing.rest).not.toContain("acct-9981");
     expect(crossing.masked + mask(crossing.rest)).toBe(mask(pastCap));
+  });
+
+  it("placesUpTo avoids splitting surrogate pairs, respects limit, and includes position 1", () => {
+    const emoji = "a\uD83D\uDE00b"; // indices: 0:'a', 1:high, 2:low, 3:'b'
+    expect([...placesUpTo(emoji, 2)]).toEqual([1, 1]);
+    expect([...placesUpTo("ab", 1)]).toEqual([1]);
+    expect([...placesUpTo("\uD83D\uDE00", 1)]).toEqual([]);
+    expect([...placesUpTo("a\uDE00b", 1)]).toEqual([1]); // lone low surrogate not preceded by high
+    expect([...placesUpTo("abcdef", 5)]).toEqual([5, 4, 3, 1]);
+    expect([...placesUpTo("a\uD83D\uDE00b".repeat(10), 20)].every((at) => at <= 20)).toBe(true);
+  });
+
+  it("spacesUpTo steps back strictly before the last failed space", () => {
+    const text = `ok ${"a".repeat(20)} ${"x".repeat(LOOKAHEAD)}`;
+    const seen: number[] = [];
+    const mask = (s: string) => {
+      seen.push(s.length);
+      return s.includes(`${"a".repeat(20)} ${"x".repeat(5)}`)
+        ? s.replace(`${"a".repeat(20)} ${"x".repeat(5)}`, "[X]")
+        : s;
+    };
+    const res = settledOf(text, mask, false);
+    expect(res.masked).toBe("ok ");
+    expect(res.rest.startsWith("a".repeat(20))).toBe(true);
+  });
+});
+
+describe("cutCandidates and provenCutOf (#1613 AC2)", () => {
+  const noOpen = { isLong: false, holdback: 2, openAt: 100_000 };
+
+  it("recognizes wide sentence ends, newlines, position 1, and caps at CUT_PLACES", () => {
+    expect(cutCandidates("一二三。四五六", { isLong: false, holdback: 1, openAt: 100 })).toEqual([
+      4,
+    ]);
+    expect(cutCandidates("a\nbcd", noOpen)).toEqual([2]);
+    expect(cutCandidates("\nabc", noOpen)).toEqual([1]);
+    const many = "a. ".repeat(20) + "xx";
+    expect(cutCandidates(many, noOpen)).toHaveLength(CUT_PLACES);
+  });
+
+  it("falls back to capped placesUpTo when isLong and no punctuation/space exists", () => {
+    const plain = "x".repeat(WINDOW_CAP + 10);
+    const cuts = cutCandidates(plain, { isLong: true, holdback: 2, openAt: WINDOW_CAP + 10 });
+    expect(cuts).toHaveLength(CUT_PLACES);
+    expect(cuts[0]).toBe(WINDOW_CAP + 8);
+  });
+
+  it("provenCutOf rejects unproven whole, missing candidate, contradicting prefix, and mismatched split", async () => {
+    const shown = { raw: "PRE:", masked: "PRE:" };
+    const limits = { isLong: false, holdback: 1, openAt: 100 };
+
+    // whole contradicts shown
+    expect(await provenCutOf("a. b", () => Promise.resolve("BAD:a. b"), limits, shown)).toBe(
+      NoCut.Unproven,
+    );
+    // single candidate that contradicts shown on prefix only
+    expect(
+      await provenCutOf("a. b", (s) => Promise.resolve(s === "PRE:a. " ? "BAD" : s), limits, shown),
+    ).toBe(NoCut.Unproven);
+    // split differs from whole
+    expect(
+      await provenCutOf(
+        "a. b",
+        (s) => Promise.resolve(s === "PRE:a. b" ? "WHOLE" : s),
+        limits,
+        shown,
+      ),
+    ).toBe(NoCut.Unproven);
+  });
+});
+
+describe("ShownContext (#1613 AC2)", () => {
+  it("evicts oldest whole segments only when remaining length stays >= size, and clear resets it", () => {
+    const ctx = new ShownContext(5);
+    ctx.add({ raw: "aa", masked: "AA" });
+    ctx.add({ raw: "bbb", masked: "BBB" });
+    expect(ctx.text).toEqual({ raw: "aabbb", masked: "AABBB" });
+    ctx.add({ raw: "cc", masked: "CC" }); // total 7, dropping "aa" leaves 5 >= 5 -> drops "aa"
+    expect(ctx.text).toEqual({ raw: "bbbcc", masked: "BBBCC" });
+    ctx.add({ raw: "d", masked: "D" }); // total 6, dropping "bbb" leaves 3 < 5 -> keeps "bbb"
+    expect(ctx.text).toEqual({ raw: "bbbccd", masked: "BBBCCD" });
+    ctx.clear();
+    expect(ctx.text).toEqual({ raw: "", masked: "" });
+    expect(afterShown("nope", { raw: "x", masked: "X" })).toBeUndefined();
+  });
+});
+
+describe("StreamObservabilityMasker failure, pacing, and backlog guards (#1613 AC2)", () => {
+  it("sync mask streams past WINDOW_CAP, fails strictly above WINDOW_CAP without cut, and emits MASK_FAILED once per post-fail text", async () => {
+    const sync = masker(maskOf({ isSyncOnly: true, text: (t) => (t === "" ? "" : "[ALL]") }));
+    sync.masker.push("x".repeat(WINDOW_CAP));
+    expect(sync.out).toEqual([]);
+    sync.masker.push("x");
+    expect(sync.out).toEqual([MASK_FAILED]);
+    sync.masker.push("more");
+    sync.masker.push("x".repeat(WINDOW_CAP + 10));
+    expect(sync.out).toEqual([MASK_FAILED]);
+    await sync.masker.end();
+    expect(sync.out).toEqual([MASK_FAILED, MASK_FAILED]);
+    await sync.masker.end();
+    expect(sync.out).toEqual([MASK_FAILED, MASK_FAILED]);
+  });
+
+  it("async mask without maxMatchLength is unbounded: waits at WINDOW_CAP and fails at WINDOW_CAP + 1", async () => {
+    const atCap = masker(maskOf({ isSyncOnly: false, value: (t) => Promise.resolve(t) }));
+    atCap.masker.push("a".repeat(WINDOW_CAP));
+    await settle();
+    expect(atCap.out).toEqual([]);
+    await atCap.masker.end();
+    expect(atCap.out).toEqual(["a".repeat(WINDOW_CAP)]);
+
+    const overCap = masker(maskOf({ isSyncOnly: false, value: (t) => Promise.resolve(t) }));
+    overCap.masker.push("a".repeat(WINDOW_CAP + 1));
+    await settle();
+    expect(overCap.out).toEqual([MASK_FAILED]);
+    overCap.masker.push("tail");
+    await overCap.masker.end();
+    expect(overCap.out).toEqual([MASK_FAILED, MASK_FAILED]);
+  });
+
+  it("async bounded mask respects maxMatchLength holdback, caps shown context, paces unproven cuts, and fails at WINDOW_CAP without cut", async () => {
+    const bigHold = masker(
+      maskOf({ isSyncOnly: false, maxMatchLength: 200, value: (t) => Promise.resolve(t) }),
+    );
+    bigHold.masker.push(`One. ${"x".repeat(199)}`);
+    await settle();
+    expect(bigHold.out).toEqual([]);
+    bigHold.masker.push("x".repeat(200));
+    await settle();
+    expect(bigHold.out).toEqual(["One. "]);
+    await bigHold.masker.end();
+
+    // unproven cut doubles pace up to SEGMENT_CAP; asking with a mask that differs on split triggers NoCut.Unproven
+    let calls = 0;
+    const unproven = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 100,
+        value: (t: string) => {
+          calls += 1;
+          return Promise.resolve(`W(${String(t.length)}):${t}`);
+        },
+      }),
+    );
+    unproven.masker.push(`One. ${"x".repeat(LOOKAHEAD)}`);
+    await settle();
+    const afterFirst = calls;
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(unproven.out).toEqual([]);
+    // push less than doubled pace (2 * 128 = 256): should NOT schedule another look yet
+    unproven.masker.push("y".repeat(200));
+    await settle();
+    expect(calls).toBe(afterFirst);
+    // reach doubled pace: schedules again
+    unproven.masker.push("y".repeat(60));
+    await settle();
+    expect(calls).toBeGreaterThan(afterFirst);
+
+    // hitting WINDOW_CAP with no cut fails closed
+    const full = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 100,
+        value: (t: string) => Promise.resolve(`W(${String(t.length)}):${t}`),
+      }),
+    );
+    full.masker.push("z".repeat(WINDOW_CAP));
+    await settle();
+    expect(full.out).toEqual([MASK_FAILED]);
+  });
+
+  it("async bounded mask fails closed when backlog exceeds BACKLOG_CAP, when finish contradicts shown, and when release rejects", async () => {
+    const overBacklog = masker(
+      maskOf({ isSyncOnly: false, maxMatchLength: 100, value: (t) => Promise.resolve(t) }),
+    );
+    overBacklog.masker.push("x".repeat(BACKLOG_CAP + 1));
+    await settle();
+    expect(overBacklog.out).toEqual([MASK_FAILED]);
+
+    let flip = false;
+    const contradicting = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 10,
+        value: (t: string) => Promise.resolve(flip ? `FLIP:${t}` : t),
+      }),
+    );
+    contradicting.masker.push(`One. ${"a".repeat(200)}`);
+    await settle();
+    expect(contradicting.out).toEqual(["One. "]);
+    flip = true;
+    await contradicting.masker.end();
+    expect(contradicting.out).toEqual(["One. ", MASK_FAILED]);
+
+    const badRelease = masker(
+      maskOf({
+        isSyncOnly: false,
+        valueOrThrow: () => Promise.reject(new Error("boom")),
+      }),
+      true,
+    );
+    await badRelease.masker.release("secret");
+    expect(badRelease.out).toEqual([MASK_FAILED]);
+  });
+
+  it("async bounded mask caps shown context at WINDOW_CAP / 2 for very large maxMatchLength", async () => {
+    let longestSeen = 0;
+    const huge = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 3000,
+        value: (t: string) => {
+          longestSeen = Math.max(longestSeen, t.length);
+          return Promise.resolve(t);
+        },
+      }),
+    );
+    huge.masker.push(`One. ${"a".repeat(3000)}`);
+    await settle();
+    huge.masker.push(`Two. ${"b".repeat(3000)}`);
+    await settle();
+    huge.masker.push(`Three. ${"c".repeat(3000)}`);
+    await settle();
+    await huge.masker.end();
+    expect(huge.out.join("")).toBe(
+      `One. ${"a".repeat(3000)}Two. ${"b".repeat(3000)}Three. ${"c".repeat(3000)}`,
+    );
+    expect(longestSeen).toBeGreaterThan(3000);
   });
 });

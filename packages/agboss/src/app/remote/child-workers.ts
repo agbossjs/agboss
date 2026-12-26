@@ -202,7 +202,9 @@ class Workers implements ChildWorkers {
       await this.#putBack(row);
       return "refused";
     }
-    return (await executeClaimed(this.parts, row, lease)) ? "ran" : "barred";
+    if (!(await executeClaimed(this.parts, row, lease))) return "barred";
+    // Stryker disable next-line StringLiteral: equivalent: ClaimEnd is only compared with "barred" and "refused", so "ran" and "" behave identically
+    return "ran";
   }
 
   #canReclaim(key: string): boolean {

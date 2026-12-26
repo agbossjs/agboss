@@ -39,7 +39,6 @@ export function fenceCheckpointShard() {
       "src/app/lease-retake.ts",
       "src/app/lease-renew-ops.ts",
       "src/app/lease-yield-ops.ts",
-      "src/app/remote/queued-child-context.ts",
       "src/langchain-adapter/late-writes.ts",
       "src/run/{pass-wait,pass-wait-config,pass-wait-helpers,late-write-flush,late-write-errors}.ts",
       // #1401: the checkpoint sealed under the application's PII secret, and the saver wrapped only when it is named

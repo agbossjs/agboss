@@ -9,7 +9,7 @@ import {
 } from "../../src/infrastructure/a2a-task.repository.js";
 import { ErasureKind, type ErasableStore } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryA2ATaskRepository } from "../../src/infrastructure/in-memory-a2a-task.repository.js";
-import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { SqliteA2ATaskRepository } from "../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import {
   ENDPOINT,
@@ -105,4 +105,44 @@ describe.each(STORES)("#1471: %s A2ATaskRepository.eraseData", (_kind, makeStore
     expect(await tasks.findByMessage(messageKeyOf(bob))).toBeUndefined();
     expect(await tasks.findById(keyOf(otherTenant))).toBeDefined();
   });
+});
+
+it("names saveMessageIfAbsent when refusing a write for an erased tree on both in-memory and SQLite", async () => {
+  const memDb = new InMemoryDatabase();
+  const mem = new InMemoryA2ATaskRepository(memDb);
+  await saved(mem, newTask("t-erased", { ownerId: "alice", contextId: "ctx-erased" }));
+  memDb.treeFences.set(treeKeyOf("default", "t-erased"), {
+    erasedAt: NINE.getTime(),
+  });
+  await expect(
+    mem.saveMessageIfAbsent({
+      endpoint: ENDPOINT,
+      tenantId: "default",
+      ownerId: "alice",
+      messageId: "m-late",
+      requestHash: "h-late",
+      taskId: "t-erased",
+      savedAt: NINE,
+    }),
+  ).rejects.toThrow(/saveMessageIfAbsent/);
+
+  const conn = connectionTo(temporarySqlitePath());
+  const sql = new SqliteA2ATaskRepository(conn);
+  await saved(sql, newTask("t-erased-sql", { ownerId: "alice", contextId: "ctx-erased" }));
+  conn.database
+    .prepare(
+      "INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, erased_at) VALUES (?, ?, ?)",
+    )
+    .run("default", "t-erased-sql", NINE.toISOString());
+  await expect(
+    sql.saveMessageIfAbsent({
+      endpoint: ENDPOINT,
+      tenantId: "default",
+      ownerId: "alice",
+      messageId: "m-late-sql",
+      requestHash: "h-late-sql",
+      taskId: "t-erased-sql",
+      savedAt: NINE,
+    }),
+  ).rejects.toThrow(/saveMessageIfAbsent/);
 });

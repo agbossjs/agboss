@@ -16,6 +16,8 @@ import {
 import { carriedRecordsOf } from "../../../src/flow/runtime/carried-records.js";
 import { runGuardrails } from "../../../src/guardrails/runtime.js";
 import { maskedModelText } from "../../../src/pii/model-boundary.js";
+import { inToolCallFrame } from "../../../src/flow/context/frame.js";
+import { inTestFrame } from "../../helpers/frame.js";
 
 vi.mock("../../../src/files/visit-files.js", () => ({ filePiecesOf: vi.fn() }));
 vi.mock("../../../src/files/guarded-files.js", () => ({ guardedFilesOf: vi.fn() }));
@@ -415,5 +417,61 @@ describe("#1356: an agent with no output guardrail but a PII block rule holds it
 
     expect(changed.text).toBe("masked");
     expect(Object.keys(same)).not.toContain("text");
+  });
+
+  it("returns empty when reading has no runtime, tallies file spend, and reports spend on downstream failure", async () => {
+    const empty = await answerFilesViewed(
+      "alpha",
+      { answerFiles: [file("f1")], fileTranscripts: {}, usage: [] } as never,
+      { reading: { runtime: undefined, budgets: {} } as never, state: stateOf(), mask: undefined },
+    );
+    expect(empty).toEqual({ files: [], usage: [] });
+
+    const { reading } = setup();
+    const tally = vi.fn((records: readonly UsageRecord[]) =>
+      records.map((r) => ({ ...r, tallied: true })),
+    );
+    Object.assign(reading.budgets, { tally });
+    const pieceRec = record(0.25, "pieces");
+    vi.mocked(filePiecesOf).mockImplementation((opts) => {
+      expect(opts.tallySpend([pieceRec])).toEqual([{ ...pieceRec, tallied: true }]);
+      return Promise.resolve({ viewed: ["v"], usage: [pieceRec] } as never);
+    });
+    vi.mocked(guardedFilesOf).mockRejectedValueOnce(new Error("guard fail"));
+
+    const onGuardFail: UsageRecord[] = [];
+    await expect(
+      inTestFrame(() =>
+        inToolCallFrame("c", { reportUsage: (r) => onGuardFail.push(r) }, () =>
+          answerFilesViewed(
+            "alpha",
+            { answerFiles: [file("f1")], fileTranscripts: {}, usage: [] } as never,
+            { reading: reading as never, state: stateOf(), mask: undefined },
+          ),
+        ),
+      ),
+    ).rejects.toThrow("guard fail");
+    expect(tally).toHaveBeenCalledWith([pieceRec], ["a", "alpha"]);
+    expect(onGuardFail.map((r) => r.caller)).toEqual(["pieces"]);
+
+    const maskRec = record(0.3, "mask");
+    const policy = { withValues: () => policy, withFieldKey: () => policy };
+    vi.mocked(maskedModelText).mockResolvedValueOnce({ text: "m", tokens: {}, usage: [maskRec] });
+    vi.mocked(filePiecesOf).mockRejectedValueOnce(new Error("files fail"));
+    const onFilesFail: UsageRecord[] = [];
+    await expect(
+      inTestFrame(() =>
+        inToolCallFrame("c", { reportUsage: (r) => onFilesFail.push(r) }, () =>
+          guardedAnswer(
+            "alpha",
+            { reply: "text", answerFiles: [file("f1")], fileTranscripts: {}, usage: [] } as never,
+            { loop: { values: {}, key: "k" }, tokens: {} } as never,
+            { guardrails: { outputOf: () => ["g"] }, pii: { policiesOf: () => policy } } as never,
+            { reading: reading as never, state: stateOf() },
+          ),
+        ),
+      ),
+    ).rejects.toThrow("files fail");
+    expect(onFilesFail.map((r) => r.caller)).toEqual(["mask"]);
   });
 });

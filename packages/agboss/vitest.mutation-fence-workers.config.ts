@@ -13,6 +13,8 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/app/fence-workers-units.test.ts",
+      "tests/app/fence-workers-remote-units.test.ts",
+      "tests/app/fence-workers-claimed-units.test.ts",
       "tests/app/fence-child-workers-units.test.ts",
       "tests/app/{reclaim-pacing,waiting-parent}-units.test.ts",
       "tests/app/waiting-slots.test.ts",

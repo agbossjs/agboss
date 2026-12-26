@@ -50,12 +50,15 @@ async function resolvedPause(pauses: InMemoryPausedExecutionRepository, id: stri
 }
 
 describe("#939: closeTreePauses", () => {
-  it("a cancel closes by `Cancelled`, any other end by `TreeEnded` (also through a cause)", () => {
+  it("a cancel closes by `Cancelled`, any other end by `TreeEnded` (also through a cause beyond the default walk limit)", () => {
     const cancel = new ExecutionCancelledError();
     expect(resolutionOfEnd({ cause: cancel })).toBe(PauseResolution.Cancelled);
     expect(resolutionOfEnd({ cause: new Error("x", { cause: cancel }) })).toBe(
       PauseResolution.Cancelled,
     );
+    let deep: Error = cancel;
+    for (let i = 0; i < 4100; i += 1) deep = new Error(`wrap-${String(i)}`, { cause: deep });
+    expect(resolutionOfEnd({ cause: deep })).toBe(PauseResolution.Cancelled);
     expect(resolutionOfEnd({ cause: new Error("failed") })).toBe(PauseResolution.TreeEnded);
   });
 

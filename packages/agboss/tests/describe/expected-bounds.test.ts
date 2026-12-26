@@ -602,6 +602,9 @@ describe("#1550 AC1: the edges of a read", () => {
     expect(
       sampleOfRecord({ ...recordOf("p4", { treeSummary: summaryOf(7) }), endedAt: "garbage" }),
     ).toBeUndefined();
+    expect(
+      sampleOfRecord({ ...recordOf("p5", { treeSummary: summaryOf(7) }), replayOf: "run-0" }),
+    ).toBeUndefined();
   });
 });
 

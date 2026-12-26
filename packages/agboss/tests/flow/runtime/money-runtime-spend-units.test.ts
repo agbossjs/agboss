@@ -32,6 +32,8 @@ import { runGuardrails } from "../../../src/guardrails/runtime.js";
 import { boundaryInputOf } from "../../../src/flow/runtime/runners/boundary-input.js";
 import { formatMemory, readerMemoryOf } from "../../../src/flow/runtime/history.js";
 import { reportNodeEvent } from "../../../src/flow/observers/execution-event.js";
+import { runInFrame } from "../../../src/flow/context/frame.js";
+import { LOST_SPEND_CONFIG } from "../../../src/flow/runtime/lost-spend-store.js";
 
 vi.mock("../../../src/flow/runtime/limits.js", () => ({ countedServiceSpend: vi.fn() }));
 vi.mock("../../../src/flow/runtime/history.js", async (original) => ({
@@ -182,6 +184,13 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
       "actionCalls",
     ]);
     expect(Object.keys(maskedOwnRecords(deps, { a2aCalls: [] }, "default"))).toEqual(["a2aCalls"]);
+    expect(Object.keys(maskedOwnRecords(deps, { toolCalls: [] }, "default"))).toEqual([
+      "toolCalls",
+    ]);
+    expect(Object.keys(maskedOwnRecords(deps, { retrievals: [] }, "default"))).toEqual([
+      "retrievals",
+    ]);
+    expect(Object.keys(maskedOwnRecords(deps, { steps: [] }, "default"))).toEqual(["steps"]);
     expect(some).toStrictEqual({
       scope: [{ value: 1 }],
       outdatedValues: [{ value: 2 }],
@@ -224,6 +233,28 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
     expect(tokens(1200).remainingTokens?.()).toBe(1200);
     expect(tokens(0).remainingTokens?.()).toBe(0);
     expect(tokens(Infinity).remainingTokens?.()).toBeUndefined();
+  });
+
+  it("delegates countersNow, reserveBudget, and releaseBudgetReservation and takes lost spend from config", () => {
+    const countersNow = vi.fn((_now?: Date) => [{ budget: "b" }]);
+    const reserve = vi.fn();
+    const releaseReservation = vi.fn();
+    const lost = record(0.75, "lost-earlier");
+    const { reported, services } = reportingOf(
+      { budgets: { countersNow, reserve, releaseReservation } } as never,
+      node,
+      [],
+      { configurable: { [LOST_SPEND_CONFIG]: [lost] } } as never,
+    );
+
+    expect(reported.usage).toEqual([lost]);
+    const now = new Date(1000);
+    expect(services.countersNow?.(now)).toEqual([{ budget: "b" }]);
+    expect(countersNow).toHaveBeenCalledWith(now);
+    services.reserveBudget?.("k-1", 2.5, [] as never);
+    expect(reserve).toHaveBeenCalledWith("k-1", 2.5, []);
+    services.releaseBudgetReservation?.("k-1");
+    expect(releaseReservation).toHaveBeenCalledWith("k-1");
   });
 });
 
@@ -301,10 +332,11 @@ describe("#1366: the lost passes a step records", () => {
       }),
     );
     const services: UsageRecord[] = [];
+    const earlier = record(0.5, "earlier-pass");
     const run = {
       node: { id: "n", kind: ComponentKind.Agent },
       ticket: { nodeId: "n#2" },
-      config: configOf(),
+      config: configOf({ [LOST_SPEND_CONFIG]: [earlier] }),
       state: { runId: "run-1", path: ["a"] },
       deps: { limits: "limits", observer: undefined, workflow: { name: "wf" } },
       services,
@@ -312,9 +344,12 @@ describe("#1366: the lost passes a step records", () => {
 
     recordBranchLostPasses(run as never);
 
-    expect(services).toHaveLength(2);
-    expect(services.every((u) => (u as { counted?: boolean }).counted === true)).toBe(true);
-    expect(services[0]?.caller).toBe("agent:n#2");
+    expect(services).toHaveLength(3);
+    expect(services[0]).toEqual(earlier);
+    expect(services.slice(1).every((u) => (u as { counted?: boolean }).counted === true)).toBe(
+      true,
+    );
+    expect(services[1]?.caller).toBe("agent:n#2");
     expect(vi.mocked(countedServiceSpend).mock.calls[0]?.slice(0, 3)).toEqual([
       "limits",
       run.node,
@@ -982,5 +1017,55 @@ describe("#1366: what a router reads, masked, and what the masking costs", () =>
       decider: undefined,
       config,
     });
+  });
+
+  it("reports prior masking/guardrail spend to the frame when subsequent masking, guardrails, or launch decision throws", async () => {
+    const reported: UsageRecord[] = [];
+    const frame = {
+      execution: { signal: new AbortController().signal },
+      services: { reportUsage: (u: UsageRecord) => reported.push(u) },
+    } as never;
+
+    const maskFail = new Error("mask failed");
+    const firstMask = setup({ memory: "mem", guardrails: ["g"] });
+    vi.mocked(maskedModelText)
+      .mockResolvedValueOnce({
+        text: "m(mem)",
+        tokens: {},
+        usage: [record(0.1, "mask-mem")],
+      })
+      .mockRejectedValueOnce(maskFail);
+    await expect(runInFrame(frame, () => firstMask.run(state, undefined))).rejects.toBe(maskFail);
+    expect(reported.map((u) => u.caller)).toEqual(["mask-mem"]);
+
+    reported.length = 0;
+    const guardFail = new Error("guard failed");
+    const guard = setup({ memory: "", guardrails: ["g"] });
+    vi.mocked(runGuardrails).mockRejectedValueOnce(guardFail);
+    await expect(runInFrame(frame, () => guard.run(state, undefined))).rejects.toBe(guardFail);
+    expect(reported.map((u) => u.caller)).toEqual(["mask-the input"]);
+
+    reported.length = 0;
+    const launchFail = new Error("launch failed");
+    const budgets = { tally: vi.fn((r: readonly UsageRecord[]) => r), check: vi.fn() };
+    vi.mocked(runGuardrails).mockResolvedValueOnce({
+      usage: [record(0.2, "guard")],
+      decisions: [],
+    });
+    vi.mocked(modelRouterLaunch).mockRejectedValueOnce(launchFail);
+    const launchRun = routerRunner(
+      { id: "r", exits: { launches: new Map([["x", 1]]) } } as never,
+      { routes: [], instructions: "" } as never,
+      { route: vi.fn() } as never,
+      {
+        pii: { policiesOf: () => ({ withValues: () => ({ withFieldKey: () => "set" }) }) },
+        guardrails: { inputOf: () => ["g"] },
+        graph: {},
+        observer: undefined,
+      } as never,
+      budgets as never,
+    );
+    await expect(runInFrame(frame, () => launchRun(state, undefined))).rejects.toBe(launchFail);
+    expect(reported.map((u) => u.caller)).toEqual(["mask-the input", "guard"]);
   });
 });

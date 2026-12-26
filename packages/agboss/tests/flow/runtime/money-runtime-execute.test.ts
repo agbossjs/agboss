@@ -8,8 +8,12 @@ import { describe, expect, it, vi } from "vitest";
 import { ApplicationStoppingError, ExecutionCancelledError } from "../../../src/core/errors.js";
 import { CheckpointUnsealError, UnsealReason } from "../../../src/app/sealed-checkpointer.js";
 import { RequiredInputMissingError } from "../../../src/flow/runtime/hold-errors.js";
-import { outcomeError, recordFailure } from "../../../src/run/execute.js";
+import { drainRun, outcomeError, recordFailure } from "../../../src/run/execute.js";
 import { ExecutionPausedError } from "../../../src/app/lease-stopped.js";
+import { executionScopeOf } from "../../../src/flow/runtime/carried-scope.js";
+import { carrySpend } from "../../../src/flow/runtime/carried-spend.js";
+import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
+import { usd } from "../../../src/units/index.js";
 
 const stopping = () => new ApplicationStoppingError({ message: "stopping" });
 
@@ -147,5 +151,28 @@ describe("#1366: the record of a run that failed", () => {
       expect(write).not.toHaveBeenCalled();
       expect(unwind).not.toHaveBeenCalled();
     }
+  });
+
+  it("drainRun defaults executionId to empty string when recording carried spend on failure", async () => {
+    const error = new Error("boom");
+    const carried: UsageRecord = {
+      provider: "test-provider",
+      ...ZERO_USAGE,
+      caller: "agent:a",
+      model: "m",
+      costUsd: usd(0.5),
+      costSource: CostSource.Api,
+    };
+    carrySpend(error, [carried], executionScopeOf(""));
+    const record = vi.fn(() => Promise.resolve());
+    const failing = {
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => Promise.reject(error),
+        };
+      },
+    };
+    await expect(drainRun(failing, record)).rejects.toBe(error);
+    expect(record).toHaveBeenCalledWith([carried]);
   });
 });

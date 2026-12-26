@@ -8,6 +8,8 @@ import {
   DryRunInterceptedSignal,
   DryRunScope,
   inDryRun,
+  outsideDryRun,
+  replayedAnswer,
   mockedValue,
   mockOf,
   resolvedDryRun,
@@ -68,6 +70,18 @@ describe("#1620 the options of a dry run", () => {
     const run = scope();
 
     expect(inDryRun(run, () => currentDryRunScope())).toBe(run);
+    expect(inDryRun(run, () => outsideDryRun(() => currentDryRunScope()))).toBeUndefined();
+    expect(inDryRun(run, () => outsideDryRun(() => "out"))).toBe("out");
+  });
+
+  it("AC1: replayedAnswer returns undefined outside a dry run and delegates to replay inside one", async () => {
+    expect(await replayedAnswer({ boundary: "tool", name: "t", input: 1 })).toBeUndefined();
+    const run = new DryRunScope({}, resolvedDryRun({}), undefined, () => NOW, {
+      answerTo: (call) => Promise.resolve({ value: { got: call.name } }),
+    });
+    expect(
+      await inDryRun(run, () => replayedAnswer({ boundary: "tool", name: "t", input: 1 })),
+    ).toEqual({ value: { got: "t" } });
   });
 });
 

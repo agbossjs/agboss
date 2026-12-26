@@ -1,0 +1,381 @@
+import { describe, expect, it, vi } from "vitest";
+import { BudgetPeriod, BudgetScope } from "../../src/budgets/budget.js";
+import {
+  ReservationHold,
+  reservationCounterKey,
+  reservedByCounterOf,
+  reservedUsdFor,
+  storedReservationsOf,
+  type OutboundReservationStore,
+  type ReservedCall,
+} from "../../src/budgets/budget-reservations.js";
+import {
+  BudgetMeter,
+  counterOf,
+  type ExecutionBudgetRecord,
+} from "../../src/budgets/execution-budgets.js";
+import { LimitError } from "../../src/core/error-families/limit-errors.js";
+import {
+  counterKeyOf,
+  InMemoryCostLedgerRepository,
+  type CostCounter,
+} from "../../src/infrastructure/cost-ledger.repository.js";
+import {
+  OutboundCallStatus,
+  type OutboundCallRecord,
+} from "../../src/infrastructure/outbound-call.repository.js";
+import { VirtualClock } from "../../src/testing/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
+
+const NOW = new Date("2026-10-20T12:00:00.000Z");
+
+const counter = (
+  budget: string,
+  scope: BudgetScope,
+  key: string,
+  period = "2026-10-20",
+): CostCounter => ({ budget, scope, key, period });
+
+const tenantCounter = counter("tenant-daily", BudgetScope.Tenant, "t-1");
+const appCounter = counter("app-daily", BudgetScope.Application, "my-app");
+const execCounter = counter("exec-budget", BudgetScope.Execution, "root-1");
+
+const tenantKey = counterKeyOf(tenantCounter);
+const appKey = counterKeyOf(appCounter);
+const execKey = counterKeyOf(execCounter);
+
+const budgetRecord = (
+  scope: BudgetScope,
+  key: string,
+  maxSpend?: number,
+  maxTokens?: number,
+): ExecutionBudgetRecord => ({
+  budget: { name: `${scope}-daily` },
+  scope,
+  period: BudgetPeriod.Day,
+  key,
+  ...(maxSpend === undefined ? {} : { maxSpend }),
+  ...(maxTokens === undefined ? {} : { maxTokens }),
+});
+
+const callRecord = (
+  idempotencyKey: string,
+  usd: number | undefined,
+  counters: readonly CostCounter[] = [tenantCounter],
+  status: OutboundCallStatus = OutboundCallStatus.Pending,
+): OutboundCallRecord =>
+  asFixture<OutboundCallRecord>({
+    name: "charge",
+    operation: "charge",
+    target: "stripe",
+    idempotencyKey,
+    executionId: "root-1",
+    rootExecutionId: "root-1",
+    tenantId: "t-1",
+    status,
+    attemptStartedAt: NOW.toISOString(),
+    ...(usd === undefined
+      ? {}
+      : {
+          cost: {
+            usd,
+            ledgerId: `outbound:${idempotencyKey}:price`,
+            service: "outbound:stripe",
+            counters,
+          },
+        }),
+  });
+
+const emptyStore = (): OutboundReservationStore => ({
+  findAllByTenantIdAndStatus: vi.fn().mockResolvedValue({ items: [] }),
+  findAllByTenantIdAndRootExecutionId: vi.fn().mockResolvedValue([]),
+});
+
+describe("storedReservationsOf", () => {
+  it("returns empty without store, records, or tenantId", async () => {
+    const store = emptyStore();
+    expect(
+      (await storedReservationsOf(undefined, [budgetRecord(BudgetScope.Tenant, "t-1", 10)])).size,
+    ).toBe(0);
+    expect((await storedReservationsOf(store, [], "t-1")).size).toBe(0);
+    expect(
+      (await storedReservationsOf(store, [budgetRecord(BudgetScope.Application, "my-app", 10)]))
+        .size,
+    ).toBe(0);
+    expect(store.findAllByTenantIdAndStatus).not.toHaveBeenCalled();
+    expect(store.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
+  });
+
+  it("derives tenantId from a Tenant budget record when knownTenantId is omitted", async () => {
+    const findAllByTenantIdAndStatus = vi
+      .fn()
+      .mockResolvedValue({ items: [callRecord("k-1", 2.5)] });
+    const store: OutboundReservationStore = {
+      findAllByTenantIdAndStatus,
+      findAllByTenantIdAndRootExecutionId: vi.fn(),
+    };
+    const reserved = await storedReservationsOf(store, [
+      budgetRecord(BudgetScope.Execution, "root-1", 10),
+      budgetRecord(BudgetScope.Tenant, "t-from-record", 10),
+    ]);
+    expect(findAllByTenantIdAndStatus).toHaveBeenCalledWith({
+      tenantId: "t-from-record",
+      status: OutboundCallStatus.Pending,
+      limit: expect.any(Number),
+    });
+    expect(reserved.get("k-1")?.usd).toBe(2.5);
+  });
+
+  it("pages tenant pending calls until nextCursor is absent or a page is empty", async () => {
+    const findAllByTenantIdAndStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [callRecord("k-1", 1)],
+        nextCursor: "c-1",
+      })
+      .mockResolvedValueOnce({
+        items: [callRecord("k-2", 2)],
+        nextCursor: "c-2",
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        nextCursor: "c-3",
+      });
+    const store: OutboundReservationStore = {
+      findAllByTenantIdAndStatus,
+      findAllByTenantIdAndRootExecutionId: vi.fn(),
+    };
+    const reserved = await storedReservationsOf(
+      store,
+      [budgetRecord(BudgetScope.Tenant, "t-1", 10)],
+      "t-1",
+    );
+    expect(findAllByTenantIdAndStatus).toHaveBeenCalledTimes(3);
+    expect(findAllByTenantIdAndStatus.mock.calls[0]?.[0]).not.toHaveProperty("cursor");
+    expect(findAllByTenantIdAndStatus.mock.calls[1]?.[0]).toHaveProperty("cursor", "c-1");
+    expect(findAllByTenantIdAndStatus.mock.calls[2]?.[0]).toHaveProperty("cursor", "c-2");
+    expect([...reserved.keys()]).toEqual(["k-1", "k-2"]);
+  });
+
+  it("scans tenant pending calls for an Application dollar cap without a Tenant cap", async () => {
+    const findAllByTenantIdAndStatus = vi
+      .fn()
+      .mockResolvedValue({ items: [callRecord("k-app", 3, [appCounter])] });
+    const store: OutboundReservationStore = {
+      findAllByTenantIdAndStatus,
+      findAllByTenantIdAndRootExecutionId: vi.fn(),
+    };
+    const reserved = await storedReservationsOf(
+      store,
+      [
+        budgetRecord(BudgetScope.Tenant, "t-1", undefined, 1000),
+        budgetRecord(BudgetScope.Application, "my-app", 10),
+      ],
+      "t-1",
+    );
+    expect(findAllByTenantIdAndStatus).toHaveBeenCalledTimes(1);
+    expect(reserved.get("k-app")?.usd).toBe(3);
+  });
+
+  it("scans only the execution root when only an Execution dollar cap is set", async () => {
+    const findAllByTenantIdAndStatus = vi.fn();
+    const findAllByTenantIdAndRootExecutionId = vi
+      .fn()
+      .mockResolvedValue([callRecord("k-exec", 4, [execCounter])]);
+    const store: OutboundReservationStore = {
+      findAllByTenantIdAndStatus,
+      findAllByTenantIdAndRootExecutionId,
+    };
+    const reserved = await storedReservationsOf(
+      store,
+      [
+        budgetRecord(BudgetScope.Application, "my-app", undefined, 1000),
+        budgetRecord(BudgetScope.Execution, "root-1", 10),
+      ],
+      "t-1",
+    );
+    expect(findAllByTenantIdAndStatus).not.toHaveBeenCalled();
+    expect(findAllByTenantIdAndRootExecutionId).toHaveBeenCalledWith("t-1", "root-1");
+    expect(reserved.get("k-exec")?.usd).toBe(4);
+  });
+
+  it("skips all store reads for token-only budgets", async () => {
+    const store = emptyStore();
+    const reserved = await storedReservationsOf(
+      store,
+      [
+        budgetRecord(BudgetScope.Tenant, "t-1", undefined, 1000),
+        budgetRecord(BudgetScope.Execution, "root-1", undefined, 500),
+      ],
+      "t-1",
+    );
+    expect(reserved.size).toBe(0);
+    expect(store.findAllByTenantIdAndStatus).not.toHaveBeenCalled();
+    expect(store.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
+  });
+
+  it("ignores non-pending, unpriced, non-finite, non-positive, and duplicate calls", async () => {
+    const store: OutboundReservationStore = {
+      findAllByTenantIdAndStatus: vi.fn().mockResolvedValue({
+        items: [
+          callRecord("k-done", 5, [tenantCounter], OutboundCallStatus.Completed),
+          callRecord("k-none", undefined),
+          callRecord("k-nan", Number.NaN),
+          callRecord("k-inf", Number.POSITIVE_INFINITY),
+          callRecord("k-zero", 0),
+          callRecord("k-zero", 3),
+          callRecord("k-neg", -1),
+          callRecord("k-ok", 2.25),
+          callRecord("k-ok", 9.99),
+        ],
+      }),
+      findAllByTenantIdAndRootExecutionId: vi.fn(),
+    };
+    const reserved = await storedReservationsOf(
+      store,
+      [budgetRecord(BudgetScope.Tenant, "t-1", 10)],
+      "t-1",
+    );
+    expect(
+      [...reserved.entries()].map(([id, entry]) => [id, entry.usd, [...entry.counters]]),
+    ).toEqual([
+      ["k-zero", 3, [tenantKey]],
+      ["k-ok", 2.25, [tenantKey]],
+    ]);
+  });
+});
+
+describe("reservedUsdFor, reservedByCounterOf, and reservationCounterKey", () => {
+  it("sums stored and local once per key, skips released and invalid entries, filters by counter", () => {
+    const stored = new Map<string, ReservedCall>([
+      ["shared", { usd: 2, counters: new Set([tenantKey]) }],
+      ["released", { usd: 3, counters: new Set([tenantKey]) }],
+      ["other", { usd: 4, counters: new Set([appKey]) }],
+      ["nan", { usd: Number.NaN, counters: new Set([tenantKey]) }],
+      ["zero", { usd: 0, counters: new Set([tenantKey]) }],
+      ["neg", { usd: -5, counters: new Set([tenantKey]) }],
+    ]);
+    const local = new Map<string, ReservedCall>([
+      ["shared", { usd: 99, counters: new Set([tenantKey]) }],
+      ["zero", { usd: 7, counters: new Set([tenantKey]) }],
+      ["local-only", { usd: 1.5, counters: new Set([tenantKey, appKey]) }],
+    ]);
+    expect(reservedUsdFor(tenantKey, stored, local, new Set(["released"]))).toBe(10.5);
+    expect(reservedUsdFor(appKey, stored, local, new Set(["released"]))).toBe(5.5);
+    expect(reservedUsdFor(execKey, stored, local, new Set())).toBe(0);
+  });
+
+  it("aggregates reserved USD per counter key", () => {
+    const reserved = new Map<string, ReservedCall>([
+      ["k-1", { usd: 1.5, counters: new Set([tenantKey, appKey]) }],
+      ["k-2", { usd: 2.5, counters: new Set([tenantKey]) }],
+    ]);
+    const totals = reservedByCounterOf(reserved);
+    expect(totals.get(tenantKey)).toBe(4);
+    expect(totals.get(appKey)).toBe(1.5);
+    expect(reservationCounterKey(tenantCounter)).toBe(tenantKey);
+  });
+});
+
+describe("ReservationHold", () => {
+  it("loads stored, holds locally, and releases across stored and local", async () => {
+    const hold = new ReservationHold();
+    const store: OutboundReservationStore = {
+      findAllByTenantIdAndStatus: vi
+        .fn()
+        .mockResolvedValue({ items: [callRecord("k-stored", 3, [tenantCounter])] }),
+      findAllByTenantIdAndRootExecutionId: vi.fn(),
+    };
+    const records = [budgetRecord(BudgetScope.Tenant, "t-1", 10)];
+
+    await hold.load(store, records, "t-1");
+    expect(hold.hasActive("k-never")).toBe(false);
+    expect(hold.hasActive("k-stored")).toBe(true);
+    expect(hold.forCounter(tenantKey)).toBe(3);
+
+    hold.holdLocal("k-local", 2, [tenantCounter]);
+    expect(hold.hasActive("k-local")).toBe(true);
+    expect(hold.forCounter(tenantKey)).toBe(5);
+
+    hold.release("k-stored");
+    expect(hold.hasActive("k-stored")).toBe(false);
+    expect(hold.forCounter(tenantKey)).toBe(2);
+
+    hold.release("k-local");
+    expect(hold.hasActive("k-local")).toBe(false);
+    expect(hold.forCounter(tenantKey)).toBe(0);
+
+    // Re-holding a released stored key replaces the dropped stored entry with the new local value
+    hold.holdLocal("k-stored", 1.25, [tenantCounter]);
+    expect(hold.hasActive("k-stored")).toBe(true);
+    expect(hold.forCounter(tenantKey)).toBe(1.25);
+
+    // Reloading drops released local entries while restoring stored ones
+    await hold.load(store, records, "t-1");
+    expect(hold.hasActive("k-local")).toBe(false);
+    expect(hold.hasActive("k-stored")).toBe(true);
+    expect(hold.forCounter(tenantKey)).toBe(3);
+  });
+});
+
+describe("BudgetMeter reservations and countersNow", () => {
+  const makeMeter = (
+    records: readonly ExecutionBudgetRecord[],
+    store?: OutboundReservationStore,
+  ) => {
+    const ledger = new InMemoryCostLedgerRepository();
+    const clock = new VirtualClock(NOW);
+    const meter = new BudgetMeter(records, ledger, clock, 0, undefined, [], store, "t-1");
+    return { ledger, clock, meter };
+  };
+
+  it("countersNow returns the current counters for each record", () => {
+    const record = budgetRecord(BudgetScope.Tenant, "t-1", 10);
+    const { meter } = makeMeter([record]);
+    expect(meter.countersNow(NOW)).toEqual([counterOf(record, NOW)]);
+  });
+
+  it("reserve holds locally, reduces remaining, ignores invalid/duplicate/budgetless, throws on breach, and releases", () => {
+    const record = budgetRecord(BudgetScope.Tenant, "t-1", 10);
+    const { meter } = makeMeter([record]);
+    const c = meter.countersNow(NOW);
+
+    meter.reserve("k-zero", 0, c);
+    meter.reserve("k-neg", -2, c);
+    meter.reserve("k-nan", Number.NaN, c);
+    expect(meter.remaining()).toBe(10);
+
+    meter.reserve("k-1", 6, c);
+    expect(meter.remaining()).toBe(4);
+    // Duplicate active key is a no-op (would otherwise breach 6 + 6 > 10)
+    meter.reserve("k-1", 6, c);
+    expect(meter.remaining()).toBe(4);
+
+    // A second call that pushes over the cap throws LimitError.Budget and does not reserve
+    expect(() => {
+      meter.reserve("k-2", 5, c);
+    }).toThrow(LimitError.Budget);
+    expect(meter.remaining()).toBe(4);
+
+    meter.releaseReservation("k-1");
+    expect(meter.remaining()).toBe(10);
+
+    // No budgets: reserve is a no-op
+    const empty = makeMeter([]);
+    empty.meter.reserve("k-empty", 100, c);
+    expect(empty.meter.remaining()).toBe(Infinity);
+  });
+
+  it("adds stored reservations to ledger spend when checking remaining", async () => {
+    const record = budgetRecord(BudgetScope.Tenant, "t-1", 10);
+    const store: OutboundReservationStore = {
+      findAllByTenantIdAndStatus: vi.fn().mockResolvedValue({
+        items: [callRecord("k-stored", 4, [counterOf(record, NOW)])],
+      }),
+      findAllByTenantIdAndRootExecutionId: vi.fn(),
+    };
+    const { meter } = makeMeter([record], store);
+    await meter.refresh();
+    expect(meter.remaining()).toBe(6);
+  });
+});

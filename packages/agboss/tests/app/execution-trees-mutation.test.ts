@@ -4,12 +4,27 @@
  * rule of its own — and from a checkpoint at a finish while its record has not answered.
  */
 import { MemorySaver } from "../../src/langchain-adapter/index.js";
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DurableExecutionStatus,
+  ExecutionCancelOutcome,
   executionControlOf,
   type ExecutionControl,
 } from "../../src/app/execution-control.js";
+import * as currentOutputModule from "../../src/app/current-output.js";
+import * as unbegunRoot from "../../src/app/unbegun-root.js";
+import { NotPausedError } from "../../src/run/resume-agent.js";
+import {
+  cancelExecution,
+  executionStateOf,
+  type ExecutionTreeParts,
+} from "../../src/app/execution-trees.js";
+import { ExecutionRole } from "../../src/app/execution-role.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { withReservedExecutionId } from "../../src/app/tree-control.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
@@ -110,5 +125,197 @@ describe("where a tree is, from a record the run does not leave", () => {
       spentUsd: ended.spend.totalUsd,
       spentTokens: ended.spend.totalTokens,
     });
+  });
+});
+
+describe("execution-trees: queued shadow, cancel request, parked/other-workflow, and unseal errors", () => {
+  const baseParts = (overrides: Record<string, unknown> = {}): ExecutionTreeParts => {
+    const savedRequests: unknown[] = [];
+    return asFixture<ExecutionTreeParts>({
+      clock: new VirtualClock(new Date("2026-01-05T09:00:00.000Z")),
+      live: { abortExecution: vi.fn(() => false) },
+      rootQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+      leases: {
+        find: () => Promise.resolve(undefined),
+        tryHold: () => Promise.resolve({ release: () => Promise.resolve() }),
+        acquire: () => Promise.resolve({ ok: false }),
+        requestCancel: () => Promise.resolve(true),
+      },
+      paused: {
+        find: () => Promise.resolve(undefined),
+        findByTenantIdAndThreadId: () => Promise.resolve(undefined),
+      },
+      trees: {
+        saveInTree: (_t: unknown, _k: unknown, v: unknown) => {
+          savedRequests.push(v);
+          return Promise.resolve();
+        },
+        saveIfAbsentInTree: (_t: unknown, _k: unknown, v: unknown) => {
+          savedRequests.push(v);
+          return Promise.resolve(v);
+        },
+        deleteAllInTree: () => Promise.resolve(),
+      },
+      deps: {
+        config: { name: "orders-workflow", version: "1.0.0" },
+        turns: {
+          findByTenantIdAndRunId: () => Promise.resolve(undefined),
+        },
+        checkpointer: { getTuple: () => Promise.resolve(undefined) },
+      },
+      ...overrides,
+    });
+  };
+
+  it("isQueued distinguishes running non-shadow, running held shadow, running free shadow, and non-running rows", async () => {
+    vi.spyOn(unbegunRoot, "hasCheckpoint").mockResolvedValue(false);
+    const bare = { tenantId: "default", rootExecutionId: "r-1", threadId: undefined };
+
+    const nonShadow = baseParts({
+      rootQueue: {
+        findByTenantIdAndExecutionId: () =>
+          Promise.resolve({ status: ExecutionRecordStatus.Running, isShadowDryRun: false }),
+      },
+    });
+    expect(await executionStateOf(nonShadow, bare)).toEqual({
+      status: DurableExecutionStatus.Running,
+    });
+
+    const freeShadow = baseParts({
+      rootQueue: {
+        findByTenantIdAndExecutionId: () =>
+          Promise.resolve({ status: ExecutionRecordStatus.Running, isShadowDryRun: true }),
+      },
+      leases: {
+        tryHold: () => Promise.resolve({ release: () => Promise.resolve() }),
+      },
+    });
+    expect(await executionStateOf(freeShadow, bare)).toEqual({
+      status: DurableExecutionStatus.NotStarted,
+    });
+
+    const heldShadow = baseParts({
+      rootQueue: {
+        findByTenantIdAndExecutionId: () =>
+          Promise.resolve({ status: ExecutionRecordStatus.Running, isShadowDryRun: true }),
+      },
+      leases: {
+        tryHold: () => Promise.resolve(undefined),
+      },
+    });
+    expect(await executionStateOf(heldShadow, bare)).toEqual({
+      status: DurableExecutionStatus.Running,
+    });
+  });
+
+  it("cancelExecution records threadId only when present and returns Requested for another workflow or Ingress role", async () => {
+    const transitions: unknown[] = [];
+    const parts = baseParts({
+      role: ExecutionRole.Ingress,
+      leases: {
+        find: () => Promise.resolve(undefined),
+        tryHold: () => Promise.resolve({ release: () => Promise.resolve() }),
+        requestCancel: (_tree: unknown, transition: unknown) => {
+          transitions.push(transition);
+          return Promise.resolve(true);
+        },
+      },
+      rootQueue: {
+        findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+      },
+      deps: {
+        config: { name: "orders-workflow", version: "1.0.0" },
+        turns: {
+          findByTenantIdAndRunId: () =>
+            Promise.resolve({
+              id: "r",
+              runId: "r-1",
+              threadId: "t-1",
+              tenantId: "default",
+              workflow: "orders-workflow",
+              status: ExecutionRecordStatus.Paused,
+              route: [],
+            }),
+        },
+        checkpointer: { getTuple: () => Promise.resolve(undefined) },
+      },
+    });
+
+    vi.spyOn(unbegunRoot, "hasCheckpoint").mockResolvedValue(false);
+    vi.spyOn(currentOutputModule, "currentOutputOf").mockRejectedValue(
+      new NotPausedError({ message: "not paused" }),
+    );
+    expect(
+      await cancelExecution(parts, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: undefined,
+      }),
+    ).toBe(ExecutionCancelOutcome.AwaitingStart);
+    expect(transitions[0]).toBeUndefined();
+
+    // Ingress leaves a parked tree as Requested
+    expect(
+      await cancelExecution(parts, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: "t-1",
+      }),
+    ).toBe(ExecutionCancelOutcome.Requested);
+    expect(transitions[1]).toBeDefined();
+
+    // Another workflow's record is left as Requested
+    const otherWf = baseParts({
+      deps: {
+        config: { name: "orders-workflow", version: "1.0.0" },
+        turns: {
+          findByTenantIdAndRunId: () =>
+            Promise.resolve({
+              id: "r",
+              runId: "r-1",
+              threadId: "t-1",
+              tenantId: "default",
+              workflow: "other-workflow",
+              status: ExecutionRecordStatus.Paused,
+              route: [],
+            }),
+        },
+        checkpointer: { getTuple: () => Promise.resolve(undefined) },
+      },
+    });
+    expect(
+      await cancelExecution(otherWf, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: "t-1",
+      }),
+    ).toBe(ExecutionCancelOutcome.Requested);
+  });
+
+  it("cancelExecution rethrows non-unseal errors and translates unseal errors into undoBlockedError", async () => {
+    const boom = new Error("store offline");
+    const offline = baseParts({
+      paused: {
+        find: () => Promise.reject(boom),
+      },
+    });
+    await expect(
+      cancelExecution(offline, { tenantId: "default", rootExecutionId: "r-1", threadId: "t-1" }),
+    ).rejects.toBe(boom);
+
+    const sealed = baseParts({
+      paused: {
+        find: () =>
+          Promise.reject(
+            new CheckpointUnsealError({
+              reason: UnsealReason.KeyLost,
+              subject: "a checkpoint value",
+            }),
+          ),
+      },
+    });
+    await expect(
+      cancelExecution(sealed, { tenantId: "default", rootExecutionId: "r-1", threadId: "t-1" }),
+    ).rejects.toBeInstanceOf(ExecutionError.HoldUndoBlocked);
   });
 });

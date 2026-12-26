@@ -65,7 +65,7 @@ export async function withOpenCalls<T>(run: () => Promise<T>): Promise<T> {
     return await running.run(calls, run);
   } finally {
     const open = calls.end();
-    if (open.length > 0) reportToFrame(open.map(unknownCostOf));
+    reportToFrame(open.map(unknownCostOf));
   }
 }
 

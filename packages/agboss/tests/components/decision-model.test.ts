@@ -3,7 +3,8 @@ import { Decision } from "../../src/index.js";
 import { LiveDecisionModel, type DecisionService } from "../../src/components/decision-model.js";
 import { SpendOutsideStepError } from "../../src/components/spend-recorder.js";
 import { withDecisionSpend } from "../../src/finops/failed-decision.js";
-import { inToolCallFrame, runInFrame } from "../../src/flow/context/frame.js";
+import { inToolCallFrame, runInFrame, type FrameLease } from "../../src/flow/context/frame.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { testExecutionContext } from "../../src/testing/index.js";
 import { usageRecord } from "../helpers.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
@@ -210,6 +211,33 @@ describe("DecisionModel (#1313)", () => {
     ).rejects.toBe(failure);
 
     expect(reportUsage).not.toHaveBeenCalled();
+  });
+
+  it("in a step re-run for an undo it is refused, naming DecisionModel.decide and the consumer", async () => {
+    const service = vi.fn(answering);
+    const model = new LiveDecisionModel("tool:x", service);
+    const base = frameOf();
+    const frame = {
+      ...base,
+      execution: {
+        ...base.execution,
+        lease: asFixture<FrameLease>({
+          scopeKey: "s",
+          tenantId: "default",
+          leaseExecutionId: "exec-1",
+          token: 1,
+        }),
+      },
+      step: { ...base.step, isForUndo: true as const },
+    };
+
+    const error = await runInFrame(frame, () =>
+      inToolCallFrame("call_1", { reportUsage: vi.fn() }, () => model.decide(request)),
+    ).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("DecisionModel.decide of tool:x");
+    expect(service).not.toHaveBeenCalled();
   });
 });
 

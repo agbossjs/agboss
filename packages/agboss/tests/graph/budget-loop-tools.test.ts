@@ -292,6 +292,32 @@ describe("#1366: a call that never starts", () => {
 
     expect(inToolCallFrame).not.toHaveBeenCalled();
   });
+
+  it("handles undefined config, piiValues, and piiTokens and exposes held() args", async () => {
+    const { node } = setup();
+    const withValues = vi.fn(() => ({ withFieldKey: vi.fn(() => undefined) }));
+    const withPii = makeToolNode({
+      agent: { name: "alpha", tools: [toolOf()], limits: { modelCalls: 12 } },
+      budgets: {
+        exhausted: new AbortController().signal,
+        tally: (r: UsageRecord[]) => r,
+        remaining: () => 5,
+      },
+      pii: { withValues },
+    } as never);
+
+    await withPii(taskOf({ piiValues: undefined, piiTokens: undefined }), undefined);
+
+    expect(withValues).toHaveBeenCalledWith([]);
+    const closing = vi.mocked(closedResult).mock.calls[0];
+    expect(closing?.[0]).toBeUndefined();
+    const services = vi.mocked(inToolCallFrame).mock.calls[0]?.[1] as { held: () => unknown };
+    expect(services.held()).toEqual({ q: 1 });
+
+    vi.mocked(afterCall).mockRejectedValueOnce(new Error("boom"));
+    const failed = await node(taskOf(), undefined);
+    expect(failed.results).toBeDefined();
+  });
 });
 
 describe("#1366: what the call tells", () => {

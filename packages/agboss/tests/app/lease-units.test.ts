@@ -11,6 +11,8 @@ import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import type { AuditLogWriter } from "../../src/app/audit-log-writer.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import {
   fencedErrorOf,
   FencedHolders,
@@ -226,6 +228,7 @@ describe("#1876: a call waiting for a lease that was removed", () => {
 
     await expect(refused).rejects.toBeInstanceOf(ExecutionError.AlreadyTerminal);
     await expect(refused).rejects.toMatchObject({
+      message: `execution ${TREE.rootExecutionId} is over: its lease was removed, after its retention or because nothing ever ran under its id. Nothing can continue or change it any more`,
       details: { executionId: TREE.rootExecutionId, tenantId: TREE.tenantId },
     });
     expect(isLeaseRemoved).toHaveBeenCalledExactlyOnceWith(TREE);
@@ -324,5 +327,50 @@ describe("#633: hand-overs", () => {
 
     expect(forOld).toBe(0);
     expect(stop).toHaveBeenCalledOnce();
+  });
+});
+
+describe("executionLeasesOf: heldLeases fallback and failed lossNoted", () => {
+  it("counts held leases from taker.heldLeases when events is absent, and from events.heldLeases when taker.heldLeases is absent", async () => {
+    const hold = vi.fn();
+    const count = { hold, settled: () => Promise.resolve() };
+    const { repository } = storeOf(LEASE_ROW);
+
+    const direct = executionLeasesOf(repository, new VirtualClock(), {
+      ...NO_LOSS,
+      heldLeases: count,
+    });
+    const heldDirect = await direct.hold(TREE, undefined, TEST_TAKE);
+    expect(hold).toHaveBeenCalledTimes(1);
+    await heldDirect.release();
+
+    const fromEvents = executionLeasesOf(repository, new VirtualClock(), {
+      ...NO_LOSS,
+      events: asFixture<AuditLogWriter>({
+        clock: new VirtualClock(),
+        recording: Promise.resolve(
+          asFixture<Awaited<AuditLogWriter["recording"]>>({
+            recordTakeover: () => Promise.resolve(),
+          }),
+        ),
+        heldLeases: count,
+      }),
+    });
+    const heldFromEvents = await fromEvents.hold(TREE, undefined, TEST_TAKE);
+    expect(hold).toHaveBeenCalledTimes(2);
+    await heldFromEvents.release();
+  });
+
+  it("returns undefined from tryHold when the loss handler throws during a takeover", async () => {
+    const takenOver = {
+      ...LEASE_ROW,
+      takenOverFrom: { holderInstanceId: "dead-instance", token: 1 },
+    };
+    const { repository } = storeOf(takenOver);
+    const leases = executionLeasesOf(repository, new VirtualClock(), {
+      onLost: () => Promise.reject(new Error("loss store down")),
+    });
+
+    await expect(leases.tryHold(TREE, TEST_TAKE)).resolves.toBeUndefined();
   });
 });

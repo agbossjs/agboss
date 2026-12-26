@@ -145,4 +145,25 @@ describe("#1620 AC1 read-through files", () => {
     expect(await has("elsewhere", "other")).toBe(true);
     expect(await has("real")).toBe(true);
   });
+
+  it("AC1: deleteFile removes only the run's own matching file when the owner matches", async () => {
+    const production = new ProductionFiles(new InMemoryDatabase());
+    await production.save(file("real", "o-1"));
+    const through = new ReadThroughFileRepository(production);
+    await through.save(file("mine", "o-1"));
+    await through.save(file("theirs", "o-2"));
+
+    await through.deleteFile({ tenantId: "default", fileId: "mine", ownerId: "o-1" });
+    await through.deleteFile({ tenantId: "default", fileId: "theirs", ownerId: "o-1" });
+    await through.deleteFile({ tenantId: "default", fileId: "real", ownerId: "o-1" });
+    await through.deleteFile({ tenantId: "default", fileId: "missing", ownerId: "o-1" });
+
+    expect(await through.findMetadata({ tenantId: "default", fileId: "mine" })).toBeUndefined();
+    expect((await through.findMetadata({ tenantId: "default", fileId: "theirs" }))?.fileId).toBe(
+      "theirs",
+    );
+    expect((await production.findMetadata({ tenantId: "default", fileId: "real" }))?.fileId).toBe(
+      "real",
+    );
+  });
 });

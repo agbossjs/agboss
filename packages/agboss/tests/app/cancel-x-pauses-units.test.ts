@@ -305,11 +305,14 @@ describe("#1366: a launch's pauses", () => {
     });
   });
 
-  it("a withdrawn pause is found in the error, or in its cause chain; any other error is not", () => {
+  it("a withdrawn pause is found in the error, or in its cause chain (beyond the default walk limit); any other error is not", () => {
     const withdrawn = new PauseWithdrawnError({ message: "withdrawn" });
 
     expect(isWithdrawn(withdrawn)).toBe(true);
     expect(isWithdrawn(new Error("a", { cause: new Error("b", { cause: withdrawn }) }))).toBe(true);
+    let deep: Error = withdrawn;
+    for (let i = 0; i < 4100; i += 1) deep = new Error(`wrap-${String(i)}`, { cause: deep });
+    expect(isWithdrawn(deep)).toBe(true);
     expect(isWithdrawn(new Error("a", { cause: "text" }))).toBe(false);
     expect(isWithdrawn("text")).toBe(false);
     expect(isWithdrawn(undefined)).toBe(false);

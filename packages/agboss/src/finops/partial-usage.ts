@@ -38,6 +38,7 @@ export interface PartialCall {
 }
 
 /** A share whose spend is known: no characters to count it from. */
+// Stryker disable next-line ObjectLiteral: equivalent: every retried share carries a defined PartialSpend so usageOf never reads call
 const NOTHING_CAME: PartialCall = { requestChars: 0, answerChars: 0 };
 
 const CHARS_PER_TOKEN = 4;

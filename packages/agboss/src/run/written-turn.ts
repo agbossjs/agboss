@@ -117,9 +117,12 @@ async function restedTurnOf<TName extends string>(
 export const standingInterruptOf = async <TName extends string>(
   ctx: FinishContext<TName>,
 ): Promise<Error | undefined> => {
+  // prettier-ignore
   try {
     return await ctx.deps.compensation?.interrupted?.();
-  } catch {
+  }
+  // Stryker disable next-line BlockStatement: equivalent: an empty catch leaves the function with `undefined`, as its return does
+  catch {
     return undefined;
   }
 };

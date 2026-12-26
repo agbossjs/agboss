@@ -55,7 +55,7 @@ function isOwn(error: object, scope: CarryScope): boolean {
 }
 
 /** The error's own `usage`, while no state holds it. */
-function ownSpendOf(error: object, scope: CarryScope): readonly UsageRecord[] {
+function ownSpendOf(error: unknown, scope: CarryScope): readonly UsageRecord[] {
   if (!isPaidError(error) || !isOwn(error, scope) || taken.has(error)) return [];
   return made.get(error) ?? error.usage;
 }
@@ -65,7 +65,6 @@ export function unrecordedSpendOf(
   error: unknown,
   scope: CarryScope = currentScope(),
 ): readonly UsageRecord[] {
-  if (!isObject(error)) return [];
   const own = ownSpendOf(error, scope);
   const kept = beside.get(error, scope);
   return kept === undefined ? own : [...kept, ...own];

@@ -125,3 +125,28 @@ describe("#1689 review: the fence names its lease's holder", () => {
     expect(fenceOver(() => leaseWith({})).holderInstanceId).toBeUndefined();
   });
 });
+
+describe("the fence exposes the active undoId from the current frame", () => {
+  it("reads undoId through frameOf naming 'the lease fence.undoId' on liveFenceOf and through undoIdOf on fenceOver", () => {
+    const seen: string[] = [];
+    let undoId: string | undefined = "undo-1";
+    const frameOf = (field: string): Frame => {
+      seen.push(field);
+      return {
+        execution: { lease: leaseWith({}), undoId } as Partial<ExecutionFacts>,
+      } as Frame;
+    };
+    const live = liveFenceOf(frameOf, "UndoAction");
+
+    expect(live.undoId).toBe("undo-1");
+    expect(seen).toEqual(["the lease fence.undoId"]);
+    undoId = undefined;
+    expect(live.undoId).toBeUndefined();
+
+    const custom = fenceOver(
+      () => leaseWith({}),
+      () => "undo-2",
+    );
+    expect(custom.undoId).toBe("undo-2");
+  });
+});

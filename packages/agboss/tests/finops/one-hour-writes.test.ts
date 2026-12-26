@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
-import { assertHourPrice, oneHourWritesOf } from "../../src/finops/one-hour-writes.js";
+import { assertHourPrice, noHourPrice, oneHourWritesOf } from "../../src/finops/one-hour-writes.js";
 import { costOf, type TokenUsage } from "../../src/finops/usage.js";
 import { ModelCost, type ModelPrice } from "../../src/models/cost.js";
 import { priceOf } from "../../src/models/cost.js";
@@ -80,6 +80,14 @@ describe("#1517: the cache writes of a call kept for an hour", () => {
       assertHourPrice(PRICE, 5);
     }).not.toThrow();
     expect(() => costOf(usage(100), bare, 40)).toThrow(ConfigError.ModelCost);
+  });
+
+  it("noHourPrice omits model when none is given and carries it when given", () => {
+    const anonymous = noHourPrice();
+    const named = noHourPrice("claude-sonnet");
+
+    expect(anonymous).not.toHaveProperty("model");
+    expect(named.model).toBe("claude-sonnet");
   });
 
   it("the price table keeps the price of an hour's write, and adds none it was not given", () => {

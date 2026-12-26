@@ -8,6 +8,7 @@
 import { closeSync, constants, mkdirSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
+import { temporarySqlitePath } from "../contracts/store-kinds.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inRunOnce } from "../../../src/app/idempotency-scope.js";
 import { IdempotencyError } from "../../../src/core/error-families/effect-errors.js";
@@ -305,6 +306,14 @@ describe("#1366: the connection of an instance", () => {
   it.each([
     [{ kind: "sqlite" }, "Invalid input: expected string, received undefined"],
     [{ kind: "sqlite", path: "" }, "path is empty — a file path, or :memory: in tests"],
+    [
+      { kind: "sqlite", path: ":memory:", maxErasureRewrite: "bad" },
+      "maxErasureRewrite is not a size — mb(256), or 0 for never",
+    ],
+    [
+      { kind: "sqlite", path: ":memory:", maxErasureRewrite: -1 },
+      "maxErasureRewrite is below 0 — a size, or 0 for never",
+    ],
   ])(
     "settings that do not name the file (%j) are refused, saying what is missing",
     (settings, why) => {
@@ -733,6 +742,47 @@ describe("#1317: the work of a startup, and the schema an application's reposito
 
     expect(error).toBe(failure);
     expect(RecordingDatabase.made.at(-1)?.closed).toBe(1);
+  });
+
+  it("opens read-only without running ensureBaselineSchema or scrubAtOpen, and runs scrubAtOpen when writable", () => {
+    vi.restoreAllMocks();
+    const path = temporarySqlitePath();
+    const origPrepare = Object.getOwnPropertyDescriptor(DatabaseSync.prototype, "prepare")
+      ?.value as typeof DatabaseSync.prototype.prepare;
+    const origExec = Object.getOwnPropertyDescriptor(DatabaseSync.prototype, "exec")
+      ?.value as typeof DatabaseSync.prototype.exec;
+    const prepared: string[] = [];
+    const executed: string[] = [];
+    const prepSpy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      prepared.push(sql);
+      return origPrepare.call(this, sql);
+    });
+    const execSpy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      executed.push(sql);
+      origExec.call(this, sql);
+    });
+    try {
+      const writable = new SqliteConnection({ kind: "sqlite", path });
+      expect(prepared).toContain("PRAGMA wal_checkpoint(TRUNCATE)");
+      expect(executed.some((sql) => sql.includes("CREATE TABLE"))).toBe(true);
+      writable.onDestroy();
+
+      prepared.length = 0;
+      executed.length = 0;
+      const readOnly = new SqliteConnection({ kind: "sqlite", path, isReadOnly: true });
+      expect(prepared).not.toContain("PRAGMA wal_checkpoint(TRUNCATE)");
+      expect(executed.some((sql) => sql.includes("CREATE TABLE"))).toBe(false);
+      readOnly.onDestroy();
+    } finally {
+      prepSpy.mockRestore();
+      execSpy.mockRestore();
+    }
   });
 });
 

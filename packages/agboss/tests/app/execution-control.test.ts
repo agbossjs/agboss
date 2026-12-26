@@ -6,14 +6,16 @@
  */
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CANCEL_REQUEST_KEY } from "../../src/app/cancel-requests.js";
 import {
+  answeredWithin,
   DurableExecutionStatus,
   ExecutionCancelOutcome,
   executionControlOf,
   type ExecutionControl,
 } from "../../src/app/execution-control.js";
+import { VirtualClock } from "../../src/testing/clock.js";
 import { withReservedExecutionId } from "../../src/app/tree-control.js";
 import { ExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
@@ -593,5 +595,71 @@ describe("#807 AC3: where a tree is, from its durable records", () => {
       status: DurableExecutionStatus.Failed,
       reason: expect.any(String) as string,
     });
+  });
+});
+
+describe("#1863: answeredWithin", () => {
+  const req = { tenantId: "t", rootExecutionId: "r", threadId: "th" };
+
+  it("returns end directly without sleeping when endsWithin is undefined", async () => {
+    const clock = new VirtualClock();
+    const sleep = vi.spyOn(clock, "sleep");
+    const outcome = await answeredWithin(clock, req, Promise.resolve(ExecutionCancelOutcome.Ended));
+    expect(outcome).toBe(ExecutionCancelOutcome.Ended);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("returns the outcome and aborts the timer when end finishes before endsWithin", async () => {
+    const clock = new VirtualClock();
+    const sleep = vi.spyOn(clock, "sleep");
+    const outcome = await answeredWithin(
+      clock,
+      { ...req, endsWithin: seconds(5) },
+      Promise.resolve(ExecutionCancelOutcome.Ended),
+    );
+    expect(outcome).toBe(ExecutionCancelOutcome.Ended);
+    expect(sleep.mock.calls[0]?.[1]?.aborted).toBe(true);
+  });
+
+  it("returns Requested when endsWithin expires and reports late rejection to onLateFailure", async () => {
+    const clock = new VirtualClock();
+    let rejectEnd = (_e: unknown): void => undefined;
+    const end = new Promise<ExecutionCancelOutcome>((_res, rej) => {
+      rejectEnd = rej;
+    });
+    const onLateFailure = vi.fn();
+    const call = answeredWithin(clock, { ...req, endsWithin: seconds(1), onLateFailure }, end);
+    await clock.advance(seconds(1));
+    expect(await call).toBe(ExecutionCancelOutcome.Requested);
+
+    const late = new Error("late undo boom");
+    rejectEnd(late);
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    expect(onLateFailure).toHaveBeenCalledExactlyOnceWith(late);
+
+    // Without onLateFailure, a late rejection is still handled (no unhandledRejection)
+    const unhandled: unknown[] = [];
+    const listener = (r: unknown): void => {
+      unhandled.push(r);
+    };
+    process.on("unhandledRejection", listener);
+    try {
+      let rejectQuiet = (_e: unknown): void => undefined;
+      const endQuiet = new Promise<ExecutionCancelOutcome>((_res, rej) => {
+        rejectQuiet = rej;
+      });
+      const callQuiet = answeredWithin(clock, { ...req, endsWithin: seconds(1) }, endQuiet);
+      await clock.advance(seconds(1));
+      expect(await callQuiet).toBe(ExecutionCancelOutcome.Requested);
+      rejectQuiet(new Error("quiet boom"));
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", listener);
+    }
   });
 });

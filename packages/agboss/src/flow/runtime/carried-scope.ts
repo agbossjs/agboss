@@ -42,8 +42,12 @@ export const carrierOf = (thrown: unknown): object =>
 export class CarriedByScope<TValue> {
   readonly #kept = new WeakMap<object, Map<CarryScope, TValue>>();
 
+  #scopesOf(error: unknown): Map<CarryScope, TValue> | undefined {
+    return isObject(error) ? this.#kept.get(error) : undefined;
+  }
+
   get(error: unknown, scope: CarryScope): TValue | undefined {
-    return isObject(error) ? this.#kept.get(error)?.get(scope) : undefined;
+    return this.#scopesOf(error)?.get(scope);
   }
 
   set(error: object, scope: CarryScope, value: TValue): void {
@@ -52,8 +56,9 @@ export class CarriedByScope<TValue> {
   }
 
   take(error: unknown, scope: CarryScope): TValue | undefined {
-    const value = this.get(error, scope);
-    if (isObject(error)) this.#kept.get(error)?.delete(scope);
+    const scopes = this.#scopesOf(error);
+    const value = scopes?.get(scope);
+    scopes?.delete(scope);
     return value;
   }
 }

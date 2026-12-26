@@ -61,6 +61,7 @@ const mayRepeatMcp = (body: unknown, isSigned: () => boolean): boolean => {
 
 /** A repeat of a call that could not be signed any more: it was not sent, and the refusal of the first request is the answer. */
 class UnsignedRepeat extends Error {
+  // Stryker disable next-line StringLiteral: equivalent: private class matched by instanceof only
   override name = "UnsignedRepeat";
 }
 

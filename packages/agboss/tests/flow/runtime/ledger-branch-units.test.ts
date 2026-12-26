@@ -23,12 +23,15 @@ import { checkVisit } from "../../../src/flow/runtime/limits.js";
 import { failedVisitOf, visitStepsOf } from "../../../src/flow/runtime/visit-step.js";
 import { reportBranch } from "../../../src/flow/runtime/launch/launch-report.js";
 import { branchVisitOf, withQuorumDeadline } from "../../../src/flow/runtime/launch/branch-view.js";
+import { failedEntriesOf, markedAnswer } from "../../../src/flow/runtime/launch/branch-answer.js";
+import { carrySpend, unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
+import { stepScopeOf } from "../../../src/flow/runtime/carried-scope.js";
 import { compensationsOfBranch } from "../../../src/flow/compensation.js";
 
 /** The visit whose timer the branch started. */
 const SITE = vi.hoisted(() => ({
   frame: {
-    execution: { executionId: "run-1" },
+    execution: { executionId: "run-1", tenant: { tenantId: "tenant-1" } },
     step: { nodeId: "n", visitNumber: 1, copyNumber: 0 },
   },
 }));
@@ -102,7 +105,8 @@ vi.mock("../../../src/flow/runtime/node-runner.js", async (original) => ({
   ...(await original<typeof import("../../../src/flow/runtime/node-runner.js")>()),
   recordsOf: vi.fn(() => ({ records: true })),
 }));
-vi.mock("../../../src/flow/context/frame.js", () => ({
+vi.mock("../../../src/flow/context/frame.js", async (original) => ({
+  ...(await original<typeof import("../../../src/flow/context/frame.js")>()),
   runInFrame: vi.fn((_frame: unknown, work: () => unknown) => work()),
   // a step error made outside any step names its own step
   currentFrame: vi.fn(() => undefined),
@@ -596,5 +600,114 @@ describe("#1281: a branch whose arbiter failed it after its node answered keeps 
     await node(stateOf() as never, undefined);
 
     expect(vi.mocked(branchVisitOf).mock.calls[0]?.[0]).toMatchObject({ compensations: [] });
+  });
+
+  it("failedEntriesOf skips when site is missing or compensations already exist, and defaults failure to 'failed'", async () => {
+    const baseRun = {
+      node: NODE,
+      ticket: { index: 2, nodeId: "n" },
+      owner: { ticket: { launchId: "L1" } },
+      live: liveOf(),
+      deps: setup().deps,
+      config: undefined,
+      compensations: [] as unknown[],
+      answered: [] as UsageRecord[],
+    } as never;
+
+    expect(await failedEntriesOf(baseRun, undefined, new Error("x"))).toEqual([]);
+    expect(compensationsOfBranch).not.toHaveBeenCalled();
+
+    const withOpen = { ...(baseRun as object), compensations: [{ key: "existing" }] } as never;
+    expect(await failedEntriesOf(withOpen, SITE as never, new Error("x"))).toEqual([]);
+    expect(compensationsOfBranch).not.toHaveBeenCalled();
+
+    const opened = [{ key: "from-failure" }];
+    vi.mocked(compensationsOfBranch).mockResolvedValueOnce({ compensations: opened as never });
+    expect(await failedEntriesOf(baseRun, SITE as never, undefined)).toEqual(opened);
+    expect(compensationsOfBranch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        branch: { launchId: "L1", branchIndex: 2, value: undefined },
+        failure: "failed",
+      }),
+    );
+
+    const err = new Error("arbiter");
+    vi.mocked(markAnswer).mockRejectedValueOnce(err);
+    const targetRun = {
+      ...(baseRun as object),
+      compensations: [] as unknown[],
+      answered: [] as UsageRecord[],
+    };
+    await expect(
+      markedAnswer(
+        targetRun as never,
+        { outcome: { read: [] }, entries: { compensations: [{ key: "k" }] } } as never,
+        {} as never,
+      ),
+    ).rejects.toBe(err);
+    expect(targetRun.compensations).toEqual([{ key: "k" }]);
+  });
+
+  it("failed branch pushes failedEntriesOf, marks carried spend recorded, checks passWait closing, and records visits.enter", async () => {
+    const failedErr = new Error("boom");
+    const carried = record(0.4, "carried");
+    const scope = stepScopeOf(SITE.frame as never);
+    carrySpend(failedErr, [carried], scope);
+    const opened = [{ key: "rollback" }];
+    vi.mocked(compensationsOfBranch).mockResolvedValueOnce({ compensations: opened as never });
+    vi.mocked(failedStatusOf).mockReturnValue(BranchStatus.Failed);
+    const enter = vi.fn(() => vi.fn());
+    const made = setup({ runner: () => Promise.reject(failedErr) });
+    const withEntries = branchNode(
+      NODE as never,
+      made.runner as never,
+      { ...made.deps, stepEntries: { visits: { enter } } } as never,
+    );
+
+    await withEntries(stateOf() as never, undefined);
+
+    expect(enter).toHaveBeenCalledWith(expect.anything(), { isUndoable: false });
+    expect(vi.mocked(branchVisitOf).mock.calls[0]?.[0]).toMatchObject({ compensations: opened });
+    expect(unrecordedSpendOf(failedErr, scope)).toEqual([]);
+
+    const closed = new Error("pass closing");
+    await expect(
+      made.node(
+        stateOf() as never,
+        {
+          configurable: {
+            agbossPassWait: {
+              isClosing: true,
+              settle: () => Promise.resolve(),
+              closedError: () => closed,
+            },
+          },
+        } as never,
+      ),
+    ).rejects.toBe(closed);
+
+    const closingState = { isClosing: false };
+    const { inTreeSlot } = await import("../../../src/flow/runtime/step-frame.js");
+    vi.mocked(inTreeSlot).mockImplementationOnce(((_s: unknown, work: () => unknown) => {
+      closingState.isClosing = true;
+      return work();
+    }) as never);
+    const closingInside = await made.node(
+      stateOf() as never,
+      {
+        configurable: {
+          agbossPassWait: {
+            get isClosing() {
+              return closingState.isClosing;
+            },
+            settle: () => Promise.resolve(),
+            closedError: () => closed,
+          },
+        },
+      } as never,
+    );
+    expect(closingInside.branchRecords).toMatchObject({
+      add: [{ status: BranchStatus.Failed }],
+    });
   });
 });

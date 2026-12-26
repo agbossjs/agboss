@@ -9,8 +9,10 @@ import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { AGBossError } from "../../src/core/errors.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { CostReport, CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
+import { NOT_HIDDEN } from "../../src/pii/hidden-on-failure.js";
 import { finishLine } from "../../src/flow/runtime/history.js";
 import { endOf, finishRun, outcomeOf } from "../../src/run/finish.js";
+import { writtenTurnOf, standingInterruptOf } from "../../src/run/written-turn.js";
 import { isWaiting, pausedLoopsOf } from "../../src/run/paused.js";
 import { openPausesOf, waitingPausesOf } from "../../src/run/waiting-pauses.js";
 import { maskedFinishOutput } from "../../src/pii/final-output-mask.js";
@@ -363,9 +365,42 @@ describe("#1366: a finished run's turn", () => {
   it("without a pause seam never asks whether it waits", async () => {
     const { ctx } = setup({ pause: false });
 
-    await finishRun(ctx, stateOf());
+    const out = await finishRun(ctx, stateOf());
 
     expect(isWaiting).not.toHaveBeenCalled();
+    expect(out.pending).toEqual([]);
+  });
+
+  it("persists unrecorded spend and reads tree lost spend before finalizing the cost", async () => {
+    const { ctx, raw, recorded } = setup();
+    const left = record(0.1, "left");
+    const lost = record(0.2, "lost");
+    const saveIfAbsentInTree = vi.fn(() => Promise.resolve(true));
+    const findByIdInTree = vi.fn((_tree: unknown, key: string) =>
+      Promise.resolve(
+        key === "@agboss/lost-spend/0"
+          ? JSON.stringify({ executionId: "run-1", usage: [lost] })
+          : undefined,
+      ),
+    );
+    Object.assign(raw, { made: { notIn: () => [left] } });
+    Object.assign(raw.deps, {
+      compensation: { trees: { saveIfAbsentInTree, findByIdInTree } },
+    });
+
+    const out = await finishRun(ctx, stateOf());
+
+    expect(recorded).toHaveBeenCalledWith([]);
+    expect(saveIfAbsentInTree).toHaveBeenCalledWith(
+      { tenantId: "tenant-1", rootExecutionId: "run-1" },
+      "@agboss/lost-spend/0",
+      expect.stringContaining("left"),
+    );
+    expect(findByIdInTree).toHaveBeenCalledWith(
+      { tenantId: "tenant-1", rootExecutionId: "run-1" },
+      "@agboss/lost-spend/0",
+    );
+    expect(out.cost.totalUsd).toBeCloseTo(0.8);
   });
 });
 
@@ -470,8 +505,14 @@ describe("#1366: a paused run", () => {
     const made = paused([]);
     made.completeIfStatus.mockResolvedValue(false);
 
-    await expect(finishRun(made.ctx, stateOf({ finish: "" }), "t")).rejects.toThrow(
-      ExecutionLeaseLostError,
+    const failure = await finishRun(made.ctx, stateOf({ finish: "" }), "t").catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(ExecutionLeaseLostError);
+    expect((failure as ExecutionLeaseLostError).rootExecutionId).toBe("run-1");
+    expect(((failure as Error).cause as Error).message).toBe(
+      "execution run-1 ended meanwhile: its pause is not recorded over its end",
     );
   });
 
@@ -555,5 +596,123 @@ describe("#1366: the turn's outcome and the end a result reports", () => {
     expect(endOf(stateOf(), false)).toEqual({ finish: "done", output: { text: "ok" } });
     expect(endOf(stateOf(), true)).toEqual({});
     expect(endOf(stateOf({ finish: "" }), false)).toEqual({});
+  });
+
+  it("hides the finish output when the observability mask rejects", async () => {
+    const mask = { value: vi.fn(() => Promise.reject(new Error("mask down"))) };
+
+    const out = await outcomeOf(stateOf(), [], false, mask as never);
+
+    expect(out.replyWith).toBe(finishLine("done", NOT_HIDDEN));
+  });
+});
+
+describe("writtenTurnOf retry and standingInterruptOf edges", () => {
+  const outcome = {
+    replyWith: "ok",
+    status: "answered" as const,
+    stopReason: "",
+    route: [],
+    steps: [],
+    costUsd: usd(0),
+  };
+
+  it("returns undefined from standingInterruptOf when compensation or interrupted is absent or throws", async () => {
+    expect(await standingInterruptOf(setup().ctx)).toBeUndefined();
+    const withEmptyComp = setup();
+    Object.assign(withEmptyComp.raw.deps, { compensation: {} });
+    expect(await standingInterruptOf(withEmptyComp.ctx)).toBeUndefined();
+    const withThrowing = setup();
+    Object.assign(withThrowing.raw.deps, {
+      compensation: { interrupted: () => Promise.reject(new Error("down")) },
+    });
+    expect(await standingInterruptOf(withThrowing.ctx)).toBeUndefined();
+  });
+
+  it("rethrows handed-over errors immediately without retrying", async () => {
+    const made = setup();
+    const lost = new ExecutionLeaseLostError({ rootExecutionId: "run-1" });
+    made.completeUnlessInterrupted.mockRejectedValueOnce(lost);
+
+    await expect(
+      writtenTurnOf(made.ctx, outcome, { existingTurnId: "t1", paused: false }),
+    ).rejects.toBe(lost);
+    expect(made.completeUnlessInterrupted).toHaveBeenCalledTimes(1);
+  });
+
+  it("succeeds on retry when first write rejects after commit", async () => {
+    const made = setup();
+    made.completeUnlessInterrupted
+      .mockRejectedValueOnce(new Error("lost ack"))
+      .mockResolvedValueOnce(true);
+
+    const id = await writtenTurnOf(made.ctx, outcome, { existingTurnId: "t1", paused: false });
+
+    expect(id).toBe("t1");
+    expect(made.completeUnlessInterrupted).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks the stored record when retry also rejects and accepts answered", async () => {
+    const made = setup();
+    const byIds = vi.fn(() => Promise.resolve([{ status: "answered" }]));
+    Object.assign(made.raw.deps.turns, { byIds });
+    made.completeUnlessInterrupted
+      .mockRejectedValueOnce(new Error("lost ack"))
+      .mockRejectedValueOnce(new Error("still down"));
+
+    const id = await writtenTurnOf(made.ctx, outcome, { existingTurnId: "t1", paused: false });
+
+    expect(id).toBe("t1");
+    expect(byIds).toHaveBeenCalledWith(["t1"]);
+  });
+
+  it("throws refusedFinishOf when retry returns false and record is not answered", async () => {
+    const made = setup();
+    const byIds = vi.fn(() => Promise.resolve([{ status: "running" }]));
+    Object.assign(made.raw.deps.turns, { byIds });
+    made.completeUnlessInterrupted
+      .mockRejectedValueOnce(new Error("lost ack"))
+      .mockResolvedValueOnce(false);
+
+    const failure = await writtenTurnOf(made.ctx, outcome, {
+      existingTurnId: "t1",
+      paused: false,
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ExecutionLeaseLostError);
+    expect(byIds).toHaveBeenCalledWith(["t1"]);
+  });
+
+  it("rethrows original error when retry rejects and record is not answered", async () => {
+    const made = setup();
+    const byIds = vi.fn(() => Promise.resolve([undefined]));
+    Object.assign(made.raw.deps.turns, { byIds });
+    const original = new Error("original write error");
+    made.completeUnlessInterrupted
+      .mockRejectedValueOnce(original)
+      .mockRejectedValueOnce(new Error("retry error"));
+
+    await expect(
+      writtenTurnOf(made.ctx, outcome, { existingTurnId: "t1", paused: false }),
+    ).rejects.toBe(original);
+  });
+
+  it("wraps byIds failures in ExecutionLeaseLostError with rootExecutionId and cause", async () => {
+    const made = setup();
+    const storeError = new Error("read failed");
+    const byIds = vi.fn(() => Promise.reject(storeError));
+    Object.assign(made.raw.deps.turns, { byIds });
+    made.completeUnlessInterrupted
+      .mockRejectedValueOnce(new Error("lost ack"))
+      .mockRejectedValueOnce(new Error("retry error"));
+
+    const failure = await writtenTurnOf(made.ctx, outcome, {
+      existingTurnId: "t1",
+      paused: false,
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ExecutionLeaseLostError);
+    expect((failure as ExecutionLeaseLostError).rootExecutionId).toBe("run-1");
+    expect((failure as Error).cause).toBe(storeError);
   });
 });

@@ -18,6 +18,10 @@ const mocks = vi.hoisted(() => ({
   answeredPassOf: vi.fn(),
   recoveryPassOf: vi.fn(),
   forgetTree: vi.fn(),
+  heldUnread: vi.fn(),
+}));
+vi.mock("../../src/app/takeover-hold.js", () => ({
+  heldUnread: mocks.heldUnread,
 }));
 vi.mock("../../src/app/pause-expiry.js", () => ({
   duePausesOf: mocks.duePausesOf,
@@ -68,6 +72,7 @@ beforeEach(() => {
   mocks.answeredPassOf.mockResolvedValue(undefined);
   mocks.recoveryPassOf.mockResolvedValue(undefined);
   mocks.forgetTree.mockResolvedValue(undefined);
+  mocks.heldUnread.mockResolvedValue(undefined);
 });
 
 const record = (status: ExecutionRecordStatus | string) => ({
@@ -91,7 +96,7 @@ describe("#1366: the pass an expiry starts", () => {
   });
 
   it("the due pauses are those of the tree at the clock's now, but never one this holder already tried", async () => {
-    const { parts } = partsOf();
+    const { parts, find } = partsOf();
     const tried = new Set(["p-old"]);
     mocks.duePausesOf.mockResolvedValue([
       { pauseId: "p-old" },
@@ -102,6 +107,7 @@ describe("#1366: the pass an expiry starts", () => {
 
     const planned = await expiredPassOf(parts, STATE, { signal: undefined }, { tried });
 
+    expect(find).toHaveBeenCalledWith(STATE, { runId: STATE.runId });
     expect(mocks.duePausesOf).toHaveBeenCalledWith(parts, STATE, NOW);
     expect(mocks.expirePauses).toHaveBeenCalledWith(
       parts,
@@ -206,6 +212,17 @@ describe("#1366: the pass an expiry starts", () => {
     mocks.duePausesOf.mockResolvedValue([]);
     expect(await restedPassOf(parts, STATE as never, {}, track)).toBeUndefined();
   });
+
+  it("restedPassOf returns undefined without checking due pauses when answeredPassOf returns LEFT", async () => {
+    const { parts } = partsOf();
+    const { LEFT } = await import("../../src/app/recovery-pass.js");
+    mocks.answeredPassOf.mockResolvedValueOnce(LEFT);
+
+    expect(
+      await restedPassOf(parts, STATE as never, {}, { passed: new Set(), tried: new Set() }),
+    ).toBeUndefined();
+    expect(mocks.duePausesOf).not.toHaveBeenCalled();
+  });
 });
 
 describe("#1366: whether the run ended by its own outcome", () => {
@@ -269,9 +286,53 @@ describe("#1366: the expiry look's move", () => {
 
     expect(tryHold).toHaveBeenCalledWith(
       { tenantId: "acme", rootExecutionId: "root-1" },
-      expect.objectContaining({ reason: LeaseTakeoverReason.Expired }),
+      expect.objectContaining({ reason: LeaseTakeoverReason.Expired, isReading: true }),
     );
     expect(hooks.endedAtTake).not.toHaveBeenCalled();
+  });
+
+  it("stops without releasing or reading when heldUnread returns a hold", async () => {
+    const { parts, lease, byIds } = partsOf({ turns: [record(ExecutionRecordStatus.Paused)] });
+    mocks.heldUnread.mockResolvedValueOnce({ status: "paused", isHeld: true });
+    const hooks = hooksOf();
+
+    await expiredMove(parts, hooks as never, interrupted, {});
+
+    expect(byIds).not.toHaveBeenCalled();
+    expect(hooks.drained).not.toHaveBeenCalled();
+    expect((lease as { release: () => void }).release).not.toHaveBeenCalled();
+  });
+
+  it("releases the lease without admitting or expiring when answerFit reports a left answer", async () => {
+    const { parts, lease } = partsOf({ turns: [record(ExecutionRecordStatus.Paused)] });
+    const isLeft = vi.fn(() => Promise.resolve(true));
+    Object.assign(parts, { answerFit: { isLeft } });
+    const admit = vi.fn(() => Promise.resolve());
+    const onTaken = vi.fn();
+    due();
+
+    await expiredMove(parts, hooksOf() as never, interrupted, {}, { admit, onTaken });
+
+    expect(isLeft).toHaveBeenCalledExactlyOnceWith(STATE);
+    expect(admit).not.toHaveBeenCalled();
+    expect(onTaken).not.toHaveBeenCalled();
+    expect(mocks.duePausesOf).not.toHaveBeenCalled();
+    expect((lease as { release: () => void }).release).toHaveBeenCalledOnce();
+  });
+
+  it("admits and expires normally when answerFit reports no left answer", async () => {
+    const { parts } = partsOf({ turns: [record(ExecutionRecordStatus.Paused)] });
+    const isLeft = vi.fn(() => Promise.resolve(false));
+    Object.assign(parts, { answerFit: { isLeft } });
+    const admit = vi.fn(() => Promise.resolve());
+    const hooks = hooksOf();
+    due();
+
+    await expiredMove(parts, hooks as never, interrupted, {}, { admit });
+
+    expect(isLeft).toHaveBeenCalledExactlyOnceWith(STATE);
+    expect(admit).toHaveBeenCalledOnce();
+    expect(hooks.drained).toHaveBeenCalledOnce();
   });
 
   it("the tree is held as `expired`, asked at the take with the state of the tree only", async () => {

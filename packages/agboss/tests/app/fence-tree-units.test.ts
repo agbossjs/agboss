@@ -13,7 +13,8 @@ import { damagedCall } from "../../src/app/hold-reason.js";
 import { orphanEndsOf } from "../../src/app/orphan-tree.js";
 import { RecordedError, errorRecordOf } from "../../src/core/error-record.js";
 import { stepScopeOf } from "../../src/flow/runtime/carried-scope.js";
-import { unrecordedSpendOf } from "../../src/flow/runtime/carried-spend.js";
+import { carrySpend, unrecordedSpendOf } from "../../src/flow/runtime/carried-spend.js";
+import { quotedErrorRecordOf, quotedValuesHidden } from "../../src/pii/known-records.js";
 import { assertAnnouncing, eventOf, failedChild } from "../../src/flow/runtime/child-failure.js";
 import { HandOverSite } from "../../src/infrastructure/execution-audit-log.repository.js";
 import { ChildExecutionStatus } from "../../src/flow/runtime/child-records.js";
@@ -219,6 +220,45 @@ describe("#1366: the orphan look's end of a tree", () => {
     mocks.wakeParked.mockClear();
     expect(await lookWith({ kind: "stop" }).look(resting)).toBe(true);
     expect(mocks.endRestingCancelled).toHaveBeenCalledOnce();
+    expect(mocks.wakeParked).not.toHaveBeenCalled();
+
+    // runId: null or non-paused record skips held-stop check
+    mocks.endRestingCancelled.mockClear();
+    mocks.wakeParked.mockClear();
+    const noRun = lookWith({ kind: "stop" });
+    await noRun.look(record({ runId: null, status: ExecutionRecordStatus.Paused }));
+    expect(noRun.findByIdInTree).not.toHaveBeenCalled();
+    expect(mocks.wakeParked).toHaveBeenCalledOnce();
+
+    mocks.wakeParked.mockClear();
+    const running = lookWith({ kind: "stop" });
+    await running.look(record({ status: ExecutionRecordStatus.Running }));
+    expect(running.findByIdInTree).not.toHaveBeenCalled();
+    expect(mocks.wakeParked).toHaveBeenCalledOnce();
+
+    // no tree mark, but lease markedOf reports isHeldStop: true -> ends with exact state (fallback version)
+    mocks.endRestingCancelled.mockClear();
+    mocks.wakeParked.mockClear();
+    const { parts: markParts, tryHold: markTryHold } = partsOf(undefined);
+    Object.assign(markParts, {
+      trees: { findByIdInTree: vi.fn(() => Promise.resolve(undefined)) },
+      leases: {
+        tryHold: markTryHold,
+        markedOf: vi.fn(() => Promise.resolve({ isHeldStop: true })),
+      },
+    });
+    expect(
+      await orphanEndsOf(markParts, {} as never).wakeParked(
+        record({ status: ExecutionRecordStatus.Paused, configVersion: null }),
+      ),
+    ).toBe(true);
+    expect(mocks.endRestingCancelled).toHaveBeenCalledExactlyOnceWith(markParts, {
+      runId: "root-1",
+      threadId: "thread-1",
+      tenantId: "acme",
+      startedVersion: "1.0.0",
+      turnId: "turn-1",
+    });
     expect(mocks.wakeParked).not.toHaveBeenCalled();
   });
 });
@@ -553,12 +593,26 @@ describe("#1366: failedChild", () => {
     ] as const) {
       const { frame, services } = frameOf({ assertHeld: vi.fn() });
       const { parent, record } = parentOf(frame);
+      const carried = [{ costUsd: usd(4) }] as never;
+      carrySpend(error, carried, stepScopeOf(frame));
 
       await failed(parent, error, false, stateOf(spend)).catch(() => undefined);
 
       expect(services.reportUsage.mock.calls).toEqual(isReported ? [[{ costUsd: usd(3) }]] : []);
+      expect(unrecordedSpendOf(error, stepScopeOf(frame))).toEqual(isReported ? [] : carried);
       expect(record).not.toHaveBeenCalled();
     }
+  });
+
+  it("remembers the child's hidden values on the error before unwinding", async () => {
+    const error = new Error("declined with secret");
+    const { frame } = frameOf({ assertHeld: vi.fn() });
+    const { parent } = parentOf(frame);
+
+    await failed(parent, error, false, stateOf()).catch(() => undefined);
+
+    expect(quotedValuesHidden(error)).not.toBe(quotedValuesHidden(new Error("unseen")));
+    expect(quotedErrorRecordOf(error).message).toBe("declined with secret");
   });
 
   it("a child whose workflow declares an undo: undone first, its closed entries kept, its error and records the parent gets", async () => {

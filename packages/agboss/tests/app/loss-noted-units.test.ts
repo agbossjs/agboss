@@ -113,4 +113,15 @@ describe("#1850, #1878: a take after a lost holder", () => {
     );
     expect(await lossNoted(taking, ROOT, lease, take)).toEqual({ reading: undefined });
   });
+
+  it("works when keepGivenUp and noteReading are absent", async () => {
+    const onLost = vi.fn(() => Promise.resolve());
+    const taking = asFixture<LeaseTaking>({ onLost });
+    const take = { reason: LeaseTakeoverReason.Recovered, isReading: false };
+    const lease = asFixture<ExecutionLease>({ ...ROOT, token: 2, takenOverFrom: { token: 1 } });
+
+    expect(await lossNoted(taking, ROOT, lease, take)).toEqual({});
+    onLost.mockRejectedValueOnce(new Error("the store is down"));
+    expect(await lossNoted(taking, ROOT, lease, take)).toBeUndefined();
+  });
 });

@@ -399,6 +399,44 @@ describe("#1872: what the steps that have not finished spent", () => {
     const loops = await pausedLoopsOf(graph, saver, RUN, isOpen);
 
     expect(callers(pausedUsageOf([], loops))).toEqual(["ended", "loop"]);
+    expect(pausedUsageOf([], loops)[0]?.ledger).toBeUndefined();
+  });
+
+  it("a waiting local child keeps its ended steps as local, and a waiting child with no open pause adds none", async () => {
+    const localChild = setup(
+      snapshotOf(
+        [taskOf("c-t1", { interrupts: [] })],
+        undefined,
+        childState(0, record(1, "ended")),
+      ),
+    );
+    vi.mocked(waitingForOf).mockImplementation(((value: { waits?: boolean }) =>
+      value.waits === true ? { thread: "child-thread" } : undefined) as never);
+    vi.mocked(childGraphOf).mockResolvedValue(localChild.graph);
+    const { graph, saver, getState } = setup(
+      snapshotOf([taskOf("t1", { interrupts: [{ value: { waits: true } }] })]),
+    );
+
+    // pausedLoopsOf with isOpen: child has no open interrupts, so neither ended steps nor loops are added
+    expect(await pausedLoopsOf(graph, saver, RUN, isOpen)).toEqual([]);
+
+    // unfinishedSpendOf: local child's ended steps are NOT marked RecordedElsewhere, and getState asks for subgraphs
+    const spend = await unfinishedSpendOf(withSaver(graph, saver), RUN);
+    expect(spend).toEqual([record(1, "ended")]);
+    expect(spend[0]?.ledger).toBeUndefined();
+    expect(getState).toHaveBeenCalledWith(
+      { configurable: { tenant_id: "acme", thread_id: "run-1" } },
+      { subgraphs: true },
+    );
+
+    // With an open interrupt on the local child, pausedLoopsOf also keeps ended steps without RecordedElsewhere
+    const openChild = setup(
+      snapshotOf([taskOf("c-t1")], undefined, childState(0, record(1, "ended"))),
+      { "child-thread/agent:c-t1": tupleOf(loopState(0, record(2, "loop"))) },
+    );
+    vi.mocked(childGraphOf).mockResolvedValue(openChild.graph);
+    const openLoops = await pausedLoopsOf(graph, openChild.saver, RUN, isOpen);
+    expect(pausedUsageOf([], openLoops)).toEqual([record(1, "ended"), record(2, "loop")]);
   });
 
   it("a waiting child on another instance: its worker wrote it to the ledger", async () => {
@@ -434,6 +472,11 @@ describe("#1872: what the steps that have not finished spent", () => {
       if (!isNode) getState.mockResolvedValueOnce(child);
 
       expect(callers(await unfinishedSpendOf(withSaver(graph, saver), RUN))).toEqual(["ended"]);
+      expect(childGraphOf).toHaveBeenCalledWith(expect.objectContaining({ checkpointer: saver }), {
+        thread: "child-thread",
+        node: "agent",
+        isRecursive: false,
+      });
       expect(isNode ? own.getState : getState).toHaveBeenLastCalledWith(
         { configurable: { tenant_id: "acme", thread_id: "child-thread" } },
         { subgraphs: true },

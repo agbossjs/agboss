@@ -4,6 +4,7 @@
  */
 import { HumanMessage } from "../../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
+import { MAX_OBJECTS } from "../../../../src/dto/observer-reading.js";
 import { FileDto } from "../../../../src/dto/standard/file.js";
 import {
   isFileDescriptor,
@@ -76,6 +77,13 @@ describe("redactedFilesIn and withoutInlineBytes", () => {
     expect(redactedFilesIn(date)).toBe(date);
     expect(redactedFilesIn(box)).toBe(box);
     expect(redactedFilesIn("text")).toBe("text");
+  });
+
+  it("primitives and null do not consume Reading object budget", () => {
+    const primitives = Array.from({ length: MAX_OBJECTS + 2 }, (_, i) => i);
+    expect(redactedFilesIn(primitives)).toStrictEqual(primitives);
+    const fullWithNull = [...Array.from({ length: MAX_OBJECTS }, () => ({})), null];
+    expect((redactedFilesIn(fullWithNull) as unknown[])[MAX_OBJECTS]).toBeNull();
   });
 
   it("without the inline bytes: the descriptor otherwise whole", () => {

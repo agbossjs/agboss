@@ -28,6 +28,7 @@ export default defineConfig({
       "tests/app/dry-run-record-stores.test.ts",
       "tests/app/dry-run-step-parts.test.ts",
       "tests/app/dry-run-synthesis.test.ts",
+      "tests/app/dry-run-replay-edges.test.ts",
     ],
   },
 });

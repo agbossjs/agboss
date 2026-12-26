@@ -8,18 +8,28 @@ import {
   carriedRecordsOf,
   carryRecords,
 } from "../../../src/flow/runtime/carried-records.js";
-import { executionScopeOf } from "../../../src/flow/runtime/carried-scope.js";
+import {
+  executionScopeOf,
+  isObject,
+  stepScopeOf,
+} from "../../../src/flow/runtime/carried-scope.js";
 import {
   carrySpend,
   handSpendUp,
   markCarriedRecorded,
   replaceSpend,
   spendNotIn,
+  stoppedFailureOf,
   takeSpend,
+  tallyCarried,
   unrecordedSpendOf,
 } from "../../../src/flow/runtime/carried-spend.js";
 import { BudgetScope } from "../../../src/index.js";
 import { usd } from "../../../src/units/index.js";
+import { vi } from "vitest";
+import type { BudgetCheck } from "../../../src/budgets/budget-check.js";
+import type { FrameSpec } from "../../../src/flow/context/frame.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 /** #899: the spend a failure carries until one state holds it — every call of it, and each once. */
 
@@ -174,5 +184,104 @@ describe("#899: the spend a failure carries", () => {
     carrySpend(error, [earlier]);
     expect(error.usage).toEqual([own]);
     expect(unrecordedSpendOf(error)).toEqual([earlier, own]);
+  });
+
+  it("keeps usage configurable across repeated carries and preserves original usage across scopes", () => {
+    const [a, b, c] = [executionScopeOf("a"), executionScopeOf("b"), executionScopeOf("c")];
+    const [own, first, second, other] = [call(1), call(2), call(3), call(4)];
+
+    const shared = paid([own]);
+    carrySpend(shared, [first], a);
+    carrySpend(shared, [second], a);
+    expect(Object.getOwnPropertyDescriptor(shared, "usage")?.configurable).toBe(true);
+    carrySpend(shared, [other], b);
+    expect(shared.usage).toEqual([own]);
+
+    // A second execution touching an untouched error leaves its usage intact
+    const untouched = paid([own]);
+    expect(unrecordedSpendOf(untouched, a)).toEqual([own]);
+    expect(unrecordedSpendOf(untouched, b)).toEqual([]);
+    expect(untouched.usage).toEqual([own]);
+
+    // Carrying nothing onto an already-taken error leaves its displayed usage intact
+    const alreadyTaken = paid([own]);
+    takeSpend(alreadyTaken, a);
+    carrySpend(alreadyTaken, [], a);
+    expect(alreadyTaken.usage).toEqual([own]);
+
+    // Taking from a non-owning scope does not mark the owner's own spend as taken
+    const owned = paid([own]);
+    expect(unrecordedSpendOf(owned, a)).toEqual([own]);
+    expect(takeSpend(owned, b)).toEqual([]);
+    expect(unrecordedSpendOf(owned, a)).toEqual([own]);
+
+    // handSpendUp does not steal ownership from a third execution
+    const thirdOwned = paid([own]);
+    expect(unrecordedSpendOf(thirdOwned, c)).toEqual([own]);
+    handSpendUp(thirdOwned, [first], a, b);
+    expect(unrecordedSpendOf(thirdOwned, c)).toEqual([own]);
+  });
+
+  it("scopes distinguish missing frame, omitted itemIndex, and functions/null in isObject", () => {
+    expect(stepScopeOf(undefined)).toBe(executionScopeOf(""));
+    const withEmpty = stepScopeOf(
+      asFixture<FrameSpec>({
+        execution: { executionId: "e" },
+        step: { nodeId: "n", visitNumber: 1, copyNumber: 0, itemIndex: "" },
+      }),
+    );
+    const withOmitted = stepScopeOf(
+      asFixture<FrameSpec>({
+        execution: { executionId: "e" },
+        step: { nodeId: "n", visitNumber: 1, copyNumber: 0 },
+      }),
+    );
+    expect(withOmitted).toBe(withEmpty);
+    expect(isObject(() => undefined)).toBe(true);
+    expect(isObject({})).toBe(true);
+    expect(isObject(null)).toBe(false);
+    expect(isObject("text")).toBe(false);
+  });
+
+  it("tallyCarried and stoppedFailureOf tally carried spend only when non-empty and signal is aborted", () => {
+    const scope = executionScopeOf("e");
+    const frame = {
+      execution: { executionId: "e" },
+      step: { nodeId: "n", visitNumber: 1, copyNumber: 0 },
+    } as FrameSpec;
+    const tally = vi.fn((records: readonly UsageRecord[]) =>
+      records.map((r) => ({ ...r, caller: `${r.caller}:tallied` })),
+    );
+    const budgets = asFixture<BudgetCheck>({ tally });
+
+    const empty = new Error("empty");
+    tallyCarried(empty, scope, budgets);
+    expect(tally).not.toHaveBeenCalled();
+
+    const carried = call(1);
+    const err = paid([carried]);
+    tallyCarried(err, scope, budgets);
+    expect(tally).toHaveBeenCalledWith([carried]);
+    expect(unrecordedSpendOf(err, scope).map((r) => r.caller)).toEqual(["agent:a:tallied"]);
+
+    const ans = call(2);
+    const plain = new Error("plain");
+    tallyCarried(plain, scope, budgets, [ans]);
+    expect(tally).toHaveBeenLastCalledWith([ans]);
+    expect(unrecordedSpendOf(plain, scope).map((r) => r.caller)).toEqual(["agent:a:tallied"]);
+
+    tally.mockClear();
+    const notAborted = new AbortController().signal;
+    const aborted = AbortSignal.abort();
+    stoppedFailureOf(paid([call(3)]), frame, undefined, budgets);
+    stoppedFailureOf(paid([call(3)]), frame, {}, budgets);
+    stoppedFailureOf(paid([call(3)]), frame, { signal: notAborted }, budgets);
+    expect(tally).not.toHaveBeenCalled();
+
+    const stopped = stoppedFailureOf(paid([call(3)]), frame, { signal: aborted }, budgets);
+    expect(tally).toHaveBeenCalledTimes(1);
+    expect(unrecordedSpendOf(stopped, stepScopeOf(frame)).map((r) => r.caller)).toEqual([
+      "agent:a:tallied",
+    ]);
   });
 });

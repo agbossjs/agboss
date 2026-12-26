@@ -131,4 +131,32 @@ describe("#1872: the calls a run leaves under way", () => {
     keepingIn(spent)([paid]);
     expect(spent).toEqual([paid]);
   });
+
+  it("a late answer with no frame or no reportUsage does not throw", async () => {
+    const { given, give } = answer();
+    let answered: Promise<void> = Promise.resolve();
+    await withOpenCalls(() => {
+      answered = trackedCall(CALL, async () => {
+        await given;
+        billed([paid], () => undefined);
+      });
+      return Promise.resolve();
+    });
+    give();
+    await expect(answered).resolves.toBeUndefined();
+
+    const { given: given2, give: give2 } = answer();
+    let answered2: Promise<void> = Promise.resolve();
+    await runInFrame({ ...testFrame(), services: {} }, () =>
+      withOpenCalls(() => {
+        answered2 = trackedCall(CALL, async () => {
+          await given2;
+          billed([paid], () => undefined);
+        });
+        return Promise.resolve();
+      }),
+    );
+    give2();
+    await expect(answered2).resolves.toBeUndefined();
+  });
 });

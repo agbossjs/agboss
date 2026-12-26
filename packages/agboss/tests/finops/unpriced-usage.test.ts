@@ -6,7 +6,12 @@ import { ConfigError } from "../../src/core/error-families/config-errors.js";
  */
 import { describe, expect, it } from "vitest";
 import { CostReport, CostSource, recordUsage, tokensOf } from "../../src/finops/usage.js";
-import { FALLBACK_MARK } from "../../src/finops/fallback-mark.js";
+import {
+  FALLBACK_MARK,
+  RETRIED,
+  fallbackRecordOf,
+  retriedSpendsOf,
+} from "../../src/finops/fallback-mark.js";
 import { usd } from "../../src/units/index.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { UnpricedApplication, PricedModels } from "./fixtures/unpriced.workflow.js";
@@ -94,6 +99,37 @@ describe("#1313b: an unpriced call", () => {
     expect(report.totalTokens).toBe(2000);
     expect(report.totalUsd).toBe(0.25);
     expect(report.byProvider).toEqual({ "agy-models": usd(0), "paid-models": usd(0.25) });
+  });
+
+  it("a fallback missing a required price field refuses with noHourPrice naming the fallback model", () => {
+    expect(() =>
+      fallbackRecordOf(
+        "writer",
+        {
+          provider: "backup",
+          earlier: [],
+          model: "m/fallback",
+          priced: false,
+          unpriced: true,
+          missing: "cacheWrite1hPerMillion",
+        },
+        undefined,
+        { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        name: "ConfigError.ModelCost",
+        model: "m/fallback",
+        field: "cacheWrite1hPerMillion",
+      }),
+    );
+  });
+
+  it("retriedSpendsOf reads the agboss_retried metadata key", () => {
+    const spent = [{ provider: "p", model: "m", inputTokens: 10, outputTokens: 0 }];
+    expect(RETRIED).toBe("agboss_retried");
+    expect(retriedSpendsOf({ agboss_retried: spent })).toBe(spent);
+    expect(retriedSpendsOf({ "": spent })).toEqual([]);
   });
 });
 

@@ -8,6 +8,7 @@ import { wireFetchOf } from "../../src/a2a/client/a2a-transport.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
 import { signedStep } from "../helpers/signed-step.js";
 import {
+  isJsonRpcBody,
   judgedAnswer,
   preparedApart,
   withAnswerWatch,
@@ -157,6 +158,51 @@ describe("#1619: the watch of a call's answer", () => {
     const redirected = (): Response =>
       Object.defineProperty(refusal(), "redirected", { value: true });
     expect(await verdictOf(() => asked(redirected))).toBe(false);
+  });
+
+  it("isJsonRpcBody rejects non-strings, null, and non-jsonrpc objects", () => {
+    expect(isJsonRpcBody('{"jsonrpc":"2.0"}')).toBe(true);
+    expect(isJsonRpcBody("null")).toBe(false);
+    expect(isJsonRpcBody(123)).toBe(false);
+    expect(isJsonRpcBody({ toString: () => '{"jsonrpc":"2.0"}' })).toBe(false);
+  });
+
+  it("judgedAnswer skips cloning/proving when unwatched and rethrows prepare failures when watched", async () => {
+    const res = new Response('{"jsonrpc":"2.0","id":null,"error":{"code":-32700}}', {
+      headers: { "content-type": "application/json" },
+    });
+    await res.text(); // consumed body: cloning outside watch would throw
+    await expect(judgedAnswer(mcp(), () => Promise.resolve(res))).resolves.toBe(res);
+
+    const prepErr = new Error("prep boom");
+    const caught = await withAnswerWatch(
+      false,
+      () =>
+        judgedAnswer({ ...mcp(), prepare: () => Promise.reject(prepErr) }, () =>
+          Promise.resolve(refusal()),
+        ),
+      (e, proven) => ({ e, proven }),
+    ).catch((x: unknown) => x);
+    expect(caught).toEqual({ e: prepErr, proven: true });
+  });
+
+  it("handles leading-whitespace event-stream headers as streams and ignores embedded tokens", async () => {
+    const sse = JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700 } });
+    expect(
+      await verdictOf(() =>
+        asked(() => new Response(sse, { headers: { "content-type": "  text/event-stream" } })),
+      ),
+    ).toBe(false);
+    expect(
+      await verdictOf(() =>
+        asked(
+          () =>
+            new Response(sse, {
+              headers: { "content-type": "application/json; note=text/event-stream" },
+            }),
+        ),
+      ),
+    ).toBe(true);
   });
 });
 

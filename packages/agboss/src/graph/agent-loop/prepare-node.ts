@@ -155,10 +155,13 @@ async function startedOf(site: PrepareSite, target: PrepareTarget, own: Own): Pr
   return { end: own.end({ kind: "invalid" }, spent) };
 }
 
+/** What a call's end adds to its result: its spend always. */
+type EndSpent = Pick<PreparedResult, "usage"> & Partial<Omit<PreparedResult, "usage">>;
+
 /** How a call's results are made: its arguments and a result of the end it came to. */
 interface Own {
   readonly args: Record<string, unknown>;
-  readonly end: (end: PreparedCallEnd, spent?: Partial<PreparedResult>) => PreparedResult;
+  readonly end: (end: PreparedCallEnd, spent: EndSpent) => PreparedResult;
 }
 
 /** One call prepared: input check, PII, then the interceptors' `before` hooks. */
@@ -167,9 +170,8 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
   const { args, from } = argumentsOf(state, target.call);
   const own: Own = {
     args,
-    end: (end, spent = {}) => ({
+    end: (end, spent) => ({
       call: { ...callIdentityOf(target.call), args, from, ...end },
-      usage: [],
       tokens: {},
       ...spent,
     }),

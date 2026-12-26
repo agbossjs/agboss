@@ -4,7 +4,16 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DecisionError } from "../../src/core/error-families/decision-errors.js";
-import { decisionSpendOf } from "../../src/finops/failed-decision.js";
+import {
+  billedDecisionRecord,
+  decisionSpendOf,
+  partialDecisionRecord,
+} from "../../src/finops/failed-decision.js";
+import { pricedDecisionRecord } from "../../src/finops/decision-price.js";
+import { chargedDecision } from "../../src/llm/charged-decision.js";
+import { failedCallWith } from "../../src/models/transport/failed-call.js";
+import { CostSource } from "../../src/finops/cost-source.js";
+import { NO_PROVIDER, ZERO_USAGE } from "../../src/finops/usage.js";
 import { listenToUsage } from "../../src/finops/usage-listener.js";
 import type { UsageRecord } from "../../src/finops/usage.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
@@ -18,7 +27,10 @@ import {
 import { ModelProviderDirectory } from "../../src/models/resolve.js";
 import { minutes, seconds, usd } from "../../src/units/index.js";
 import { testFrame } from "../helpers/frame.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { instanceCalls } from "../models/gateway.js";
+import type { ModelPricing } from "../../src/models/model-pricing.js";
+import type { PartialSpend } from "../../src/models/transport/stream-partial.js";
 
 const PRICE = { inputPerMillion: usd(1_000_000), outputPerMillion: usd(1_000_000) };
 const common = {
@@ -196,5 +208,91 @@ describe("review 0.1.4 M2: a decision whose answer cannot be read is billed once
 
     expect(decisionSpendOf(outcome)).toBeUndefined();
     expect([...told, ...reported]).toEqual([]);
+  });
+
+  it("billedDecisionRecord marks Estimated when only output_tokens is missing and Unpriced when both are reported", () => {
+    const call = { caller: "judge:j", model: "m", provider: "p" };
+    const noOutput = billedDecisionRecord(call, "req", { usage: { input_tokens: 7 } });
+    const bothReported = billedDecisionRecord(call, "req", {
+      usage: { input_tokens: 7, output_tokens: 3 },
+    });
+
+    expect(noOutput).toMatchObject({
+      inputTokens: 7,
+      outputTokens: Math.ceil(JSON.stringify({ usage: { input_tokens: 7 } }).length / 4),
+      costSource: CostSource.Estimated,
+    });
+    expect(bothReported).toMatchObject({
+      inputTokens: 7,
+      outputTokens: 3,
+      costSource: CostSource.Unpriced,
+    });
+  });
+
+  it("partialDecisionRecord keeps Estimated only when spend.isEstimated is true", () => {
+    const call = { caller: "judge:j", model: "m", provider: "p" };
+    expect(partialDecisionRecord(call, { usage: ZERO_USAGE, isEstimated: true }).costSource).toBe(
+      CostSource.Estimated,
+    );
+    expect(
+      partialDecisionRecord(
+        call,
+        asFixture<PartialSpend>({ usage: ZERO_USAGE, isEstimated: false }),
+      ).costSource,
+    ).toBe(CostSource.Unpriced);
+    expect(partialDecisionRecord(call, { usage: ZERO_USAGE }).costSource).toBe(CostSource.Unpriced);
+  });
+
+  it("pricedDecisionRecord keeps Estimated when pricing an estimated record by table", () => {
+    const estimated = {
+      ...ZERO_USAGE,
+      caller: "judge:j",
+      model: "primary/decide",
+      provider: "broken-primary",
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: usd(0),
+      costSource: CostSource.Estimated,
+    };
+    const pricing: ModelPricing = asFixture<ModelPricing>(() => ({
+      price: PRICE,
+      unpriced: undefined,
+    }));
+    const priced = pricedDecisionRecord(estimated, undefined, "primary/decide", pricing);
+    expect(priced).toMatchObject({ costUsd: usd(2), costSource: CostSource.Estimated });
+  });
+
+  it("chargedDecision bills unchained retried/partial spends under asked provider and NO_PROVIDER, and splits 3-share chains properly", async () => {
+    const spend = (inputTokens: number) => ({ usage: { ...ZERO_USAGE, inputTokens } });
+    const unchained = failedCallWith(new Error("boom"), { retried: [spend(1)], spend: spend(2) });
+    const { reported: r1, outcome: o1 } = await inStep(() =>
+      chargedDecision({ caller: "judge:j", model: "m" }, () => Promise.reject(unchained)),
+    );
+    expect(r1).toEqual([
+      expect.objectContaining({ provider: NO_PROVIDER, model: "m", inputTokens: 1 }),
+    ]);
+    expect(decisionSpendOf(o1)).toMatchObject({
+      provider: NO_PROVIDER,
+      model: "m",
+      inputTokens: 2,
+    });
+
+    const three = failedCallWith(new Error("boom"), {
+      decisions: [
+        { provider: "p1", model: "m1", spend: spend(1) },
+        { provider: "p2", model: "m2", spend: spend(2) },
+        { provider: "p3", model: "m3", spend: spend(3) },
+      ],
+    });
+    const { reported: r2, outcome: o2 } = await inStep(() =>
+      chargedDecision({ caller: "judge:j", model: "m1", provider: "p1" }, () =>
+        Promise.reject(three),
+      ),
+    );
+    expect(r2.map((r) => [r.provider, r.model, r.inputTokens])).toEqual([
+      ["p1", "m1", 1],
+      ["p2", "m2", 2],
+    ]);
+    expect(decisionSpendOf(o2)).toMatchObject({ provider: "p3", model: "m3", inputTokens: 3 });
   });
 });

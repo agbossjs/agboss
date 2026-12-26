@@ -14,6 +14,7 @@ import { compensationsOfHeldVisit, compensationsOfVisit } from "../../../src/flo
 import { checkVisit } from "../../../src/flow/runtime/limits.js";
 import { caught } from "../../../src/flow/runtime/visit-failure.js";
 import { inTreeSlot, stepFrameOf } from "../../../src/flow/runtime/step-frame.js";
+import { passWaitOf } from "../../../src/run/pass-wait.js";
 import { visitNode } from "../../../src/flow/runtime/visit.js";
 import { visitNumberOf } from "../../../src/flow/runtime/step-frame.js";
 import { recordOfNode } from "../../../src/flow/runtime/workflow-keys.js";
@@ -871,5 +872,64 @@ describe("#1356: what a visit tells its launch, its undo and its interrupted cle
     await expect(
       framed()?.services?.interruptCleanupFailed?.(reason as never, error),
     ).resolves.toBeUndefined();
+  });
+
+  it("handles unsettledCalls, boundForLaunch, passWait closing, executionSignal, monotonicNow, and visits.enter", async () => {
+    const { deps } = setup();
+    const unsettled = [{ tool: "t", argsDigest: "d", why: "withheld" }];
+    const withUnsettled = await visitNode(
+      node as never,
+      (() => Promise.resolve({ read: [], unsettledCalls: unsettled })) as never,
+      deps as never,
+    )(stateOf(), undefined);
+    expect(withUnsettled.unsettledCalls).toEqual(unsettled);
+    expect(withUnsettled.unsettledCalls).not.toBe(unsettled);
+
+    const withEmpty = await visitNode(
+      node as never,
+      (() => Promise.resolve({ read: [], unsettledCalls: [] })) as never,
+      deps as never,
+    )(stateOf(), undefined);
+    expect("unsettledCalls" in withEmpty).toBe(false);
+
+    const execSig = new AbortController().signal;
+    const runSig = new AbortController().signal;
+    const monotonicNow = vi.fn(() => 99);
+    const enter = vi.fn(() => vi.fn());
+    vi.mocked(extractRunContext).mockReturnValue({
+      run: { runId: "run-1", signal: runSig, executionSignal: execSig },
+      clock: { now: () => new Date("2026-11-21T12:00:00.000Z"), monotonicNow, sleep: vi.fn() },
+    } as never);
+    vi.mocked(runInFrame).mockClear();
+    await visitNode(
+      { ...node, declaration: { kind: "agent", options: {} } } as never,
+      (() => Promise.resolve({ read: [] })) as never,
+      {
+        ...deps,
+        compensation: { interruptTimeout: 500 },
+        stepEntries: { visits: { enter } },
+      } as never,
+    )(stateOf(), undefined);
+    expect(framed()?.services?.executionSignal).toBe(execSig);
+    expect(framed()?.services?.interruptBound?.now?.()).toBe(99);
+    expect(enter).toHaveBeenCalledWith(framed(), { isUndoable: false });
+
+    const closedErr = new Error("pass closing");
+    expect(passWaitOf(undefined)).toBeUndefined();
+    await expect(
+      visitNode(
+        node as never,
+        vi.fn() as never,
+        deps as never,
+      )(stateOf(), {
+        configurable: {
+          agbossPassWait: {
+            isClosing: true,
+            settle: () => Promise.resolve(),
+            closedError: () => closedErr,
+          },
+        },
+      }),
+    ).rejects.toBe(closedErr);
   });
 });

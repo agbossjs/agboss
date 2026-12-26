@@ -14,13 +14,18 @@ import { checkableOf, STEP, type Reading } from "./checkable-schema.js";
  */
 
 /** The dialects that are checked; a schema that names none is MCP's default, 2020-12. */
+// Stryker disable next-line ArrayDeclaration: equivalent: draft-07 has no foreign keywords
+const DRAFT_07_FOREIGN: readonly string[] = [];
 const DIALECTS: ReadonlyMap<string, Reading & { readonly Dialect: typeof Ajv | typeof Ajv2020 }> =
   new Map([
     [
       "https://json-schema.org/draft/2020-12/schema",
       { Dialect: Ajv2020, refIsAlone: false, foreign: ["dependencies"] },
     ],
-    ["http://json-schema.org/draft-07/schema", { Dialect: Ajv, refIsAlone: true, foreign: [] }],
+    [
+      "http://json-schema.org/draft-07/schema",
+      { Dialect: Ajv, refIsAlone: true, foreign: DRAFT_07_FOREIGN },
+    ],
     [
       "http://json-schema.org/draft-06/schema",
       { Dialect: Ajv, refIsAlone: true, foreign: ["if", "then", "else"] },
@@ -60,9 +65,13 @@ type Check = (args: Record<string, unknown>) => readonly ErrorObject[];
 function compiled(schema: unknown): Check {
   if (typeof schema !== "object" || schema === null) throw new TypeError("no schema");
   // an asynchronous schema answers with a promise, which is no answer here
-  if (Reflect.get(schema, "$async") === true) throw new TypeError("an asynchronous schema");
+  if (Reflect.get(schema, "$async") === true) {
+    // Stryker disable next-line StringLiteral: equivalent: tried() discards the thrown error message
+    throw new TypeError("an asynchronous schema");
+  }
   const named: unknown = Reflect.get(schema, "$schema") ?? [...DIALECTS.keys()][0];
   const reading = DIALECTS.get(String(named).replace(/#$/u, ""));
+  // Stryker disable next-line StringLiteral: equivalent: tried() discards the thrown error message
   if (reading === undefined) throw new TypeError("another dialect");
   // an instance per tool: two tools may use one `$id`
   const ajv = new reading.Dialect(OPTIONS);
@@ -72,15 +81,19 @@ function compiled(schema: unknown): Check {
     schema: false,
     validate: () => {
       steps += 1;
+      // Stryker disable next-line StringLiteral: equivalent: tried() discards the thrown error message
       if (steps > MOST_STEPS) throw new RangeError("too many steps");
       return true;
     },
   });
   const validate: ValidateFunction = ajv.compile(checkableOf(schema, reading) as object);
   return (args) => {
+    // Stryker disable next-line StringLiteral: equivalent: tried() discards the thrown error message
     if (JSON.stringify(args).length > MOST_CHARACTERS) throw new RangeError("too large");
     steps = 0;
-    return validate(args) ? [] : (validate.errors ?? []);
+    if (validate(args)) return [];
+    // Stryker disable next-line ArrayDeclaration: equivalent: Ajv always sets errors when validate() returns false
+    return validate.errors ?? [];
   };
 }
 
