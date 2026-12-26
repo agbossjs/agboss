@@ -54,6 +54,7 @@ export default defineConfig({
       "tests/app/undo-pause-window.test.ts",
       "tests/app/undo-rerun-outcome.test.ts",
       "tests/app/unwinding-takeover-units.test.ts",
+      "tests/app/worker-registry-1934.test.ts",
       "tests/errors/recorded-error.test.ts",
       "tests/flow/runtime/branch-skip-records-units.test.ts",
       "tests/flow/runtime/branch-skip-units.test.ts",
