@@ -1,5 +1,6 @@
 import type { ReflectionSummary } from "@agboss/core";
 import {
+  flagOption,
   textOption,
   type CommandContext,
   type CommandHandler,
@@ -160,27 +161,26 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Run>> = {
     return async (surface) => {
       const result = await surface.reflection.listAnomalies(request);
       if (result.length === 0) context.say("no sample in the window");
-      for (const one of result)
+      for (const one of result) {
+        const stamp = new Date(one.recordedAt).toISOString();
         context.say(
-          [
-            // a remote answer is JSON: its instants are text
-            new Date(one.recordedAt).toISOString(),
-            one.bucketKind,
-            one.workflow,
-            one.primaryNode ?? "-",
-            one.errorCode ?? "-",
-            one.executionId,
-          ].join("  "),
+          `${stamp}  ${one.bucketKind}  ${one.workflow}  ${one.primaryNode ?? "-"}  ${one.errorCode ?? "-"}  ${one.executionId}`,
         );
+      }
       return { result };
     };
   },
   sample: (context) => {
     const command = `${COMMAND} sample`;
     const executionId = idArgument(context, command, "executionId");
-    const tenantId = tenantIdOf(context, command);
+    const showText = flagOption(context.values, "show-text");
+    const request = {
+      tenantId: tenantIdOf(context, command),
+      executionId,
+      ...(showText && { showText }),
+    };
     return async (surface) => {
-      const result = await surface.reflection.getSample({ tenantId, executionId });
+      const result = await surface.reflection.getSample(request);
       if (result === undefined)
         throw new CliError(
           "language",

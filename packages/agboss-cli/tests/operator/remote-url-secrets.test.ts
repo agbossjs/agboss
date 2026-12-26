@@ -44,10 +44,7 @@ const COMMANDS = {
 };
 
 describe("#1626: a secret in the remote's URL is refused and not repeated", () => {
-  // `executions fork` is local-only and calls `refuseRemote` (#1621, #1626, 016ea9ee3)
-  const remoteCommands = Object.entries(COMMANDS).filter(
-    ([command]) => command !== "executions fork",
-  );
+  const remoteCommands = Object.entries(COMMANDS);
 
   it.each(remoteCommands)("agboss %s", async (command, { base }) => {
     for (const [what, url] of Object.entries(URLS)) {

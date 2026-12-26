@@ -1,6 +1,6 @@
 /** `agboss executions fork` (#1621): what the command says of itself. */
 import { EXIT, type LeafCommandSpec } from "./command-spec.js";
-import { ACTOR, OPERATOR_BASE, ORG } from "./operator-option-specs.js";
+import { ACTOR, OPERATOR_BASE, ORG, REMOTE_OPTIONS } from "./operator-option-specs.js";
 import { flag, text } from "./options.js";
 
 const repeatable = { multiple: true } as const;
@@ -10,7 +10,7 @@ export const EXECUTIONS_FORK_COMMAND: LeafCommandSpec = {
   summary:
     "run a kept, paused or exported execution again from one of its steps, with another prompt or model: a dry run unless --live-effects",
   usage:
-    "agboss executions fork <executionId> --from-step <nodeId[:visit]> [--records <export.jsonl>] [--prompt <agent=text>...] [--prompt-file <agent=file>...] [--model <component=[provider:]model>...] [--mock-tool <name=json|@file>...] [--mock-action <name=json|@file>...] [--mock-a2a <agent[.op]=json|@file>...] [--mock-mcp <server__tool=json|@file>...] [--replay-reads | --freeze-boundaries] [--auto-approve] [--strict-dry-run] [--live-effects --ack-effects <id,...|none>] [--max-spend <usd>] [--max-tokens <n>] [--report <file.json>] [--tenant <id|json>] [--execution <json>] [--owner <ownerId> | --actor <id> [--org <orgId>] --any-owner] [--ephemeral] [--profile <list>] [--application <path>]",
+    "agboss executions fork <executionId> --from-step <nodeId[:visit]> [--records <export.jsonl> | --remote <url>] [--prompt <agent=text>...] [--prompt-file <agent=file>...] [--model <component=[provider:]model>...] [--mock-tool <name=json|@file>...] [--mock-action <name=json|@file>...] [--mock-a2a <agent[.op]=json|@file>...] [--mock-mcp <server__tool=json|@file>...] [--replay-reads | --freeze-boundaries] [--auto-approve] [--strict-dry-run] [--live-effects --ack-effects <id,...|none>] [--max-spend <usd>] [--max-tokens <n>] [--report <file.json>] [--tenant <id|json>] [--execution <json>] [--owner <ownerId> | --actor <id> [--org <orgId>] --any-owner] [--ephemeral] [--profile <list>] [--application <path>]",
   positionals: "<executionId>",
   options: [
     text(
@@ -80,9 +80,10 @@ export const EXECUTIONS_FORK_COMMAND: LeafCommandSpec = {
     ORG,
     flag("any-owner", "with --actor: an audited operator's way to any owner's thread"),
     ...OPERATOR_BASE,
+    ...REMOTE_OPTIONS,
   ],
   description:
-    "Starts a new execution right before the step, on the state the source's earlier steps left; none of them runs again, and the source is never changed. By default a dry run: its reads and model calls are live and spend, none of its writes is made, and the result lists each. Masked values of the source are given as surrogates, also those of a paused execution. --live-effects makes the writes: a step of the source the fork reaches is done again unless a business key answers it, so without --ack-effects the command only lists what that is and exits 2. It is refused where the source does not prove that going on is safe: after an approval, a check or undone work, on masked values, on a changed workflow, or on an export without the application's seal. Prompts, models, mocks and kept answers are a dry run's. The thread's owner is checked as for agboss run (--owner), whatever the record says.",
+    "Starts a new execution right before the step, on the state the source's earlier steps left; none of them runs again, and the source is never changed. By default a dry run: its reads and model calls are live and spend, none of its writes is made, and the result lists each. Masked values of the source are given as surrogates, also those of a paused execution. With --remote <url> the source and its thread's earlier records are fetched from the control plane and the fork runs locally as a dry run (--records and --live-effects are refused). --live-effects makes the writes: a step of the source the fork reaches is done again unless a business key answers it, so without --ack-effects the command only lists what that is and exits 2. It is refused where the source does not prove that going on is safe: after an approval, a check or undone work, on masked values, on a changed workflow, or on an export without the application's seal. Prompts, models, mocks and kept answers are a dry run's. The thread's owner is checked as for agboss run (--owner), whatever the record says.",
   examples: [
     {
       command: "agboss executions fork 7f3a9c --from-step writer-agent:2 --json",
@@ -104,6 +105,7 @@ export const EXECUTIONS_FORK_COMMAND: LeafCommandSpec = {
   network: "online",
   mutates: "writes-state",
   interactive: "headless",
+  executesLocally: true,
   exitCodes: [
     EXIT.ok,
     EXIT.usage,

@@ -45,6 +45,8 @@ export enum PiiKeyPurpose {
   RagSearch = "agboss/rag/search-identity/v1",
   /** What an exported execution record is sealed with (#1621): an HMAC of the whole record, checked before a live fork starts from it. */
   RecordSeal = "agboss/history/record-seal/v1",
+  /** What seals a reflection anomaly sample's masked preview (#1664): AES-256-GCM, bound to tenantId and executionId. */
+  AnomalyPreviewSeal = "agboss/pii/anomaly-preview-seal/v1",
 }
 
 /** The HKDF salt: fixed, the hierarchy's own name (RFC 5869 §3.1 — a salt is optional; a fixed one separates it from other uses of the root). */

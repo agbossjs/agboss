@@ -206,9 +206,18 @@ describe("agboss reflect: what the surface is given, and what is said", () => {
     const sample = { executionId: "run-1", structure: { status: "failed" } };
 
     const found = await reflect(["sample", "run-1"], { tenant: "acme" }, ["getSample", sample]);
+    const shown = await reflect(["sample", "run-1"], { tenant: "acme", "show-text": true }, [
+      "getSample",
+      sample,
+    ]);
     const gone = await reflect(["sample", "run-9"], {}, ["getSample", undefined]);
 
     expect(found.read).toHaveBeenCalledExactlyOnceWith({ tenantId: "acme", executionId: "run-1" });
+    expect(shown.read).toHaveBeenCalledExactlyOnceWith({
+      tenantId: "acme",
+      executionId: "run-1",
+      showText: true,
+    });
     expect(found.said).toEqual([JSON.stringify(sample, undefined, 2)]);
     expect(gone.outcome).toMatchObject({ error: { code: "records.not-found", kind: "language" } });
     expect(gone.close).toHaveBeenCalledOnce();

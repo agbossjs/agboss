@@ -75,10 +75,24 @@ const makeCtx = (values: Record<string, unknown>, json = false) => {
 };
 
 describe("executionFork orchestration", () => {
-  it("refuses --remote before opening the local surface", async () => {
+  it("refuses --remote with --live-effects or --records before opening the local surface", async () => {
     mockOpenSurface.mockClear();
-    const { ctx } = makeCtx({ remote: "https://ctrl.example", "from-step": "a" });
-    await expect(executionFork(ctx)).rejects.toThrow(/remote/iu);
+    const live = makeCtx({
+      remote: "https://ctrl.example",
+      "from-step": "a",
+      "live-effects": true,
+    });
+    await expect(executionFork(live.ctx)).rejects.toMatchObject({
+      code: "usage.option-conflict",
+    });
+    const both = makeCtx({
+      remote: "https://ctrl.example",
+      "from-step": "a",
+      records: "x.jsonl",
+    });
+    await expect(executionFork(both.ctx)).rejects.toMatchObject({
+      code: "usage.option-conflict",
+    });
     expect(mockOpenSurface).not.toHaveBeenCalled();
   });
 

@@ -255,4 +255,22 @@ describe("#1662: the shipped skills ask before they decide a policy", () => {
     ];
     expect(required.filter((term) => !allText.includes(term))).toEqual([]);
   });
+
+  it("AC5 (#1664): Playbook 7 covers Stage-2/3 agboss experiments rollout and untrusted --show-text previews", () => {
+    const pb7 =
+      shipped()["agboss-evolve/playbooks/07-interactive-reflection-and-experiments.md"] ?? "";
+    for (const term of [
+      "Stage 2",
+      "Stage 3",
+      "agboss experiments create",
+      "agboss experiments gate",
+      "agboss experiments step",
+      "agboss experiments promote",
+      "agboss experiments abort",
+      "agboss experiments close",
+      "--show-text",
+      'origin: "production-trace"',
+    ])
+      expect(pb7, term).toContain(term);
+  });
 });

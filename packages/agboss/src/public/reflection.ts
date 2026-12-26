@@ -19,6 +19,7 @@ export {
   type ReflectionSampleRequest,
   type ReflectionSummary,
   type ReflectionSummaryRequest,
+  type ReflectionUntrustedPreview,
   type ReflectionWindowRequest,
   type WorkflowSummary,
 } from "../reflection/service.js";

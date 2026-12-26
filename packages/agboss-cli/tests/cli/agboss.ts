@@ -46,7 +46,7 @@ export async function agboss(
   cwd = process.cwd(),
   env: NodeJS.ProcessEnv = {},
   stdinIsTTY = false,
-  extra: Pick<CliIo, "supplyChain" | "fetch"> = {},
+  extra: Pick<CliIo, "supplyChain" | "fetch" | "remote"> = {},
 ): Promise<AgbossCall> {
   let stdout = "";
   let stderr = "";
