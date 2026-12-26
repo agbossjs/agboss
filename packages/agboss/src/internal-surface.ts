@@ -12,6 +12,7 @@ export { byName } from "./core/order.js";
 export { readResumeSnapshots, type ResumeReading } from "./resume/resume-read.js";
 export { restingProblems, restingPointsOf, ResumeProblemCode } from "./resume/resume-relation.js";
 export { SqliteCheckpointSaver } from "./infrastructure/sqlite/sqlite-checkpoint-saver.js";
+export { SealingCheckpointSaver, type SealKeys } from "./app/sealed-checkpointer.js";
 export {
   hasLatestByStep,
   type LatestByStepCheckpointSaver,

@@ -112,6 +112,7 @@ describe("#481 AC1: the published entry", () => {
       "executionLeaseClusterContract",
       "dataMapContract",
       "erasureContract",
+      "sealedCheckpointSaverContract",
     ];
     expect(Object.keys(contracts).sort()).toEqual(
       [
@@ -162,7 +163,12 @@ describe("#481 AC1: the published entry", () => {
     const root = await import("../../../src/index.js");
     const testing = await import("../../../src/testing/index.js");
 
-    for (const name of [...Object.keys(SUITES), "storeConformance", "StoreConformanceError"]) {
+    for (const name of [
+      ...Object.keys(SUITES),
+      "sealedCheckpointSaverContract",
+      "storeConformance",
+      "StoreConformanceError",
+    ]) {
       expect(name in root).toBe(false);
       expect(name in testing).toBe(false);
     }

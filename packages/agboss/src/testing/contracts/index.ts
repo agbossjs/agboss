@@ -53,6 +53,7 @@ export type {
   RawRow,
 } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
+export { sealedCheckpointSaverContract } from "./sealed-checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";
 export {
   childWithdrawalContract,
