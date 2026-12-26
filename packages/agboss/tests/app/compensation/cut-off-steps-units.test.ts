@@ -69,11 +69,17 @@ describe("cutOffStepsOf (#1843)", () => {
   it("reads tasks, skips ended ones, extracts errorWrite names, and handles branch tickets", async () => {
     const payNode = { id: "pay", kind: "action" };
     const shipNode = { id: "ship", kind: "action" };
+    const doneNode = { id: "done-node", kind: "action" };
+    const resumeNode = { id: "resume-node", kind: "action" };
+    const strNode = { id: "str-node", kind: "action" };
     const own = {
       graph: {
         nodes: new Map([
           ["pay", payNode],
           ["ship", shipNode],
+          ["done-node", doneNode],
+          ["resume-node", resumeNode],
+          ["str-node", strNode],
         ]),
         launches: new Map(),
       },
@@ -104,6 +110,14 @@ describe("cutOffStepsOf (#1843)", () => {
       copyNumber: 2,
       index: 0,
     };
+    const strTicket = {
+      node: "str-node",
+      nodeId: "str-node",
+      visitNumber: 5,
+      itemIndex: 0,
+      copyNumber: 1,
+      index: 1,
+    };
     mocks.branchLaunchOf.mockReturnValue({
       launch: { id: "launch-1" },
       ticket: { launchId: "launch-1" },
@@ -111,21 +125,22 @@ describe("cutOffStepsOf (#1843)", () => {
     mocks.branchStateOf.mockReturnValue(branchState);
     const values = {
       visits: { pay: 2 },
-      launch: { branches: [ticket] },
+      launch: { branches: [ticket, strTicket] },
     };
     mocks.readingGraphOf.mockReturnValue({
       getState: vi.fn().mockResolvedValue({
         values,
         tasks: [
-          { id: "t-done", name: "pay" },
+          { id: "t-done", name: "done-node" },
           { id: "t-unknown", name: "missing-node" },
-          { id: "t-resume", name: "pay" },
+          { id: "t-resume", name: "resume-node" },
           { id: "t-err-obj", name: "pay" },
           { id: "t-err-nonstring", name: "pay" },
           { id: "t-err-null", name: "pay" },
           { id: "t-err-plain", name: "pay" },
           { id: "t-err-no-name", name: "pay" },
           { id: "t-branch", name: "ship", path: ["__pregel_push", 0] },
+          { id: "t-str-path", name: "str-node", path: ["__pregel_push", "1"] },
         ],
       }),
     });
@@ -133,11 +148,32 @@ describe("cutOffStepsOf (#1843)", () => {
     const steps = await cutOffStepsOf(sitesOf(saver), "root-1");
     expect(steps).toBeDefined();
     const payKey = idempotencyKeyOf({ executionId: "root-1", nodeId: "pay", visitNumber: 3 });
+    const doneKey = idempotencyKeyOf({
+      executionId: "root-1",
+      nodeId: "done-node",
+      visitNumber: 1,
+    });
+    const resumeKey = idempotencyKeyOf({
+      executionId: "root-1",
+      nodeId: "resume-node",
+      visitNumber: 1,
+    });
+    const strKey = idempotencyKeyOf({ executionId: "root-1", nodeId: "str-node", visitNumber: 1 });
     const shipKey = idempotencyKeyOf({
       executionId: "root-1",
       nodeId: "ship",
       visitNumber: 3,
       itemIndex: 1,
+    });
+    expect(steps?.has(doneKey)).toBe(false);
+    expect(steps?.has(resumeKey)).toBe(true);
+    expect("errorWrite" in (steps?.get(resumeKey) ?? {})).toBe(false);
+    expect(steps?.get(strKey)).toEqual({
+      node: strNode,
+      nodeId: "str-node",
+      visitNumber: 1,
+      copyNumber: 1,
+      state: values,
     });
     expect(steps?.get(shipKey)).toEqual({
       node: shipNode,
@@ -153,6 +189,26 @@ describe("cutOffStepsOf (#1843)", () => {
     expect(steps?.get(payKey)?.errorWrite).toEqual({ name: "" });
   });
 
+  it("handles numeric task path when state.launch is absent", async () => {
+    const payNode = { id: "pay", kind: "action" };
+    mocks.depsOfNamespace.mockReturnValue({
+      graph: { nodes: new Map([["pay", payNode]]), launches: new Map() },
+    });
+    mocks.entriesInCheckpoint.mockResolvedValue([{ executionId: "root-1", namespace: "", at: {} }]);
+    const saver = { getTuple: vi.fn().mockResolvedValue(undefined) };
+    mocks.readingGraphOf.mockReturnValue({
+      getState: vi.fn().mockResolvedValue({
+        values: { visits: {} },
+        tasks: [{ id: "t-1", name: "pay", path: ["__pregel_push", 0] }],
+      }),
+    });
+
+    const steps = await cutOffStepsOf(sitesOf(saver), "root-1");
+    const payKey = idempotencyKeyOf({ executionId: "root-1", nodeId: "pay", visitNumber: 1 });
+    expect(steps?.get(payKey)?.visitNumber).toBe(1);
+    expect("branch" in (steps?.get(payKey) ?? {})).toBe(false);
+  });
+
   it("keeps exact errorWrite.name and omits errorWrite when absent; handles undefined tuple", async () => {
     const payNode = { id: "pay", kind: "action" };
     mocks.depsOfNamespace.mockReturnValue({
@@ -162,13 +218,13 @@ describe("cutOffStepsOf (#1843)", () => {
     const saver = {
       getTuple: vi
         .fn()
-        .mockResolvedValueOnce({ pendingWrites: [["t-1", "__error__", { name: "AbortError" }]] })
+        .mockResolvedValueOnce({ pendingWrites: [["S", "__error__", { name: "AbortError" }]] })
         .mockResolvedValueOnce(undefined),
     };
     mocks.readingGraphOf.mockReturnValue({
       getState: vi.fn().mockResolvedValue({
         values: { visits: {} },
-        tasks: [{ id: "t-1", name: "pay" }],
+        tasks: [{ id: "S", name: "pay" }],
       }),
     });
 
@@ -178,6 +234,7 @@ describe("cutOffStepsOf (#1843)", () => {
     expect(withErr?.get(payKey)?.visitNumber).toBe(1);
 
     const noTuple = await cutOffStepsOf(sitesOf(saver), "root-1");
+    expect(noTuple?.has(payKey)).toBe(true);
     expect(noTuple?.get(payKey)?.errorWrite).toBeUndefined();
     expect("errorWrite" in (noTuple?.get(payKey) ?? {})).toBe(false);
   });

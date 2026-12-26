@@ -157,6 +157,11 @@ describe("recordedCallsListed (#1843)", () => {
     const { sites, trees } = sitesOf([
       callOf({ idempotencyKey: "failed", status: OutboundCallStatus.Failed }),
       callOf({
+        idempotencyKey: "failed-executed",
+        status: OutboundCallStatus.Failed,
+        settlement: { outcome: "executed" } as OutboundCallRecord["settlement"],
+      }),
+      callOf({
         idempotencyKey: "settled-no",
         status: OutboundCallStatus.Completed,
         settlement: { outcome: "not-executed" } as OutboundCallRecord["settlement"],
@@ -169,15 +174,28 @@ describe("recordedCallsListed (#1843)", () => {
       callOf({ idempotencyKey: "already" }),
       // hold-notice name on a non-hold-policy node IS kept
       callOf({ idempotencyKey: "real-call", name: "hold-notice" }),
+      // non-hold-notice call on hold-policy node IS kept
+      callOf({
+        idempotencyKey: "real-on-hold-node",
+        name: "charge",
+        step: { nodeId: "hold-policy", visitNumber: 1 },
+      }),
     ]);
     await keepUnknownEffects({ trees, tree: TREE }, "root-1", [
       { name: "charge", callId: "already", executionId: "root-1" },
     ]);
+    // mark pay:1 cut off so failed / failed-executed would be reported if not filtered out
+    await trees.saveIfAbsentInTree(
+      TREE,
+      cutOffByCancelKey(idempotencyKeyOf({ executionId: "root-1", nodeId: "pay", visitNumber: 1 })),
+      true,
+    );
 
     const byHand = await recordedCallsListed(sites);
 
     expect(byHand).toEqual([
       { name: "hold-notice", callId: "real-call", executionId: "root-1", needsUndoByHand: true },
+      { name: "charge", callId: "real-on-hold-node", executionId: "root-1", needsUndoByHand: true },
     ]);
   });
 
@@ -196,6 +214,10 @@ describe("recordedCallsListed (#1843)", () => {
           [
             "child-pay-node",
             { id: "child-pay-node", kind: ComponentKind.Action, component: "child-pay" },
+          ],
+          [
+            "child-plain-node",
+            { id: "child-plain-node", kind: ComponentKind.Action, component: "plain-action" },
           ],
           ["self-ref", { id: "self-ref", kind: ComponentKind.Workflow, component: "root-wf" }],
         ]),
@@ -225,14 +247,27 @@ describe("recordedCallsListed (#1843)", () => {
       }),
       // plain action without undo -> skipped
       callOf({ idempotencyKey: "plain-1", step: { nodeId: "plain", visitNumber: 1 } }),
+      // undefined workflow resolves to root deps -> plain action has no undo -> skipped
+      callOf({
+        idempotencyKey: "plain-no-wf",
+        workflow: undefined as never,
+        step: { nodeId: "plain", visitNumber: 1 },
+      }),
       // node absent from graph -> fail closed (may have undo) -> byHand
       callOf({ idempotencyKey: "unknown-node", step: { nodeId: "ghost", visitNumber: 1 } }),
-      // child workflow found recursively -> byHand
+      // child workflow found recursively -> undoable -> byHand
       callOf({
         idempotencyKey: "child-1",
         executionId: "child-exec",
         workflow: "child-wf",
         step: { nodeId: "child-pay-node", visitNumber: 1 },
+      }),
+      // child workflow found recursively -> plain action without undo -> skipped
+      callOf({
+        idempotencyKey: "child-plain-1",
+        executionId: "child-exec",
+        workflow: "child-wf",
+        step: { nodeId: "child-plain-node", visitNumber: 1 },
       }),
       // workflow not found (terminates cycle) -> node undefined -> fail closed -> byHand
       callOf({
@@ -244,7 +279,12 @@ describe("recordedCallsListed (#1843)", () => {
     ];
     const { sites, trees, warn } = sitesOf(calls, {
       nodes: rootNodes,
-      childDepsOf: (name) => (name === "child-wf" ? childDeps : undefined),
+      childDepsOf: (name) => {
+        if (name === "pay-action" || name === "plain-action") {
+          throw new Error("childDepsOf must not be called for actions");
+        }
+        return name === "child-wf" ? childDeps : undefined;
+      },
     });
     const rootRef = sites.deps;
     const markedStep = idempotencyKeyOf({
@@ -265,6 +305,9 @@ describe("recordedCallsListed (#1843)", () => {
     ]);
     expect(warn).toHaveBeenCalledTimes(5);
     expect(warn.mock.calls[0]?.[0]).toBe("compensation.undo-not-learned");
+    expect(warn.mock.calls[0]?.[1]).toContain("missing-checkpoint");
+    expect(warn.mock.calls[0]?.[1]).toContain("ans-marked");
+    expect(warn.mock.calls[0]?.[1]).toContain("root-1");
     expect(warn.mock.calls[0]?.[2]).toEqual({ executionId: "root-1", tenantId: "acme" });
     expect((await unknownEffectsOf({ trees, tree: TREE })).effects.map((e) => e.callId)).toEqual([
       "ans-marked",
@@ -316,6 +359,7 @@ describe("recordedCallsListed (#1843)", () => {
       { name: "charge", callId: "business-key", executionId: "root-1", undoOf: keyA },
       { name: "charge", callId: "business-key", executionId: "root-1", undoOf: keyB },
     ]);
+    expect(mocks.undoSiteOf).toHaveBeenCalledWith(sites, { executionId: "root-1" });
   });
 
   it("does not narrow candidates when fingerprint secrets are absent", async () => {
@@ -369,6 +413,12 @@ describe("recordedCallsListed (#1843)", () => {
         status: OutboundCallStatus.Completed,
         step: { nodeId: "n5", visitNumber: 1 },
       }),
+      // pending call on step with own unmarked error -> still owed because it was in doubt
+      callOf({
+        idempotencyKey: "c5-pending",
+        status: OutboundCallStatus.Pending,
+        step: { nodeId: "n5", visitNumber: 1 },
+      }),
       // answered call matching NO cut-off step -> nothing kept (found.owed empty)
       callOf({
         idempotencyKey: "c6",
@@ -378,6 +428,7 @@ describe("recordedCallsListed (#1843)", () => {
       }),
     ]);
     await trees.saveIfAbsentInTree(TREE, cutOffByCancelKey("own-error-marked"), true);
+    const findByIdSpy = vi.spyOn(trees, "findByIdInTree");
 
     await recordedCallsListed(sites);
 
@@ -387,7 +438,10 @@ describe("recordedCallsListed (#1843)", () => {
       { name: "charge", callId: "c2", executionId: "root-1", undoOf: "stop-error" },
       { name: "charge", callId: "c3", executionId: "root-1", undoOf: "held-error" },
       { name: "charge", callId: "c4", executionId: "root-1", undoOf: "own-error-marked" },
+      { name: "charge", callId: "c5-pending", executionId: "root-1", undoOf: "own-error-unmarked" },
     ]);
+    // 1 initial unknownEffectsOf + 2 cut-off mark checks (c4, c5) + 3 keepUnknownEffects reads (root-1: 1 before save, 2 after) + 0 for exec-empty + 2 final unknownEffectsOf
+    expect(findByIdSpy).toHaveBeenCalledTimes(8);
   });
 
   it("handles missing-checkpoint call with undefined workflow name by using root deps", async () => {

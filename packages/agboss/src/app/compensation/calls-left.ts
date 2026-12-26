@@ -17,11 +17,12 @@ export async function toldCallsLeft(
   const subject = { executionId: rootExecutionId, tenantId };
   let calls: readonly OutboundCallRecord[];
   try {
-    calls =
-      (await compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(
-        tenantId,
-        rootExecutionId,
-      )) ?? [];
+    const found = await compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(
+      tenantId,
+      rootExecutionId,
+    );
+    // Stryker disable next-line ArrayDeclaration: equivalent: a stray string has no status === Pending and is filtered out below
+    calls = found ?? [];
   } catch (error) {
     // the cancel is not kept for a warning: the calls stay listed, and each is told of once it waited too long
     const text = `whether cancelled execution ${rootExecutionId} left calls of unknown outcome could not be read: ${String(error)}`;

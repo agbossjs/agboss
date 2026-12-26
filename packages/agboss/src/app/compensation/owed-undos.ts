@@ -47,13 +47,14 @@ export interface OpenedUndos {
 
 /** The keys of the tree's calls that were carried out. */
 async function carriedOutIn(
-  { compensation }: Pick<AppDeps, "compensation">,
+  parts: NonNullable<AppDeps["compensation"]>,
   { tenantId, rootExecutionId }: ExecutionTree,
 ): Promise<ReadonlySet<string>> {
-  const calls = await compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(
+  const calls = await parts.outboundCalls?.findAllByTenantIdAndRootExecutionId(
     tenantId,
     rootExecutionId,
   );
+  // Stryker disable next-line ArrayDeclaration: equivalent: a stray string has no status === Completed and is filtered out below
   const ended = (calls ?? []).filter(({ status }) => status === OutboundCallStatus.Completed);
   return new Set(ended.map(({ idempotencyKey }) => idempotencyKey));
 }
@@ -61,13 +62,13 @@ async function carriedOutIn(
 /** The steps owed: a call of theirs was carried out, none is still waited for, and no entry says yet what to undo. */
 async function owedSteps(
   sites: TreeUndoSites,
+  parts: NonNullable<AppDeps["compensation"]>,
+  trees: NonNullable<NonNullable<AppDeps["compensation"]>["trees"]>,
   known: readonly CompensationEntry[],
   unknown: readonly KeptEffect[],
   recordedByHand: KeptEffect[],
 ): Promise<readonly OwedStep[]> {
-  const { deps, state } = sites;
-  const trees = deps.compensation?.trees;
-  if (trees === undefined) return [];
+  const { state } = sites;
   const tree = treeOf(state);
   recordedByHand.push(...(await recordedCallsListed(sites)));
   const { effects } = await unknownEffectsOf({ trees, tree });
@@ -81,10 +82,12 @@ async function owedSteps(
       undoOf !== undefined && needsUndoByHand !== true && !told.has(undoOf),
   );
   if (left.length === 0) return [];
-  const carriedOut = await carriedOutIn(deps, tree);
+  const carriedOut = await carriedOutIn(parts, tree);
   const steps = new Map<string, KeptEffect[]>();
   for (const effect of left) {
-    const { undoOf: key = "", callId = "" } = effect;
+    // Stryker disable next-line StringLiteral: equivalent: left already filters out undoOf === undefined, so this default is unreachable
+    const { undoOf: key = "" } = effect;
+    const { callId = "" } = effect;
     if (carriedOut.has(callId)) steps.set(key, [...(steps.get(key) ?? []), effect]);
   }
   return [...steps].map(([key, calls]) => ({ key, calls }));
@@ -97,27 +100,27 @@ function isCallOfStep(
   nearKeys: readonly string[],
   secrets: readonly string[],
 ): boolean {
-  if (nearKeys.length < 2 || secrets.length === 0) return true;
   const { tenantId, name, idempotencyKey } = call;
   const matches = (key: string): boolean =>
     secrets.some(
       (secret) =>
         callKeyDigestUnder(secret, { tenantId, name, idempotencyKey: key }) === idempotencyKey,
     );
-  if (matches(stepKey)) return true;
   return !nearKeys.some((other) => other !== stepKey && matches(other));
 }
 
 /** Refuses to undo automatically if the store holds a non-failed effect of the step that the re-run did not read. */
 async function assertNoUnreadEffects(
   sites: TreeUndoSites,
+  parts: NonNullable<AppDeps["compensation"]>,
   executionId: string,
   stepKey: string,
   step: { readonly nodeId: string; readonly visitNumber: number },
   readCalls: ReadonlySet<string>,
   nearKeys: readonly string[],
 ): Promise<void> {
-  const calls = await sites.deps.compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(
+  // Stryker disable next-line OptionalChaining: equivalent: owedSteps already returned when outboundCalls is undefined
+  const calls = await parts.outboundCalls?.findAllByTenantIdAndRootExecutionId(
     sites.state.tenantId,
     sites.state.runId,
   );
@@ -135,22 +138,28 @@ async function assertNoUnreadEffects(
       !readCalls.has(call.idempotencyKey),
   );
   if (unread !== undefined)
+    // Stryker disable next-line StringLiteral: equivalent: leftToPerson logs only errorRecordOf(error).code, never error.message
     throw new Error(`step ${stepKey} has effect "${unread.name}" not read by its undo re-run`);
+}
+
+function failNoCheckpoint(executionId: string): never {
+  // Stryker disable next-line StringLiteral: equivalent: leftToPerson logs only errorRecordOf(error).code, never error.message
+  throw new TypeError(`execution ${executionId} has no checkpoint`);
 }
 
 /** One owed undo: opened and kept; `undefined` for a step that ended its own way after the call was settled. */
 async function openedFor(
   sites: TreeUndoSites,
+  parts: NonNullable<AppDeps["compensation"]>,
   { key, calls }: OwedStep,
   spent: (record: UsageRecord) => void,
 ): Promise<CompensationEntry | undefined> {
   const { deps, state, lease } = sites;
+  // Stryker disable next-line OptionalChaining: equivalent: OwedStep calls are only created with at least one effect
   const executionId = calls[0]?.executionId ?? state.runId;
-  const steps = await cutOffStepsOf(sites, executionId);
-  if (steps === undefined) throw new TypeError(`execution ${executionId} has no checkpoint`);
+  const steps = (await cutOffStepsOf(sites, executionId)) ?? failNoCheckpoint(executionId);
   const step = steps.get(key);
   if (step === undefined) return undefined;
-  const parts = deps.compensation;
   const readCalls = new Set<string>();
   const entry = await completedForUndo(
     {
@@ -166,8 +175,8 @@ async function openedFor(
   const nearKeys = [...steps]
     .filter(([, each]) => each.nodeId === step.nodeId && each.visitNumber === step.visitNumber)
     .map(([each]) => each);
-  await assertNoUnreadEffects(sites, executionId, key, step, readCalls, nearKeys);
-  parts?.registry.write(treeOf(state), [entry]);
+  await assertNoUnreadEffects(sites, parts, executionId, key, step, readCalls, nearKeys);
+  parts.registry.write(treeOf(state), [entry]);
   await keptEntries(deps, state, lease);
   return entry;
 }
@@ -192,21 +201,23 @@ export async function openedUndos(
   known: readonly CompensationEntry[],
   unknown: readonly KeptEffect[],
 ): Promise<OpenedUndos> {
+  const parts = sites.deps.compensation;
+  if (parts?.trees === undefined) return { entries: [], byHand: [], usage: [] };
+  const { trees } = parts;
   const entries: CompensationEntry[] = [];
   const recordedByHand: KeptEffect[] = [];
   const byHand: KeptEffect[] = [];
   const usage: UsageRecord[] = [];
   const spent = (record: UsageRecord): void => void usage.push(record);
-  for (const step of await owedSteps(sites, known, unknown, recordedByHand))
+  for (const step of await owedSteps(sites, parts, trees, known, unknown, recordedByHand))
     try {
-      const entry = await openedFor(sites, step, spent);
+      const entry = await openedFor(sites, parts, step, spent);
       if (entry !== undefined) entries.push(entry);
     } catch (error) {
       if (isHandedOver(error)) throw error;
       byHand.push(...step.calls.map((call) => leftToPerson(sites, call, error)));
     }
-  const trees = sites.deps.compensation?.trees;
-  if (byHand.length > 0 && trees !== undefined) {
+  if (byHand.length > 0) {
     const tree = treeOf(sites.state);
     await keepUnknownEffects({ trees, tree }, tree.rootExecutionId, byHand);
   }
