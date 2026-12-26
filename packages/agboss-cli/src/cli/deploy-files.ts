@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { GeneratedFile, ManifestFile } from "@agboss/core/internal";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { CliError, usageError } from "./errors.js";
@@ -23,7 +23,11 @@ function write(context: CommandContext, dir: string, files: readonly GeneratedFi
   const written = files.filter(
     ({ path }) => !existsSync(join(root, path)) || differing.some((one) => one.path === path),
   );
-  for (const { path, content } of written) writeFileSync(join(root, path), content);
+  for (const { path, content } of written) {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
   return written.map(({ path }) => path);
 }
 

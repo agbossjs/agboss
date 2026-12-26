@@ -5,7 +5,9 @@ import {
   checkDeployment,
   deployFactsOf,
   DeploySeverity,
+  DeployTarget,
   generateDeployment,
+  generateHelmChart,
   manifestsOf,
   readDeployment,
   type DeployCheckOptions,
@@ -129,22 +131,24 @@ function sayDrain(context: CommandContext, facts: DeployFacts) {
   return { seconds, isAssumed };
 }
 
-async function generate(context: CommandContext): Promise<CommandOutcome> {
+async function generate(context: CommandContext, isHelm = false): Promise<CommandOutcome> {
   const facts = await factsOfApplication(context);
-  const request = deployRequestOf(context, facts);
-  const { files, warnings, problems: unusable } = generateDeployment(facts, request);
-  const problems = unusable.length > 0 ? unusable : problemsOf(files, facts, budgetOf(context));
+  const request = deployRequestOf(context, facts, isHelm ? DeployTarget.Kubernetes : undefined);
+  const base = generateDeployment(facts, request);
+  const problems =
+    base.problems.length > 0 ? base.problems : problemsOf(base.files, facts, budgetOf(context));
   const refused = failureOf(problems);
   if (refused !== undefined) {
     sayProblems(context, problems);
     throw refused;
   }
+  const { files, warnings } = isHelm ? generateHelmChart(facts, request) : base;
   const written = delivered(context, files);
   const drainTimeout = sayDrain(context, facts);
   const output = textOption(context.values, "output") ?? "";
   return {
     result: {
-      target: request.target,
+      target: isHelm ? "helm" : request.target,
       topology: request.topology,
       files: files.map(({ path }) => path),
       written,
@@ -213,7 +217,7 @@ export async function deploymentVerdict(
 
 export const handle: CommandHandler = async (context) => {
   const [sub, path] = context.positionals;
-  if (sub === "generate") return generate(context);
+  if (sub === "generate" || sub === "helm") return generate(context, sub === "helm");
   if (path === undefined)
     throw usageError(
       context.command,

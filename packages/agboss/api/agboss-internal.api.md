@@ -2441,6 +2441,9 @@ export interface GeneratedFile {
 }
 
 // @public
+export function generateHelmChart(facts: DeployFacts, request: Omit<DeployRequest, "target">): GeneratedDeployment;
+
+// @public
 export function generateVariantDrafts(options: GenerateVariantsOptions): Promise<GenerateVariantsResult>;
 
 // @public

@@ -17,6 +17,9 @@ import {
 } from "../../src/index.js";
 import type { Class } from "../../src/components/injection.js";
 import { WorkflowStartTextDto } from "../../src/dto/index.js";
+import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
+import { InMemoryCheckpointSaver } from "../../src/infrastructure/in-memory-checkpoint-saver.js";
+import { InMemoryOutboundCallRepository } from "../../src/infrastructure/in-memory-outbound-call.repository.js";
 import { SqliteCheckpointSaver } from "../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { testWith, TestConcurrency, type VirtualClock } from "../../src/testing/index.js";
@@ -124,144 +127,183 @@ const held = flowOf("lwf-held", (s, f) => [
     .toFinish(f),
 ]);
 
-@Application({
-  name: "lwf-app-application",
-  version: "1.0.0",
-  modelProvider: TestModelProvider,
-  storage: sqliteTestStorage({ pii: { secret: "LWF_PII_SECRET" } }),
-  workflows: [seed, held].map((x) => x.flow),
-  budgets: TEST_BUDGETS,
-  retention: { executionRecords: hours(24) },
-})
-class LwfAppApplication {}
+let memoryLocked = false;
 
-const pair = testWith(LwfAppApplication, {
-  storage: "listed",
-  concurrency: TestConcurrency.Real,
-  instances: 2,
-});
+function makeLwfApp(store: "memory" | "sqlite") {
+  @Application({
+    name: `lwf-app-${store}-application`,
+    version: "1.0.0",
+    modelProvider: TestModelProvider,
+    ...(store === "sqlite"
+      ? { storage: sqliteTestStorage({ pii: { secret: "LWF_PII_SECRET" } }) }
+      : {}),
+    workflows: [seed, held].map((x) => x.flow),
+    budgets: TEST_BUDGETS,
+    retention: { executionRecords: hours(24) },
+  })
+  class LwfAppApplication {}
+  return LwfAppApplication;
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
   paid.length = 0;
   ran.length = 0;
   bookStarted = false;
+  memoryLocked = false;
   releaseBook = () => undefined;
   bookGate = Promise.resolve();
 });
 
 const D = String.raw`\"d\":\"`;
-const lock = () => sql("UPDATE outbound_calls SET record = replace(record, ?, ?)", D, `${D}AAAA`);
-const unlock = () => sql("UPDATE outbound_calls SET record = replace(record, ?, ?)", `${D}AAAA`, D);
+const lockSqlite = () => {
+  expect(
+    sql("UPDATE outbound_calls SET record = replace(record, ?, ?)", D, `${D}AAAA`),
+  ).toBeGreaterThan(0);
+};
+const unlockSqlite = () =>
+  sql("UPDATE outbound_calls SET record = replace(record, ?, ?)", `${D}AAAA`, D);
+const lockMemory = () => {
+  memoryLocked = true;
+  const descriptor = Object.getOwnPropertyDescriptor(
+    InMemoryOutboundCallRepository.prototype,
+    "findByKey",
+  );
+  const original = descriptor?.value as InMemoryOutboundCallRepository["findByKey"] | undefined;
+  if (original === undefined) throw new Error("findByKey missing");
+  vi.spyOn(InMemoryOutboundCallRepository.prototype, "findByKey").mockImplementation(function (
+    this: InMemoryOutboundCallRepository,
+    key,
+  ) {
+    if (memoryLocked)
+      return Promise.reject(
+        new CheckpointUnsealError({ reason: UnsealReason.Malformed, subject: "an outbound call" }),
+      );
+    return original.call(this, key);
+  });
+};
+const unlockMemory = () => {
+  memoryLocked = false;
+};
 
 const sweeps = async (clock: VirtualClock, count: number) => {
   for (let i = 0; i < count * 6; i += 1) await clock.advance(seconds(5));
 };
 
-async function lockedOrder(app: TestApp): Promise<void> {
+async function lockedOrder(app: TestApp, lock: () => void): Promise<void> {
   await execute(app, seed.start, { text: "x" });
-  expect(lock()).toBeGreaterThan(0);
+  lock();
 }
 
-describe("#1852 late write failure handling (H1)", () => {
-  pair(
-    "retries a transient putWrites failure so the booked effect is undone on cancel",
-    async ({ apps, clock }) => {
-      const [first, second] = apps;
-      if (first === undefined || second === undefined) throw new Error("two instances");
-      await first.ready();
-      await second.ready();
-      await lockedOrder(first);
+for (const store of ["memory", "sqlite"] as const) {
+  const pair = testWith(makeLwfApp(store), {
+    storage: "listed",
+    concurrency: TestConcurrency.Real,
+    instances: 2,
+  });
+  const lock = store === "sqlite" ? lockSqlite : lockMemory;
+  const unlock = store === "sqlite" ? unlockSqlite : unlockMemory;
+  const saverProto =
+    store === "sqlite" ? SqliteCheckpointSaver.prototype : InMemoryCheckpointSaver.prototype;
 
-      bookGate = new Promise<void>((resolve) => {
-        releaseBook = resolve;
-      });
+  describe(`#1852 (${store}): late write failure handling (H1)`, () => {
+    pair(
+      "retries a transient putWrites failure so the booked effect is undone on cancel",
+      async ({ apps, clock }) => {
+        const [first, second] = apps;
+        if (first === undefined || second === undefined) throw new Error("two instances");
+        await first.ready();
+        await second.ready();
+        await lockedOrder(first, lock);
 
-      const run = execute(first, held.start, { text: "x" }, { threadId: "t-lwf-retry" }).catch(
-        () => undefined,
-      );
-      await until(() => bookStarted, "book to start");
-      for (let i = 0; i < 100; i += 1) await new Promise(setImmediate);
+        bookGate = new Promise<void>((resolve) => {
+          releaseBook = resolve;
+        });
 
-      const origPutWrites = Object.getOwnPropertyDescriptor(
-        SqliteCheckpointSaver.prototype,
-        "putWrites",
-      )?.value as SqliteCheckpointSaver["putWrites"];
-      let failedOnce = false;
-      vi.spyOn(SqliteCheckpointSaver.prototype, "putWrites").mockImplementation(function (
-        this: SqliteCheckpointSaver,
-        ...args: Parameters<SqliteCheckpointSaver["putWrites"]>
-      ) {
-        if (!failedOnce) {
-          failedOnce = true;
-          return Promise.reject(new Error("transient sqlite write error"));
-        }
-        return origPutWrites.apply(this, args);
-      });
+        const run = execute(first, held.start, { text: "x" }, { threadId: "t-lwf-retry" }).catch(
+          () => undefined,
+        );
+        await until(() => bookStarted, "book to start");
+        for (let i = 0; i < 100; i += 1) await new Promise(setImmediate);
 
-      releaseBook();
-      await run;
-      for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
+        const origPutWrites = Object.getOwnPropertyDescriptor(saverProto, "putWrites")
+          ?.value as SqliteCheckpointSaver["putWrites"];
+        let failedOnce = false;
+        vi.spyOn(saverProto, "putWrites").mockImplementation(function (
+          this: SqliteCheckpointSaver,
+          ...args: Parameters<SqliteCheckpointSaver["putWrites"]>
+        ) {
+          if (!failedOnce) {
+            failedOnce = true;
+            return Promise.reject(new Error("transient write error"));
+          }
+          return origPutWrites.apply(this, args);
+        });
 
-      unlock();
-      await second.cancel("t-lwf-retry");
-      await sweeps(clock, 6);
+        releaseBook();
+        await run;
+        for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
 
-      const heldAfter = await second.listHeld();
-      expect({
-        failedOnce,
-        booked: ran.includes("booked first"),
-        undone: ran.includes("undone first"),
-        heldCount: heldAfter.items.length,
-      }).toEqual({
-        failedOnce: true,
-        booked: true,
-        undone: true,
-        heldCount: 0,
-      });
-    },
-  );
+        unlock();
+        await second.cancel("t-lwf-retry");
+        await sweeps(clock, 6);
 
-  pair(
-    "holds execution with effect-outcome-unknown naming the step on final late-write refusal",
-    async ({ apps }) => {
-      const [first, second] = apps;
-      if (first === undefined || second === undefined) throw new Error("two instances");
-      await first.ready();
-      await second.ready();
-      await lockedOrder(first);
+        const heldAfter = await second.listHeld();
+        expect({
+          failedOnce,
+          booked: ran.includes("booked first"),
+          undone: ran.includes("undone first"),
+          heldCount: heldAfter.items.length,
+        }).toEqual({
+          failedOnce: true,
+          booked: true,
+          undone: true,
+          heldCount: 0,
+        });
+      },
+    );
 
-      bookGate = new Promise<void>((resolve) => {
-        releaseBook = resolve;
-      });
+    pair(
+      "holds execution with effect-outcome-unknown naming the step on final late-write refusal",
+      async ({ apps }) => {
+        const [first, second] = apps;
+        if (first === undefined || second === undefined) throw new Error("two instances");
+        await first.ready();
+        await second.ready();
+        await lockedOrder(first, lock);
 
-      const run = execute(first, held.start, { text: "x" }, { threadId: "t-lwf-final" }).catch(
-        () => undefined,
-      );
-      await until(() => bookStarted, "book to start");
-      for (let i = 0; i < 100; i += 1) await new Promise(setImmediate);
+        bookGate = new Promise<void>((resolve) => {
+          releaseBook = resolve;
+        });
 
-      vi.spyOn(SqliteCheckpointSaver.prototype, "putWrites").mockRejectedValue(
-        new TypeError("non-transient late write refusal"),
-      );
+        const run = execute(first, held.start, { text: "x" }, { threadId: "t-lwf-final" }).catch(
+          () => undefined,
+        );
+        await until(() => bookStarted, "book to start");
+        for (let i = 0; i < 100; i += 1) await new Promise(setImmediate);
 
-      releaseBook();
-      await run;
-      for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
+        vi.spyOn(saverProto, "putWrites").mockRejectedValue(
+          new TypeError("non-transient late write refusal"),
+        );
 
-      const heldNow = await second.listHeld();
-      expect(heldNow.items.length).toBe(1);
-      const firstHeld = heldNow.items[0];
-      expect(firstHeld?.reason).toBe(HoldReason.EffectOutcomeUnknown);
-      const { unknownEffectsOf } =
-        await import("../../src/flow/runtime/compensation/unknown-effects.js");
-      const { ExecutionTreeRepository } =
-        await import("../../src/infrastructure/execution-tree.repository.js");
-      const found = await unknownEffectsOf({
-        trees: second.resolve(ExecutionTreeRepository),
-        tree: { tenantId: "default", rootExecutionId: firstHeld?.executionId ?? "" },
-      });
-      expect(found.effects.some((effect) => effect.name.includes("lwf-book-action"))).toBe(true);
-    },
-  );
-});
+        releaseBook();
+        await run;
+        for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
+
+        const heldNow = await second.listHeld();
+        expect(heldNow.items.length).toBe(1);
+        const firstHeld = heldNow.items[0];
+        expect(firstHeld?.reason).toBe(HoldReason.EffectOutcomeUnknown);
+        const { unknownEffectsOf } =
+          await import("../../src/flow/runtime/compensation/unknown-effects.js");
+        const { ExecutionTreeRepository } =
+          await import("../../src/infrastructure/execution-tree.repository.js");
+        const found = await unknownEffectsOf({
+          trees: second.resolve(ExecutionTreeRepository),
+          tree: { tenantId: "default", rootExecutionId: firstHeld?.executionId ?? "" },
+        });
+        expect(found.effects.some((effect) => effect.name.includes("lwf-book-action"))).toBe(true);
+      },
+    );
+  });
+}

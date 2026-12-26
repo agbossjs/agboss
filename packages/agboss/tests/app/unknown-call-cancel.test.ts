@@ -4,13 +4,16 @@
  * is nothing the cancel could act on: the tree ends cancelled, and the call is told, audited and can still be settled.
  */
 import { beforeEach, describe, expect, vi } from "vitest";
-import { ExecutionAuditEventKind, ExecutionStatus } from "../../src/index.js";
+import { Application, ExecutionAuditEventKind, ExecutionStatus } from "../../src/index.js";
 import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
 import { testWith, type VirtualClock } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { seconds } from "../../src/units/index.js";
+import { hours, seconds } from "../../src/units/index.js";
+import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute } from "../helpers/flow.js";
-import { logged, resetLogged } from "../helpers/log.js";
+import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
+import { sqliteTestStorage } from "../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
+import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
   CancelledCallApplication,
   did,
@@ -23,6 +26,20 @@ import {
   sent,
   ShortUndoApplication,
 } from "./fixtures/cancelled-call.workflow.js";
+
+sqliteFilePerTest();
+
+@Application({
+  name: "short-undo-sqlite-application",
+  version: "1.0.0",
+  workflows: [refundable.workflow],
+  budgets: TEST_BUDGETS,
+  providers: [RecordingLogger],
+  storage: sqliteTestStorage({ pii: { secret: "SHORT_UNDO_PII_SECRET" } }),
+  retention: { executionRecords: hours(24) },
+  executionLimits: { compensationTimeout: seconds(3) },
+})
+class ShortUndoSqliteApplication {}
 
 const test = testWith(CancelledCallApplication);
 const THREAD = "t-order";
@@ -243,139 +260,187 @@ describe("#1843: the outcome comes while the cancel is under way, or long after"
     expect(did).not.toContain("next");
   });
 
-  const shortUndo = testWith(ShortUndoApplication);
-  const shortUndoPair = testWith(ShortUndoApplication, { instances: 2 });
+  for (const [store, appClass] of [
+    ["memory", ShortUndoApplication],
+    ["sqlite", ShortUndoSqliteApplication],
+  ] as const) {
+    const shortUndo = testWith(appClass, { storage: "listed" });
+    const shortUndoPair = testWith(appClass, { storage: "listed", instances: 2 });
 
-  const warningsFor = (code: string) => logged.filter((entry) => entry.code === code);
+    const warningsFor = (code: string) => logged.filter((entry) => entry.code === code);
 
-  /** Cancelled while the payment is out at a gateway that hears no abort: the pass waits and warns once after compensationTimeout. */
-  async function cancelledOverDeaf(app: TestApp, clock: VirtualClock) {
-    gateway.mode = "deaf";
-    const run = placed(app, refundable.start);
-    let isDone = false;
-    void run.then(
-      () => {
-        isDone = true;
-      },
-      () => {
-        isDone = true;
-      },
-    );
-    await vi.waitFor(() => {
-      expect(sent).toEqual(["charge"]);
-    });
-    expect(await app.cancel(THREAD)).toEqual({ cancelled: true, isUndoPending: true });
-    // past compensationTimeout (3 s): warns once, still waiting, no hold and no terminal record yet
-    await clock.advance(seconds(4));
-    await vi.waitFor(() => {
-      expect(warningsFor("compensation.step-still-running")).toHaveLength(1);
-    });
-    expect(isDone).toBe(false);
-    expect(await heldOf(app)).toEqual([]);
-    expect(await statusOf(app)).not.toBe("cancelled");
-    expect(await statusOf(app)).not.toBe("held");
-    return { run };
-  }
-
-  shortUndo(
-    "a payment that hears no abort, returns with an answer: warns once, waits, then refunds once",
-    async ({ app, clock }) => {
-      const { run } = await cancelledOverDeaf(app, clock);
-
-      gateway.answer.resolve({ id: "ch-1" });
-      expect(await run).toMatchObject({ status: ExecutionStatus.Cancelled });
-      await vi.waitFor(async () => {
-        expect(await pendingIds(app)).toEqual([]);
-      });
-      await swept(clock);
-
-      expect(await statusOf(app)).toBe("cancelled");
-      expect(await heldOf(app)).toEqual([]);
-      expect(sent).toEqual(["charge", "refund"]);
-      expect(did).not.toContain("next");
-    },
-  );
-
-  shortUndo(
-    "a payment that hears no abort, returns with outcome unknown: warns once, waits, then held",
-    async ({ app, clock }) => {
-      const { run } = await cancelledOverDeaf(app, clock);
-
-      gateway.answer.reject(new Error("socket hang up"));
-      expect(await run).toMatchObject({ status: ExecutionStatus.Paused, isHeld: true });
-      expect(await heldOf(app)).toMatchObject([
-        {
-          onLift: "ends",
-          unknownEffects: [{ name: "charge", callId: (await pendingIds(app))[0] }],
-        },
-      ]);
-      expect(sent).toEqual(["charge"]);
-      expect(did).not.toContain("next");
-    },
-  );
-
-  shortUndo(
-    "a payment that hears no abort, its caller gone: warns once, waits, then refunds once",
-    async ({ app, clock }) => {
+    /** Cancelled while the payment is out at a gateway that hears no abort: the pass waits and warns once after compensationTimeout. */
+    async function cancelledOverDeaf(app: TestApp, clock: VirtualClock) {
       gateway.mode = "deaf";
-      const caller = new AbortController();
-      const run = execute(app, refundable.start, ORDER, {
-        ...{ threadId: THREAD, signal: caller.signal },
-      });
+      const run = placed(app, refundable.start);
+      let isDone = false;
+      void run.then(
+        () => {
+          isDone = true;
+        },
+        () => {
+          isDone = true;
+        },
+      );
       await vi.waitFor(() => {
         expect(sent).toEqual(["charge"]);
       });
-      caller.abort();
+      expect(await app.cancel(THREAD)).toEqual({ cancelled: true, isUndoPending: true });
+      // past compensationTimeout (3 s): warns once, still waiting, no hold and no terminal record yet
       await clock.advance(seconds(4));
       await vi.waitFor(() => {
         expect(warningsFor("compensation.step-still-running")).toHaveLength(1);
       });
+      expect(isDone).toBe(false);
       expect(await heldOf(app)).toEqual([]);
+      expect(await statusOf(app)).not.toBe("cancelled");
+      expect(await statusOf(app)).not.toBe("held");
+      return { run };
+    }
 
-      gateway.answer.resolve({ id: "ch-1" });
-      expect(await run).toMatchObject({ status: ExecutionStatus.Cancelled });
-      await vi.waitFor(async () => {
-        expect(await pendingIds(app)).toEqual([]);
-      });
-      await swept(clock);
+    shortUndo(
+      `(${store}) a payment that hears no abort, returns with an answer: warns once, waits, then refunds once`,
+      async ({ app, clock }) => {
+        const { run } = await cancelledOverDeaf(app, clock);
 
-      expect(await statusOf(app)).toBe("cancelled");
-      expect(sent).toEqual(["charge", "refund"]);
-    },
-  );
+        gateway.answer.resolve({ id: "ch-1" });
+        expect(await run).toMatchObject({ status: ExecutionStatus.Cancelled });
+        await vi.waitFor(async () => {
+          expect(await pendingIds(app)).toEqual([]);
+        });
+        await swept(clock);
 
-  shortUndoPair(
-    "a payment that hears no abort, instance closes at shutdownTimeout: lease expires and next holder holds",
-    async ({ apps, clock }) => {
-      const [first, second] = apps;
-      if (first === undefined || second === undefined) throw new Error("two instances");
-      await first.ready();
-      await second.ready();
-      gateway.mode = "deaf";
-      const run = placed(first, refundable.start);
-      run.catch(() => undefined);
-      await vi.waitFor(() => {
+        expect(await statusOf(app)).toBe("cancelled");
+        expect(await heldOf(app)).toEqual([]);
+        expect(sent).toEqual(["charge", "refund"]);
+        expect(did).not.toContain("next");
+      },
+    );
+
+    shortUndo(
+      `(${store}) a payment that hears no abort, returns with outcome unknown: warns once, waits, then held`,
+      async ({ app, clock }) => {
+        const { run } = await cancelledOverDeaf(app, clock);
+
+        gateway.answer.reject(new Error("socket hang up"));
+        expect(await run).toMatchObject({ status: ExecutionStatus.Paused, isHeld: true });
+        expect(await heldOf(app)).toMatchObject([
+          {
+            onLift: "ends",
+            unknownEffects: [{ name: "charge", callId: (await pendingIds(app))[0] }],
+          },
+        ]);
         expect(sent).toEqual(["charge"]);
-      });
-      const cancelled = first.cancel(THREAD);
-      cancelled.catch(() => undefined);
-      const closing = first.close({ timeout: seconds(2) });
-      await clock.advance(seconds(2));
-      await closing;
-      await clock.advance(seconds(35));
-      await swept(clock);
+        expect(did).not.toContain("next");
+      },
+    );
 
-      expect(await heldOf(second)).toMatchObject([
-        {
-          onLift: "ends",
-          unknownEffects: [
-            { name: "charge", executionId: "execution-1" },
-            { name: "refundable-pay-action", executionId: "execution-1" },
-          ],
-        },
-      ]);
-      gateway.answer.reject(new Error("closed"));
-      await run.catch(() => undefined);
-    },
-  );
+    shortUndo(
+      `(${store}) a payment that hears no abort, its caller gone: warns once, waits, then refunds once`,
+      async ({ app, clock }) => {
+        gateway.mode = "deaf";
+        const caller = new AbortController();
+        const run = execute(app, refundable.start, ORDER, {
+          ...{ threadId: THREAD, signal: caller.signal },
+        });
+        await vi.waitFor(() => {
+          expect(sent).toEqual(["charge"]);
+        });
+        caller.abort();
+        await clock.advance(seconds(4));
+        await vi.waitFor(() => {
+          expect(warningsFor("compensation.step-still-running")).toHaveLength(1);
+        });
+        expect(await heldOf(app)).toEqual([]);
+
+        gateway.answer.resolve({ id: "ch-1" });
+        expect(await run).toMatchObject({ status: ExecutionStatus.Cancelled });
+        await vi.waitFor(async () => {
+          expect(await pendingIds(app)).toEqual([]);
+        });
+        await swept(clock);
+
+        expect(await statusOf(app)).toBe("cancelled");
+        expect(sent).toEqual(["charge", "refund"]);
+      },
+    );
+
+    shortUndoPair(
+      `(${store}) a payment that hears no abort, instance closes at shutdownTimeout: lease expires and next holder holds`,
+      async ({ apps, clock }) => {
+        const [first, second] = apps;
+        if (first === undefined || second === undefined) throw new Error("two instances");
+        await first.ready();
+        await second.ready();
+        gateway.mode = "deaf";
+        const run = placed(first, refundable.start);
+        run.catch(() => undefined);
+        await vi.waitFor(() => {
+          expect(sent).toEqual(["charge"]);
+        });
+        const cancelled = first.cancel(THREAD);
+        cancelled.catch(() => undefined);
+        const closing = first.close({ timeout: seconds(2) });
+        await clock.advance(seconds(2));
+        await closing;
+        await clock.advance(seconds(35));
+        await swept(clock);
+
+        expect(await heldOf(second)).toMatchObject([
+          {
+            onLift: "ends",
+            unknownEffects: [
+              { name: "charge", executionId: "execution-1" },
+              { name: "refundable-pay-action", executionId: "execution-1" },
+            ],
+          },
+        ]);
+        gateway.answer.reject(new Error("closed"));
+        await run.catch(() => undefined);
+      },
+    );
+
+    shortUndoPair(
+      `(${store}) a payment that hears no abort, returns unknown, then instance closes before late undo: next holder stays held and refunds once when settled`,
+      async ({ apps, clock }) => {
+        const [first, second] = apps;
+        if (first === undefined || second === undefined) throw new Error("two instances");
+        await first.ready();
+        await second.ready();
+        const { run } = await cancelledOverDeaf(first, clock);
+
+        gateway.answer.reject(new Error("socket hang up"));
+        expect(await run).toMatchObject({ status: ExecutionStatus.Paused, isHeld: true });
+
+        const closing = first.close({ timeout: seconds(2) });
+        await clock.advance(seconds(2));
+        await closing;
+        await swept(clock);
+
+        expect(await heldOf(second)).toMatchObject([
+          {
+            onLift: "ends",
+            unknownEffects: [{ name: "charge", callId: (await pendingIds(second))[0] }],
+          },
+        ]);
+        expect(sent).toEqual(["charge"]);
+        expect(did).not.toContain("next");
+
+        await clock.advance(seconds(6));
+        const [id] = await pendingIds(second);
+        await second.settleOutboundCall({
+          ...settlement,
+          id: id ?? "",
+          outcome: "executed",
+          result: { id: "ch-1" },
+        });
+        await swept(clock);
+
+        expect(await statusOf(second)).toBe("cancelled");
+        expect(await heldOf(second)).toEqual([]);
+        expect(sent).toEqual(["charge", "refund"]);
+        expect(did).not.toContain("next");
+      },
+    );
+  }
 });

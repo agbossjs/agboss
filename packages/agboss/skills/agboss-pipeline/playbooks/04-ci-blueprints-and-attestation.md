@@ -368,3 +368,20 @@ local-disk }` on a persistent runner, `{ kind: s3, bucket: <name> }` where runne
 - **`model-switch`**: a workflow on pull requests that change `src/config/**` runs `agboss eval shadow-replay … --report
 shadow.json`, then `agboss gate run model-switch --base-profile prod --candidate-profile <new> --shadow-report shadow.json`
   (Wiki → Eval-Discipline).
+
+## 11. GitHub Step Summary, Observability & Deployment Rollout
+
+- **PR summaries (`$GITHUB_STEP_SUMMARY`)**: in GitHub Actions, `npx agboss gate run` appends its
+  Markdown verdict summary (stages, attribution counts, failing cases, and next commands; no case or
+  model text) to `$GITHUB_STEP_SUMMARY` automatically (opt out with `--no-summary`).
+- **Observability artifacts (`agboss observability`)**: generate OpenTelemetry Collector config,
+  Prometheus rules, and Grafana dashboards offline with
+  `npx agboss observability generate --out-dir ops/observability`, commit them, and keep CI green
+  with `npx agboss observability check --dir ops/observability` (refuses summing
+  `agboss_cluster_*` gauges and catches drift).
+- **Deployment manifests & Helm (`agboss deploy`)**: generate platform manifests offline with
+  `npx agboss deploy generate --target kubernetes --output deploy/k8s` (or `cloud-run` / `ecs`), or
+  generate a Helm v2 chart with `npx agboss deploy helm --topology split --output deploy/chart`
+  (which includes `pre-install,pre-upgrade` migration Job hooks for
+  `agboss db migrate --online-only`). Gate every rollout in CI with
+  `npx agboss deploy check deploy/k8s --max-db-connections <n>`.
