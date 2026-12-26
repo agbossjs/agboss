@@ -3,7 +3,7 @@ import { historyInputOf } from "../pii/final-output-mask.js";
 import { boundedPreviewJson, sealedPreviewOf } from "../reflection/preview-seal.js";
 import type { EndedRunFacts, LateRunFacts } from "../reflection/run-facts.js";
 import type { AppDeps } from "./app-deps.js";
-import type { HistoryEnd } from "./execution-history.js";
+import { withFailedVisit, type HistoryEnd } from "./history-end.js";
 import { finishPartOf } from "./history-finish.js";
 import { heldValuesHidden } from "./history-flow-part.js";
 import type { RecordedState } from "./recorded-state.js";
@@ -20,10 +20,11 @@ export const isAnomalyCandidate = (run: EndedRunFacts, pauses: LateRunFacts["pau
 export async function maskedPreviewOf(
   deps: AppDeps,
   state: TreeState,
-  values: RecordedState,
+  kept: RecordedState,
   end: HistoryEnd,
 ): Promise<string | null> {
   try {
+    const values = withFailedVisit(kept, end.failedVisit);
     const hide = heldValuesHidden(deps, values, end.error, state.contexts);
     const input =
       hide(historyInputOf(deps, values.start, values.startInput, state.tenantId)) ?? null;

@@ -182,7 +182,7 @@ async function reflectFeedback(
       import("../reflection/preview-seal.js"),
     );
     const maskedPreviewPayload =
-      reflection.settings.anomalyReservoirPerBucket > 0
+      own.deps.executionHistory !== undefined && reflection.settings.anomalyReservoirPerBucket > 0
         ? sealedPreviewOf(
             own.deps.steering.seal,
             { tenantId, executionId },

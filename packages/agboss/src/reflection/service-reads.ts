@@ -1,4 +1,3 @@
-import type { SealKeys } from "../app/sealed-checkpointer.js";
 import { parsedStoredJson } from "../core/stored-json.js";
 import type { ReflectionRollupRepository } from "../infrastructure/reflection-rollup.repository.js";
 import type {
@@ -16,6 +15,7 @@ import {
 } from "./hotspot-detector.js";
 import { WIDEST_BUCKET_MS } from "./policy.js";
 import { openedPreviewOf, untrustedPreviewOf } from "./preview-seal.js";
+import { isPreviewKept, type PreviewReadPolicy } from "./scoring.js";
 import type {
   ReflectionAllTenantsRequest,
   ReflectionAnomalyEntry,
@@ -194,14 +194,16 @@ export async function anomaliesIn(
 export async function sampleIn(
   store: ReflectionRollupRepository,
   request: ReflectionSampleRequest,
-  previewKeys?: SealKeys,
+  policy?: PreviewReadPolicy,
 ): Promise<ReflectionSampleReport | undefined> {
   const sample = await store.findAnomalyByExecutionId(request.tenantId, request.executionId);
   if (sample === undefined) return undefined;
   const opened =
-    request.showText === true && sample.maskedPreviewPayload !== null
+    request.showText === true &&
+    sample.maskedPreviewPayload !== null &&
+    isPreviewKept(sample, policy)
       ? openedPreviewOf(
-          previewKeys,
+          policy?.keys,
           { tenantId: sample.tenantId, executionId: sample.executionId },
           sample.maskedPreviewPayload,
         )

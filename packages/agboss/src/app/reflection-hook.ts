@@ -210,7 +210,10 @@ async function lateEndedFactsOf(
   const owner = await ownerFactsOf(deps, plan.thread);
   const pauses = plan.isResting ? {} : await pauseFactsOf(deps, state, run, plan.launched);
   const keep =
-    plan.keepRing && owner.isOwnerUnknown !== true && isAnomalyCandidate(run, pauses.pauses);
+    deps.executionHistory !== undefined &&
+    plan.keepRing &&
+    owner.isOwnerUnknown !== true &&
+    isAnomalyCandidate(run, pauses.pauses);
   const maskedPreviewPayload = keep ? await maskedPreviewOf(deps, state, values, end) : null;
   return { ...owner, ...pauses, maskedPreviewPayload };
 }
