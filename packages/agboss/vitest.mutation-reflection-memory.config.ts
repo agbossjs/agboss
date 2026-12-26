@@ -11,8 +11,9 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/infrastructure/reflection-rollup*.test.ts",
-      "tests/reflection/*.test.ts",
       "tests/infrastructure/store-conformance.in-memory.test.ts",
+      "tests/infrastructure/store-conformance.sqlite.test.ts",
+      "tests/reflection/*.test.ts",
     ],
   },
 });

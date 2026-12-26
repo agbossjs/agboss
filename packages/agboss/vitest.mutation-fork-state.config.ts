@@ -10,14 +10,6 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: [
-      "tests/app/fork/fork-audit.test.ts",
-      "tests/app/fork/fork-checkpoint.test.ts",
-      "tests/app/fork/fork-checkpoints.test.ts",
-      "tests/app/fork/fork-live-units.test.ts",
-      "tests/app/fork/fork-rehydrate.test.ts",
-      "tests/app/fork/fork-tenant.test.ts",
-      "tests/app/fork/fork-trust-units.test.ts",
-    ],
+    include: ["tests/app/fork/*.test.ts"],
   },
 });
