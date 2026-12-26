@@ -53,9 +53,37 @@ export interface ChildLaunchRecord {
 
 /**
  * One child execution that ended, as its parent's state keeps it: its identity, where it came from,
- * how it ended, what it cost. Its pauses are added when a result reports it (`ChildExecutionRecord`).
+ * how it ended, what it cost. A union on `status` (#1341); its pauses are added when a result
+ * reports it (`ChildExecutionRecord`).
  */
-export interface EndedChildRecord {
+export type EndedChildRecord = (
+  | {
+      readonly status: ChildExecutionStatus.Finished;
+      /** The finish it ended at. */
+      readonly finish: ComponentRecord;
+      /** The finish's output: the parent's value. */
+      readonly output: unknown;
+      readonly error?: undefined;
+      readonly reason?: undefined;
+    }
+  | {
+      readonly status: ChildExecutionStatus.Failed;
+      /** Why it failed. */
+      readonly error: ErrorRecord;
+      readonly finish?: undefined;
+      readonly output?: undefined;
+      readonly reason?: undefined;
+    }
+  | {
+      readonly status: ChildExecutionStatus.Stopped | ChildExecutionStatus.Cancelled;
+      /** Why it stopped or was cancelled, when recorded. */
+      readonly reason?: string | undefined;
+      /** The stop or cancellation error, when recorded. */
+      readonly error?: ErrorRecord | undefined;
+      readonly finish?: undefined;
+      readonly output?: undefined;
+    }
+) & {
   /** The child's own execution id (`executionContext.executionId` inside it). */
   readonly executionId: string;
   /** The execution that launched it. */
@@ -74,14 +102,6 @@ export interface EndedChildRecord {
   readonly start: ComponentRecord;
   /** Its start's validated input. */
   readonly input: unknown;
-  /** How it ended. */
-  readonly status: ChildExecutionStatus;
-  /** The finish it ended at (`Finished` only). */
-  readonly finish?: ComponentRecord;
-  /** The finish's output: the parent's value (`Finished` only). */
-  readonly output?: unknown;
-  /** Why it failed or stopped (`Failed`, `Cancelled`). */
-  readonly error?: ErrorRecord;
   /** The node ids it visited, its own path only. */
   readonly path: readonly string[];
   /** Its own spend (the parent's `result.spend` holds it too). */
@@ -102,13 +122,51 @@ export interface EndedChildRecord {
   readonly steps: readonly ExecutionStepRecord[];
   /** Its own child executions, nested the same way. */
   readonly children: readonly EndedChildRecord[];
-}
+};
 
 /** One child execution that ended, as a result reports it: with the pauses it asked (#267 S124 c). */
-export interface ChildExecutionRecord<TPause = PauseAnswerRecord> extends Omit<
-  EndedChildRecord,
-  "children"
-> {
+export type ChildExecutionRecord<TPause = PauseAnswerRecord> = (
+  | {
+      readonly status: ChildExecutionStatus.Finished;
+      readonly finish: ComponentRecord;
+      readonly output: unknown;
+      readonly error?: undefined;
+      readonly reason?: undefined;
+    }
+  | {
+      readonly status: ChildExecutionStatus.Failed;
+      readonly error: ErrorRecord;
+      readonly finish?: undefined;
+      readonly output?: undefined;
+      readonly reason?: undefined;
+    }
+  | {
+      readonly status: ChildExecutionStatus.Stopped | ChildExecutionStatus.Cancelled;
+      readonly reason?: string | undefined;
+      readonly error?: ErrorRecord | undefined;
+      readonly finish?: undefined;
+      readonly output?: undefined;
+    }
+) & {
+  readonly executionId: string;
+  readonly parentExecutionId: string;
+  readonly rootExecutionId: string;
+  readonly workflow: WorkflowRecord;
+  readonly itemIndex?: number;
+  readonly depth: number;
+  readonly launchedBy: ChildLaunchRecord;
+  readonly start: ComponentRecord;
+  readonly input: unknown;
+  readonly path: readonly string[];
+  readonly spend: CostReport;
+  readonly toolCalls: readonly ToolCallRecord[];
+  readonly retrievals: readonly RagCallRecord[];
+  readonly scope?: readonly ScopeValueRecord[];
+  readonly outdatedValues?: readonly OutdatedValueRecord[];
+  readonly actionCalls?: readonly ActionCallRecord[];
+  readonly a2aCalls?: readonly A2ACallRecord[];
+  readonly fileTranscripts?: Readonly<Record<string, string>>;
+  readonly steps: readonly ExecutionStepRecord[];
   /**
    * The resolved pauses its own steps asked, in the order asked — its children's are in their own
    * records; the root's `record.pauses` lists the whole tree's. Masked like the execution record.
@@ -116,7 +174,7 @@ export interface ChildExecutionRecord<TPause = PauseAnswerRecord> extends Omit<
   readonly pauses: readonly TPause[];
   /** Its own child executions, nested the same way. */
   readonly children: readonly ChildExecutionRecord<TPause>[];
-}
+};
 
 /** The children's records with the pauses each asked, from the tree's answers (nested). */
 export function withChildPauses(

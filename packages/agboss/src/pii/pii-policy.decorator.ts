@@ -17,8 +17,8 @@ export const DEFAULT_PII_DETECTOR_TIMEOUT: Milliseconds = seconds(5);
  * - declarative — `rules: [PiiKind.Email.tokenize(), PiiGroup.Contact.mask(), …]`; only the kinds
  *   the rules name are detected, each target named once (`[pii.duplicate-target]`), a kind rule
  *   beats a group rule, names and addresses in free text are found by its `model`;
- * - a project's own detector (S59, S61) — `{ name, action, deps }` + `implements PiiPolicyHandler`:
- *   `findMatches(text)` gives the ranges, the framework applies `action` to each.
+ * - a project's own detector (S59, S61) — `{ name, action, deps }` with `findMatches(text)`
+ *   (`PiiPolicyHandler`): `findMatches(text)` gives the ranges, the framework applies `action` to each.
  * Listed in `piiPolicies: [...]` of `@Application`, `@Workflow`, `@Agent` and `@Router` (lists add
  * up; `excludePiiPolicies` removes one for an agent or a router).
  */
@@ -65,14 +65,6 @@ export interface PiiRefusal {
   readonly refusal: (kind: PiiKind) => string | Promise<string>;
 }
 
-/**
- * A declarative policy's class: when it has `refusal`, it is `PiiRefusal`'s — checked on the
- * decorator line (#120 PR 4), whatever the class `implements`.
- */
-export type PiiRefusalShape<TInstance> = TInstance extends { readonly refusal: unknown }
-  ? new (...args: never[]) => PiiRefusal
-  : unknown;
-
 /** The declarative form's options. */
 export interface DeclarativePiiPolicyOptions<D extends readonly Token[] = readonly Token[]> {
   /** What the policy does to the files an agent's model reads (#899 §5); `PiiFileAction.Mask` when left out. */
@@ -106,7 +98,7 @@ export interface DeclarativePiiPolicyOptions<D extends readonly Token[] = readon
 /** The largest `maxMatchLength` a project detector may declare: half of the stream's window (16 KiB), so a cut can be found before it. */
 export const MAX_PII_MATCH_LENGTH = 8192;
 
-/** The form of a project's own detector (`implements PiiPolicyHandler`). */
+/** The form of a project's own detector (`findMatches(text)`). */
 export interface CustomPiiPolicyOptions<D extends readonly Token[] = readonly Token[]> {
   /** What the policy does to the files an agent's model reads (#899 §5); `PiiFileAction.Mask` when left out. */
   readonly files?: PiiFileAction;
@@ -160,13 +152,16 @@ export type CustomPiiPolicyMeta = CustomPiiPolicyOptions & {
 /** What `@PiiPolicy` recorded. */
 export type PiiPolicyMeta = DeclarativePiiPolicyMeta | CustomPiiPolicyMeta;
 
-/** A declarative policy: its class may implement `PiiRefusal`. */
+/** A declarative policy: its class may define `refusal(kind)` without `implements PiiRefusal`. */
 export function PiiPolicy<const D extends readonly Token[] = []>(
   options: DeclarativePiiPolicyOptions<D>,
 ): <C extends new (...args: ResolvedAll<D>) => object>(
-  value: C & PiiRefusalShape<InstanceType<C>>,
+  value: C &
+    (InstanceType<C> extends { readonly refusal: unknown }
+      ? new (...args: ResolvedAll<D>) => PiiRefusal
+      : unknown),
 ) => C;
-/** A project's own detector: its class implements `PiiPolicyHandler`. */
+/** A project's own detector: its class defines `findMatches(text)`. */
 export function PiiPolicy<const D extends readonly Token[] = []>(
   options: CustomPiiPolicyOptions<D>,
 ): <C extends new (...args: ResolvedAll<D>) => PiiPolicyHandler>(value: C) => C;

@@ -642,10 +642,47 @@ export interface ChildExecutionQueueWatch {
 }
 
 // @public
-export interface ChildExecutionRecord<TPause = PauseAnswerRecord> extends Omit<EndedChildRecord, "children"> {
-    readonly children: readonly ChildExecutionRecord<TPause>[];
+export type ChildExecutionRecord<TPause = PauseAnswerRecord> = ({
+    readonly status: ChildExecutionStatus.Finished;
+    readonly finish: ComponentRecord;
+    readonly output: unknown;
+    readonly error?: undefined;
+    readonly reason?: undefined;
+} | {
+    readonly status: ChildExecutionStatus.Failed;
+    readonly error: ErrorRecord;
+    readonly finish?: undefined;
+    readonly output?: undefined;
+    readonly reason?: undefined;
+} | {
+    readonly status: ChildExecutionStatus.Stopped | ChildExecutionStatus.Cancelled;
+    readonly reason?: string | undefined;
+    readonly error?: ErrorRecord | undefined;
+    readonly finish?: undefined;
+    readonly output?: undefined;
+}) & {
+    readonly executionId: string;
+    readonly parentExecutionId: string;
+    readonly rootExecutionId: string;
+    readonly workflow: WorkflowRecord;
+    readonly itemIndex?: number;
+    readonly depth: number;
+    readonly launchedBy: ChildLaunchRecord;
+    readonly start: ComponentRecord;
+    readonly input: unknown;
+    readonly path: readonly string[];
+    readonly spend: CostReport;
+    readonly toolCalls: readonly ToolCallRecord[];
+    readonly retrievals: readonly RagCallRecord[];
+    readonly scope?: readonly ScopeValueRecord[];
+    readonly outdatedValues?: readonly OutdatedValueRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
+    readonly steps: readonly ExecutionStepRecord[];
     readonly pauses: readonly TPause[];
-}
+    readonly children: readonly ChildExecutionRecord<TPause>[];
+};
 
 // @public
 export enum ChildExecutionStatus {
@@ -1008,9 +1045,9 @@ export enum ComponentKind {
 }
 
 // @public
-export interface ComponentRecord {
+export interface ComponentRecord<TName extends string = string> {
     readonly kind: ComponentKind;
-    readonly name: string;
+    readonly name: TName;
     readonly promptHash: string | undefined;
     readonly schemaHash: string | undefined;
 }
@@ -1301,34 +1338,46 @@ export enum EffectUndoState {
 export { emptyCheckpoint }
 
 // @public
-export interface EndedChildRecord {
-    // (undocumented)
-    readonly a2aCalls?: readonly A2ACallRecord[];
-    readonly actionCalls?: readonly ActionCallRecord[];
-    readonly children: readonly EndedChildRecord[];
-    readonly depth: number;
-    readonly error?: ErrorRecord;
+export type EndedChildRecord = ({
+    readonly status: ChildExecutionStatus.Finished;
+    readonly finish: ComponentRecord;
+    readonly output: unknown;
+    readonly error?: undefined;
+    readonly reason?: undefined;
+} | {
+    readonly status: ChildExecutionStatus.Failed;
+    readonly error: ErrorRecord;
+    readonly finish?: undefined;
+    readonly output?: undefined;
+    readonly reason?: undefined;
+} | {
+    readonly status: ChildExecutionStatus.Stopped | ChildExecutionStatus.Cancelled;
+    readonly reason?: string | undefined;
+    readonly error?: ErrorRecord | undefined;
+    readonly finish?: undefined;
+    readonly output?: undefined;
+}) & {
     readonly executionId: string;
-    readonly fileTranscripts?: Readonly<Record<string, string>>;
-    readonly finish?: ComponentRecord;
-    readonly input: unknown;
-    readonly itemIndex?: number;
-    readonly launchedBy: ChildLaunchRecord;
-    // (undocumented)
-    readonly outdatedValues?: readonly OutdatedValueRecord[];
-    readonly output?: unknown;
     readonly parentExecutionId: string;
-    readonly path: readonly string[];
-    readonly retrievals: readonly RagCallRecord[];
     readonly rootExecutionId: string;
-    readonly scope?: readonly ScopeValueRecord[];
-    readonly spend: CostReport;
-    readonly start: ComponentRecord;
-    readonly status: ChildExecutionStatus;
-    readonly steps: readonly ExecutionStepRecord[];
-    readonly toolCalls: readonly ToolCallRecord[];
     readonly workflow: WorkflowRecord;
-}
+    readonly itemIndex?: number;
+    readonly depth: number;
+    readonly launchedBy: ChildLaunchRecord;
+    readonly start: ComponentRecord;
+    readonly input: unknown;
+    readonly path: readonly string[];
+    readonly spend: CostReport;
+    readonly toolCalls: readonly ToolCallRecord[];
+    readonly retrievals: readonly RagCallRecord[];
+    readonly scope?: readonly ScopeValueRecord[];
+    readonly outdatedValues?: readonly OutdatedValueRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
+    readonly steps: readonly ExecutionStepRecord[];
+    readonly children: readonly EndedChildRecord[];
+};
 
 // @public
 export interface EndedOfVariant {
@@ -6286,8 +6335,6 @@ export interface WrittenTree {
 // src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "name".
 // src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "previousBusinessKey".
 // src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "businessKeyHash".
-// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "outdatedValues".
-// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "a2aCalls".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "path".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "scope".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "outdatedValues".

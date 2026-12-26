@@ -31,7 +31,7 @@ import { gatedMovesOf } from "./gated-moves.js";
 import { contextValuesOf, contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { admitRequest, executionEventAt, type ExecutionRequest } from "./run-events.js";
 import { checkedStart, textStartOf } from "./starts.js";
-import type { ExecutionOptions, ExecutionOutput } from "./types.js";
+import type { ExecutionOptions } from "./types.js";
 import type { WorkflowApp } from "./workflow-app.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { ApplicationStoppingError } from "../core/errors.js";
@@ -153,64 +153,64 @@ function builtOver(
   const resends = replacementSendsOf(resuming, { pauses, clock: business, deps });
   const cancel = cancelParts;
   const intake = { deps, bundle, contexts, parts, inline, admit, accepting, byId, cancel };
+  const execute: WorkflowApp["execute"] = async (start, input, ...[given]) => {
+    const call: ExecutionOptions = given ?? {};
+    const named = call.tenant?.tenantId;
+    const requested = {
+      operation: ExecutionOperation.Execute,
+      threadId: call.threadId,
+      // the tenant the request named (unchecked: a rejection names it only when it is a string)
+      tenantId: typeof named === "string" ? named : undefined,
+    };
+    const checked = await admit(requested, async () => {
+      accepting();
+      // #589: the owner is stored with the thread — a key's text, before anything is read
+      checkedCallerId("ExecutionOptions", "ownerId", call.ownerId);
+      const valid = checkedStart(start, input, bundle.graph);
+      inline.check(valid.input);
+      // the contexts' values, checked before the first step and frozen (#261); the call chain
+      // a mesh transport admitted, kept with them (#398)
+      const values = meshContextValuesOf(contextValuesOf(contexts, call), call, clock.now());
+      const { tenantId } = values.tenant;
+      const thread = { tenantId, threadId: call.threadId ?? "", ownerId: call.ownerId };
+      // a given id the tenant does not have yet is the caller's own new thread (#262 Q4)
+      const isNew = call.threadId === undefined || (await fresh(thread));
+      return { ...valid, contexts: values, isNew };
+    });
+    const { contexts: values } = checked;
+    const { tenantId } = values.tenant;
+    const runId = await runIdOf(call, tenantId, deps.executionIds, byId.reservedIds);
+    const { ownerId, signal, threadId: asked, configurable } = call;
+    const site = { executionId: runId, threadId: asked, start: checked.name, ownerId, signal };
+    const fork = forkRunOf(configurable);
+    const budgets = await admit({ ...requested, tenantId }, () =>
+      openExecutionBudgets(deps, { ...site, contexts: values, fork }),
+    );
+    await fork?.confirm(runId);
+    // the thread is known before the run starts, so `cancel(threadId)` reaches a new one too
+    const threadId = checked.isNew
+      ? await newThread({ tenantId, threadId: asked, ownerId }, runId)
+      : (asked ?? "");
+    await inline.offloadNew(checked.input, { tenantId, ownerId: runId });
+    const origin = values.mesh?.trusted?.origin;
+    const tree = { ...{ runId, threadId, tenantId, startedVersion, origin }, contexts: values };
+    await deps.observer.onExecutionStart(executionEventAt(tree, deps));
+    const begun = { start: checked.name, input: checked.input, threadId };
+    const opts = { executionId: runId, contexts: values };
+    const pass: Parameters<typeof moves.first>[2] = (m, s) =>
+      runOpenedAgent(begun, m, { ...runOptionsOf(call, s), ...opts }, budgets);
+    const park: NonNullable<Parameters<typeof moves.first>[4]> = (m) =>
+      parkInitialRun(begun, m, { ...opts, ownerId, configurable }, budgets);
+    // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
+    return (await moves.first(tree, call, pass, undefined, park)) as never;
+  };
   const app: WorkflowApp = {
     name: deps.config.name,
     version: deps.config.version,
     warnings: deps.warnings,
     models: deps.models,
     textStart: textStartOf(bundle.graph),
-    execute: async (start, input, ...[given]) => {
-      const call: ExecutionOptions = given ?? {};
-      const named = call.tenant?.tenantId;
-      const requested = {
-        operation: ExecutionOperation.Execute,
-        threadId: call.threadId,
-        // the tenant the request named (unchecked: a rejection names it only when it is a string)
-        tenantId: typeof named === "string" ? named : undefined,
-      };
-      const checked = await admit(requested, async () => {
-        accepting();
-        // #589: the owner is stored with the thread — a key's text, before anything is read
-        checkedCallerId("ExecutionOptions", "ownerId", call.ownerId);
-        const valid = checkedStart(start, input, bundle.graph);
-        inline.check(valid.input);
-        // the contexts' values, checked before the first step and frozen (#261); the call chain
-        // a mesh transport admitted, kept with them (#398)
-        const values = meshContextValuesOf(contextValuesOf(contexts, call), call, clock.now());
-        const { tenantId } = values.tenant;
-        const thread = { tenantId, threadId: call.threadId ?? "", ownerId: call.ownerId };
-        // a given id the tenant does not have yet is the caller's own new thread (#262 Q4)
-        const isNew = call.threadId === undefined || (await fresh(thread));
-        return { ...valid, contexts: values, isNew };
-      });
-      const { contexts: values } = checked;
-      const { tenantId } = values.tenant;
-      const runId = await runIdOf(call, tenantId, deps.executionIds, byId.reservedIds);
-      const { ownerId, signal, threadId: asked, configurable } = call;
-      const site = { executionId: runId, threadId: asked, start: checked.name, ownerId, signal };
-      const fork = forkRunOf(configurable);
-      const budgets = await admit({ ...requested, tenantId }, () =>
-        openExecutionBudgets(deps, { ...site, contexts: values, fork }),
-      );
-      await fork?.confirm(runId);
-      // the thread is known before the run starts, so `cancel(threadId)` reaches a new one too
-      const threadId = checked.isNew
-        ? await newThread({ tenantId, threadId: asked, ownerId }, runId)
-        : (asked ?? "");
-      await inline.offloadNew(checked.input, { tenantId, ownerId: runId });
-      const origin = values.mesh?.trusted?.origin;
-      const tree = { ...{ runId, threadId, tenantId, startedVersion, origin }, contexts: values };
-      await deps.observer.onExecutionStart(executionEventAt(tree, deps));
-      const begun = { start: checked.name, input: checked.input, threadId };
-      const opts = { executionId: runId, contexts: values };
-      const pass: Parameters<typeof moves.first>[2] = (m, s) =>
-        runOpenedAgent(begun, m, { ...runOptionsOf(call, s), ...opts }, budgets);
-      const park: NonNullable<Parameters<typeof moves.first>[4]> = (m) =>
-        parkInitialRun(begun, m, { ...opts, ownerId, configurable }, budgets);
-      const result = await moves.first(tree, call, pass, undefined, park);
-      // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
-      return result as ExecutionOutput<never>;
-    },
+    execute,
     ...intakeCallsOf({ ...intake, resuming }),
     ...interruptControlsOf(cancelParts, moves, parts.ownBuild),
     setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),

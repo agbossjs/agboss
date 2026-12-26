@@ -129,6 +129,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/hold-marks.ts"],
   ),
   ...reviewed(
+    "a type guard (#1341): checks `result.status === ExecutionStatus.Finished && result.finish.name === nameOf(finish)` — no decision of money, a limit, a deadline, a step, a fence or a cancel; covered by tests/app/is-finish.test.ts and tests/app/execution-output.test-d.ts",
+    ["src/app/is-finish.ts"],
+  ),
+  ...reviewed(
     "the assembly rule `[pii.secret-required]` for a durable database (#1401): which PII surfaces an application has and whether its storage names `piiSecret` — a build-time check of declarations, nothing a run's guarantees rest on; covered by tests/application/pii-secret-durable.test.ts",
     ["src/application/pii-secret-rule.ts"],
   ),

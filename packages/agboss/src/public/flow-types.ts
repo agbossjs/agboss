@@ -81,7 +81,6 @@ export {
 export { type OnGroup } from "../flow/quorum-types.js";
 export { type ClassOf, type UnwrapTarget } from "../flow/target-ref.js";
 export { type UntrackedLeaf } from "../flow/metadata.js";
-export { type PiiRefusalShape } from "../pii/pii-policy.decorator.js";
 export { type CacheSetting, type ModelSettings, type Thinking } from "../config/settings-types.js";
 export {
   type CheckClaims,
