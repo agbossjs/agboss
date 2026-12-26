@@ -893,7 +893,10 @@ manifests it understood: when no rule is broken and something a rule needs is le
 `agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, `[deploy.keda-threshold-mismatch]`, `[deploy.workload-left-out]` of a `CronJob` or of what is said to be another's, `[deploy.kind-not-known]`, `[deploy.resource-not-given]`, a worker's missing probe) keeps exit 0;
 a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules are held to the application's workloads (an `agboss.dev/` label, a role of ours in `--role`, `--workload`, their image), not to others in the folder;
 they and what they protect are in
-[Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617). `agboss deploy helm` (#1627) joins the group.
+[Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617).
+
+`agboss deploy helm [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--keda] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
+writes a deterministic Helm v2 chart (`Chart.yaml`, `values.yaml`, `templates/_helpers.tpl`, `templates/*.yaml`, and `ROLLOUT.md` for non-SQLite stores) validated against the same rules as `agboss deploy generate --target kubernetes` (including `--max-db-connections`), with `pre-install,pre-upgrade` Helm hook annotations on the migration Job. Render custom values with `helm template` and verify with `agboss deploy check`.
 
 ## Watch mode and Studio (#268)
 

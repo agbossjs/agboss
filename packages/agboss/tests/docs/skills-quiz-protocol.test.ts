@@ -234,17 +234,37 @@ describe("#1662: the shipped skills ask before they decide a policy", () => {
   });
 
   it("AC3: implemented 0.1.4 capabilities are documented in shipped skills", () => {
-    const allText = Object.values(shipped()).join("\n");
+    const files = shipped();
+    const allText = Object.values(files).join("\n");
     const required = [
       "StepLogger",
       "agboss observability",
+      "ExecutionRole",
+      "app.enqueue",
+      "@Schedule",
+      "BedrockDriver",
+      "AzureOpenAIDriver",
+      "configureSecrets",
+      "Compression",
+      "runTtl",
+      "app.simulate",
+      "run --dry-run",
       "executions fork",
       "executions watch",
+      "ChannelSimulator",
       "fuzzWorkflowPaths",
       "verifyCrashRecovery",
+      "agboss pauses",
+      "agboss threads",
+      "agboss db",
+      "agboss inspect",
+      "agboss rename",
+      "agboss remove",
       "agboss test",
       "mcp-cli",
+      "--remote",
       "deploy generate",
+      "deploy helm",
       "deploy check",
       "DatabaseAuthProvider",
       "CloudSqlIamAuth",
@@ -254,6 +274,10 @@ describe("#1662: the shipped skills ask before they decide a policy", () => {
       "agboss experiments",
     ];
     expect(required.filter((term) => !allText.includes(term))).toEqual([]);
+
+    const pb04 = files["agboss-pipeline/playbooks/04-ci-blueprints-and-attestation.md"] ?? "";
+    for (const term of ["GITHUB_STEP_SUMMARY", "agboss observability", "agboss deploy"])
+      expect(pb04, term).toContain(term);
   });
 
   it("AC5 (#1664): Playbook 7 covers Stage-2/3 agboss experiments rollout and untrusted --show-text previews", () => {

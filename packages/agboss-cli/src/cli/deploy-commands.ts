@@ -14,9 +14,9 @@ export const DEPLOY_COMMAND: CommandSpec = {
   description:
     "Writes and checks, offline, the deployment manifests of an application for Kubernetes, Cloud Run or ECS (Fargate): the time an instance is given to stop (the pre-stop wait, the HTTP drain, shutdownTimeout and a margin to exit), the probes the @agboss/core/http adapter answers, one workload for every duty or an ingress and a worker, and the migration that runs before a rollout (agboss db migrate --online-only). The same rules prove a manifest written by hand. The application is assembled with no instance, no store and no key.",
   summary:
-    "generate (generate) and check offline (check) Kubernetes, Cloud Run or ECS manifests against the application's shutdown, probes, replicas and connection budget",
-  usage: "agboss deploy <generate|check> [options]",
-  positionals: "generate | check",
+    "generate (generate), write a Helm v2 chart (helm), and check offline (check) Kubernetes, Cloud Run or ECS manifests against the application's shutdown, probes, replicas and connection budget",
+  usage: "agboss deploy <generate|helm|check> [options]",
+  positionals: "generate | helm | check",
   options: [],
   subcommands: {
     generate: {
@@ -73,6 +73,54 @@ export const DEPLOY_COMMAND: CommandSpec = {
       interactive: "headless",
       exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.conflict, EXIT.unverified],
       seeAlso: ["agboss deploy check <path>", "agboss db migrate --online-only"],
+    },
+    helm: {
+      category: "Runtime & Operations",
+      summary: "write a Helm v2 chart for the application, the same bytes on every run",
+      usage:
+        "agboss deploy helm [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--keda] [--output <dir>] [--force] [--profile <list>] [--application <path>] [--json]",
+      options: [
+        text(
+          "topology",
+          "<topology>",
+          "unified: one workload that runs every duty (default); split: an ingress that takes work in and a worker that runs it",
+          { choices: ["unified", "split"], default: "unified" },
+        ),
+        flag(
+          "with-api",
+          "with --topology split: also an api workload, for callers that wait for the answer (execute, resume)",
+        ),
+        text("min-replicas", "<n>", "replicas at rest (default 1)"),
+        text("max-replicas", "<n>", "replicas at the most (default 4; 1 for SQLite)"),
+        MAX_DB,
+        text("image", "<ref>", "the container image (default <application>:<version>)"),
+        DRAIN_TIMEOUT,
+        text(
+          "output",
+          "<dir>",
+          "where to write the chart directory (created when missing); without it the files are printed",
+        ),
+        flag(
+          "keda",
+          "also write a KEDA ScaledObject that wakes the workers with the wake query of the application's database",
+        ),
+        flag("force", "overwrite files that exist and differ"),
+        APPLICATION,
+        ...PROFILE_OPTIONS,
+      ],
+      description:
+        "Assembles the application (no key needed), validates the Kubernetes manifests against the same rules as agboss deploy generate --target kubernetes (and --max-db-connections when given), and writes a deterministic Helm v2 chart (Chart.yaml, values.yaml, templates/_helpers.tpl, templates/*.yaml, and ROLLOUT.md for non-SQLite stores). The migration Job carries pre-install,pre-upgrade Helm hook annotations so Helm runs it before deploying the workloads. Existing differing files are not overwritten without --force (exit 4, deploy.output-exists). To verify rendered templates with custom values, run helm template and pass the output to agboss deploy check.",
+      examples: [
+        { command: "agboss deploy helm --topology split --output deploy/chart" },
+        { command: "agboss deploy helm --keda --output deploy/chart --json" },
+      ],
+      layer: "language",
+      cost: "free",
+      network: "offline",
+      mutates: "writes-repo",
+      interactive: "headless",
+      exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.conflict, EXIT.unverified],
+      seeAlso: ["agboss deploy generate --target kubernetes", "agboss deploy check <path>"],
     },
     check: {
       category: "Language & Verification",

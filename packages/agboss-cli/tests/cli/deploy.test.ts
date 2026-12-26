@@ -382,3 +382,44 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
     expect(named.body.warnings?.join()).toContain("Deployment/redis");
   }, 120_000);
 });
+
+describe("#1662: agboss deploy helm", () => {
+  it("writes a Helm v2 chart with nested templates/ and migration hooks", async () => {
+    const dir = dirOf();
+    const made = await shared("helm", "--topology", "split", "--output", dir);
+
+    expect(made.code).toBe(0);
+    expect(made.body.result?.files).toEqual([
+      "Chart.yaml",
+      "values.yaml",
+      "templates/_helpers.tpl",
+      "templates/ingress-deployment.yaml",
+      "templates/worker-deployment.yaml",
+      "templates/migration-job.yaml",
+      "ROLLOUT.md",
+    ]);
+    expect(existsSync(join(dir, "Chart.yaml"))).toBe(true);
+    expect(existsSync(join(dir, "templates/worker-deployment.yaml"))).toBe(true);
+    expect(readFileSync(join(dir, "templates/migration-job.yaml"), "utf8")).toContain(
+      '"helm.sh/hook": pre-install,pre-upgrade',
+    );
+    expect(parse(readFileSync(join(dir, "Chart.yaml"), "utf8"))).toMatchObject({
+      apiVersion: "v2",
+      type: "application",
+    });
+    expect(parse(readFileSync(join(dir, "values.yaml"), "utf8"))).toMatchObject({
+      topology: "split",
+    });
+  }, 60_000);
+
+  it("refuses to write a chart that breaks the database connection budget (exit 3)", async () => {
+    const dir = dirOf();
+    const refused = await shared("helm", "--output", dir, "--max-db-connections", "40");
+
+    expect([refused.code, refused.body.error?.code]).toEqual([
+      3,
+      "deploy.connection-budget-exceeded",
+    ]);
+    expect(readdirSync(dir)).toEqual([]);
+  }, 60_000);
+});
