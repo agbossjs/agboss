@@ -17,6 +17,7 @@ import { OutboundCallStatus } from "../../src/index.js";
 import { type EffectKey } from "../../src/stores/index.js";
 import {
   assertEffectName,
+  callOfStep,
   effectKeyIdentityOf,
   pendingOutboundCallOf,
   replayedFromOf,
@@ -318,5 +319,87 @@ describe("#526 AC5: pendingOutboundCallOf — the record saveIfAbsent keeps", ()
 
     expect(record).not.toBe(intent);
     expect(intent).toEqual(INTENT);
+  });
+});
+
+describe("#1868: callOfStep — which row of a step decides", () => {
+  const AT = new Date("2026-01-05T09:00:00.000Z");
+  const base = pendingOutboundCallOf(STEP, INTENT, AT);
+  const completed = {
+    ...base,
+    status: OutboundCallStatus.Completed,
+    attemptOwner: "done",
+    leaseExecutionId: "other",
+    token: 9,
+  };
+  const failed = {
+    ...base,
+    status: OutboundCallStatus.Failed,
+    attemptOwner: "failed",
+    leaseExecutionId: "other",
+    token: 9,
+  };
+  const otherPending = {
+    ...base,
+    status: OutboundCallStatus.Pending,
+    attemptOwner: "other-pending",
+    leaseExecutionId: "other",
+    token: 1,
+  };
+  const sameLeaseOtherToken = {
+    ...base,
+    status: OutboundCallStatus.Pending,
+    attemptOwner: "old-token",
+    leaseExecutionId: STEP.leaseExecutionId,
+    token: STEP.token - 1,
+  };
+  const ownPending = {
+    ...base,
+    status: OutboundCallStatus.Pending,
+    attemptOwner: "own-pending",
+    leaseExecutionId: STEP.leaseExecutionId,
+    token: STEP.token,
+  };
+
+  it("completed beats pending and failed; pending beats failed; returns found directly when not pending", () => {
+    const empty: (typeof completed)[] = [];
+    expect(callOfStep(STEP, [failed, otherPending, completed])).toBe(completed);
+    expect(callOfStep(STEP, [failed, otherPending])).toBe(otherPending);
+    expect(callOfStep(STEP, [failed])).toBe(failed);
+    expect(callOfStep(STEP, empty)).toBeUndefined();
+  });
+
+  it("finds a specific attemptOwner when asked", () => {
+    expect(callOfStep(STEP, [failed, otherPending, ownPending], "failed")).toBe(failed);
+    expect(callOfStep(STEP, [failed, otherPending], "missing")).toBeUndefined();
+  });
+
+  it("ranks the caller's own lease and token above another lease or an older token", () => {
+    expect(callOfStep(STEP, [otherPending, sameLeaseOtherToken, ownPending])).toMatchObject({
+      attemptOwner: "own-pending",
+      otherAttempts: [
+        {
+          tenantId: otherPending.tenantId,
+          leaseExecutionId: otherPending.leaseExecutionId,
+          token: otherPending.token,
+          attemptOwner: "other-pending",
+        },
+        {
+          tenantId: sameLeaseOtherToken.tenantId,
+          leaseExecutionId: sameLeaseOtherToken.leaseExecutionId,
+          token: sameLeaseOtherToken.token,
+          attemptOwner: "old-token",
+        },
+      ],
+    });
+    // lease mismatch with matching token still ranks below own attempt
+    const otherLeaseSameToken = { ...otherPending, token: STEP.token };
+    expect(callOfStep(STEP, [otherLeaseSameToken, ownPending])?.attemptOwner).toBe("own-pending");
+  });
+
+  it("omits otherAttempts when there are no other pending rows (e.g. only failed alongside pending)", () => {
+    const picked = callOfStep(STEP, [failed, ownPending]);
+    expect(picked).toBe(ownPending);
+    expect(picked?.otherAttempts).toBeUndefined();
   });
 });

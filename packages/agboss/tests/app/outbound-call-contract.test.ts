@@ -21,6 +21,7 @@ import {
   type OutboundCallFailure,
 } from "../../src/index.js";
 import { OutboundMasking } from "../../src/app/outbound-masking.js";
+import { checkedRecovery } from "../../src/app/outbound-call-contract.js";
 import { supersededError } from "../../src/app/outbound-call-errors.js";
 import { type EffectKey } from "../../src/stores/index.js";
 import { stateOf } from "../../src/app/outbound-call-business.js";
@@ -210,6 +211,21 @@ describe("#795 AC1: the recovery is required", () => {
 
     expect(await frame.send(key, replay)).toMatchObject({ attempt: 2 });
     expect(gateway.payments).toHaveLength(1);
+  });
+
+  it("checkedRecovery reports isLookup false only for replayWithin", () => {
+    const limits = { timeout: seconds(15), ttl: hours(48) };
+    const replay = checkedRecovery("charge", OutboundRecovery.replayWithin(hours(24)), limits);
+    const lookupWithin = checkedRecovery(
+      "charge",
+      OutboundRecovery.lookupWithin(hours(24), lookup),
+      limits,
+    );
+    const permanent = checkedRecovery("charge", OutboundRecovery.permanentLookup(lookup), limits);
+
+    expect(replay.isLookup).toBe(false);
+    expect(lookupWithin.isLookup).toBe(true);
+    expect(permanent.isLookup).toBe(true);
   });
 });
 
