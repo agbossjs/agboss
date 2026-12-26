@@ -105,6 +105,7 @@ export const EXECUTIONS_FORK_COMMAND: LeafCommandSpec = {
   network: "online",
   mutates: "writes-state",
   interactive: "headless",
+  executesLocally: true,
   exitCodes: [
     EXIT.ok,
     EXIT.usage,

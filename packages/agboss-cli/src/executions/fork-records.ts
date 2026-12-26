@@ -46,6 +46,48 @@ const canLoadThreadHistory = (source: ExecutionHistoryRecord): boolean =>
   typeof source.threadId === "string" &&
   source.threadId !== "";
 
+const nextCursorOf = (value: unknown, threadId: string, seen: Set<string>): string | undefined => {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value === "" || seen.has(value))
+    throw unreadable(`the control plane returned an unreadable cursor for thread ${threadId}`);
+  seen.add(value);
+  return value;
+};
+
+/** Reads every page of a thread's history from the control plane, keeping only prior records of the source's tenant. */
+async function readThreadHistory(
+  client: Awaited<ReturnType<typeof remoteClientOf>>,
+  source: ExecutionHistoryRecord,
+  tenantId: string | undefined,
+): Promise<ExecutionHistoryRecord[]> {
+  const seen = new Set<string>();
+  const prior: ExecutionHistoryRecord[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await client.call<{ readonly items?: unknown; readonly nextCursor?: unknown }>({
+      method: "GET",
+      path: "/executions",
+      query: {
+        threadId: source.threadId,
+        compact: false,
+        tenantId: tenantId ?? source.tenantId,
+        ...(cursor === undefined ? {} : { cursor }),
+      },
+    });
+    if (!Array.isArray(page.items))
+      throw unreadable(
+        `the control plane returned an unreadable thread listing for ${source.threadId}`,
+      );
+    for (const item of page.items) {
+      const record = readRemoteRecord(item, `thread ${source.threadId}`);
+      if (record.tenantId === source.tenantId && record.executionId !== source.executionId)
+        prior.push(record);
+    }
+    cursor = nextCursorOf(page.nextCursor, source.threadId, seen);
+    if (cursor === undefined) return prior;
+  }
+}
+
 /** The source record and its thread's records from a remote control plane (`GET /control/v1/executions/:id` and `?threadId=...`). */
 const recordsFromRemote =
   (context: CommandContext): ForkRecordsReader =>
@@ -63,23 +105,7 @@ const recordsFromRemote =
         `the control plane returned execution ${executionId} for a different tenant than requested`,
       );
     if (!canLoadThreadHistory(source)) return [source];
-    const page = await client.call<{ readonly items?: unknown }>({
-      method: "GET",
-      path: "/executions",
-      query: {
-        threadId: source.threadId,
-        compact: false,
-        tenantId: tenantId ?? source.tenantId,
-      },
-    });
-    if (!Array.isArray(page.items))
-      throw unreadable(
-        `the control plane returned an unreadable thread listing for ${source.threadId}`,
-      );
-    const prior = page.items
-      .map((item) => readRemoteRecord(item, `thread ${source.threadId}`))
-      .filter((one) => one.tenantId === source.tenantId && one.executionId !== source.executionId);
-    return [source, ...prior];
+    return [source, ...(await readThreadHistory(client, source, tenantId))];
   };
 
 /** The records of an export (`agboss executions export`), once it holds the source exactly one time. */

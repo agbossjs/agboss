@@ -1,10 +1,6 @@
 import type { PausesQuery } from "../../app/types.js";
 import type { ExecutionsQuery } from "../../app/executions-query.js";
-import { withoutReports } from "../../infrastructure/execution-history-owed.js";
-import {
-  ExecutionHistoryRepository,
-  type ExecutionHistoryRecord,
-} from "../../infrastructure/execution-history.repository.js";
+import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history.repository.js";
 import type { ListHeldQuery } from "../../app/hold-types.js";
 import { DEFAULT_EXPECTATION_WINDOW_MS } from "../../describe/expected-bounds.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
@@ -20,6 +16,7 @@ import {
   scopeOf,
   tenantOf,
 } from "./scope.js";
+import { listThreadExecutions } from "./thread-executions.js";
 
 /** The read routes of `/control/v1` (#1626): what a `viewer` may do. Each one is scoped to the caller's tenants. */
 
@@ -55,16 +52,10 @@ const asItems = (items: readonly ExecutionHistoryRecord[], compact: unknown) =>
 
 async function executions(context: RouteContext): Promise<unknown> {
   const { compact, threadId, ...asked } = queryOf(context.query, EXECUTIONS);
-  const all = context.query.get("allTenants");
-  if (threadId !== undefined) {
-    if ((all !== null && all !== "false") || Object.keys(asked).length > 0)
-      throw new ControlPlaneRefusal(400, "control.query-invalid", "threadId takes only tenantId");
-    const tenantId = tenantOf(context);
-    requireKeptRecords(context);
-    const history = context.app.resolve(ExecutionHistoryRepository);
-    const found = await history.findAllByTenantIdAndThreadId(tenantId, threadId as string);
-    return { items: asItems(found.map(withoutReports), compact) };
-  }
+  if (threadId !== undefined)
+    return listThreadExecutions(context, threadId as string, asked, (items) =>
+      asItems(items, compact),
+    );
   const scope = scopeOf(context);
   requireKeptRecords(context);
   const page = await context.app.listExecutions({ ...(asked as ExecutionsQuery), ...scope });

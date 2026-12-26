@@ -5,7 +5,7 @@ import {
   type ForkProvenance,
 } from "@agboss/core";
 import { textOption, type CommandContext, type CommandOutcome } from "../cli/context.js";
-import { usageError } from "../cli/errors.js";
+import { CliError, usageError } from "../cli/errors.js";
 import { writeOutputFile } from "../eval/output-file.js";
 import { openLocalOperatorSurface } from "../operator/local-surface.js";
 import type { LocalOperatorSurface } from "../operator/operator-surface.js";
@@ -91,6 +91,12 @@ async function forked(
 }
 
 export async function executionFork(context: CommandContext): Promise<CommandOutcome> {
+  if (context.io.remote !== undefined)
+    throw new CliError(
+      "usage",
+      "remote.command-unsupported",
+      `agboss ${FORK} runs the project's application locally and cannot run under a remote MCP server`,
+    );
   const plan = forkPlanOf(context);
   const read = recordsReaderOf(context);
   let records: readonly ExportedExecutionRecord[] | undefined;

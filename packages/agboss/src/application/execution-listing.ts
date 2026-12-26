@@ -25,7 +25,7 @@ import type { ExecutionHistorySearch } from "../infrastructure/execution-history
 const QUERY = "ExecutionsQuery";
 
 /** The most records one page holds. */
-const MAX_LIMIT = 1000;
+export const MAX_LIMIT = 1000;
 
 /** The fields of an `ExecutionsQuery`; any other is refused (#1307e, 21.3). */
 const FIELDS: ReadonlySet<string> = new Set([

@@ -351,4 +351,118 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
       ),
     ).toMatchObject({ exit: 3, code: "records.unreadable" });
   });
+
+  it("refuses to run when context.io.remote is set (mcp-cli --remote) before any request or local surface opens", async () => {
+    control.calls.length = 0;
+    const one = await agboss(
+      [
+        "executions",
+        "fork",
+        sourceRecord.executionId,
+        "--from-step",
+        "writer-agent",
+        ...localAppArgs,
+      ],
+      CWD,
+      {},
+      false,
+      {
+        remote: { base: `${originOf()}/control/v1`, token: TOKENS.viewer, flags: [] },
+      },
+    );
+    expect(errorOf(one)).toMatchObject({ exit: 2, code: "remote.command-unsupported" });
+    expect(control.calls).toEqual([]);
+  });
+
+  it("follows nextCursor pages from the thread listing and rejects invalid or repeated cursors", async () => {
+    const secondPrior: ExecutionHistoryRecord = {
+      ...priorRecord,
+      executionId: "prior-page-2",
+      startedAt: new Date(Date.parse(priorRecord.startedAt) + 1000).toISOString(),
+    };
+    const queries: string[] = [];
+    const pagedFetch: typeof fetch = (url) => {
+      const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      queries.push(href);
+      const parsed = new URL(href);
+      const isList = parsed.pathname.endsWith("/executions");
+      const cursor = parsed.searchParams.get("cursor");
+      const body = !isList
+        ? { ok: true, data: sourceRecord }
+        : cursor === null
+          ? { ok: true, data: { items: [priorRecord], nextCursor: "page-2" } }
+          : { ok: true, data: { items: [secondPrior] } };
+      return Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+    const one = await agboss(
+      [
+        "executions",
+        "fork",
+        sourceRecord.executionId,
+        "--from-step",
+        "file-ticket-action",
+        "--mock-action",
+        'file-ticket-action={"number":"T-9"}',
+        "--remote",
+        originOf(),
+        ...localAppArgs,
+      ],
+      CWD,
+      {
+        AGBOSS_REMOTE_TOKEN: TOKENS.viewer,
+        AGBOSS_SQLITE_TEST_PATH: join(CWD, "empty-local.db"),
+        AGBOSS_SQLITE_TEST_IDEMPOTENCY: "fork-remote-test-idempotency-0123456789",
+        AGBOSS_FORK_TEST_PII: "fork-remote-test-pii-secret-0123456789",
+        OPENROUTER_API_KEY: "key",
+        OPENROUTER_BASE_URL: `${modelOf().url}/v1`,
+      },
+      false,
+      { fetch: pagedFetch },
+    );
+    expect(one.code, one.stderr + one.stdout).toBe(0);
+    expect(queries).toHaveLength(3);
+    expect(new URL(queries[1] ?? "").searchParams.get("cursor")).toBeNull();
+    expect(new URL(queries[2] ?? "").searchParams.get("cursor")).toBe("page-2");
+
+    for (const badCursor of ["", 42, "loop"]) {
+      const badFetch: typeof fetch = (url) => {
+        const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+        const isList = href.includes("/executions?");
+        const body = isList
+          ? { ok: true, data: { items: [priorRecord], nextCursor: badCursor } }
+          : { ok: true, data: sourceRecord };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      };
+      const bad = await agboss(
+        [
+          "executions",
+          "fork",
+          sourceRecord.executionId,
+          "--from-step",
+          "writer-agent",
+          "--remote",
+          originOf(),
+          ...localAppArgs,
+        ],
+        CWD,
+        { AGBOSS_REMOTE_TOKEN: TOKENS.viewer },
+        false,
+        { fetch: badFetch },
+      );
+      expect(errorOf(bad), JSON.stringify(badCursor)).toMatchObject({
+        exit: 3,
+        code: "records.unreadable",
+      });
+    }
+  });
 });

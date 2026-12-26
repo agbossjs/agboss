@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { flagOption, requiredText, textOption, type CommandHandler } from "../cli/context.js";
-import type { CommandSpec } from "../cli/command-spec.js";
+import type { CommandSpec, LeafCommandSpec } from "../cli/command-spec.js";
 import { COMMANDS } from "../cli/commands.js";
 import { CliError } from "../cli/errors.js";
 import { runCli } from "../cli/run-cli.js";
@@ -13,12 +13,12 @@ import { serveMcp } from "./server.js";
 /** The most bytes of an envelope a call returns: far more than an agent reads. */
 const MAX_OUTPUT = 16 * 1024 * 1024;
 
-/** The commands that go to a control plane: the ones that take `--remote`. Any other acts on a project of this machine. */
+/** The commands that go to a control plane: the ones that take `--remote` and do not run locally. Any other acts on a project of this machine. */
 function remoteCommandsOf(
   commands: Readonly<Record<string, CommandSpec>>,
 ): Readonly<Record<string, CommandSpec>> {
-  const goesRemote = (spec: CommandSpec): boolean =>
-    spec.options.some((option) => option.name === "remote");
+  const goesRemote = (spec: LeafCommandSpec): boolean =>
+    spec.options.some((option) => option.name === "remote") && spec.executesLocally !== true;
   return Object.fromEntries(
     Object.entries(commands).flatMap(([name, spec]): [string, CommandSpec][] => {
       if (spec.subcommands === undefined) return goesRemote(spec) ? [[name, spec]] : [];

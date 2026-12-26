@@ -350,8 +350,9 @@ describe("#1626: threads, holds and executions", () => {
       "threadId=t-1&status=finished",
       "threadId=t-1&startedAfter=2026-01-01T00:00:00Z",
       "threadId=t-1&startedBefore=2026-01-01T00:00:00Z",
-      "threadId=t-1&cursor=c",
-      "threadId=t-1&limit=5",
+      "threadId=t-1&limit=0",
+      "threadId=t-1&limit=1001",
+      "threadId=t-1&cursor=not-a-cursor",
     ])
       expect((await get(served, `/control/v1/executions?${bad}`, TOKENS.viewer)).status, bad).toBe(
         400,
@@ -361,6 +362,94 @@ describe("#1626: threads, holds and executions", () => {
       (await get(served, "/control/v1/executions?threadId=t-1&tenantId=other", TOKENS.acme)).status,
     ).toBe(403);
     expect(fake.calls).toHaveLength(2);
+  });
+
+  it("pages one thread's executions with default 100, MAX_LIMIT 1000, and a sealed nextCursor bound to tenant and thread", async () => {
+    const baseMs = Date.parse("2026-01-01T00:00:00.000Z");
+    const records = Array.from({ length: 105 }, (_, i) => ({
+      executionId: `e-${String(i).padStart(3, "0")}`,
+      threadId: "t-big",
+      tenantId: "acme",
+      workflow: { name: "w", version: "1" },
+      start: { name: "s" },
+      status: "finished",
+      startedAt: new Date(baseMs + i * 1000).toISOString(),
+      feedback: [],
+      anomalies: [],
+      treeSummary: { totalUsd: 0, totalTokens: 0, activeDurationMs: 0 },
+    }));
+    fake.outcomes.set("threadHistory", records);
+
+    // default limit is 100
+    const firstDefault = await get(
+      served,
+      "/control/v1/executions?threadId=t-big&tenantId=acme",
+      TOKENS.acme,
+    );
+    expect(firstDefault.status).toBe(200);
+    const firstData = firstDefault.body.data as {
+      items: { executionId: string }[];
+      nextCursor?: string;
+    };
+    expect(firstData.items).toHaveLength(100);
+    expect(firstData.items[0]?.executionId).toBe("e-000");
+    expect(firstData.items[99]?.executionId).toBe("e-099");
+    expect(typeof firstData.nextCursor).toBe("string");
+
+    // follow the sealed cursor to get the remaining 5 items
+    const secondDefault = await get(
+      served,
+      `/control/v1/executions?threadId=t-big&tenantId=acme&cursor=${encodeURIComponent(firstData.nextCursor ?? "")}`,
+      TOKENS.acme,
+    );
+    expect(secondDefault.status).toBe(200);
+    const secondData = secondDefault.body.data as {
+      items: { executionId: string }[];
+      nextCursor?: string;
+    };
+    expect(secondData.items.map((r) => r.executionId)).toEqual([
+      "e-100",
+      "e-101",
+      "e-102",
+      "e-103",
+      "e-104",
+    ]);
+    expect(secondData.nextCursor).toBeUndefined();
+
+    // explicit limit works
+    const small = await get(
+      served,
+      "/control/v1/executions?threadId=t-big&tenantId=acme&limit=2",
+      TOKENS.acme,
+    );
+    const smallData = small.body.data as {
+      items: { executionId: string }[];
+      nextCursor?: string;
+    };
+    expect(smallData.items.map((r) => r.executionId)).toEqual(["e-000", "e-001"]);
+    expect(typeof smallData.nextCursor).toBe("string");
+
+    // cursor is sealed to both tenantId and threadId
+    const beforeBadCursor = fake.calls.length;
+    expect(
+      (
+        await get(
+          served,
+          `/control/v1/executions?threadId=t-other&tenantId=acme&cursor=${encodeURIComponent(smallData.nextCursor ?? "")}`,
+          TOKENS.acme,
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await get(
+          served,
+          `/control/v1/executions?threadId=t-big&tenantId=default&cursor=${encodeURIComponent(smallData.nextCursor ?? "")}`,
+          TOKENS.viewer,
+        )
+      ).status,
+    ).toBe(400);
+    expect(fake.calls).toHaveLength(beforeBadCursor);
   });
 
   it("reads expectations in a window, for one tenant or every tenant", async () => {
