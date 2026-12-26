@@ -326,4 +326,19 @@ describe("the surfaces of the suites a selection names", () => {
     );
     expect(mocks.staticDigestsOf).not.toHaveBeenCalled();
   });
+
+  it("skips static source digesting when no suite matches and the caller does not need sourceProblems", async () => {
+    mocks.loadEvalSuites.mockResolvedValue([]);
+
+    const skipped = await suiteSurfaces(contextOf(), loaded, known, undefined, {
+      withSourceProblems: false,
+    });
+    expect(mocks.staticDigestsOf).not.toHaveBeenCalled();
+    expect(skipped.surfaces).toEqual([]);
+    expect(skipped.sourceProblems).toEqual([]);
+
+    const kept = await suiteSurfaces(contextOf(), loaded, known, undefined);
+    expect(mocks.staticDigestsOf).toHaveBeenCalledTimes(1);
+    expect(kept.sourceProblems).toEqual([{ file: "a.ts", message: "m" }]);
+  });
 });

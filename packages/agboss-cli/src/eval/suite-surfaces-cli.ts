@@ -104,12 +104,21 @@ function nodesOfSuites(
   );
 }
 
+const NO_SUITES = {
+  surfaces: [],
+  files: new Map<string, string>(),
+  cohorts: new Map<string, readonly string[]>(),
+  nodes: new Map<string, readonly string[]>(),
+  sourceProblems: [],
+};
+
 /** The surfaces of the suites the selection names (every suite when it names none). */
 export async function suiteSurfaces(
   context: CommandContext,
   loaded: CliApplication,
   known: SurfaceContext,
   suite: string | undefined,
+  options: { readonly withSourceProblems?: boolean } = {},
 ): Promise<{
   readonly surfaces: readonly Surface[];
   readonly files: ReadonlyMap<string, string>;
@@ -125,6 +134,7 @@ export async function suiteSurfaces(
   const work: SurfaceWork = {};
   const surfaces: Surface[] = [];
   const chosen = found.filter((one) => suite === undefined || one.name === suite);
+  if (chosen.length === 0 && options.withSourceProblems === false) return NO_SUITES;
   for (const one of chosen)
     surfaces.push(...(await surfacesOfFound(context, loaded, known, one, work)));
   const conflicting = judgesWithConflictingFixtures(surfaces);
