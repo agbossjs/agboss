@@ -461,3 +461,43 @@ describe("#1872 Option A: one remote-child wait at the start of unwoundTree", ()
     expect(ended.unknownSpend).toEqual([unknownEntry]);
   });
 });
+
+describe("root-unwind extra mutant killers", () => {
+  it("passes empty array to takeover.counted when !canUnwind or heldStop is set, and skips finish when skipped is non-empty", async () => {
+    const bare = depsOf({ nodes: [undoable], pause: false, compensation: false });
+    const counted = vi.fn().mockResolvedValue(undefined);
+    await unwoundTree(bare.deps, STATE, { ...call(), takeover: { counted } });
+    expect(counted).toHaveBeenCalledWith([]);
+
+    const finish = vi.fn().mockResolvedValue(undefined);
+    mocks.unwound.mockResolvedValueOnce({
+      closed: [],
+      usage: [],
+      failures: [],
+      skipped: [entryOf("s")],
+      finish,
+    });
+    const ok = depsOf({ nodes: [undoable] });
+    await unwoundTree(ok.deps, STATE, call());
+    expect(finish).not.toHaveBeenCalled();
+
+    expect(unwindAsked().isWholeTree).toBe(true);
+  });
+
+  it("throws when abort signal fires while awaiting undosSettled", async () => {
+    const { deps } = depsOf({ nodes: [undoable] });
+    const controller = new AbortController();
+    (deps.compensation as { registry: unknown }).registry = Object.assign(
+      new CompensationRegistry(),
+      {
+        undosSettled: () => {
+          controller.abort(new Error("aborted"));
+          return Promise.resolve(new Set<string>());
+        },
+      },
+    );
+    await expect(
+      unwoundTree(deps, STATE, { ...call(), signal: controller.signal }),
+    ).rejects.toThrow("aborted");
+  });
+});
