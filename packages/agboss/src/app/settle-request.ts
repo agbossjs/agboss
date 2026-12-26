@@ -58,8 +58,8 @@ const reasonIssue = (reason: unknown): readonly DtoIssue[] =>
         },
       ];
 
-const actorIssue = (actor: unknown): readonly DtoIssue[] =>
-  typeof actor === "object" && actor !== null && isText(Reflect.get(actor, "id"))
+const actorIssue = (actor: object | undefined): readonly DtoIssue[] =>
+  actor !== undefined && isText(Reflect.get(actor, "id"))
     ? []
     : [{ path: "actor.id", reason: "an operator is named by a non-blank id" }];
 

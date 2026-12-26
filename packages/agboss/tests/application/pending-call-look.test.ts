@@ -124,10 +124,18 @@ describe("#1843: the warning about calls of unknown outcome", () => {
     expect(warned).toHaveLength(2);
 
     calls.now = { count: 1, oldest };
-    await later(minutes(59));
+    await later(minutes(55));
     expect(warned).toHaveLength(2);
     await later(minutes(5));
     expect(warned).toHaveLength(3);
+  });
+
+  it("does not warn when the store reports a count with no oldest call", async () => {
+    const { look, calls, warned } = looking(hours(1));
+    calls.now = { count: 1 };
+    await look.run();
+
+    expect(warned).toEqual([]);
   });
 
   it("starts afresh once none waits: the next one is told at once", async () => {
