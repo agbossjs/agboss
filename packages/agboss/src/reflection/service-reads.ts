@@ -198,10 +198,14 @@ export async function sampleIn(
 ): Promise<ReflectionSampleReport | undefined> {
   const sample = await store.findAnomalyByExecutionId(request.tenantId, request.executionId);
   if (sample === undefined) return undefined;
+  const isAsked = request.showText === true && sample.maskedPreviewPayload !== null;
+  const endedAt = isAsked
+    ? await policy?.endedAtOf?.(sample.tenantId, sample.executionId)
+    : undefined;
   const opened =
     request.showText === true &&
     sample.maskedPreviewPayload !== null &&
-    isPreviewKept(sample, policy)
+    isPreviewKept({ workflow: sample.workflow, endedAt }, policy)
       ? openedPreviewOf(
           policy?.keys,
           { tenantId: sample.tenantId, executionId: sample.executionId },

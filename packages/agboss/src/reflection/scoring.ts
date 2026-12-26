@@ -93,11 +93,14 @@ export interface PreviewReadPolicy {
   readonly keys?: SealKeys | undefined;
   readonly now?: (() => Date) | undefined;
   readonly historyTtls?: ReadonlyMap<string, number> | undefined;
+  /** When the run ended, by its kept history record; `undefined` once the record is gone. */
+  readonly endedAtOf?: (tenantId: string, executionId: string) => Promise<Date | undefined>;
 }
 
 /** Whether a stored preview is still within its workflow's effective `historyTtl`. */
 export function isPreviewKept(
-  sample: { readonly workflow: string; readonly recordedAt: Date },
+  // the run's end, never the sample's time: feedback writes a sample long after the run
+  sample: { readonly workflow: string; readonly endedAt: Date | undefined },
   policy: PreviewReadPolicy | undefined,
 ): boolean {
   const ttls = policy?.historyTtls;
@@ -105,7 +108,8 @@ export function isPreviewKept(
   const ttl = ttls.get(sample.workflow);
   if (ttl === undefined || ttl <= 0) return false;
   const now = policy?.now?.();
-  return now !== undefined && sample.recordedAt.getTime() + ttl > now.getTime();
+  if (now === undefined || sample.endedAt === undefined) return false;
+  return sample.endedAt.getTime() + ttl > now.getTime();
 }
 
 /** What scoring needs of the instance it runs on. */
@@ -145,6 +149,12 @@ export class ReflectionScoring {
     return {
       keys: instance.previewSeal,
       now: () => instance.clock.now(),
+      endedAtOf: async (tenantId, executionId) => {
+        const history = instance.workflows.find((one) => one.executionHistory !== undefined)
+          ?.executionHistory?.repository;
+        const record = await history?.findByTenantIdAndExecutionId(tenantId, executionId);
+        return record?.endedAt === undefined ? undefined : new Date(record.endedAt);
+      },
       ...(instance.previewHistoryTtls === undefined
         ? {}
         : { historyTtls: instance.previewHistoryTtls }),
