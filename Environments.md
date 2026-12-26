@@ -182,6 +182,7 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
 
 - `configureSecrets(appEnv, store, { apiKey: "prod/api-key" })`; a binding is a secret id, or `{ secretId, jsonKey?, version?, versionId? }`
   (`jsonKey` reads one property of a JSON secret; `version` is an AWS version stage, a Google version or a Vault KV v2 version; `versionId` is an AWS `VersionId`).
+  For single-profile apps, `secret.from(store, target, { refreshInterval?, timeout? })` binds a secret directly inside `defineEnv` or a component option (prefetched fail-closed and rotated identically, with no process variable fallback; a profile's `configureSecrets` on the same reference overrides it, while `fromProcess` refuses to unbind a reference that has no process variable).
   One trailing line break of a value is dropped, for a secret saved from a file ends with one; other white space is the secret's own.
   A number read by `jsonKey` must be a whole one JSON holds exactly; store any other as a text.
   A fourth argument `{ refreshInterval, timeout }` sets how often a custom store is asked again, and how long one fetch may take, its login included (default ten seconds for a store of your own; a driver bounds each of its requests by its own `timeout`). Every `refreshInterval` is a duration, `Ttl.Forever`, or an `env.duration("…")` / `env.ttl("…")` read once at the start (a variable that is unset fails the start; the pinning rule below counts neither: only an immutable version pins a key that seals data).
@@ -252,7 +253,7 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
 - A test reads the process and calls no cloud: `testWith` and `createTestAppWith` ignore the bindings unless they pass `cloudSecrets: true`. A profile
   takes a key back from the application's binding with `configureSecrets(appEnv, fromProcess, { key: "-" })`. The stores have a transport of their
   own (`secretsFetch`), never the model providers' `providerFetch`.
-- `agboss describe` prints the store and the secret ids (never a value), `pinned` for an immutable version and `asked once` for `Ttl.Forever`. See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).
+- `agboss describe` (and `describe --json` under `application.secrets`) prints the store and the secret ids (never a value), `pinned` for an immutable version and `asked once` for `Ttl.Forever`. See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).
 
 ### What is compared
 
