@@ -5,6 +5,7 @@ import { LimitError } from "../../core/error-families/limit-errors.js";
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
 import { storedOutputOf, type FinalOutputDeps } from "../../pii/final-output-mask.js";
 import { recordOfNode, type ComponentRecords } from "./workflow-keys.js";
+import type { ComponentRecord } from "./records.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
@@ -58,20 +59,70 @@ export const ownUsageOf = (
   identity: ChildIdentityRecord,
 ): readonly UsageRecord[] => state?.usage.slice(identity.inheritedUsage) ?? [];
 
+interface ChildEndInput {
+  readonly status: ChildExecutionStatus;
+  readonly usage: readonly UsageRecord[];
+  readonly error?: unknown;
+  readonly reason?: string | undefined;
+  /** What its failure carried of the visit that failed (#395 S6). */
+  readonly carried?: CarriedRecords;
+}
+
+type ChildEndFields =
+  | {
+      readonly status: ChildExecutionStatus.Finished;
+      readonly finish: ComponentRecord;
+      readonly output: unknown;
+    }
+  | { readonly status: ChildExecutionStatus.Failed; readonly error: RecordedError["record"] }
+  | {
+      readonly status: ChildExecutionStatus.Stopped | ChildExecutionStatus.Cancelled;
+      readonly reason?: string | undefined;
+      readonly error?: RecordedError["record"] | undefined;
+    };
+
+function childEndOf(
+  child: EndedChild,
+  state: ExecutionStateType | undefined,
+  end: ChildEndInput,
+): ChildEndFields {
+  switch (end.status) {
+    case ChildExecutionStatus.Finished:
+      if (state === undefined)
+        throw new TypeError(`${child.workflow.name} ended as finished without a state`);
+      return {
+        status: ChildExecutionStatus.Finished,
+        finish: recordOfNode(child.records, state.finish),
+        output: storedOutputOf(
+          child.stored ?? { graph: child.records.graph },
+          state.finish,
+          state.output,
+        ),
+      };
+    case ChildExecutionStatus.Failed:
+      return {
+        status: ChildExecutionStatus.Failed,
+        error: quotedErrorRecordOf(
+          end.error ?? new Error(`${child.workflow.name} failed without an error`),
+        ),
+      };
+    case ChildExecutionStatus.Stopped:
+    case ChildExecutionStatus.Cancelled:
+      return {
+        status: end.status,
+        ...(end.reason === undefined ? {} : { reason: end.reason }),
+        ...(end.error === undefined ? {} : { error: quotedErrorRecordOf(end.error) }),
+      };
+  }
+}
+
 /** The nested record of a child that ended. */
 export function childRecordOf(
   child: EndedChild,
   state: ExecutionStateType | undefined,
-  end: {
-    readonly status: ChildExecutionStatus;
-    readonly usage: readonly UsageRecord[];
-    readonly error?: unknown;
-    /** What its failure carried of the visit that failed (#395 S6). */
-    readonly carried?: CarriedRecords;
-  },
+  end: ChildEndInput,
 ): EndedChildRecord {
   const { identity } = child;
-  const isFinished = end.status === ChildExecutionStatus.Finished && state !== undefined;
   const own = ownRecordsOf(state, end.carried);
   const hideOwn = childValuesHidden(child, state, own);
   // a child of this one may have thrown it: its values are not in this one's state
@@ -86,20 +137,9 @@ export function childRecordOf(
     launchedBy: child.launchedBy,
     start: recordOfNode(child.records, child.start),
     input: child.input,
-    status: end.status,
-    ...(isFinished
-      ? {
-          finish: recordOfNode(child.records, state.finish),
-          output: storedOutputOf(
-            child.stored ?? { graph: child.records.graph },
-            state.finish,
-            state.output,
-          ),
-        }
-      : {}),
-    ...(end.error === undefined ? {} : { error: quotedErrorRecordOf(end.error) }),
     spend: CostReport.fromUsage(end.usage),
     ...maskedOwnOf(child, own, hideOwn),
+    ...childEndOf(child, state, end),
   };
 }
 

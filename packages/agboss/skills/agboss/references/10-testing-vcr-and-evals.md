@@ -2066,6 +2066,18 @@ npx agboss eval run --suite <name> --profile cheaper --report cheaper.run.json  
   workflow its start opens. Give the judge another vendor's model, or decide it by code (`DecidedBy.Code`).
 - Real-model runs cost money and are never part of `npm test`.
 
+## Fuzzing, crash-recovery proofs, and `agboss test`
+
+`@agboss/core/testing` exports `fuzzWorkflowPaths` (explores compiled graph paths under a seed) and
+`verifyCrashRecovery` (discovers `Idempotency` seams and verifies recovery across crashes). Run project
+tests, VCR modes, fuzzing, and crash-recovery proofs as one JSON envelope with `agboss test`:
+
+```bash
+npx agboss test --json
+npx agboss test --fuzz --seed 42 --json
+npx agboss test --chaos --json
+```
+
 ## Pitfalls
 
 - `new SkillsAgent()`, `new CandidateArchiveTool(fake)` in a test: use `testWith` or the runner and

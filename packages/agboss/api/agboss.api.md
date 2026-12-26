@@ -651,7 +651,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
     checkLiveness(): Promise<HealthReport>;
     checkReadiness(): Promise<HealthReport>;
     close(options?: CloseOptions): Promise<void>;
-    execute<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: ExecutionOptionsArgs<InstanceType<TStart>>): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
+    execute<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: ExecutionOptionsArgs<InstanceType<TStart>>): Promise<WorkflowExecutionOutput<TStart>>;
     executionExpectations(query?: ExpectationQuery): Promise<readonly StartExpectationStats[]>;
     flushLogs(): Promise<void>;
     fork(...request: TenantRequestArgs<TApp, ForkExecutionRequest>): Promise<ForkExecutionOutput>;
@@ -1936,10 +1936,47 @@ export interface ChildExecutionQueueWatch {
 }
 
 // @public
-export interface ChildExecutionRecord<TPause = PauseAnswerRecord> extends Omit<EndedChildRecord, "children"> {
-    readonly children: readonly ChildExecutionRecord<TPause>[];
+export type ChildExecutionRecord<TPause = PauseAnswerRecord> = ({
+    readonly status: ChildExecutionStatus.Finished;
+    readonly finish: ComponentRecord;
+    readonly output: unknown;
+    readonly error?: undefined;
+    readonly reason?: undefined;
+} | {
+    readonly status: ChildExecutionStatus.Failed;
+    readonly error: ErrorRecord;
+    readonly finish?: undefined;
+    readonly output?: undefined;
+    readonly reason?: undefined;
+} | {
+    readonly status: ChildExecutionStatus.Stopped | ChildExecutionStatus.Cancelled;
+    readonly reason?: string | undefined;
+    readonly error?: ErrorRecord | undefined;
+    readonly finish?: undefined;
+    readonly output?: undefined;
+}) & {
+    readonly executionId: string;
+    readonly parentExecutionId: string;
+    readonly rootExecutionId: string;
+    readonly workflow: WorkflowRecord;
+    readonly itemIndex?: number;
+    readonly depth: number;
+    readonly launchedBy: ChildLaunchRecord;
+    readonly start: ComponentRecord;
+    readonly input: unknown;
+    readonly path: readonly string[];
+    readonly spend: CostReport;
+    readonly toolCalls: readonly ToolCallRecord[];
+    readonly retrievals: readonly RagCallRecord[];
+    readonly scope?: readonly ScopeValueRecord[];
+    readonly outdatedValues?: readonly OutdatedValueRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
+    readonly steps: readonly ExecutionStepRecord[];
     readonly pauses: readonly TPause[];
-}
+    readonly children: readonly ChildExecutionRecord<TPause>[];
+};
 
 // @public
 export enum ChildExecutionStatus {
@@ -2461,9 +2498,9 @@ never
 ] ? string : NameOf<InstanceType<TComponent>>;
 
 // @public
-export interface ComponentRecord {
+export interface ComponentRecord<TName extends string = string> {
     readonly kind: ComponentKind;
-    readonly name: string;
+    readonly name: TName;
     readonly promptHash: string | undefined;
     readonly schemaHash: string | undefined;
 }
@@ -3389,34 +3426,46 @@ export interface EmbedOptions {
 }
 
 // @public
-export interface EndedChildRecord {
-    // (undocumented)
-    readonly a2aCalls?: readonly A2ACallRecord[];
-    readonly actionCalls?: readonly ActionCallRecord[];
-    readonly children: readonly EndedChildRecord[];
-    readonly depth: number;
-    readonly error?: ErrorRecord;
+export type EndedChildRecord = ({
+    readonly status: ChildExecutionStatus.Finished;
+    readonly finish: ComponentRecord;
+    readonly output: unknown;
+    readonly error?: undefined;
+    readonly reason?: undefined;
+} | {
+    readonly status: ChildExecutionStatus.Failed;
+    readonly error: ErrorRecord;
+    readonly finish?: undefined;
+    readonly output?: undefined;
+    readonly reason?: undefined;
+} | {
+    readonly status: ChildExecutionStatus.Stopped | ChildExecutionStatus.Cancelled;
+    readonly reason?: string | undefined;
+    readonly error?: ErrorRecord | undefined;
+    readonly finish?: undefined;
+    readonly output?: undefined;
+}) & {
     readonly executionId: string;
-    readonly fileTranscripts?: Readonly<Record<string, string>>;
-    readonly finish?: ComponentRecord;
-    readonly input: unknown;
-    readonly itemIndex?: number;
-    readonly launchedBy: ChildLaunchRecord;
-    // (undocumented)
-    readonly outdatedValues?: readonly OutdatedValueRecord[];
-    readonly output?: unknown;
     readonly parentExecutionId: string;
-    readonly path: readonly string[];
-    readonly retrievals: readonly RagCallRecord[];
     readonly rootExecutionId: string;
-    readonly scope?: readonly ScopeValueRecord[];
-    readonly spend: CostReport;
-    readonly start: ComponentRecord;
-    readonly status: ChildExecutionStatus;
-    readonly steps: readonly ExecutionStepRecord[];
-    readonly toolCalls: readonly ToolCallRecord[];
     readonly workflow: WorkflowRecord;
-}
+    readonly itemIndex?: number;
+    readonly depth: number;
+    readonly launchedBy: ChildLaunchRecord;
+    readonly start: ComponentRecord;
+    readonly input: unknown;
+    readonly path: readonly string[];
+    readonly spend: CostReport;
+    readonly toolCalls: readonly ToolCallRecord[];
+    readonly retrievals: readonly RagCallRecord[];
+    readonly scope?: readonly ScopeValueRecord[];
+    readonly outdatedValues?: readonly OutdatedValueRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
+    readonly steps: readonly ExecutionStepRecord[];
+    readonly children: readonly EndedChildRecord[];
+};
 
 // @public
 export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
@@ -5734,8 +5783,8 @@ export enum FileView {
 }
 
 // @public
-export interface FinishedExecutionOutput<TOutput = unknown> extends ExecutionOutputBase {
-    readonly finish: ComponentRecord;
+export interface FinishedExecutionOutput<TOutput = unknown, TFinish extends string = string> extends ExecutionOutputBase {
+    readonly finish: ComponentRecord<TFinish>;
     // (undocumented)
     readonly output: TOutput;
     // (undocumented)
@@ -5854,7 +5903,6 @@ declare namespace FlowTypes {
         ClassOf,
         UnwrapTarget,
         UntrackedLeaf,
-        PiiRefusalShape,
         CacheSetting,
         ModelSettings,
         Thinking,
@@ -7565,6 +7613,13 @@ export const isActorPauseSource: (store: unknown) => store is ActorPauseSource;
 
 // @public
 export const isAnonymisable: (store: unknown) => store is AnonymisableStore;
+
+// @public
+export function isFinish<TResult extends ExecutionOutput, TFinish extends Class>(result: TResult, finish: TFinish): result is [Extract<TResult, FinishedExecutionOutput<unknown, ComponentName<TFinish>>>] extends [
+never
+] ? Extract<TResult, FinishedExecutionOutput> extends never ? never : Extract<TResult, FinishedExecutionOutput> & {
+    readonly finish: ComponentRecord<ComponentName<TFinish>>;
+} : Extract<TResult, FinishedExecutionOutput<unknown, ComponentName<TFinish>>>;
 
 // @public
 export interface IsolatedWorkerOptions {
@@ -10651,7 +10706,9 @@ export interface PiiMatch {
 export type PiiPartOptions = PiiKeptPart | PiiReplacedPart;
 
 // @public
-export function PiiPolicy<const D extends readonly Token[] = []>(options: DeclarativePiiPolicyOptions<D>): <C extends new (...args: ResolvedAll<D>) => object>(value: C & PiiRefusalShape<InstanceType<C>>) => C;
+export function PiiPolicy<const D extends readonly Token[] = []>(options: DeclarativePiiPolicyOptions<D>): <C extends new (...args: ResolvedAll<D>) => object>(value: C & (InstanceType<C> extends {
+    readonly refusal: unknown;
+} ? new (...args: ResolvedAll<D>) => PiiRefusal : unknown)) => C;
 
 // @public
 export function PiiPolicy<const D extends readonly Token[] = []>(options: CustomPiiPolicyOptions<D>): <C extends new (...args: ResolvedAll<D>) => PiiPolicyHandler>(value: C) => C;
@@ -10667,11 +10724,6 @@ export interface PiiRefusal {
     // (undocumented)
     readonly refusal: (kind: PiiKind) => string | Promise<string>;
 }
-
-// @public
-type PiiRefusalShape<TInstance> = TInstance extends {
-    readonly refusal: unknown;
-} ? new (...args: never[]) => PiiRefusal : unknown;
 
 // @public
 export interface PiiReplacedPart {
@@ -15403,12 +15455,24 @@ export interface WorkflowExecutionLimits {
     readonly maxSteps?: number;
 }
 
+// @public
+export type WorkflowExecutionOutput<TStart> = WorkflowFinishedExecutionOutput<TStart> | PausedExecutionOutput | StoppedExecutionOutput | CancelledExecutionOutput;
+
 // @public (undocumented)
 export function WorkflowFinish(options: WorkflowFinishOptions): <TClass extends new () => object>(value: TClass & (InstanceType<TClass> extends {
     readonly finish: unknown;
 } ? {
     readonly __error: "a finish is a pure boundary port \u2014 remove finish(), and put the work in an @Action before .toFinish(\u2026)";
 } : unknown)) => TClass;
+
+// @public
+export type WorkflowFinishedExecutionOutput<TStart> = [
+WorkflowStartEntry<InstanceOrSelf<TStart>> extends {
+    readonly finishes: infer TFinishes extends string;
+} ? TFinishes : never
+] extends [never] ? FinishedExecutionOutput<MissingGeneratedTypes> : (WorkflowStartEntry<InstanceOrSelf<TStart>> extends {
+    readonly finishes: infer TFinishes extends string;
+} ? TFinishes : never) extends infer TFinish extends string ? TFinish extends keyof AGBossTypes.Outputs ? FinishedExecutionOutput<AGBossTypes.Outputs[TFinish], TFinish> : FinishedExecutionOutput<unknown, TFinish> : never;
 
 // @public
 export interface WorkflowFinishOptions {
@@ -16815,8 +16879,6 @@ export interface ZlibCodecOptions {
 // src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "endedAt".
 // src/flow/runtime/action-calls.ts - (ae-undocumented) Missing documentation for "status".
 // src/flow/runtime/action-calls.ts - (ae-undocumented) Missing documentation for "endedAt".
-// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "outdatedValues".
-// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "a2aCalls".
 // src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "name".
 // src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/flow/runtime/compensation/foreign-effects.ts - (ae-undocumented) Missing documentation for "name".

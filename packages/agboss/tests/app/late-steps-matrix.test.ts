@@ -6,6 +6,8 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, vi } from "vitest";
+import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
+import { InMemoryOutboundCallRepository } from "../../src/infrastructure/in-memory-outbound-call.repository.js";
 import {
   Action,
   Application,
@@ -50,6 +52,7 @@ const state = {
   begun: 0,
   questionSent: false,
   failedPays: 0,
+  memoryLocked: false,
 };
 
 function resetState(): void {
@@ -59,6 +62,7 @@ function resetState(): void {
   state.begun = 0;
   state.questionSent = false;
   state.failedPays = 0;
+  state.memoryLocked = false;
   resetLogged();
 }
 
@@ -72,10 +76,32 @@ function sql(text: string, ...values: string[]): number {
 }
 
 const ENVELOPE = String.raw`\"d\":\"`;
-const lock = () =>
+const lockSqlite = () =>
   sql("UPDATE outbound_calls SET record = replace(record, ?, ?)", ENVELOPE, `${ENVELOPE}AAAA`);
-const unlock = () =>
+const unlockSqlite = () =>
   sql("UPDATE outbound_calls SET record = replace(record, ?, ?)", `${ENVELOPE}AAAA`, ENVELOPE);
+const lockMemory = () => {
+  state.memoryLocked = true;
+  const descriptor = Object.getOwnPropertyDescriptor(
+    InMemoryOutboundCallRepository.prototype,
+    "findByKey",
+  );
+  const original = descriptor?.value as InMemoryOutboundCallRepository["findByKey"] | undefined;
+  if (original === undefined) throw new Error("findByKey missing");
+  vi.spyOn(InMemoryOutboundCallRepository.prototype, "findByKey").mockImplementation(function (
+    this: InMemoryOutboundCallRepository,
+    key,
+  ) {
+    if (state.memoryLocked)
+      return Promise.reject(
+        new CheckpointUnsealError({ reason: UnsealReason.Malformed, subject: "an outbound call" }),
+      );
+    return original.call(this, key);
+  });
+};
+const unlockMemory = () => {
+  state.memoryLocked = false;
+};
 
 const base = {
   timeout: hours(2),
@@ -209,26 +235,6 @@ function flowOf(name: string, make: (s: Class, f: Class) => unknown[]) {
   return { start: Start, flow: Flow };
 }
 
-const seedFlow = flowOf("mx-seed", (s, f) => [onStart(s).toAction(MatrixSeedPay).toFinish(f)]);
-const pairFlow = flowOf("mx-pair", (s, f) => [
-  onStart(s)
-    .inParallel([toAction(MatrixTrigger), toAction(MatrixBook)])
-    .join()
-    .toFinish(f),
-]);
-const holdFlow = flowOf("mx-hold", (s, f) => [
-  onStart(s)
-    .inParallel([toAction(MatrixHeldPay), toAction(MatrixBook)])
-    .join()
-    .toFinish(f),
-]);
-const askFlow = flowOf("mx-ask", (s, f) => [
-  onStart(s)
-    .inParallel([toExternalTask(MatrixApprovalTask), toAction(MatrixBook)])
-    .join()
-    .toFinish(f),
-]);
-
 @Action({
   ...base,
   name: "matrix-cancel-after-book-action",
@@ -258,29 +264,59 @@ class MatrixAfter {
   }
 }
 
-const singleFlow = flowOf("mx-single", (s, f) => [
-  onStart(s).toAction(MatrixLateSingle).toAction(MatrixAfter).toFinish(f),
-]);
+function makeMatrixApp(store: "memory" | "sqlite") {
+  const prefix = `mx-${store}`;
+  const seedFlow = flowOf(`${prefix}-seed`, (s, f) => [
+    onStart(s).toAction(MatrixSeedPay).toFinish(f),
+  ]);
+  const pairFlow = flowOf(`${prefix}-pair`, (s, f) => [
+    onStart(s)
+      .inParallel([toAction(MatrixTrigger), toAction(MatrixBook)])
+      .join()
+      .toFinish(f),
+  ]);
+  const holdFlow = flowOf(`${prefix}-hold`, (s, f) => [
+    onStart(s)
+      .inParallel([toAction(MatrixHeldPay), toAction(MatrixBook)])
+      .join()
+      .toFinish(f),
+  ]);
+  const askFlow = flowOf(`${prefix}-ask`, (s, f) => [
+    onStart(s)
+      .inParallel([toExternalTask(MatrixApprovalTask), toAction(MatrixBook)])
+      .join()
+      .toFinish(f),
+  ]);
+  const singleFlow = flowOf(`${prefix}-single`, (s, f) => [
+    onStart(s).toAction(MatrixLateSingle).toAction(MatrixAfter).toFinish(f),
+  ]);
 
-@Application({
-  name: "late-steps-matrix-application",
-  version: "1.0.0",
-  modelProvider: TestModelProvider,
-  storage: sqliteTestStorage({ pii: { secret: "MATRIX_SECRET_0123456789" } }),
-  channels: [MatrixApprovalChannel],
-  workflows: [seedFlow, pairFlow, holdFlow, askFlow, singleFlow].map((w) => w.flow),
-  budgets: TEST_BUDGETS,
-  providers: [RecordingLogger],
-  retention: { executionRecords: hours(24) },
-})
-class MatrixApplication {}
+  @Application({
+    name: `late-steps-matrix-${store}-application`,
+    version: "1.0.0",
+    modelProvider: TestModelProvider,
+    ...(store === "sqlite"
+      ? { storage: sqliteTestStorage({ pii: { secret: "MATRIX_SECRET_0123456789" } }) }
+      : {}),
+    channels: [MatrixApprovalChannel],
+    workflows: [seedFlow, pairFlow, holdFlow, askFlow, singleFlow].map((w) => w.flow),
+    budgets: TEST_BUDGETS,
+    providers: [RecordingLogger],
+    retention: { executionRecords: hours(24) },
+  })
+  class MatrixApplication {}
 
-const test = testWith(MatrixApplication, { storage: "listed", concurrency: TestConcurrency.Real });
-const pair = testWith(MatrixApplication, {
-  storage: "listed",
-  concurrency: TestConcurrency.Real,
-  instances: 2,
-});
+  return {
+    application: MatrixApplication,
+    seedFlow,
+    pairFlow,
+    holdFlow,
+    askFlow,
+    singleFlow,
+    lock: store === "sqlite" ? lockSqlite : lockMemory,
+    unlock: store === "sqlite" ? unlockSqlite : unlockMemory,
+  };
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -302,217 +338,235 @@ const gate = () => {
   });
   return { p, open };
 };
-async function locked(app: TestApp): Promise<void> {
-  await execute(app, seedFlow.start, { text: "x" });
-  expect(lock()).toBeGreaterThan(0);
-}
 
-describe("#1852 matrix: ways out with a late undoable step", () => {
-  for (const mode of [InterruptMode.Immediate, InterruptMode.AfterStep] as const)
+for (const store of ["memory", "sqlite"] as const) {
+  const { application, seedFlow, pairFlow, holdFlow, askFlow, singleFlow, unlock } =
+    makeMatrixApp(store);
+  const test = testWith(application, { storage: "listed", concurrency: TestConcurrency.Real });
+  const pair = testWith(application, {
+    storage: "listed",
+    concurrency: TestConcurrency.Real,
+    instances: 2,
+  });
+
+  async function locked(app: TestApp): Promise<void> {
+    await execute(app, seedFlow.start, { text: "x" });
+    if (store === "sqlite") {
+      expect(lockSqlite()).toBeGreaterThan(0);
+    } else {
+      lockMemory();
+    }
+  }
+
+  describe(`#1852 matrix (${store}): ways out with a late undoable step`, () => {
+    for (const mode of [InterruptMode.Immediate, InterruptMode.AfterStep] as const)
+      for (const sweepCount of [0, 1, 3] as const)
+        pair(
+          `pause (${mode}), late step returns after ${String(sweepCount)} sweeps, then second instance cancels`,
+          async ({ apps, clock }) => {
+            const [first, second] = apps;
+            if (first === undefined || second === undefined) throw new Error("two instances");
+            await first.ready();
+            await second.ready();
+            const g = gate();
+            state.gate = () => g.p;
+            state.trigger = async () => {
+              await first.pause(THREAD, { mode });
+            };
+            const run = execute(first, singleFlow.start, { text: "x" }, { threadId: THREAD }).catch(
+              (e: unknown) => e,
+            );
+            await until(() => state.begun > 0, "book to start");
+            await turns(40);
+            await sweeps(clock, sweepCount);
+            g.open();
+            const outcome = await run;
+            expect((outcome as { status?: string }).status).toBe(ExecutionStatus.Paused);
+            await second.cancel(THREAD);
+            await sweeps(clock, 4);
+            expect(events).toContain("booked");
+            expect(events).toContain("undone");
+          },
+        );
+
     for (const sweepCount of [0, 1, 3] as const)
-      pair(
-        `pause (${mode}), late step returns after ${String(sweepCount)} sweeps, then second instance cancels`,
-        async ({ apps, clock }) => {
-          const [first, second] = apps;
-          if (first === undefined || second === undefined) throw new Error("two instances");
-          await first.ready();
-          await second.ready();
-          const g = gate();
-          state.gate = () => g.p;
-          state.trigger = async () => {
-            await first.pause(THREAD, { mode });
-          };
-          const run = execute(first, singleFlow.start, { text: "x" }, { threadId: THREAD }).catch(
-            (e: unknown) => e,
-          );
-          await until(() => state.begun > 0, "book to start");
-          await turns(40);
-          await sweeps(clock, sweepCount);
-          g.open();
-          const outcome = await run;
-          expect((outcome as { status?: string }).status).toBe(ExecutionStatus.Paused);
-          await second.cancel(THREAD);
-          await sweeps(clock, 4);
-          expect(events).toContain("booked");
-          expect(events).toContain("undone");
-        },
-      );
+      test(`hold: waits until running sibling returns after ${String(sweepCount)} sweeps, then hold is reported and cancel undoes it`, async ({
+        app,
+        clock,
+      }) => {
+        await locked(app);
+        const g = gate();
+        state.gate = () => g.p;
+        let resolved = false;
+        const run = execute(app, holdFlow.start, { text: "x" }, { threadId: THREAD }).then(
+          (out) => {
+            resolved = true;
+            return out;
+          },
+          (error: unknown) => {
+            resolved = true;
+            throw error;
+          },
+        );
+        await until(() => state.begun > 0 && state.failedPays > 0, "hold while sibling runs");
+        await turns(60);
+        await sweeps(clock, sweepCount);
+        expect(resolved).toBe(false);
+        g.open();
+        const out = await run;
+        expect((out as { isHeld?: boolean }).isHeld).toBe(true);
+        unlock();
+        await app.cancel(THREAD);
+        await sweeps(clock, 4);
+        expect(events).toContain("booked");
+        expect(events).toContain("undone");
+      });
 
-  test("hold: held result waits until running sibling returns, then hold is reported and cancel undoes it", async ({
-    app,
-    clock,
-  }) => {
-    await locked(app);
-    const g = gate();
-    state.gate = () => g.p;
-    let resolved = false;
-    const run = execute(app, holdFlow.start, { text: "x" }, { threadId: THREAD }).then(
-      (out) => {
-        resolved = true;
-        return out;
-      },
-      (error: unknown) => {
-        resolved = true;
-        throw error;
-      },
-    );
-    await until(() => state.begun > 0 && state.failedPays > 0, "hold while sibling runs");
-    await turns(60);
-    expect(resolved).toBe(false);
-    g.open();
-    const out = await run;
-    expect((out as { isHeld?: boolean }).isHeld).toBe(true);
-    unlock();
-    await app.cancel(THREAD);
-    await sweeps(clock, 4);
-    expect(events).toContain("booked");
-    expect(events).toContain("undone");
-  });
-
-  test("cancel: waits for late step, stores write, undoes it once", async ({ app }) => {
-    const g = gate();
-    state.gate = () => g.p;
-    state.trigger = async () => {
-      await app.cancel(THREAD);
-    };
-    const run = execute(app, singleFlow.start, { text: "x" }, { threadId: THREAD });
-    await until(() => state.begun > 0, "book to start");
-    await turns(30);
-    g.open();
-    const out = await run;
-    expect(out.status).toBe(ExecutionStatus.Cancelled);
-    expect(events).toEqual(["book-start", "booked", "undone"]);
-  });
-
-  test("stop: waits for late step, keeps what it did, never undoes it", async ({ app }) => {
-    const g = gate();
-    state.gate = () => g.p;
-    state.trigger = async () => {
-      await app.stop(THREAD, { mode: InterruptMode.Immediate });
-    };
-    const run = execute(app, singleFlow.start, { text: "x" }, { threadId: THREAD });
-    await until(() => state.begun > 0, "book to start");
-    await turns(30);
-    g.open();
-    const out = await run;
-    expect(out.status).toBe(ExecutionStatus.Stopped);
-    expect(events).toEqual(["book-start", "booked"]);
-  });
-
-  test("failure: waits for late sibling step, stores its write, undoes it before failing", async ({
-    app,
-  }) => {
-    const g = gate();
-    state.gate = () => g.p;
-    state.trigger = () => Promise.reject(new Error("sibling exploded"));
-    const run = execute(app, pairFlow.start, { text: "x" }, { threadId: THREAD }).catch(
-      (e: unknown) => e,
-    );
-    await until(() => state.begun > 0, "book to start");
-    await turns(30);
-    g.open();
-    const error = await run;
-    expect(error).toBeInstanceOf(Error);
-    expect(events).toContain("booked");
-    expect(events).toContain("undone");
-  });
-
-  test("question to a person: goes out immediately while sibling step still runs", async ({
-    app,
-  }) => {
-    const g = gate();
-    state.gate = () => g.p;
-    let resolved = false;
-    const run = execute(app, askFlow.start, { text: "x" }, { threadId: THREAD }).then((out) => {
-      resolved = true;
-      return out;
-    });
-    await until(() => state.questionSent && state.begun > 0, "question sent while sibling runs");
-    expect(resolved).toBe(false);
-    g.open();
-    const out = await run;
-    expect(out.status).toBe(ExecutionStatus.Paused);
-    expect(events.indexOf("question-sent")).toBeLessThan(events.indexOf("booked"));
-  });
-
-  test("shutdown while step still runs past shutdownTimeout: lease is NOT released", async ({
-    app,
-    clock,
-  }) => {
-    await app.ready();
-    const g = gate();
-    state.gate = () => g.p;
-    const releaseSpy = vi.spyOn(app.resolve(ExecutionLeaseRepository), "release");
-    const run = execute(app, singleFlow.start, { text: "x" }, { threadId: THREAD }).catch(
-      () => undefined,
-    );
-    await until(() => state.begun > 0, "book to start");
-    const closing = app.close({ timeout: seconds(1) });
-    await clock.advance(seconds(2));
-    await closing;
-    await run;
-    expect(releaseSpy).not.toHaveBeenCalled();
-    g.open();
-  });
-
-  test("held-stop key prevents undo in every case", async ({ app, clock }) => {
-    await locked(app);
-    const g = gate();
-    state.gate = () => g.p;
-    const run = execute(app, holdFlow.start, { text: "x" }, { threadId: THREAD });
-    await until(() => state.begun > 0 && state.failedPays > 0, "hold while sibling runs");
-    g.open();
-    const out = await run;
-    expect((out as { isHeld?: boolean }).isHeld).toBe(true);
-    // Decided rule (#1341): held-stop state lives on the fence row (isHeldStop), set by requestStop while held.
-    await app
-      .resolve(ExecutionLeaseRepository)
-      .requestStop(
-        { tenantId: "default", rootExecutionId: out.executionId },
-        InterruptMode.AfterStep,
-      );
-    await app
-      .resolve(ExecutionTreeRepository)
-      .saveIfAbsentInTree(
-        { tenantId: "default", rootExecutionId: out.executionId },
-        HELD_STOP_KEY,
-        {
-          requestedAt: new Date().toISOString(),
-          ownerId: null,
-          reason: "operator stopped held tree",
-        },
-      );
-    unlock();
-    await app.cancel(THREAD);
-    await sweeps(clock, 4);
-    expect(events).not.toContain("undone");
-  });
-
-  pair(
-    "process dies during the wait: taker resumes from stored writes and meets hold again",
-    async ({ apps, clock }) => {
-      const [first, second] = apps;
-      if (first === undefined || second === undefined) throw new Error("two instances");
-      await first.ready();
-      await second.ready();
-      await locked(first);
+    test("cancel: waits for late step, stores write, undoes it once", async ({ app }) => {
       const g = gate();
       state.gate = () => g.p;
-      const run = execute(first, holdFlow.start, { text: "x" }, { threadId: THREAD }).catch(
+      state.trigger = async () => {
+        await app.cancel(THREAD);
+      };
+      const run = execute(app, singleFlow.start, { text: "x" }, { threadId: THREAD });
+      await until(() => state.begun > 0, "book to start");
+      await turns(30);
+      g.open();
+      const out = await run;
+      expect(out.status).toBe(ExecutionStatus.Cancelled);
+      expect(events).toEqual(["book-start", "booked", "undone"]);
+    });
+
+    test("stop: waits for late step, keeps what it did, never undoes it", async ({ app }) => {
+      const g = gate();
+      state.gate = () => g.p;
+      state.trigger = async () => {
+        await app.stop(THREAD, { mode: InterruptMode.Immediate });
+      };
+      const run = execute(app, singleFlow.start, { text: "x" }, { threadId: THREAD });
+      await until(() => state.begun > 0, "book to start");
+      await turns(30);
+      g.open();
+      const out = await run;
+      expect(out.status).toBe(ExecutionStatus.Stopped);
+      expect(events).toEqual(["book-start", "booked"]);
+    });
+
+    test("failure: waits for late sibling step, stores its write, undoes it before failing", async ({
+      app,
+    }) => {
+      const g = gate();
+      state.gate = () => g.p;
+      state.trigger = () => Promise.reject(new Error("sibling exploded"));
+      const run = execute(app, pairFlow.start, { text: "x" }, { threadId: THREAD }).catch(
+        (e: unknown) => e,
+      );
+      await until(() => state.begun > 0, "book to start");
+      await turns(30);
+      g.open();
+      const error = await run;
+      expect(error).toBeInstanceOf(Error);
+      expect(events).toContain("booked");
+      expect(events).toContain("undone");
+    });
+
+    test("question to a person: goes out immediately while sibling step still runs", async ({
+      app,
+    }) => {
+      const g = gate();
+      state.gate = () => g.p;
+      let resolved = false;
+      const run = execute(app, askFlow.start, { text: "x" }, { threadId: THREAD }).then((out) => {
+        resolved = true;
+        return out;
+      });
+      await until(() => state.questionSent && state.begun > 0, "question sent while sibling runs");
+      expect(resolved).toBe(false);
+      g.open();
+      const out = await run;
+      expect(out.status).toBe(ExecutionStatus.Paused);
+      expect(events.indexOf("question-sent")).toBeLessThan(events.indexOf("booked"));
+    });
+
+    test("shutdown while step still runs past shutdownTimeout: lease is NOT released", async ({
+      app,
+      clock,
+    }) => {
+      await app.ready();
+      const g = gate();
+      state.gate = () => g.p;
+      const releaseSpy = vi.spyOn(app.resolve(ExecutionLeaseRepository), "release");
+      const run = execute(app, singleFlow.start, { text: "x" }, { threadId: THREAD }).catch(
         () => undefined,
       );
-      await until(() => state.begun > 0 && state.failedPays > 0, "hold while sibling runs");
-      const closing = first.close({ timeout: seconds(1) });
+      await until(() => state.begun > 0, "book to start");
+      const closing = app.close({ timeout: seconds(1) });
       await clock.advance(seconds(2));
       await closing;
-      g.open();
       await run;
+      expect(releaseSpy).not.toHaveBeenCalled();
+      g.open();
+    });
 
-      await until(async () => {
-        await clock.advance(SWEEP_EVERY);
-        return (await second.listHeld()).items.length === 1;
-      }, "second instance to meet the hold again");
-      expect((await second.listHeld()).items).toHaveLength(1);
-    },
-  );
-});
+    test("held-stop key prevents undo in every case", async ({ app, clock }) => {
+      await locked(app);
+      const g = gate();
+      state.gate = () => g.p;
+      const run = execute(app, holdFlow.start, { text: "x" }, { threadId: THREAD });
+      await until(() => state.begun > 0 && state.failedPays > 0, "hold while sibling runs");
+      g.open();
+      const out = await run;
+      expect((out as { isHeld?: boolean }).isHeld).toBe(true);
+      // Decided rule (#1341): held-stop state lives on the fence row (isHeldStop), set by requestStop while held.
+      await app
+        .resolve(ExecutionLeaseRepository)
+        .requestStop(
+          { tenantId: "default", rootExecutionId: out.executionId },
+          InterruptMode.AfterStep,
+        );
+      await app
+        .resolve(ExecutionTreeRepository)
+        .saveIfAbsentInTree(
+          { tenantId: "default", rootExecutionId: out.executionId },
+          HELD_STOP_KEY,
+          {
+            requestedAt: new Date().toISOString(),
+            ownerId: null,
+            reason: "operator stopped held tree",
+          },
+        );
+      unlock();
+      await app.cancel(THREAD);
+      await sweeps(clock, 4);
+      expect(events).not.toContain("undone");
+    });
+
+    pair(
+      "process dies during the wait: taker resumes from stored writes and meets hold again",
+      async ({ apps, clock }) => {
+        const [first, second] = apps;
+        if (first === undefined || second === undefined) throw new Error("two instances");
+        await first.ready();
+        await second.ready();
+        await locked(first);
+        const g = gate();
+        state.gate = () => g.p;
+        const run = execute(first, holdFlow.start, { text: "x" }, { threadId: THREAD }).catch(
+          () => undefined,
+        );
+        await until(() => state.begun > 0 && state.failedPays > 0, "hold while sibling runs");
+        const closing = first.close({ timeout: seconds(1) });
+        await clock.advance(seconds(2));
+        await closing;
+        g.open();
+        await run;
+
+        await until(async () => {
+          await clock.advance(SWEEP_EVERY);
+          return (await second.listHeld()).items.length === 1;
+        }, "second instance to meet the hold again");
+        expect((await second.listHeld()).items).toHaveLength(1);
+      },
+    );
+  });
+}

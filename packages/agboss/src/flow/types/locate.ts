@@ -1,4 +1,5 @@
 import { basename, isAbsolute } from "node:path";
+import { byName } from "../../core/order.js";
 import type { Class } from "../../components/injection.js";
 import type { LoadedModule } from "../analyse/rules/context.js";
 
@@ -19,7 +20,7 @@ export class ClassLocator {
     const files = modules.filter((module) => isAbsolute(module.file));
     const sorted = [
       ...modules.filter((module) => !isAbsolute(module.file)),
-      ...files.sort((first, second) => first.file.localeCompare(second.file)),
+      ...files.sort((first, second) => byName(first.file, second.file)),
     ];
     for (const module of sorted) {
       for (const [exportName, exported] of Object.entries(module.exports)) {

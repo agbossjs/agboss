@@ -87,4 +87,33 @@ describe("#890 AC1: @agboss/core/stores", () => {
       expect(rootReport.has(name), name).toBe(false);
     }
   });
+
+  it("exports ForkOrigin and unrecognisedAuditEventOf from @agboss/core/stores", () => {
+    const storesReport = exportedIn(report("agboss-stores"));
+    const origin: stores.ForkOrigin = {
+      rootExecutionId: "root-1",
+      ownerId: "owner-1",
+      threadId: "thread-1",
+    };
+
+    expect(storesReport.has("ForkOrigin")).toBe(true);
+    expect(storesReport.has("unrecognisedAuditEventOf")).toBe(true);
+    expect(stores).toHaveProperty("unrecognisedAuditEventOf");
+    expect(
+      stores.unrecognisedAuditEventOf({
+        occurredAt: "2026-12-26T00:00:00.000Z",
+        tenantId: "acme",
+        rootExecutionId: origin.rootExecutionId,
+        executionId: "exec-1",
+        kind: "future-kind",
+      }),
+    ).toEqual({
+      occurredAt: "2026-12-26T00:00:00.000Z",
+      tenantId: "acme",
+      rootExecutionId: "root-1",
+      executionId: "exec-1",
+      kind: "unrecognised",
+      recordedKind: "future-kind",
+    });
+  });
 });

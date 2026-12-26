@@ -1,5 +1,10 @@
 import { definedOf, DryRunScope, inDryRun, resolvedDryRun } from "../app/dry-run-scope.js";
-import type { AnyTenantApp, ExecutionOptions, ExecutionOutput } from "../app/types.js";
+import type {
+  AnyTenantApp,
+  ExecutionOptions,
+  ExecutionOutput,
+  WorkflowExecutionOutput,
+} from "../app/types.js";
 import type {
   SimulatedExecutionOutput,
   SimulateOptions,
@@ -54,12 +59,15 @@ export function dryRunCallsOf(
     start: TStart,
     input: ExecutionInputOf<InstanceType<TStart>>,
     ...options: ExecutionOptionsArgs<InstanceType<TStart>>
-  ): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>> =>
+  ): Promise<WorkflowExecutionOutput<TStart>> =>
     settled(async () => {
       const run = runOf<ExecutionOutputOf<InstanceType<TStart>>>(start, input);
       const [given] = options as [ExecutionOptions | undefined];
-      if (given?.dryRun === undefined || given.dryRun === false) return run(given);
-      return executedDry(surface.dryRun, surface.clock, given, run);
+      const result =
+        given?.dryRun === undefined || given.dryRun === false
+          ? await run(given)
+          : await executedDry(surface.dryRun, surface.clock, given, run);
+      return result as WorkflowExecutionOutput<TStart>;
     });
   const simulate = async <TStart extends Class>(
     start: TStart,

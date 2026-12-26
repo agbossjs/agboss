@@ -13,6 +13,7 @@ export default defineConfig({
     include: [
       "tests/app/compensation/*-units.test.ts",
       "tests/app/remote-effects.test.ts",
+      "tests/app/worker-registry-1934.test.ts",
       "tests/app/{compensation-*,kept-undo-*,undo-*,action-fence,child-failure-once,*end-once*,finished-work*,error-class-route,zombie-evidence,cancel*,execution-fence}.test.ts",
       "tests/app/{held-undo,held-undo-units,kept-entries,kept-entries-units}.test.ts",
       "tests/app/{unknown-call-cancel,unknown-call-undo,owed-undo-calls,owed-undo-crash,owed-undo-crash.sqlite}.test.ts",

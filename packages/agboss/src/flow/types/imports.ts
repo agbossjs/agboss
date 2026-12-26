@@ -1,4 +1,5 @@
 import { dirname, isAbsolute, relative } from "node:path";
+import { byName } from "../../core/order.js";
 import type { Class } from "../../components/injection.js";
 import type { DtoClass } from "../../dto/types.js";
 import { declarationOf } from "../decorators/declaration.js";
@@ -173,7 +174,7 @@ export class ImportTable {
       `import type { ${[...names].sort().join(", ")} } from "${from}";`;
     const modules = [...byFile]
       .map(([file, names]) => ({ from: this.specifier(file), names }))
-      .sort((first, second) => first.from.localeCompare(second.from))
+      .sort((first, second) => byName(first.from, second.from))
       .map(({ from, names }) => line(names, from));
     return this.tables.size === 0 ? modules : [line([...this.tables], tablesModule), ...modules];
   }

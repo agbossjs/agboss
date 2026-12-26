@@ -111,6 +111,8 @@
         },
         "input": 1,
         "status": "finished",
+        "finish": { "name": "cf", "kind": "workflow-finish", "promptHash": "ph" },
+        "output": 2,
         "path": [],
         "spend": {
           "totalUsd": 0.01,

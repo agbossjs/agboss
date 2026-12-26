@@ -108,6 +108,7 @@ export {
 export * from "../app/tenant-args.js";
 export type { Page, PageQuery } from "../app/page.js";
 export type * from "../app/execution-output.js";
+export { isFinish } from "../app/is-finish.js";
 export type * from "../app/simulate-types.js";
 export {
   ExecutionStatus,

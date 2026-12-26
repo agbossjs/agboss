@@ -106,9 +106,9 @@ export enum ComponentKind {
  * instructions, a model router's prompt and routes), `schemaHash` of what it reads and writes (its
  * `input` fields and its `output`, each DTO by its JSON Schema). `undefined` when it has none.
  */
-export interface ComponentRecord {
+export interface ComponentRecord<TName extends string = string> {
   /** Its `name` (`clerk-agent`). */
-  readonly name: string;
+  readonly name: TName;
   /** What it is: its decorator. */
   readonly kind: ComponentKind;
   /** The hash of the text its model is told; `undefined` for a component without a model. */

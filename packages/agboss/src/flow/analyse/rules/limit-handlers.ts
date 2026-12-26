@@ -1,3 +1,4 @@
+import { byName } from "../../../core/order.js";
 import type { FlowNodeKind, ErrorClass } from "../../ast.js";
 import { ComponentKind } from "../../runtime/records.js";
 import { LimitError } from "../../../core/error-families/limit-errors.js";
@@ -69,7 +70,7 @@ function spendingActionsOf(
       const spending = spendingBehind(node.component);
       return spending === undefined ? [] : [{ name, through: tokenLabel(spending) }];
     })
-    .sort((first, second) => first.name.localeCompare(second.name));
+    .sort((first, second) => byName(first.name, second.name));
 }
 
 function handlerViolation(context: AnalysisContext, handler: LimitHandler): RuleViolation[] {

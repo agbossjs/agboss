@@ -22,7 +22,6 @@ import {
 import type { Class } from "../../src/components/injection.js";
 import { WorkflowStartTextDto } from "../../src/dto/index.js";
 import { CompensationRegistry } from "../../src/flow/runtime/compensation/registry.js";
-import { ExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { days, hours, seconds } from "../../src/units/index.js";
@@ -239,25 +238,45 @@ function makeApp(name: string, isSqlite: boolean) {
   };
 }
 
-/** Captures every `CompensationRegistry` that handles a child via `enterChild` during `run`. */
+/** Tracks which `CompensationRegistry` instances handle roots vs queued children during `run`. */
 async function trackRegistries<T>(run: () => Promise<T>): Promise<{
   readonly value: T;
   readonly childRegistries: Set<CompensationRegistry>;
+  readonly rootRegistries: Set<CompensationRegistry>;
+  readonly childEntries: number;
 }> {
   const childRegistries = new Set<CompensationRegistry>();
-  const descriptor = Object.getOwnPropertyDescriptor(CompensationRegistry.prototype, "enterChild");
-  const realEnterChild = descriptor?.value as CompensationRegistry["enterChild"] | undefined;
-  const spy = vi.spyOn(CompensationRegistry.prototype, "enterChild");
-  spy.mockImplementation(function (this: CompensationRegistry, tree, scopeKey) {
+  const rootRegistries = new Set<CompensationRegistry>();
+  let childEntries = 0;
+  const childDescriptor = Object.getOwnPropertyDescriptor(
+    CompensationRegistry.prototype,
+    "enterChild",
+  );
+  const rootDescriptor = Object.getOwnPropertyDescriptor(
+    CompensationRegistry.prototype,
+    "enterRoot",
+  );
+  const realEnterChild = childDescriptor?.value as CompensationRegistry["enterChild"] | undefined;
+  const realEnterRoot = rootDescriptor?.value as CompensationRegistry["enterRoot"] | undefined;
+  const childSpy = vi.spyOn(CompensationRegistry.prototype, "enterChild");
+  const rootSpy = vi.spyOn(CompensationRegistry.prototype, "enterRoot");
+  childSpy.mockImplementation(function (this: CompensationRegistry, tree, scopeKey) {
     childRegistries.add(this);
+    childEntries += 1;
     if (realEnterChild === undefined) throw new Error("enterChild missing on prototype");
     return realEnterChild.call(this, tree, scopeKey);
   });
+  rootSpy.mockImplementation(function (this: CompensationRegistry, tree) {
+    rootRegistries.add(this);
+    if (realEnterRoot === undefined) throw new Error("enterRoot missing on prototype");
+    return realEnterRoot.call(this, tree);
+  });
   try {
     const value = await run();
-    return { value, childRegistries };
+    return { value, childRegistries, rootRegistries, childEntries };
   } finally {
-    spy.mockRestore();
+    childSpy.mockRestore();
+    rootSpy.mockRestore();
   }
 }
 
@@ -320,37 +339,94 @@ for (const store of ["memory", "sqlite"] as const) {
       },
     );
 
-    pair(
-      "finished, failed, cancelled, handed-over and paused children leave every registry empty",
-      async ({ apps }) => {
-        const [root, other] = apps as [TestApp, TestApp];
-        await root.ready();
-        await other.ready();
-        const { childRegistries } = await trackRegistries(async () => {
-          await execute(root, rootStart, { text: "ok" }, { threadId: "t-ok" });
-          await execute(root, rootStart, { text: "fail" }, { threadId: "t-fail" }).catch(
-            () => undefined,
-          );
-          state.cancelOnce = () => root.cancel("t-cancel", { ownerId: "o-1" });
-          await execute(
-            root,
-            rootStart,
-            { text: "cancel" },
-            { threadId: "t-cancel", ownerId: "o-1" },
-          ).catch(() => undefined);
-          const paused = await execute(
-            root,
-            rootPausedStart,
-            { text: "pause" },
-            { threadId: "t-p", ownerId: "o-1" },
-          );
-          expect(paused.status).toBe("paused");
-          // simulate a handed-over child by letting a child abort while running
-          const trees = root.resolve(ExecutionTreeRepository);
-          await until(() => Boolean(trees), "trees ready");
-        });
+    const purePair = testWith(application, {
+      storage: "listed",
+      instances: [{ role: ExecutionRole.Api }, { role: ExecutionRole.Worker }],
+    });
+
+    purePair(
+      "pure worker: finished, failed, cancelled, handed-over and paused children leave its registry empty",
+      async ({ apps, clock, leases }) => {
+        const [api, worker] = apps as [TestApp, TestApp];
+        await api.ready();
+        await worker.ready();
+        const { childRegistries, rootRegistries, childEntries } = await trackRegistries(
+          async () => {
+            await execute(api, rootStart, { text: "ok" }, { threadId: "t-ok" });
+            await execute(api, rootStart, { text: "fail" }, { threadId: "t-fail" }).catch(
+              () => undefined,
+            );
+            let releaseCancel: (() => void) | undefined;
+            const cancelGate = new Promise<void>((resolve) => {
+              releaseCancel = resolve;
+            });
+            state.cancelOnce = () => cancelGate;
+            const cancelRun = execute(
+              api,
+              rootStart,
+              { text: "cancel" },
+              { threadId: "t-cancel", ownerId: "o-1" },
+            ).catch(() => undefined);
+            await until(() => state.charged.includes("cancel"), "cancel child booked");
+            const cancelling = api.cancel("t-cancel", { ownerId: "o-1" });
+            releaseCancel?.();
+            for (let i = 0; i < 4; i += 1) await clock.advance(seconds(5));
+            await cancelling;
+            await cancelRun;
+            let releaseHandover: (() => void) | undefined;
+            const handoverGate = new Promise<void>((resolve) => {
+              releaseHandover = resolve;
+            });
+            state.handoffOnce = () => handoverGate;
+            const handoverRun = execute(
+              api,
+              rootStart,
+              { text: "handover" },
+              { threadId: "t-handover", ownerId: "o-1" },
+            ).catch(() => undefined);
+            await until(() => state.charged.includes("handover"), "handover child booked");
+            let handoverDone = false;
+            void handoverRun.finally(() => {
+              handoverDone = true;
+            });
+            leases.freeze(worker);
+            try {
+              for (let i = 0; i < 8; i += 1) await clock.advance(seconds(10));
+            } finally {
+              leases.thaw(worker);
+            }
+            releaseHandover?.();
+            await until(async () => {
+              await clock.advance(seconds(5));
+              return handoverDone;
+            }, "handover run to settle");
+            await handoverRun;
+            const paused = await execute(
+              api,
+              rootPausedStart,
+              { text: "pause" },
+              { threadId: "t-p", ownerId: "o-1" },
+            );
+            expect(paused.status).toBe("paused");
+          },
+        );
         expect(state.charged).toContain("ok");
+        expect(state.charged).toContain("fail");
+        expect(state.charged).toContain("cancel");
+        expect(state.charged).toContain("handover");
+        expect(state.charged).toContain("pause");
         expect(state.undone).toContain("fail");
+        expect(childEntries).toBeGreaterThanOrEqual(5);
+        expect(childRegistries.size).toBe(1);
+        for (const registry of childRegistries) {
+          expect(rootRegistries.has(registry)).toBe(false);
+        }
+        await until(() => {
+          for (const registry of childRegistries) {
+            if (registry.trackedTrees !== 0) return false;
+          }
+          return true;
+        }, "worker registry to drop all tracked trees");
         for (const registry of childRegistries) expect(registry.trackedTrees).toBe(0);
       },
     );
