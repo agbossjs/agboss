@@ -35,6 +35,14 @@ export default defineConfig({
       "tests/infrastructure/lease-place.test.ts",
       // #1897: a child's withdrawal under its parent's lease
       "tests/infrastructure/child-withdrawal.contract.test.ts",
+      // split-backend fairness contracts (cross-backend activeCountsByTenant)
+      "tests/infrastructure/split-queue-stores.test.ts",
+      "tests/infrastructure/split-queue-further.test.ts",
+      "tests/infrastructure/split-queue-regressions.test.ts",
+      "tests/infrastructure/split-queue-single-backend.test.ts",
+      "tests/infrastructure/split-money-corners.test.ts",
+      "tests/app/cross-backend-fairness.test.ts",
+      "tests/infrastructure/queue-fairness-edge-cases.test.ts",
     ],
   },
 });

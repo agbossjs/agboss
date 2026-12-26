@@ -211,4 +211,41 @@ describe("#1665: a shadow call that meets a failing provider", () => {
 
     expect(await parts.breaker.state()).toBe("closed");
   });
+
+  it("a shadow's thrown 429 is shed without calling drop", async () => {
+    const parts = setUp({ maxConcurrentCalls: 10 });
+    const { carrier, drop } = carrierOf({
+      kind: "threw",
+      error: new Error("429"),
+      failure: ModelFailure.RateLimited,
+    });
+    const { run, onShed } = shadow();
+
+    await expect(
+      inShadowRun(run, () => runModelCall(optionsOf(parts), carrier, undefined)),
+    ).rejects.toEqual(SHED);
+
+    expect(drop).not.toHaveBeenCalled();
+    expect(onShed).toHaveBeenCalledExactlyOnceWith("rate_limit");
+  });
+
+  it("a shadow call is admitted as closed when the breaker is closed", async () => {
+    const parts = setUp({ maxConcurrentCalls: 10 });
+
+    const admission = await inShadowRun(shadow().run, () => parts.breaker.admit());
+
+    expect(admission).toBe("closed");
+  });
+
+  it("a shadow's success does not close a half-open breaker", async () => {
+    const parts = setUp({ maxConcurrentCalls: 10 });
+    await parts.breaker.recordFailure();
+    await parts.clock.advance(seconds(11));
+    expect(await parts.breaker.state()).toBe("half-open");
+
+    const transition = await inShadowRun(shadow().run, () => parts.breaker.recordSuccess());
+
+    expect(transition).toBeUndefined();
+    expect(await parts.breaker.state()).toBe("half-open");
+  });
 });

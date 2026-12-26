@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { EdgeKind, type FlowEdge, type FlowLaunch } from "../../../src/flow/analyse/flow-graph.js";
+import { QuorumKind } from "../../../src/flow/ast.js";
+import { ComponentKind } from "../../../src/flow/runtime/records.js";
+import { StepError } from "../../../src/index.js";
 import { defined } from "../../../src/testing/defined.js";
+import { failingBranchesOf } from "../../../src/testing/fuzz/failing-launch.js";
 import { fuzzWorkflowPaths } from "../../../src/testing/fuzz/fuzz-workflow-paths.js";
 import {
   childBesideAction,
@@ -85,4 +90,194 @@ it.each([
   expect(defined(report.workflows[0]).uncoveredEdges).toEqual(
     edges.map((edge): unknown => expect.stringMatching(edge)),
   );
+});
+
+describe("failingBranchesOf", () => {
+  const node = (id: string, kind: ComponentKind) => ({
+    component: class StubComponent {
+      readonly mark = id;
+    },
+    declaration: { kind },
+  });
+  const launchOf = (
+    form: "in-parallel" | "for-each-item",
+    listed: readonly string[],
+    skip: Readonly<Record<string, readonly (abstract new (...args: never[]) => unknown)[]>> = {},
+  ): FlowLaunch =>
+    ({
+      form,
+      listed,
+      branches: listed.map((id) => ({ node: id, skip: skip[id] ?? [] })),
+    }) as never;
+
+  it("drops an agent skipping StepError.Agent and a router skipping StepError.Router", () => {
+    const agentLaunch = launchOf("in-parallel", ["a"], { a: [StepError.Agent] });
+    const routerLaunch = launchOf("in-parallel", ["r"], { r: [StepError.Router] });
+    const graph = {
+      nodes: new Map([
+        ["a", node("a", ComponentKind.Agent)],
+        ["r", node("r", ComponentKind.Router)],
+      ]),
+      analysis: { graph: { edges: [] } },
+    } as never;
+    const err = class Boom extends Error {};
+    expect(
+      failingBranchesOf(
+        graph,
+        { kind: EdgeKind.JoinError, launch: agentLaunch, error: err } as never,
+        new Set(),
+      ),
+    ).toBeUndefined();
+    expect(
+      failingBranchesOf(
+        graph,
+        { kind: EdgeKind.JoinError, launch: routerLaunch, error: err } as never,
+        new Set(),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("returns undefined for a per-item launch with no drivable branch", () => {
+    const launch = launchOf("for-each-item", ["child"]);
+    const graph = {
+      nodes: new Map([["child", node("child", ComponentKind.Workflow)]]),
+      analysis: { graph: { edges: [] } },
+    } as never;
+    const err = class Boom extends Error {};
+    expect(
+      failingBranchesOf(
+        graph,
+        { kind: EdgeKind.JoinError, launch, error: err } as never,
+        new Set(),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("checks a count quorum against all listed branches of an in-parallel launch, not the capped count", () => {
+    const launch = launchOf("in-parallel", ["a", "b", "c", "d"]);
+    const otherLaunch = launchOf("in-parallel", ["x"]);
+    const graph = {
+      nodes: new Map([
+        ["a", node("a", ComponentKind.Action)],
+        ["b", node("b", ComponentKind.Action)],
+        ["c", node("c", ComponentKind.Action)],
+        ["d", node("d", ComponentKind.Action)],
+        ["x", node("x", ComponentKind.Action)],
+      ]),
+      analysis: {
+        graph: {
+          edges: [
+            {
+              kind: EdgeKind.Join,
+              launch: otherLaunch,
+              join: { quorum: { kind: QuorumKind.Count, min: 1 } },
+            },
+            { kind: EdgeKind.Join, launch, join: { quorum: { kind: QuorumKind.Count, min: 3 } } },
+          ],
+        },
+      },
+    } as never;
+    const edge = {
+      kind: EdgeKind.JoinError,
+      launch,
+      error: StepError.QuorumNotReached,
+    } as never;
+    expect(failingBranchesOf(graph, edge, new Set())).toBeUndefined();
+  });
+
+  it("matches the quorum of its own launch and counts skipped branches toward a quorum", () => {
+    const sparingLaunch = launchOf("in-parallel", ["x", "y"]);
+    const ownLaunch = launchOf("in-parallel", ["a", "b"], { a: [StepError.Action] });
+    const graph = {
+      nodes: new Map([
+        ["x", node("x", ComponentKind.Action)],
+        ["y", node("y", ComponentKind.Action)],
+        ["a", node("a", ComponentKind.Action)],
+        ["b", node("b", ComponentKind.Action)],
+      ]),
+      analysis: {
+        graph: {
+          edges: [
+            {
+              kind: EdgeKind.Join,
+              launch: sparingLaunch,
+              join: { quorum: { kind: QuorumKind.Count, min: 1 } },
+            },
+            {
+              kind: EdgeKind.Join,
+              launch: ownLaunch,
+              join: { quorum: { kind: QuorumKind.Count, min: 2 } },
+            },
+          ],
+        },
+      },
+    } as never;
+    const edge = {
+      kind: EdgeKind.JoinError,
+      launch: ownLaunch,
+      error: StepError.QuorumNotReached,
+    } as never;
+    expect(failingBranchesOf(graph, edge, new Set())).toEqual({
+      nodes: new Set(["a", "b"]),
+      count: 2,
+    });
+  });
+
+  it("ignores an earlier launch's quorum when its own launch has none", () => {
+    const sparingLaunch = launchOf("in-parallel", ["x", "y"]);
+    const plainLaunch = launchOf("in-parallel", ["a", "b"]);
+    const graph = {
+      nodes: new Map([
+        ["x", node("x", ComponentKind.Action)],
+        ["y", node("y", ComponentKind.Action)],
+        ["a", node("a", ComponentKind.Action)],
+        ["b", node("b", ComponentKind.Action)],
+      ]),
+      analysis: {
+        graph: {
+          edges: [
+            {
+              kind: EdgeKind.Join,
+              launch: sparingLaunch,
+              join: { quorum: { kind: QuorumKind.Count, min: 1 } },
+            },
+            { kind: EdgeKind.Join, launch: plainLaunch, join: {} },
+          ],
+        },
+      },
+    } as never;
+    const err = class Boom extends Error {};
+    const edge = { kind: EdgeKind.JoinError, launch: plainLaunch, error: err } as never;
+    expect(failingBranchesOf(graph, edge, new Set())).toEqual({
+      nodes: new Set(["a", "b"]),
+      count: 2,
+    });
+  });
+
+  it("returns undefined for a groups quorum", () => {
+    const launch = launchOf("in-parallel", ["a", "b"]);
+    const graph = {
+      nodes: new Map([
+        ["a", node("a", ComponentKind.Action)],
+        ["b", node("b", ComponentKind.Action)],
+      ]),
+      analysis: {
+        graph: {
+          edges: [
+            {
+              kind: EdgeKind.Join,
+              launch,
+              join: { quorum: { kind: QuorumKind.Groups, groups: [] } },
+            },
+          ],
+        },
+      },
+    } as never;
+    const edge = {
+      kind: EdgeKind.JoinError,
+      launch,
+      error: StepError.QuorumNotReached,
+    } as never;
+    expect(failingBranchesOf(graph, edge, new Set())).toBeUndefined();
+  });
 });

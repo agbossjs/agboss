@@ -8,7 +8,7 @@ const options = (rest: Partial<ApplicationOptions>) => rest as ApplicationOption
 
 describe("limitFieldsOf", () => {
   it("defaults: a stop waits 25 s, an undo 15 s, a look for its erasures 10 s, a retried erasure 6 hours, steps are not capped, a tree is held at its third takeover", () => {
-    expect(limitFieldsOf(options({}))).toEqual({
+    expect(limitFieldsOf(options({}))).toStrictEqual({
       shutdownTimeout: seconds(25),
       compensationTimeout: seconds(15),
       erasureLookTimeout: seconds(10),

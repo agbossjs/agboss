@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
+import { historyNotKeptWarnings } from "../../src/application/history-ttl.js";
 import { assemblyWarningsOf } from "../../src/application/start-log.js";
 import type { Class } from "../../src/components/injection.js";
 import { ExecutionHistoryRepository, Ttl, type AnyTenantApp } from "../../src/index.js";
@@ -133,13 +134,17 @@ describe.each(applications)("#1318: a workflow's historyTtl (%s)", (_name, test)
 const KEPT = { retention: { executionRecords: hours(24) } };
 
 /** The violations assembly refuses the application with. */
-async function refusalOf(application: Class): Promise<{ code: string; message: string }[]> {
+async function refusalOf(
+  application: Class,
+): Promise<{ code: string; message: string; nodes?: readonly string[] }[]> {
   try {
     await applicationOf(application);
   } catch (error) {
-    const { violations } = error as { violations?: readonly { code: string; message: string }[] };
+    const { violations } = error as {
+      violations?: readonly { code: string; message: string; nodes?: readonly string[] }[];
+    };
     if (violations === undefined) throw error;
-    return violations.map(({ code, message }) => ({ code, message }));
+    return violations.map(({ code, message, nodes }) => ({ code, message, nodes }));
   }
   return [];
 }
@@ -159,6 +164,7 @@ describe("#1318: [store.history-ttl-unsupported]", () => {
         code: "store.history-ttl-unsupported",
         message:
           "OneCutoffHistoryRepository does not declare that it removes a workflow's records at a cutoff of its own, and it is asked to for short-history-workflow, refused-none-workflow (a historyTtl shorter than retention.executionRecords): those records would stay for the application's retention — read the second argument of deleteExpired(cutoff, cutoffsByWorkflow) and declare static store = { backend, sweepsByWorkflow: true } (executionHistoryContract checks both), or set historyTtl: Ttl.Forever",
+        nodes: ["history-ttl-1-application"],
       },
     ]);
   });
@@ -182,14 +188,16 @@ describe("#1318: [store.history-ttl-unsupported]", () => {
 
 describe("#1318: [retention.history-not-kept]", () => {
   const warningsOf = async (application: Class) =>
-    assemblyWarningsOf(await applicationOf(application)).filter(
-      ({ code }) => code === "retention.history-not-kept",
-    );
+    assemblyWarningsOf(await applicationOf(application));
 
   it("a duration while retention.executionRecords is not set: nothing is kept, so it does nothing", async () => {
     const week = noteWorkflowOf("week", days(7));
 
-    expect(await warningsOf(historyApplicationOf([week.Flow, forever.Flow]))).toEqual([
+    expect(
+      (await warningsOf(historyApplicationOf([week.Flow, forever.Flow]))).filter(
+        ({ code }) => code === "retention.history-not-kept",
+      ),
+    ).toEqual([
       {
         code: "retention.history-not-kept",
         message:
@@ -201,7 +209,22 @@ describe("#1318: [retention.history-not-kept]", () => {
   it("Ttl.Forever and Ttl.None say nothing, nor does a duration where a history is kept", async () => {
     const none = noteWorkflowOf("silent-none", Ttl.None);
 
-    expect(await warningsOf(historyApplicationOf([forever.Flow, none.Flow]))).toEqual([]);
-    expect(await warningsOf(historyApplicationOf([short.Flow], KEPT))).toEqual([]);
+    expect(
+      (await warningsOf(historyApplicationOf([forever.Flow, none.Flow]))).filter(
+        ({ code }) => code === "retention.history-not-kept",
+      ),
+    ).toEqual([]);
+    expect(
+      (await warningsOf(historyApplicationOf([short.Flow], KEPT))).filter(
+        ({ code }) => code === "retention.history-not-kept",
+      ),
+    ).toEqual([]);
+    expect(
+      historyNotKeptWarnings({
+        workflows: [],
+        componentOptions: { historyTtlOf: () => undefined } as never,
+        executionRecordRetention: hours(24),
+      }),
+    ).toEqual([]);
   });
 });

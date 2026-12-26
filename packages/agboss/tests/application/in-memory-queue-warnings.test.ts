@@ -19,26 +19,31 @@ import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sql
 import { SqliteExecutionStreamRepository } from "../../src/infrastructure/sqlite/sqlite-execution-stream.repository.js";
 import { LoggedApplication } from "./fixtures/logged.application.js";
 
-const codesOf = (
+const warningsOf = (
   assembled: Awaited<ReturnType<typeof applicationOf>>,
   more: readonly Class[] = [],
   retention = false,
-): string[] =>
+) =>
   assemblyWarningsOf({
     ...assembled,
     providers: [...assembled.providers, ...more],
     executionStreamRetention: retention ? ({ ttl: 1 } as never) : undefined,
-  })
-    .map((warning) => warning.code)
-    .filter((code) => code.includes("in-memory-root") || code.includes("in-memory-execution"));
+  }).filter(({ code }) => code.includes("in-memory-root") || code.includes("in-memory-execution"));
+
+const codesOf = (
+  assembled: Awaited<ReturnType<typeof applicationOf>>,
+  more: readonly Class[] = [],
+  retention = false,
+): string[] => warningsOf(assembled, more, retention).map((warning) => warning.code);
 
 describe("an in-memory root queue and stream under durable stores", () => {
   it("warns when another store is durable and the root queue is the default", async () => {
     const assembled = await applicationOf(LoggedApplication);
 
-    expect(codesOf(assembled, [SqlitePausedExecutionRepository])).toEqual([
-      "application.in-memory-root-queue",
-    ]);
+    const found = warningsOf(assembled, [SqlitePausedExecutionRepository]);
+    expect(found.map((w) => w.code)).toEqual(["application.in-memory-root-queue"]);
+    expect(found[0]?.message).toContain("RootExecutionQueueRepository");
+    expect(found[0]?.message).toContain("in-memory root queue");
   });
 
   it("is silent when every store is the in-memory default (a dev application)", async () => {
@@ -57,7 +62,10 @@ describe("an in-memory root queue and stream under durable stores", () => {
     const assembled = await applicationOf(LoggedApplication);
     const durable = [SqlitePausedExecutionRepository, SqliteRootExecutionQueueRepository];
 
-    expect(codesOf(assembled, durable, true)).toEqual(["application.in-memory-execution-stream"]);
+    const found = warningsOf(assembled, durable, true);
+    expect(found.map((w) => w.code)).toEqual(["application.in-memory-execution-stream"]);
+    expect(found[0]?.message).toContain("ExecutionStreamRepository");
+    expect(found[0]?.message).toContain("in-memory execution stream");
     expect(codesOf(assembled, [...durable, SqliteExecutionStreamRepository], true)).toEqual([]);
   });
 

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { FileDto } from "../../../src/dto/standard/file.js";
 import { FileView, ModelFiles, type ModelFilesOptions } from "../../../src/files/model-files.js";
 import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
+import { TestEnvironment } from "../../../src/testing/environment.js";
+import { REFUSED_FILENAME } from "../../../src/testing/fuzz/file-values.js";
 import { fuzzWorkflowPaths } from "../../../src/testing/fuzz/fuzz-workflow-paths.js";
+import { FuzzRng } from "../../../src/testing/fuzz/fuzz-rng.js";
+import { runPath } from "../../../src/testing/fuzz/path-run.js";
 
 import { defined } from "../../../src/testing/defined.js";
 import { kilobytes } from "../../../src/units/index.js";
@@ -186,5 +191,89 @@ describe("the files a path is given", () => {
 
     expect(uncoveredEdges).toEqual([]);
     expect(paths.map((path) => path.refusedFile)).toEqual([undefined, undefined]);
+  });
+
+  it("refusal cases ignore caller dtoExamples so the refused file is used", async () => {
+    const { Application } = readerApplication({
+      files: ModelFiles.of({
+        views: [FileView.Original],
+        allowedMediaTypes: ["text/csv"],
+        maxFileSize: kilobytes(1),
+      }),
+    });
+    const { assembled } = await TestEnvironment.of(Application);
+    const bundleDto = defined(assembled.workflows[0]).graph.dtos.get("BundleDto");
+    const valid = FileDto.fromBytes(Buffer.from("a,b"), {
+      mediaType: "text/csv",
+      filename: "ok.csv",
+    });
+    const dtoExamples =
+      bundleDto === undefined ? new Map() : new Map([[bundleDto, [{ document: valid }]]]);
+    const report = await fuzzWorkflowPaths(Application, {
+      seed: 1,
+      dtoExamples,
+      throwOnViolation: false,
+    });
+    const paths = defined(report.workflows[0]).paths;
+    expect(report.violations).toEqual([]);
+    expect(paths.map((p) => [p.refusedFile, p.status])).toEqual([
+      [undefined, "finished"],
+      ["media-type", "failed"],
+      ["max-file-size", "failed"],
+    ]);
+  });
+
+  it("runPath records a reader agent whose model request contains the refused filename, and ignores non-readers", async () => {
+    const { Application } = readerApplication({
+      files: ModelFiles.of({
+        views: [FileView.Original],
+        allowedMediaTypes: ["text/csv"],
+      }),
+    });
+    const { assembled } = await TestEnvironment.of(Application);
+    const graph = defined(assembled.workflows[0]).graph;
+    const start = defined(graph.starts[0]);
+    const bundleDto = defined(graph.dtos.get("BundleDto"));
+    const namedRefused = FileDto.fromBytes(Buffer.from("a,b"), {
+      mediaType: "text/csv",
+      filename: REFUSED_FILENAME,
+    });
+    const outcome = await runPath({
+      application: Application,
+      graph,
+      start,
+      rng: new FuzzRng(1),
+      dto: {
+        seed: 1,
+        cursor: 0,
+        dtoExamples: new Map([[bundleDto, [{ document: namedRefused }]]]),
+      },
+      orderFor: () => undefined,
+      real: new Set(),
+      files: { agents: [], turn: 0 },
+    });
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.readRefused).toHaveLength(1);
+    expect(outcome.readRefused[0]).toMatch(/agent/u);
+
+    const normal = FileDto.fromBytes(Buffer.from("a,b"), {
+      mediaType: "text/csv",
+      filename: "clean.csv",
+    });
+    const clean = await runPath({
+      application: Application,
+      graph,
+      start,
+      rng: new FuzzRng(1),
+      dto: {
+        seed: 1,
+        cursor: 0,
+        dtoExamples: new Map([[bundleDto, [{ document: normal }]]]),
+      },
+      orderFor: () => undefined,
+      real: new Set(),
+      files: { agents: [], turn: 0 },
+    });
+    expect(clean.readRefused).toEqual([]);
   });
 });

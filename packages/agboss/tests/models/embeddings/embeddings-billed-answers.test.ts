@@ -15,7 +15,12 @@ import { ModelProviderDirectory } from "../../../src/models/resolve.js";
 import { modelPricingOf } from "../../../src/models/workflow-models.js";
 import { createProviderGateway } from "../../../src/llm/gateway.js";
 import { LiveEmbeddings, embeddingServiceOf } from "../../../src/components/embeddings.js";
-import { BilledRequests } from "../../../src/models/embeddings/billed-requests.js";
+import {
+  BilledRequests,
+  billedEmbedding,
+  inputOf,
+} from "../../../src/models/embeddings/billed-requests.js";
+import { partialSpendOf, withPartialSpend } from "../../../src/models/transport/stream-partial.js";
 import type { ProviderFetch } from "../../../src/models/resilient-fetch.js";
 import type { UsageRecord } from "../../../src/finops/usage.js";
 import { seconds, usd } from "../../../src/units/index.js";
@@ -230,9 +235,86 @@ describe("the requests one embedding call was billed for", () => {
     billed.answered(new Response(), ["abcdef", "a"]);
     expect(billed.isEmpty).toBe(false);
     expect([billed.inputTokens(), billed.isEstimated]).toEqual([43, true]);
+    expect(inputOf(billed)).toStrictEqual({ inputTokens: 43, isEstimated: true });
 
     billed.counted(9);
     expect([billed.inputTokens(), billed.isEstimated]).toEqual([49, false]);
+    expect(inputOf(billed)).toStrictEqual({ inputTokens: 49 });
+  });
+
+  it("merges the failing request's partial spend and estimate flag with prior answered requests", async () => {
+    const failWith = async (
+      setup: (billed: BilledRequests) => void,
+      own?: { readonly inputTokens: number; readonly isEstimated?: boolean },
+    ) => {
+      const base = new Error("boom");
+      const err =
+        own === undefined
+          ? base
+          : withPartialSpend(base, {
+              usage: {
+                inputTokens: own.inputTokens,
+                outputTokens: 0,
+                cacheReadTokens: 0,
+                cacheWriteTokens: 0,
+              },
+              ...(own.isEstimated === true ? { isEstimated: true as const } : {}),
+            });
+      const thrown = await billedEmbedding((billed) => {
+        setup(billed);
+        return Promise.reject(err);
+      }).catch((error: unknown) => error);
+      return partialSpendOf(thrown);
+    };
+
+    expect(
+      await failWith((b) => {
+        b.answered(new Response(), ["a"], 50);
+      }),
+    ).toStrictEqual({
+      usage: { inputTokens: 50, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+    expect(
+      await failWith(
+        (b) => {
+          b.answered(new Response(), ["a"], 50);
+        },
+        {
+          inputTokens: 12,
+          isEstimated: false,
+        },
+      ),
+    ).toStrictEqual({
+      usage: { inputTokens: 62, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+    expect(
+      await failWith(
+        (b) => {
+          b.answered(new Response(), ["a"], 50);
+        },
+        {
+          inputTokens: 12,
+          isEstimated: true,
+        },
+      ),
+    ).toStrictEqual({
+      usage: { inputTokens: 62, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      isEstimated: true,
+    });
+    expect(
+      await failWith(
+        (b) => {
+          b.answered(new Response(), ["abcdef"]);
+        },
+        {
+          inputTokens: 12,
+          isEstimated: false,
+        },
+      ),
+    ).toStrictEqual({
+      usage: { inputTokens: 14, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      isEstimated: true,
+    });
   });
 
   it("a page of a proxy is no answer of the provider's, unless a header counts its tokens", () => {

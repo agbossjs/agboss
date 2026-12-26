@@ -11,6 +11,7 @@ import { CostSource } from "../../../src/finops/cost-source.js";
 import { ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import type { ModelClients } from "../../../src/llm/gateway.js";
 import { withPartialSpend } from "../../../src/models/transport/stream-partial.js";
+import { tellRetried } from "../../../src/models/transport/billed-answer.js";
 import { originalErrorOf } from "../../../src/models/transport/failed-call.js";
 import { usd } from "../../../src/units/index.js";
 import { inStepFrame } from "./embeddings.fixture.js";
@@ -69,6 +70,49 @@ describe("review 0.1.4 I-4: the gateway prices what a failed call had billed", (
 
     expect(thrown).toBe(failure);
     expect(embeddingSpendOf(thrown)).toEqual([]);
+  });
+
+  it("a call whose retried attempt was billed: priced as its tokens and returned in retried", async () => {
+    const retriedError = withPartialSpend(new Error("retried attempt billed"), {
+      usage: { ...ZERO_USAGE, inputTokens: 250_000, outputTokens: 3 },
+      isEstimated: true,
+    });
+    const clients: ModelClients = {
+      chatModel: () => undefined as never,
+      jevClient: () => Promise.resolve(),
+      pricing: (use) => ({ ...use, price: PRICE }),
+      embedClient: () => {
+        tellRetried(retriedError);
+        return Promise.resolve({ vectors: [new Float32Array([1])], inputTokens: 100 });
+      },
+    };
+
+    const outcome = await embeddingOf(clients, SPEC);
+
+    expect(outcome.retried).toMatchObject([
+      {
+        caller: "embeddings:docs",
+        model: "m",
+        provider: "p",
+        inputTokens: 250_000,
+        outputTokens: 0,
+        costUsd: 0.5,
+        costSource: CostSource.Estimated,
+      },
+    ]);
+  });
+
+  it("a call with no retried attempt omits the retried property", async () => {
+    const clients: ModelClients = {
+      chatModel: () => undefined as never,
+      jevClient: () => Promise.resolve(),
+      pricing: (use) => ({ ...use, price: PRICE }),
+      embedClient: () => Promise.resolve({ vectors: [new Float32Array([1])], inputTokens: 100 }),
+    };
+
+    const outcome = await embeddingOf(clients, SPEC);
+
+    expect("retried" in outcome).toBe(false);
   });
 });
 

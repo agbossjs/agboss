@@ -56,9 +56,10 @@ async function fromStdin(context: CommandContext): Promise<string> {
   let size = 0;
   for await (const chunk of stdin as AsyncIterable<Buffer | string>) {
     const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-    size += bytes.length;
+    const keep = bytes.subarray(0, MAX_TOKEN_BYTES + 1 - size);
+    chunks.push(keep);
+    size += keep.length;
     if (size > MAX_TOKEN_BYTES) break;
-    chunks.push(bytes);
   }
   return Buffer.concat(chunks).toString("utf8");
 }

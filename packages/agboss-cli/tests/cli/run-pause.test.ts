@@ -4,6 +4,7 @@
  * A 127.0.0.1 stub answers like a model: a sentence and a tool call, then the final answer.
  */
 import { Readable } from "node:stream";
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   chunk,
@@ -87,8 +88,9 @@ describe("#1123 AC1+AC3: agboss run after an approval pause", () => {
     expect(call.code).toBe(0);
     expect(call.stdout.trimEnd().endsWith("Refunded order 42 - FINAL ANSWER.")).toBe(true);
     expect(call.stdout.split("FINAL ANSWER.")).toHaveLength(2); // once
-    expect(call.stderr).toContain("[Retracted: tool-turn]");
-    expect(call.stderr).toContain("[Agent is using tool: pause-refund-tool]");
+    const stderr = stripVTControlCharacters(call.stderr);
+    expect(stderr).toContain("\n[Retracted: tool-turn]\n");
+    expect(stderr).toContain("\n[Agent is using tool: pause-refund-tool]\n");
   });
 
   it("a tool turn with no sentence before the call: the same", async () => {

@@ -42,10 +42,15 @@ export async function* linesOf(
   for await (const chunk of (response.body ?? []) as AsyncIterable<Uint8Array>) {
     idle.touch();
     const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+    // Stryker disable next-line StringLiteral: split() always returns at least one element so pop() is never undefined
     rest = lines.pop() ?? "";
     if (rest.length > maxLength) throw new LineTooLongError();
-    yield* lines;
+    for (const line of lines) {
+      if (line.length > maxLength) throw new LineTooLongError();
+      yield line;
+    }
   }
   const last = rest + decoder.decode();
+  if (last.length > maxLength) throw new LineTooLongError();
   if (last !== "") yield last;
 }

@@ -135,20 +135,26 @@ export function failureOf(
 
 /** The control plane's envelope; `undefined` for an answer that is not one. */
 export function envelopeOf(text: string): Envelope | undefined {
+  // prettier-ignore
   try {
     const parsed = JSON.parse(text, revived) as Envelope | null;
     return typeof parsed?.ok === "boolean" ? parsed : undefined;
-  } catch {
+  }
+  // Stryker disable next-line BlockStatement: equivalent: an empty catch leaves the function with `undefined`, as its return does
+  catch {
     return undefined;
   }
 }
 
 /** The code of a refusal that is `{ "code": … }` alone, as the event stream's are, as an envelope. */
 export function bareRefusalOf(text: string): Envelope | undefined {
+  // prettier-ignore
   try {
     const code: unknown = (JSON.parse(text) as { code?: unknown } | null)?.code;
     return typeof code === "string" ? { ok: false, error: { code } } : undefined;
-  } catch {
+  }
+  // Stryker disable next-line BlockStatement: equivalent: an empty catch leaves the function with `undefined`, as its return does
+  catch {
     return undefined;
   }
 }

@@ -241,6 +241,7 @@ describe("#1519: VertexGeminiEmbeddingsDriver", () => {
       parameters: { autoTruncate: false, outputDimensionality: 2 },
     });
     expect(outcome.usage.inputTokens).toBe(10);
+    expect(outcome.usage.costSource).toBe("price-table");
   });
 
   it("a prediction with no token_count is estimated, the others read", async () => {
@@ -260,6 +261,30 @@ describe("#1519: VertexGeminiEmbeddingsDriver", () => {
     );
 
     expect(outcome.usage.inputTokens).toBe(5 + 3);
+    expect(outcome.usage.costSource).toBe("estimated");
+  });
+
+  it("forwards connection headers through the shared GeminiTransport", async () => {
+    const stub = scripted([
+      json({ embeddings: [{ values: [1] }], usageMetadata: { promptTokenCount: 2 } }),
+    ]);
+    const handler = driverHandlerOf(
+      GeminiEmbeddingsDriver({ apiKey: secret("G"), baseUrl: "https://g.test" }),
+    );
+    await handler.embed?.({
+      model: "gemini-embedding-001",
+      texts: ["a"],
+      connection: {
+        provider: "p",
+        baseUrl: "https://g.test",
+        apiKey: "k",
+        headers: { "x-custom-emb": "rotated-value" },
+        fetch: stub.fetch,
+        send: stub.fetch,
+      },
+    });
+
+    expect(stub.seen[0]?.headers["x-custom-emb"]).toBe("rotated-value");
   });
 });
 

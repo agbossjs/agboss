@@ -27,12 +27,12 @@ const DUE_AT_ONCE: Milliseconds = ms(0);
 /** The workflows that keep their history shorter than the application does, by name; none where no history is kept. */
 export function historyTtlsOf(sources: HistoryTtlSources): ReadonlyMap<string, Milliseconds> {
   const { workflows, componentOptions, executionRecordRetention: retention } = sources;
-  if (retention === undefined) return new Map();
+  const ceiling = retention ?? Number.NEGATIVE_INFINITY;
   return new Map(
     workflows.flatMap((workflow): [string, Milliseconds][] => {
       const declared = componentOptions.historyTtlOf(workflow.graph.type);
       const ttl = declared === Ttl.None ? DUE_AT_ONCE : declared;
-      return typeof ttl === "number" && ttl < retention ? [[workflow.config.name, ttl]] : [];
+      return typeof ttl === "number" && ttl < ceiling ? [[workflow.config.name, ttl]] : [];
     }),
   );
 }

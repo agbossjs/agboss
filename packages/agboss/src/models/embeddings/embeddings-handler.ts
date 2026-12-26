@@ -81,7 +81,7 @@ export class EmbeddingsHandler implements ProviderHandler {
     connection: ProviderConnection,
   ): Promise<ModelCapabilities | undefined> {
     // a malformed service-account key fails the start and `gate check --models`, not the first call
-    if (this.flavour === "vertex") this.#vertexFlavour.check(connection);
+    this.#vertexFlavour.check(connection);
     if (this.knownModels !== undefined && !this.knownModels.includes(model))
       return Promise.resolve(undefined);
     return Promise.resolve({ model, inputs: ["text"] });

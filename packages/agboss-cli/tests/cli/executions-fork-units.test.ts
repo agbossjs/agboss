@@ -2,23 +2,37 @@
  * #1621 AC3 — what `agboss executions fork` says of a refusal, by exit code, and of the source before a step runs: every
  * line names steps, components and counts, never a value.
  */
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   BudgetScope,
   BudgetUnit,
   ConfigError,
   ExecutionHistoryStatus,
+  ExecutionStatus,
   ForkError,
   LimitError,
   SimulationError,
+  ValidationError,
   type ForkProvenance,
   type ForkSourceEffect,
 } from "@agboss/core";
 import { usd } from "@agboss/core/units";
 import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
+import { ownerCallerOf, threadCallerOf } from "../../src/cli/thread-caller.js";
+import { recordsReaderOf } from "../../src/executions/fork-records.js";
 import { forkErrorOf } from "../../src/executions/fork-refusals.js";
-import { effectLines, reachableLines, sayReady } from "../../src/executions/fork-report.js";
+import {
+  effectLines,
+  reachableLines,
+  reported,
+  sayReady,
+} from "../../src/executions/fork-report.js";
+import { recordOf } from "../../../agboss/src/testing/contracts/execution-history-data.js";
+import { FORK, forkPlanOf } from "../../src/executions/fork-request.js";
 
 const ID = "7f3a9c";
 
@@ -78,7 +92,12 @@ describe("AC3: the refusals of a fork", () => {
       const told = refused(error);
 
       expect(told).toMatchObject({ kind: "usage", code: error.code, advice: { details } });
-      expect(told.message).toContain(error.message);
+      const expectedParts = Object.entries<readonly string[]>(details).flatMap(([name, ids]) =>
+        ids.length === 0 ? [] : [`${name}: ${ids.join(", ")}`],
+      );
+      expect(told.message).toBe(
+        `${[error.message, ...expectedParts].join("; ")} — see agboss help executions fork`,
+      );
       for (const [name, ids] of Object.entries<readonly string[]>(details))
         if (ids.length > 0) expect(told.message).toContain(`${name}: ${ids.join(", ")}`);
         else expect(told.message).not.toContain(`${name}:`);
@@ -138,12 +157,18 @@ describe("AC3: the refusals of a fork", () => {
       message: expect.stringContaining(
         "nobody is no step this execution can be forked from (a-agent:1, b-agent:1)",
       ) as string,
-      advice: { details: { targets: ["a-agent:1", "b-agent:1"] } },
+      advice: {
+        details: { targets: ["a-agent:1", "b-agent:1"] },
+        hint: "pass one of the steps the message lists",
+      },
     });
     expect(target).toMatchObject({
       code: "fork.unknown-override-target",
       message: expect.stringContaining("the workflow has no nobody to override (prompt)") as string,
-      advice: { details: { overrideKind: "prompt", target: "nobody" } },
+      advice: {
+        details: { overrideKind: "prompt", target: "nobody" },
+        hint: "agboss describe lists its components",
+      },
     });
   });
 
@@ -155,7 +180,11 @@ describe("AC3: the refusals of a fork", () => {
     const own = new LimitError.Budget({ ...facts, budget: { name: "fork-budget" } });
     const other = new LimitError.Budget({ ...facts, budget: { name: "tenant-budget" } });
 
-    expect(refused(own)).toMatchObject({ kind: "eval-blocked", code: "eval.budget-exceeded" });
+    expect(refused(own)).toMatchObject({
+      kind: "eval-blocked",
+      code: "eval.budget-exceeded",
+      message: "--max-spend or --max-tokens stopped the fork; the source is as it was",
+    });
     expect(forkErrorOf(other, ID)).toBe(other);
   });
 
@@ -179,6 +208,11 @@ describe("AC3: the refusals of a fork", () => {
       code: "fork.simulation-refused",
     });
     expect(forkErrorOf(unknown, ID)).toBe(unknown);
+    expect(
+      refused(
+        new ValidationError.DtoInvalid({ dto: "Ctx", issues: [{ path: "x", reason: "bad" }] }),
+      ),
+    ).toMatchObject({ kind: "usage", code: "usage.option-value" });
   });
 });
 
@@ -267,5 +301,251 @@ describe("what a fork says before its first step", () => {
       "the fork holds data of its source: an erasure of the source takes the fork's whole thread too, its later turns and its own forks",
     ]);
     expect(said({ hasRedactedFields: true }, false)[1]).toContain("placeholders");
+  });
+});
+
+const tmpDir = mkdtempSync(join(tmpdir(), "agboss-fork-units-"));
+afterAll(() => {
+  rmSync(tmpDir, { recursive: true, force: true });
+});
+
+function ctxOf(
+  values: Record<string, unknown>,
+  positionals: string[] = ["fork", ID],
+  json = false,
+): { ctx: CommandContext; said: string[]; warned: string[] } {
+  const said: string[] = [];
+  const warned: string[] = [];
+  const ctx: CommandContext = {
+    values,
+    positionals,
+    json,
+    io: { cwd: tmpDir, env: {}, stdout: () => undefined, stderr: () => undefined },
+    say: (line: string) => {
+      said.push(line);
+    },
+    warn: (line: string) => {
+      warned.push(line);
+    },
+  } as never;
+  return { ctx, said, warned };
+}
+
+describe("reported output", () => {
+  const spend = {
+    totalUsd: usd(0.5),
+    calls: 1,
+    unknownCalls: 0,
+    byCategory: { agents: 0.5, routing: 0, guardrails: 0, tools: 0, evaluation: 0 },
+    trace: [],
+  };
+  const base = {
+    executionId: "e-fork",
+    threadId: "t-fork",
+    tenantId: "acme",
+    status: ExecutionStatus.Finished,
+    output: { text: "hello" },
+    spend,
+    fork: PROVENANCE,
+  };
+
+  it("prints status and formatted output when finished and not json, and replay counts when present", () => {
+    const { ctx, said, warned } = ctxOf({}, [ID], false);
+    const result = reported(ctx, {
+      ...base,
+      fork: { ...PROVENANCE, replay: { hits: 2, misses: 1 } },
+    } as never);
+
+    expect(result).toHaveProperty("output", { text: "hello" });
+    expect(said).toEqual([
+      "finished: execution e-fork on thread t-fork",
+      JSON.stringify({ text: "hello" }, null, 2),
+    ]);
+    expect(warned[0]).toBe("kept answers: 2 given, 1 call(s) had none");
+    expect(warned[1]).toContain("cost: ");
+  });
+
+  it("omits formatted output in json mode and omits output when paused", () => {
+    const jsonMode = ctxOf({}, [ID], true);
+    reported(jsonMode.ctx, base as never);
+    expect(jsonMode.said).toEqual(["finished: execution e-fork on thread t-fork"]);
+    expect(jsonMode.warned).toHaveLength(1);
+
+    const paused = ctxOf({}, [ID], false);
+    const result = reported(paused.ctx, {
+      ...base,
+      status: ExecutionStatus.Paused,
+      output: undefined,
+    } as never);
+    expect(result).not.toHaveProperty("output");
+    expect(paused.said).toEqual(["paused: execution e-fork on thread t-fork"]);
+  });
+});
+
+describe("threadCallerOf and ownerCallerOf", () => {
+  it("refuses --any-owner without --actor unless isActorKnown is true, and refuses with --owner", () => {
+    expect(() => ownerCallerOf(ctxOf({ "any-owner": true }).ctx, FORK)).toThrow(
+      "option --any-owner needs --actor <id>: name the operator",
+    );
+    expect(
+      ownerCallerOf(ctxOf({ "any-owner": true }).ctx, FORK, { isActorKnown: true }),
+    ).toStrictEqual({ anyOwner: true });
+    expect(() =>
+      ownerCallerOf(ctxOf({ "any-owner": true, actor: "op", owner: "ann" }).ctx, FORK),
+    ).toThrow("pass --owner <ownerId> or --any-owner, not both");
+  });
+
+  it("checks owner option name and omits absent optional fields", () => {
+    expect(() => ownerCallerOf(ctxOf({ owner: "bad\nkey" }).ctx, FORK)).toThrow("option --owner");
+    expect(ownerCallerOf(ctxOf({}).ctx, FORK)).toStrictEqual({});
+    expect(threadCallerOf(ctxOf({}).ctx, FORK)).toStrictEqual({});
+    expect(threadCallerOf(ctxOf({ tenant: "acme" }).ctx, FORK)).toStrictEqual({ tenantId: "acme" });
+  });
+});
+
+describe("recordsReaderOf", () => {
+  it("rejects missing file with exact message", () => {
+    expect(() => recordsReaderOf(ctxOf({ records: "missing.jsonl" }).ctx)).toThrow(
+      "option --records: missing.jsonl does not exist",
+    );
+  });
+
+  it("filters by tenantId, reports not found, and reports ambiguous duplicates", async () => {
+    const file = join(tmpDir, "multi.jsonl");
+    const row = (executionId: string, tenantId: string) =>
+      JSON.stringify(recordOf(executionId, { tenantId, threadId: `t-${tenantId}` }));
+    writeFileSync(file, `${row("e1", "acme")}\n${row("e1", "globex")}\n`);
+    const reader = recordsReaderOf(ctxOf({ records: "multi.jsonl" }).ctx);
+    if (reader === undefined) throw new Error("expected reader");
+
+    const scoped = await reader({ executionId: "e1", tenantId: "acme" });
+    expect(scoped.map((r) => r.tenantId)).toEqual(["acme"]);
+    await expect(async () => reader({ executionId: "e1", tenantId: undefined })).rejects.toThrow(
+      "multi.jsonl holds this execution 2 times: name its tenant with --tenant <id>, or export it once",
+    );
+    expect(() => reader({ executionId: "missing", tenantId: "acme" })).toThrow("missing");
+  });
+});
+
+describe("forkPlanOf", () => {
+  it("exports FORK and requires executionId and --from-step with exact messages", () => {
+    expect(FORK).toBe("executions fork");
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a" }, ["fork"]).ctx)).toThrow("executionId");
+    expect(() => forkPlanOf(ctxOf({}).ctx)).toThrow(
+      "option --from-step <nodeId[:visit]> is required: the step the fork starts at",
+    );
+  });
+
+  it("parses pairs strictly, keeps = in values, reads prompt-file as utf8, and checks duplicates", () => {
+    writeFileSync(join(tmpDir, "p.md"), "Prompt text café");
+    const plan = forkPlanOf(
+      ctxOf({
+        "from-step": "a",
+        prompt: ["p-agent=x=y"],
+        "prompt-file": ["f-agent=p.md"],
+        model: ["m-agent=openrouter:m"],
+      }).ctx,
+    );
+    expect(plan.request.overrides).toEqual({
+      prompts: { "p-agent": "x=y", "f-agent": "Prompt text café" },
+      models: { "m-agent": "openrouter:m" },
+    });
+
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", prompt: ["=x"] }).ctx)).toThrow(
+      "option --prompt takes <name>=<text>",
+    );
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", prompt: ["a="] }).ctx)).toThrow(
+      "option --prompt takes <name>=<text>",
+    );
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", "prompt-file": ["bad"] }).ctx)).toThrow(
+      "option --prompt-file takes <name>=<file>",
+    );
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", "prompt-file": ["a=no.md"] }).ctx)).toThrow(
+      "option --prompt-file: no.md does not exist",
+    );
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", model: ["bad"] }).ctx)).toThrow(
+      "option --model takes <name>=[<provider>:]<model>",
+    );
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", prompt: ["a=1", "a=2"] }).ctx)).toThrow(
+      "a is given twice by --prompt: give it once",
+    );
+    expect(() =>
+      forkPlanOf(
+        ctxOf({ "from-step": "a", prompt: ["f-agent=1"], "prompt-file": ["f-agent=p.md"] }).ctx,
+      ),
+    ).toThrow("f-agent is given twice by --prompt and --prompt-file: give it once");
+  });
+
+  it("handles boundaryMode, caps, dryRun flags, contexts, and omits unset keys", () => {
+    const bare = forkPlanOf(ctxOf({ "from-step": "a" }).ctx).request;
+    expect(bare).not.toHaveProperty("overrides");
+    expect(bare).not.toHaveProperty("maxSpendUsd");
+    expect(bare).not.toHaveProperty("maxTokens");
+    expect(bare).not.toHaveProperty("tenantId");
+    expect(bare).not.toHaveProperty("tenant");
+    expect(bare).not.toHaveProperty("execution");
+    expect(bare).not.toHaveProperty("acknowledgeNonIdempotentEffects");
+
+    const full = forkPlanOf(
+      ctxOf({
+        "from-step": "a",
+        "replay-reads": true,
+        "max-spend": "1.5",
+        "max-tokens": "42",
+        "auto-approve": true,
+        tenant: '{"tenantId":"acme","plan":"pro"}',
+        execution: '{"userId":"u1"}',
+      }).ctx,
+    ).request;
+    expect(full).toMatchObject({
+      boundaryMode: "replay-then-live",
+      maxSpendUsd: usd(1.5),
+      maxTokens: 42,
+      dryRun: { pausePolicy: "auto-approve" },
+      tenantId: "acme",
+      tenant: { tenantId: "acme", plan: "pro" },
+      execution: { userId: "u1" },
+    });
+
+    const plainTenant = forkPlanOf(ctxOf({ "from-step": "a", tenant: "acme" }).ctx).request;
+    expect(plainTenant).toMatchObject({ tenantId: "acme", tenant: { tenantId: "acme" } });
+    expect(() =>
+      forkPlanOf(ctxOf({ "from-step": "a", "replay-reads": true, "freeze-boundaries": true }).ctx),
+    ).toThrow("pass --replay-reads or --freeze-boundaries, not both");
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", "max-spend": "0" }).ctx)).toThrow(
+      'option --max-spend needs a number above 0, got "0"',
+    );
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", "max-tokens": "1.5" }).ctx)).toThrow(
+      'option --max-tokens needs a whole number above 0, got "1.5"',
+    );
+  });
+
+  it("validates --ack-effects and live-only conflicts with exact messages", () => {
+    const acked = forkPlanOf(
+      ctxOf({ "from-step": "a", "live-effects": true, "ack-effects": [" e1 , e2 "] }).ctx,
+    );
+    expect(acked.request.acknowledgeNonIdempotentEffects).toEqual(["e1", "e2"]);
+
+    expect(() =>
+      forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, "ack-effects": ["a,,b"] }).ctx),
+    ).toThrow("option --ack-effects takes the ids of the effects, comma-separated, or none");
+    expect(() =>
+      forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, "ack-effects": ["a,none"] }).ctx),
+    ).toThrow("--ack-effects none says there is no effect: pass it alone");
+    expect(() =>
+      forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, "ack-effects": ["a,a"] }).ctx),
+    ).toThrow("a is given twice by --ack-effects: give it once");
+    expect(() => forkPlanOf(ctxOf({ "from-step": "a", "ack-effects": ["none"] }).ctx)).toThrow(
+      "option --ack-effects is for a fork with --live-effects",
+    );
+    for (const flag of ["mock-action", "mock-a2a", "mock-mcp"])
+      expect(() =>
+        forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, [flag]: ["x={}"] }).ctx),
+      ).toThrow(`option --${flag} is a dry run's: a fork with --live-effects makes its calls`);
+    expect(() =>
+      forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, prompt: ["p=hi"] }).ctx),
+    ).toThrow(
+      "option --prompt is a dry run's: it is not kept with the execution, so a live fork would go on without it after a pause or on another instance; deploy the change and fork then",
+    );
   });
 });

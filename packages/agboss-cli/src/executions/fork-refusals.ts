@@ -98,5 +98,6 @@ export function forkErrorOf(error: unknown, executionId: string): unknown {
     return usageError(FORK, "fork.prompt-invalid", error.message);
   if (error instanceof SimulationError)
     return usageError(FORK, "fork.simulation-refused", error.message);
+  // Stryker disable next-line BooleanLiteral: operatorErrorOf already maps validation.dto-invalid to CliError, so isPauseResume is never observed
   return mapRunError(refusalOf(error), false);
 }

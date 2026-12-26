@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { patternOf, UnsupportedPatternError } from "../../../src/testing/fuzz/dto-regex-parse.js";
 import { samplesOfPattern, type LengthBounds } from "../../../src/testing/fuzz/dto-regex.js";
 import { FuzzRng } from "../../../src/testing/fuzz/fuzz-rng.js";
@@ -198,8 +198,10 @@ describe("the character classes", () => {
     expect(classEscapesOf()).toBe(classEscapesOf());
   });
 
-  it("names the class escapes", () => {
-    expect(Object.fromEntries(classEscapesOf())).toEqual({
+  it("names the class escapes", async () => {
+    vi.resetModules();
+    const fresh = await import("../../../src/testing/fuzz/dto-regex-chars.js");
+    expect(Object.fromEntries(fresh.classEscapesOf())).toEqual({
       d: [[0x30, 0x39]],
       w: [
         [0x30, 0x39],

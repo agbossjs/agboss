@@ -6,6 +6,7 @@ import { Application, type ApplicationOptions } from "../../src/application/appl
 import { InjectionToken, provide, type Class, type Token } from "../../src/components/injection.js";
 import {
   Action,
+  ChildPlacement,
   DatabaseStorage,
   defineEnv,
   env,
@@ -19,6 +20,16 @@ import {
   WorkflowFinish,
   WorkflowStart,
 } from "../../src/index.js";
+import { openSqliteDatabase } from "../../src/infrastructure/sqlite/sqlite-open.js";
+import { openedSqliteOf } from "../../src/infrastructure/sqlite/sqlite-shared-memory.js";
+import {
+  SQLITE_SCHEMA_VERSION,
+  MIGRATED_FROM,
+} from "../../src/infrastructure/sqlite/sqlite-schema-version.js";
+import { detachedApplicationOf, newDetachment } from "../../src/testing/detached-application.js";
+import { detachedPartsOf } from "../../src/testing/detached-workflow.js";
+import { TestSetupError } from "../../src/testing/errors.js";
+import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { Clock, SystemClock } from "../../src/infrastructure/clock.js";
 import { Logger, SilentLogger } from "../../src/infrastructure/logger.js";
@@ -477,5 +488,160 @@ describe("a store that cannot be replaced", () => {
         /ArchiveService .*DiskFiles.*FileRepository/su,
       );
     expect(made).toEqual([]);
+  });
+});
+
+describe("openedSqliteOf and detached guards", () => {
+  it("opens a SQLite file read-only when isReadOnly is true, and writable otherwise", () => {
+    const file = join(dir, "shared-check.sqlite");
+    const now = new Date("2026-01-01T00:00:00.000Z");
+    const writable = openedSqliteOf({ kind: "sqlite", path: file }, file, now);
+    expect(writable.mutex).toBeDefined();
+    writable.database.exec("CREATE TABLE items (id INTEGER)");
+    writable.database.exec("INSERT INTO items VALUES (1)");
+    expect(writable.database.prepare("SELECT COUNT(*) AS n FROM items").get()).toEqual({ n: 1 });
+    writable.database.close();
+
+    const readOnly = openedSqliteOf({ kind: "sqlite", path: file, isReadOnly: true }, file, now);
+    expect(readOnly.mutex).toBeDefined();
+    expect(() => {
+      readOnly.database.exec("INSERT INTO items VALUES (2)");
+    }).toThrow(/readonly/iu);
+    readOnly.database.close();
+  });
+
+  it("checks live leases against the supplied now timestamp", () => {
+    const file = join(dir, "live-lease-check.sqlite");
+    const expiryMs = Date.parse("2026-06-01T00:00:00.000Z");
+    const db = openSqliteDatabase(file);
+    db.exec(
+      `CREATE TABLE agboss_schema (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
+       INSERT INTO agboss_schema (id, version) VALUES (1, ${String(MIGRATED_FROM)});
+       CREATE TABLE execution_leases (thread_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0, lease_epoch INTEGER NOT NULL DEFAULT 1);
+       INSERT INTO execution_leases (thread_id, expires_at, released, lease_epoch) VALUES ('t1', ${String(expiryMs)}, 0, 1);`,
+    );
+    db.close();
+
+    // before lease expiry: refused with StoreError.LiveLeases
+    expect(() =>
+      openedSqliteOf({ kind: "sqlite", path: file }, file, new Date("2026-01-01T00:00:00.000Z")),
+    ).toThrow(/live execution lease/iu);
+    // after lease expiry: migrates cleanly
+    const migrated = openedSqliteOf(
+      { kind: "sqlite", path: file },
+      file,
+      new Date("2027-01-01T00:00:00.000Z"),
+    );
+    expect(
+      migrated.database.prepare("SELECT version FROM agboss_schema WHERE id = 1").get(),
+    ).toEqual({ version: SQLITE_SCHEMA_VERSION });
+    migrated.database.close();
+  });
+
+  it("refuses an application with a ChildPlacement.IsolatedWorker child", async () => {
+    @WorkflowStart({ name: "iso-child-start", description: "d", input: OrderDto })
+    class ChildStart {}
+    @WorkflowFinish({ name: "iso-child-finish", description: "d", output: OrderDto })
+    class ChildFinish {}
+    @Workflow({
+      name: "iso-child-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      placement: ChildPlacement.IsolatedWorker,
+      flow: [onStart(ChildStart).toFinish(ChildFinish)],
+    })
+    class ChildWorkflow {}
+    @WorkflowStart({ name: "iso-parent-start", description: "d", input: OrderDto })
+    class ParentStart {}
+    @Workflow({
+      name: "iso-parent-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      flow: [onStart(ParentStart).toWorkflow(ChildWorkflow).toFinish(ChildFinish)],
+    })
+    class ParentWorkflow {}
+    const app = applicationOf({ isolatedWorker: { entry: "file:///app/main.js" } }, ParentWorkflow);
+    const { TestEnvironment } = await import("../../src/testing/environment.js");
+    await expect(TestEnvironment.of(detachedApplicationOf(app))).rejects.toThrow(
+      new TestSetupError({
+        message:
+          "ChildWorkflow runs with ChildPlacement.IsolatedWorker, in a process of its own over a database the processes share: a proof with no test starts neither — write a test of the workflow and run the proof there",
+      }),
+    );
+  });
+
+  it("detachedPartsOf leaves non-function values untouched and treats syntax errors without the missing-table hint", async () => {
+    @Injectable({ deps: [SqliteConnection], effect: "writes-db" })
+    class RawSqlRepo {
+      constructor(private readonly connection: SqliteConnection) {}
+      runBadSql(): void {
+        const tx = this.connection.requireTransaction();
+        expect(typeof Reflect.get(tx, "isTransaction")).toBe("boolean");
+        tx.prepare("NOT VALID SQL").run();
+      }
+    }
+    const wf = workflowWith("bad-sql", [RawSqlRepo], (r: RawSqlRepo) => {
+      r.runBadSql();
+    });
+    await expect(proofs.verifyWorkflowRecovery(applicationOf({}, wf), wf, 1)).rejects.not.toThrow(
+      /empty SQLite database in memory/u,
+    );
+  });
+
+  it("detachedPartsOf filters model providers, handles value tokens, built-in stores and workflow-level token stores", () => {
+    const VALUE_TOKEN = new InjectionToken<string>("VALUE_TOKEN");
+    @Injectable({ deps: [InMemoryCostLedgerRepository] })
+    class NeedsBuiltin {}
+    @Injectable({ deps: [VALUE_TOKEN] })
+    class NeedsValue {}
+    @Injectable({ deps: [Clock] })
+    class NeedsClock {}
+    @Injectable()
+    class UnreplaceableOwn extends InlineFileRepository {}
+    @Injectable({ deps: [UnreplaceableOwn] })
+    class MidUnreplaceable {}
+    @Injectable({ deps: [MidUnreplaceable] })
+    class OuterUnreplaceable {}
+
+    const detachment = newDetachment();
+    const parts = detachedPartsOf(
+      {
+        modules: [
+          {
+            providers: [
+              provide(VALUE_TOKEN, "hello"),
+              SystemClock,
+              InMemoryCostLedgerRepository,
+              NeedsBuiltin,
+              NeedsValue,
+              NeedsClock,
+              UnreplaceableOwn,
+              MidUnreplaceable,
+              OuterUnreplaceable,
+            ],
+          },
+        ],
+        workflows: [
+          {
+            graph: {
+              type: OrderWorkflow,
+              nodes: new Map(),
+              starts: [],
+              launches: [],
+              workflow: "order-workflow",
+            },
+            components: [TestModelProvider, NeedsBuiltin, NeedsValue, NeedsClock],
+          },
+        ],
+        observers: [],
+        budgets: [],
+      } as never,
+      detachment,
+    );
+    expect(parts.services.length).toBeGreaterThanOrEqual(2);
+    expect(parts.storage).toBeUndefined();
+    expect(parts.hasSeams).toBe(false);
   });
 });

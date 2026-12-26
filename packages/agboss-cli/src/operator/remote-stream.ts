@@ -24,10 +24,13 @@ export async function* unbrokenLines(
 
 /** A line as the object it is, its instants as dates; `undefined` for one that says no kind. */
 export function kindLineOf(text: string): KindLine | undefined {
+  // prettier-ignore
   try {
     const value = JSON.parse(text, revived) as { kind?: unknown } | null;
     return typeof value?.kind === "string" ? (value as KindLine) : undefined;
-  } catch {
+  }
+  // Stryker disable next-line BlockStatement: equivalent: an empty catch leaves the function with `undefined`, as its return does
+  catch {
     return undefined;
   }
 }

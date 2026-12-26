@@ -99,16 +99,17 @@ function clusterViolations(application: string, storage: AssembledStorage): Rule
  */
 function objectDriverViolations(application: string, storage: AssembledStorage): RuleViolation[] {
   const { database, objects } = storage;
-  const files = objects === undefined ? undefined : driverOf(objects.meta, StorageRole.Objects);
+  if (database === undefined || objects === undefined) return [];
+  const files = driverOf(objects.meta, StorageRole.Objects);
   const needed = files?.needsDatabaseBackend;
-  const shared = database === undefined ? undefined : driverOf(database.meta, StorageRole.Database);
+  const shared = driverOf(database.meta, StorageRole.Database);
   // no database, or none made by a driver: another rule says so
-  if (objects === undefined || needed === undefined || shared === undefined) return [];
+  if (needed === undefined || shared === undefined) return [];
   if (shared.backend === needed) return [];
   return [
     violation(
       "storage.object-driver-needs-database",
-      `${objects.cls.name}'s driver keeps its files in the application's ${needed} database, but ${database?.cls.name ?? "the database"}'s driver is ${shared.backend} — give the object driver a connection of its own (url), or use a ${needed} database driver`,
+      `${objects.cls.name}'s driver keeps its files in the application's ${needed} database, but ${database.cls.name}'s driver is ${shared.backend} — give the object driver a connection of its own (url), or use a ${needed} database driver`,
       [application],
     ),
   ];

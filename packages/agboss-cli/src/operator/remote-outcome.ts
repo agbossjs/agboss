@@ -103,6 +103,7 @@ const BEFORE_THE_CHANGE: ReadonlySet<string> = new Set([
 
 /** Whether a failure the control plane answered may have come after the change: it says so, or it is a server error of no known place. */
 export const mayHaveRun = (status: number, error: Envelope["error"]): boolean =>
+  // Stryker disable next-line StringLiteral: neither empty nor mutant text is in BEFORE_THE_CHANGE
   error?.mayHaveRun === true || (status >= 500 && !BEFORE_THE_CHANGE.has(error?.code ?? ""));
 
 const READ_FIRST =

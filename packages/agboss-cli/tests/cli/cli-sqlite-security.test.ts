@@ -22,6 +22,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PauseRespondent } from "@agboss/core";
+import { openStoragesForReading } from "@agboss/core/internal";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import {
@@ -31,7 +32,7 @@ import {
   type CliState,
 } from "../../src/cli/cli-sqlite.js";
 import { assertOwnedPrivate, isSame } from "../../src/cli/cli-sqlite-entry.js";
-import { resumeCommandFor } from "../../src/cli/run-pause.js";
+import { resumeCommandFor, runWayOf } from "../../src/cli/run-pause.js";
 import { shellWordOf } from "../../src/cli/shell-quote.js";
 import { assertChatTty, assertCreateTty, assertServerTty } from "../../src/cli/tty-guard.js";
 
@@ -123,6 +124,23 @@ describe("shell quoting of pasted commands", () => {
     expect(resumeCommandFor("p2", PauseRespondent.Delegate, "t 1", "ignored")).toBe(
       "agboss run --pause p2 --decision '<json>' --tenant 't 1' --answered-by <actor> --json",
     );
+    expect(
+      resumeCommandFor(
+        "p3",
+        PauseRespondent.Owner,
+        "default",
+        undefined,
+        runWayOf(ctxOf("run", { profile: "prod", application: "a b.ts" })),
+      ),
+    ).toBe(
+      "agboss run --pause p3 --decision '<json>' --profile prod --application 'a b.ts' --json",
+    );
+    expect(
+      resumeCommandFor("p4", PauseRespondent.Owner, "default", undefined, {
+        command: "pauses answer",
+        place: [["profile", "prod"]],
+      }),
+    ).toBe("agboss pauses answer p4 --decision '<json>' --profile prod --json");
   });
 
   it("the tty guards quote the project name, the start and the server arguments", () => {
@@ -438,5 +456,19 @@ describe("local CLI state trust", () => {
       message:
         ".agboss was replaced while it was in use: refusing to open local CLI state \u2014 see agboss help run",
     });
+  });
+
+  it("creates no local state while reading when cli.sqlite is missing, and opens it when present", () => {
+    const { root, state, db } = projectOf();
+    const release = openStoragesForReading();
+    try {
+      expect(cliStateOf(ctxOf("run", {}, root))).toBeUndefined();
+      expect(existsSync(state)).toBe(false);
+      mkdirSync(state, { mode: 0o700 });
+      writeFileSync(db, "", { mode: 0o600 });
+      expect(cliStateOf(ctxOf("run", {}, root))?.path).toBe(db);
+    } finally {
+      release();
+    }
   });
 });

@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { Application } from "../../src/application/application.js";
+import { Workflow, WorkflowFinish, WorkflowStart } from "../../src/index.js";
 import { workflowProofs } from "../../src/internal-proofs.js";
-import { fuzzWorkflow, proofs, workflowClassOf } from "../../src/testing/workflow-proofs.js";
-import { ChaosShopApplication, OrderWorkflow } from "./chaos/fixtures/chaos-shop.application.js";
+import {
+  fuzzWorkflow,
+  proofs,
+  workflowClassOf,
+  workflowsOf,
+} from "../../src/testing/workflow-proofs.js";
+import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days, Ttl } from "../../src/units/index.js";
+import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
+import { onStart } from "../helpers/flow.js";
+import {
+  ChaosShopApplication,
+  OrderDto,
+  OrderWorkflow,
+} from "./chaos/fixtures/chaos-shop.application.js";
 import { FuzzShopApplication, ShopWorkflow } from "./fuzz/fixtures/fuzz-shop.application.js";
 
 /** #1625 AC5: what `agboss test <workflow> --fuzz | --chaos` runs when the workflow has no test. */
@@ -32,5 +47,55 @@ describe("workflow proofs", () => {
     });
     expect(run.coveredEdges).toBe(run.edges);
     expect(run.pathsRun).toBeGreaterThan(1);
+  });
+
+  it("workflowsOf lists every workflow of the application", async () => {
+    expect((await workflowsOf(ChaosShopApplication)).map((one) => one.name)).toEqual([
+      "chaos-order-workflow",
+      "chaos-decline-workflow",
+      "chaos-look-workflow",
+      "chaos-pause-workflow",
+    ]);
+  });
+
+  it("workflowClassOf picks by workflow name when two classes share a class name", async () => {
+    const makeWorkflow = (name: string) => {
+      @WorkflowStart({ name: `${name}-start`, description: "d", input: OrderDto })
+      class Start {}
+      @WorkflowFinish({ name: `${name}-finish`, description: "d", output: OrderDto })
+      class Finish {}
+      @Workflow({
+        name,
+        version: "1.0.0",
+        runTtl: days(7),
+        historyTtl: Ttl.Forever,
+        flow: [onStart(Start).toFinish(Finish)],
+      })
+      class SameClass {}
+      return SameClass;
+    };
+    const first = makeWorkflow("alpha-same-workflow");
+    const second = makeWorkflow("beta-same-workflow");
+    @Application({
+      name: "same-name-application",
+      version: "1.0.0",
+      modelProvider: TestModelProvider,
+      workflows: [first, second],
+      budgets: TEST_BUDGETS,
+    })
+    class SameNameApplication {}
+
+    expect(
+      await workflowClassOf(SameNameApplication, {
+        className: "SameClass",
+        name: "beta-same-workflow",
+      }),
+    ).toBe(second);
+    expect(
+      await workflowClassOf(SameNameApplication, {
+        className: "SameClass",
+        name: "alpha-same-workflow",
+      }),
+    ).toBe(first);
   });
 });
