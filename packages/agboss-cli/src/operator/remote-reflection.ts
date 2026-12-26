@@ -25,11 +25,11 @@ export const reflectionCalls = (client: RemoteClient): ReflectionCalls => ({
       path: "/reflections/anomalies",
       query: paramsOf({ ...asked, bucket: bucketKind, since: instant(sinceMs) }),
     }),
-  getSample: ({ tenantId, executionId }) =>
+  getSample: ({ tenantId, executionId, showText }) =>
     foundOr404(client, {
       method: "GET",
       path: `/reflections/samples/${encoded(executionId)}`,
-      query: { tenantId },
+      query: paramsOf({ tenantId, ...(showText === true ? { showText: true } : {}) }),
     }),
   scoreSample: ({ sinceMs, idempotencyKey = randomUUID(), ...asked }) => {
     // the call may end before the scoring does: under its key the next one has no fresh limits

@@ -78,6 +78,30 @@ export function summaryOf(facts: EndedRunFacts): string {
   });
 }
 
+/**
+ * When a sample expires: `recordedAt + anomalyTtlMs`, capped at `recordedAt + effectiveHistoryTtl`
+ * when the sample carries a preview so the existing sweep removes it in time (#1664 AC4).
+ * A sample without a preview keeps its anomaly expiry.
+ */
+export function anomalyExpiresAt(
+  workflow: string,
+  recordedAt: Date,
+  maskedPreviewPayload: string | null | undefined,
+  settings: ReflectionSettings,
+): Date {
+  const baseMs = recordedAt.getTime();
+  const anomalyExpiryMs = baseMs + settings.anomalyTtlMs;
+  if (
+    maskedPreviewPayload === null ||
+    maskedPreviewPayload === undefined ||
+    settings.previewHistoryTtls === undefined
+  )
+    return new Date(anomalyExpiryMs);
+  const previewTtl = settings.previewHistoryTtls.get(workflow);
+  const cappedMs = previewTtl === undefined ? baseMs : baseMs + Math.max(0, previewTtl);
+  return new Date(Math.min(anomalyExpiryMs, cappedMs));
+}
+
 /** The sample of a run, or none: a run that went well and a ring of 0 leave none; a shadow dry run's is marked (Q6). */
 export function anomalyOf(
   facts: EndedRunFacts,
@@ -88,6 +112,7 @@ export function anomalyOf(
   const found = kindOf(facts);
   if (found === undefined) return undefined;
   const errorCode: string | undefined = found.code === "" ? undefined : found.code;
+  const maskedPreviewPayload = facts.maskedPreviewPayload ?? null;
   return {
     tenantId: facts.tenantId,
     anomalyId: `${facts.executionId}:${found.kind}`,
@@ -107,7 +132,7 @@ export function anomalyOf(
     spendMicros,
     durationMs: durationOf(facts.durationMs),
     structuralSummaryJson: summaryOf(facts),
-    maskedPreviewPayload: null,
-    expiresAt: new Date(facts.endedAt.getTime() + settings.anomalyTtlMs),
+    maskedPreviewPayload,
+    expiresAt: anomalyExpiresAt(facts.workflow, facts.endedAt, maskedPreviewPayload, settings),
   };
 }
