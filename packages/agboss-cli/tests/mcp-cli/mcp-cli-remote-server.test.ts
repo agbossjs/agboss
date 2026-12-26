@@ -100,7 +100,13 @@ describe("#1626 AC5: agboss mcp-cli --remote", () => {
       ]),
     );
     // they act on the server's own project, which the user did not name; a watch never returns
-    for (const local of ["agboss_check", "agboss_test", "agboss_doctor", "agboss_db_status"])
+    for (const local of [
+      "agboss_check",
+      "agboss_test",
+      "agboss_doctor",
+      "agboss_db_status",
+      "agboss_executions_fork",
+    ])
       expect(all).not.toContain(local);
     expect(all).not.toContain("agboss_executions_watch");
     const reads = await names(["--read-only"]);

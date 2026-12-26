@@ -62,11 +62,16 @@ export interface EndedRunFacts {
   readonly error?: ErrorRecord | undefined;
   /** Why a shadow (#1665) is no comparison with control: it is counted by that alone, and is none of the variant's runs. */
   readonly notCompared?: NotComparedReason | undefined;
+  /** Optional bounded PII-masked input/output preview, sealed under `piiSecret` when configured (#1664 AC4). */
+  readonly maskedPreviewPayload?: string | null | undefined;
 }
 
 /** The facts read after the run's caller was answered. */
 export type LateRunFacts = Partial<
-  Pick<EndedRunFacts, "ownerId" | "isOwnerUnknown" | "durationMs" | "pauses" | "pauseMoments">
+  Pick<
+    EndedRunFacts,
+    "ownerId" | "isOwnerUnknown" | "durationMs" | "pauses" | "pauseMoments" | "maskedPreviewPayload"
+  >
 >;
 
 /** What of an experiment a run counts for (#1665): its arm; nothing for a run of none. */
@@ -89,6 +94,8 @@ export interface ReflectionSettings {
   readonly stalledPauseAfterMs: number;
   /** How long after its end a run is left to its own instance before another records it. */
   readonly repeatAfterMs: number;
+  /** Effective history retention per workflow that keeps history (`previewRetentionOf`); a preview is stored only when it cannot outlive this. */
+  readonly previewHistoryTtls?: ReadonlyMap<string, number> | undefined;
   /** Who may score kept runs, and how long a claim of one holds; absent: nobody. */
   readonly scoring?: ReflectionScoringSettings | undefined;
 }

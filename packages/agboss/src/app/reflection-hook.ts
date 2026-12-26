@@ -11,13 +11,20 @@ import {
 } from "../experiments/shadow-run.js";
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
+import { isPreviewWithinHistory } from "../reflection/anomaly-sample.js";
 import { pauseMomentsOf } from "../reflection/pause-events.js";
-import type { EndedRunFacts, LateRunFacts, ReflectedStep } from "../reflection/run-facts.js";
+import type {
+  EndedRunFacts,
+  LateRunFacts,
+  ReflectedStep,
+  ReflectionSettings,
+} from "../reflection/run-facts.js";
 import { launchNodesOf } from "../reflection/run-pauses.js";
 import type { AppDeps } from "./app-deps.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 import type { HistoryEnd } from "./execution-history.js";
 import type { RecordedState } from "./recorded-state.js";
+import { isAnomalyCandidate, maskedPreviewOf } from "./reflection-preview.js";
 import { executionEventAt } from "./run-events.js";
 import { treePausesOf } from "./run-pauses.js";
 import type { TreeState } from "./tree-move-types.js";
@@ -134,6 +141,15 @@ export function reflectNotCompared(
   });
 }
 
+const keepsEndedPreview = (
+  run: EndedRunFacts,
+  settings: ReflectionSettings,
+  isResting: boolean,
+): boolean =>
+  !isResting &&
+  settings.anomalyReservoirPerBucket > 0 &&
+  isPreviewWithinHistory(run.workflow, run.endedAt, run.endedAt, settings);
+
 /**
  * Hands the reflection recorder (#1664) the facts of a root that ended or rests at a pause: its checkpoint's steps and spend,
  * those of the visit that ended it, the instance's build and profile. A no-op when the instance does not record, and for a dry run
@@ -182,8 +198,37 @@ export function reflectEnded(
   }
   const isResting = end.status === ExecutionHistoryStatus.Paused;
   const launched = launchNodesOf(values.children);
-  reflection.recordEnded(run, async () => ({
-    ...(await ownerFactsOf(deps, thread)),
-    ...(isResting ? {} : await pauseFactsOf(deps, state, run, launched)),
-  }));
+  const keepPreview = keepsEndedPreview(run, reflection.settings, isResting);
+  reflection.recordEnded(run, () =>
+    lateEndedFactsOf(deps, state, run, values, end, { thread, launched, isResting, keepPreview }),
+  );
+}
+
+/** Reads the run's owner, pauses and optional masked preview in the background. */
+async function lateEndedFactsOf(
+  deps: AppDeps,
+  state: TreeState,
+  run: EndedRunFacts,
+  values: RecordedState,
+  end: HistoryEnd,
+  plan: {
+    readonly thread: {
+      readonly workflow: string;
+      readonly tenantId: string;
+      readonly threadId: string;
+    };
+    readonly launched: ReadonlyMap<string, string>;
+    readonly isResting: boolean;
+    readonly keepPreview: boolean;
+  },
+): Promise<LateRunFacts> {
+  const owner = await ownerFactsOf(deps, plan.thread);
+  const pauses = plan.isResting ? {} : await pauseFactsOf(deps, state, run, plan.launched);
+  const keep =
+    deps.executionHistory !== undefined &&
+    plan.keepPreview &&
+    owner.isOwnerUnknown !== true &&
+    isAnomalyCandidate(run, pauses.pauses);
+  const maskedPreviewPayload = keep ? await maskedPreviewOf(deps, state, values, end) : null;
+  return { ...owner, ...pauses, maskedPreviewPayload };
 }

@@ -212,6 +212,11 @@ export function fakeApp(): FakeApp {
       const records = outcomes.get("history") ?? [];
       return Promise.resolve({ items: records });
     },
+    findAllByTenantIdAndThreadId: (tenantId: string, threadId: string) => {
+      calls.push({ method: "history.findAllByTenantIdAndThreadId", args: [tenantId, threadId] });
+      const records = outcomes.get("threadHistory") ?? [];
+      return records instanceof Error ? Promise.reject(records) : Promise.resolve(records);
+    },
   };
   const experimentStore = {
     find: (experimentId: string) => {

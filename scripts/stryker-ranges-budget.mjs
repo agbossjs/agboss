@@ -168,6 +168,7 @@ export function assemblyInfraShard() {
       "src/models/provider-mode-rules.ts",
       "src/health/health-check.ts",
       "src/storage/storage-assembly.ts",
+      "src/storage/storage-iam-rules.ts",
       "src/storage/storage-rules.ts",
       "src/storage/storage-secret-rules.ts",
       "src/storage/ttl-problem.ts",

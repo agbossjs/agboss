@@ -8,6 +8,7 @@ import { idArgument } from "../cli/operator-options.js";
 import { mocksOf } from "../cli/run-dry-run.js";
 import { executionFromOption, tenantFromOption } from "../cli/run-context.js";
 import { ownerCallerOf } from "../cli/thread-caller.js";
+import { isRemote } from "../operator/remote-options.js";
 
 /** What `agboss executions fork` asks of `app.fork` (#1621), read and checked before the application starts. */
 
@@ -145,6 +146,14 @@ function acknowledgedOf(context: CommandContext): readonly string[] | undefined 
 
 /** Refuses the flags a live fork cannot honour, and the acknowledgement of a dry run. */
 function assertMode(context: CommandContext, isLive: boolean): void {
+  if (isRemote(context)) {
+    if (isLive)
+      throw conflict(
+        "option --live-effects cannot be used with --remote: a fork from a remote control plane is always a dry run",
+      );
+    if (textOption(context.values, "records") !== undefined)
+      throw conflict("pass --remote or --records, not both");
+  }
   if (!isLive) {
     if (isGiven(context, "ack-effects"))
       throw conflict("option --ack-effects is for a fork with --live-effects");

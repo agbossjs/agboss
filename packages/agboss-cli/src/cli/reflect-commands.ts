@@ -2,7 +2,7 @@
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { OPERATOR_REMOTE, TENANT } from "./operator-options.js";
-import { text, type OptionSpec } from "./options.js";
+import { flag, text, type OptionSpec } from "./options.js";
 
 /** The kinds of run a sample is kept of. */
 export const SAMPLE_KINDS = [
@@ -114,12 +114,22 @@ export const REFLECT_COMMAND: CommandSpec = {
       ...READ,
       summary: "one sampled run with the structure of its path",
       usage:
-        "agboss reflect sample <executionId> [--tenant <id>] [--profile <list>] [--application <path>] | [--remote <url>]",
+        "agboss reflect sample <executionId> [--show-text] [--tenant <id>] [--profile <list>] [--application <path>] | [--remote <url>]",
       positionals: "<executionId>",
-      options: [TENANT, ...OPERATOR_REMOTE],
+      options: [
+        flag(
+          "show-text",
+          "include the masked input/output preview wrapped as untrusted data (origin: production-trace)",
+        ),
+        TENANT,
+        ...OPERATOR_REMOTE,
+      ],
       description:
-        "The newest sample kept of the execution: what agboss reflect anomalies shows of it and its structure, the nodes on its path with their visits and errors, its status and its codes. The sample outlives the execution's own record.",
-      examples: [{ command: "agboss reflect sample exec-42 --json" }],
+        'The newest sample kept of the execution: what agboss reflect anomalies shows of it and its structure, the nodes on its path with their visits and errors, its status and its codes. The sample outlives the execution\'s own record. With --show-text, includes the bounded PII-masked input/output preview (sealed under piiSecret when configured) wrapped in { untrusted: true, origin: "production-trace", executionId, preview }.',
+      examples: [
+        { command: "agboss reflect sample exec-42 --json" },
+        { command: "agboss reflect sample exec-42 --show-text --json" },
+      ],
       seeAlso: ["agboss reflect anomalies", "agboss executions get <executionId>"],
     },
     score: {

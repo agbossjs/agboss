@@ -337,6 +337,51 @@ describe("the anomaly sample of an ended run (#1664)", () => {
     expect(anomaly).toMatchObject({ spendMicros: 2000, durationMs: 4200 });
   });
 
+  it("always expires at endedAt + anomalyTtl and keeps a preview only when endedAt + previewHistoryTtl >= endedAt + anomalyTtl", () => {
+    const failing = [visit("a", 1, { error: errorOf("limit.visits") })];
+    const endedAt = new Date(Date.UTC(2026, 11, 23, 10, 20, 4, 200));
+    const sampleOf = (
+      maskedPreviewPayload: string | null,
+      previewHistoryTtls?: ReadonlyMap<string, number>,
+    ) => {
+      const made = runRollupOf(
+        runOf(failing, { status: ExecutionHistoryStatus.Failed, endedAt, maskedPreviewPayload }),
+        previewHistoryTtls === undefined ? SETTINGS : { ...SETTINGS, previewHistoryTtls },
+      );
+      return "anomaly" in made ? made.anomaly : undefined;
+    };
+    const preview = '{"input":{"text":"hi"}}';
+    const exactMap = new Map([["support", SETTINGS.anomalyTtlMs]]);
+    const justShortMap = new Map([["support", SETTINGS.anomalyTtlMs - 1]]);
+    const longMap = new Map([["support", SETTINGS.anomalyTtlMs * 2]]);
+    const anomalyExpiry = new Date(endedAt.getTime() + SETTINGS.anomalyTtlMs);
+
+    expect(sampleOf(preview, exactMap)).toMatchObject({
+      maskedPreviewPayload: preview,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(preview, longMap)).toMatchObject({
+      maskedPreviewPayload: preview,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(preview, justShortMap)).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(null, justShortMap)).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(preview, new Map())).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(preview)).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
+  });
+
   it("describes the run by names, statuses and codes only — never a value", () => {
     const { anomaly } = rollupOf([visit("a", 1, { error: errorOf("limit.visits") })], {
       status: ExecutionHistoryStatus.Failed,
