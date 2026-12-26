@@ -58,13 +58,13 @@ export function pendingCallLookOf(sources: PendingCallSources): TimerLook {
   const { outboundCalls, clock, log } = sources;
   const after = sources.after ?? DEFAULT_PENDING_CALL_WARNING_AFTER;
   const every = Math.min(after, PENDING_CALLS_EVERY);
-  let lookedAt: number | undefined;
+  let lookedAt = Number.NEGATIVE_INFINITY;
   let told: Told | undefined;
   return {
     name: "pending-calls",
     run: async () => {
       const now = clock.now().getTime();
-      if (lookedAt !== undefined && now - lookedAt < every) return;
+      if (now - lookedAt < every) return;
       lookedAt = now;
       const stale = await outboundCalls.pendingSince(new Date(now - after));
       if (stale.count === 0) {

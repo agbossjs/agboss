@@ -14,6 +14,7 @@ export default defineConfig({
     include: [
       "tests/app/dry-run-isolation.test.ts",
       "tests/app/settle-outbound-call{,-app}.test.ts",
+      "tests/app/settle-price-booking.test.ts",
       "tests/app/unknown-call-{hold,kept-units}.test.ts",
       "tests/app/{business-key*,key-text*,*-key-text*,fenced-effect*,outbound-call*,outbound-calls-read,fingerprint-required,idempotency-key-rotation,pending-calls-paging}.test.ts",
       "tests/app/{idempotency-*,action-timeout}.test.ts",

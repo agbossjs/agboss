@@ -86,13 +86,25 @@ describe("#786: closeLeftAnswers", () => {
     expect(mocks.waitingInterruptsOf).toHaveBeenCalledExactlyOnceWith("graph", TREE);
   });
 
-  it("a pending pause no interrupt names is not an answer: left alone", async () => {
-    const { deps, statusOf } = await restingWith({ other: "pending", next: "pending" });
+  it("a pending pause no interrupt names is not an answer: left alone without writing", async () => {
+    const { pauses, deps, statusOf } = await restingWith({ other: "pending", next: "pending" });
+    const closeUntaken = vi.spyOn(pauses, "closeUntakenByTenantIdAndPauseId");
     waitingAt("next");
 
     await closeLeftAnswers(deps, TREE, AT);
 
     expect(await statusOf("other")).toBe(PauseStatus.Pending);
+    expect(closeUntaken).not.toHaveBeenCalled();
+  });
+
+  it("an interrupt naming a pause absent from the store is ignored while closing unwaited answers", async () => {
+    const { deps, statusOf } = await restingWith({ left: "resolved", next: "pending" });
+    waitingAt("missing", "next");
+
+    await closeLeftAnswers(deps, TREE, AT);
+
+    expect(await statusOf("left")).toBe(PauseStatus.Cancelled);
+    expect(await statusOf("next")).toBe(PauseStatus.Pending);
   });
 
   it("an answer an interrupt still waits for is never closed", async () => {

@@ -140,18 +140,23 @@ describe("#1843: an operator settles a call of unknown outcome", () => {
   it("executed with a result: the step goes on with it, nothing is sent again", async () => {
     const { frame, key, options, sent, id } = await pendingCall();
 
-    const settled = await operatorOf(frame).settle({ id, result: { paid: "p-1" } });
+    const settled = await operatorOf(frame).settle({
+      id,
+      actor: { id: "ada" },
+      result: { paid: "p-1" },
+    });
 
     expect(settled).toMatchObject({
       status: OutboundCallStatus.Completed,
       result: '{"paid":"p-1"}',
       settlement: {
         outcome: "executed",
-        actor: { id: "ada", orgId: "bank" },
+        actor: { id: "ada" },
         reason: "seen in the bank's books",
         settledAt: frame.clock.now().toISOString(),
       },
     });
+    expect("orgId" in (settled.settlement?.actor ?? {})).toBe(false);
     expect(settled.fingerprint).toBeUndefined();
     expect(settled.businessKey).toBeUndefined();
     const again = await frame.send(key, options);
@@ -277,31 +282,42 @@ describe("#1843: what cannot be settled", () => {
     expect((await onlyCall(frame)).status).toBe(OutboundCallStatus.Pending);
   });
 
-  it("a result above 64 KB: PayloadTooLarge, the call stays pending", async () => {
+  it("a result of exactly 64 KB succeeds; one byte above 64 KB is PayloadTooLarge and the call stays pending", async () => {
     const { frame, id } = await pendingCall();
+    const overhead = Buffer.byteLength('{"text":""}', "utf8");
+    const operator = operatorOf(frame);
 
-    const error = await rejectionOf(
-      operatorOf(frame).settle({ id, result: { text: "x".repeat(64 * 1024) } }),
+    const tooBig = await rejectionOf(
+      operator.settle({ id, result: { text: "x".repeat(64 * 1024 - overhead + 1) } }),
     );
-
-    expect(error).toBeInstanceOf(OutboundCallError.PayloadTooLarge);
+    expect(tooBig).toBeInstanceOf(OutboundCallError.PayloadTooLarge);
+    expect(tooBig).toMatchObject({
+      part: "result",
+      size: 64 * 1024 + 1,
+      maxPayloadSize: 64 * 1024,
+    });
     expect((await onlyCall(frame)).status).toBe(OutboundCallStatus.Pending);
+
+    const exact = await operator.settle({
+      id,
+      result: { text: "x".repeat(64 * 1024 - overhead) },
+    });
+    expect(exact.status).toBe(OutboundCallStatus.Completed);
+  });
+
+  it("a reason of exactly 2000 characters succeeds", async () => {
+    const { frame, id } = await pendingCall();
+    const settled = await operatorOf(frame).settle({ id, reason: "x".repeat(2000) });
+    expect(settled.settlement?.reason).toHaveLength(2000);
   });
 
   it.each([
-    ["id", { id: " " }],
-    ["outcome", { outcome: "maybe" as never }],
-    ["result", { outcome: "not-executed" as const, result: { paid: "p-1" } }],
-    ["result", { result: 1n }],
-    ["result", { result: () => 1 }],
-    ["reason", { reason: " " }],
-    ["reason", { reason: "x".repeat(2001) }],
-    ["actor.id", { actor: { id: " " } }],
-    ["actor.id", { actor: undefined as never }],
-    ["remote", { remote: true } as never],
-  ])("a request with a wrong %s is refused before any store is read", async (path, request) => {
+    ["null", null as never],
+    ["string", "not-an-object" as never],
+  ])("a %s request is refused before any store is read", async (_label, request) => {
     const frame = outboundFrame();
-    const operator = operatorOf(frame, {
+    const auditLog = new InMemoryExecutionAuditLogRepository(new InMemoryDatabase());
+    const surface: SettleSurface = {
       outboundCalls: Object.create(frame.store, {
         findByTenantIdAndIdempotencyKey: {
           value: () => {
@@ -309,15 +325,94 @@ describe("#1843: what cannot be settled", () => {
           },
         },
       }) as SettleSurface["outboundCalls"],
-    });
+      auditLog,
+      clock: frame.clock,
+      log: SILENT_LOG,
+      keyring: KEYRING,
+      instanceId: "instance-1",
+      maskOf: () => undefined,
+    };
 
-    const error = await rejectionOf(operator.settle(request));
+    const error = await rejectionOf(settleOutboundCallIn(surface, request));
 
     expect(error).toMatchObject({
       code: "validation.dto-invalid",
-      issues: [expect.objectContaining({ path })],
+      dto: "SettleOutboundCallRequest",
+      issues: [{ path: "", reason: "the request is an object" }],
     });
   });
+
+  it.each([
+    ["id", "id", { id: " " }, "a call is named by its idempotencyKey"],
+    ["id (number)", "id", { id: 123 as never }, "a call is named by its idempotencyKey"],
+    ["id (control char)", "id", { id: "bad\nid" }, "a call is named by its idempotencyKey"],
+    [
+      "outcome",
+      "outcome",
+      { outcome: "maybe" as never },
+      'an outcome is "executed" or "not-executed"',
+    ],
+    [
+      "result (not-executed)",
+      "result",
+      { outcome: "not-executed" as const, result: { paid: "p-1" } },
+      "a call that was not carried out has no result",
+    ],
+    ["result (bigint)", "result", { result: 1n }, "a result is plain JSON"],
+    ["result (function)", "result", { result: () => 1 }, "a result is plain JSON"],
+    [
+      "reason (blank)",
+      "reason",
+      { reason: " " },
+      "a reason is a non-blank text of at most 2000 characters",
+    ],
+    [
+      "reason (too long)",
+      "reason",
+      { reason: "x".repeat(2001) },
+      "a reason is a non-blank text of at most 2000 characters",
+    ],
+    [
+      "actor.id (blank)",
+      "actor.id",
+      { actor: { id: " " } },
+      "an operator is named by a non-blank id",
+    ],
+    [
+      "actor.id (missing)",
+      "actor.id",
+      { actor: undefined as never },
+      "an operator is named by a non-blank id",
+    ],
+    ["actor.id (null)", "actor", { actor: null as never }, "an actor is an object: { id, orgId? }"],
+    ["remote", "remote", { remote: true } as never, undefined],
+  ])(
+    "a request with a wrong %s is refused before any store is read",
+    async (_label, path, request, reason) => {
+      const frame = outboundFrame();
+      const operator = operatorOf(frame, {
+        outboundCalls: Object.create(frame.store, {
+          findByTenantIdAndIdempotencyKey: {
+            value: () => {
+              throw new Error("a store was read");
+            },
+          },
+        }) as SettleSurface["outboundCalls"],
+      });
+
+      const error = await rejectionOf(operator.settle(request));
+
+      expect(error).toMatchObject({
+        code: "validation.dto-invalid",
+        dto: "SettleOutboundCallRequest",
+        issues: [
+          reason === undefined
+            ? expect.objectContaining({ path })
+            : expect.objectContaining({ path, reason }),
+        ],
+      });
+    },
+  );
 });
 
 describe("#1843: one winner", () => {
@@ -344,13 +439,18 @@ describe("#1843: one winner", () => {
 
     it.each(WORDS)("%s: the call as it is kept, unchanged", async (_name, word) => {
       const { frame, id } = await pendingCall();
+      const readSpy = vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey");
+      const settleSpy = vi.spyOn(frame.store, "settle");
       const { auditLog, settle } = operatorOf(frame);
       const first = await settle({ id, ...word });
+      expect(readSpy).toHaveBeenCalledTimes(1);
+      expect(settleSpy).toHaveBeenCalledTimes(1);
       const before = await onlyCall(frame);
       await frame.clock.advance(seconds(30));
 
       const again = await settle({ id, ...word });
 
+      expect(settleSpy).toHaveBeenCalledTimes(1);
       expect(again).toMatchObject({ status: first.status, settlement: first.settlement });
       expect(await onlyCall(frame)).toEqual(before);
       // the first one's audit row may be lost with its answer: both say the same, of the same moment
@@ -384,7 +484,8 @@ describe("#1843: one winner", () => {
       ["another outcome", { outcome: "not-executed", result: undefined }],
     ] as const)("not with %s: NotPending, the first word stands", async (_name, other) => {
       const { frame, id } = await pendingCall();
-      const { settle } = operatorOf(frame);
+      const { auditLog, settle } = operatorOf(frame);
+      const saveSpy = vi.spyOn(auditLog, "save");
       const word = { id, outcome: "executed", result: { paid: "p-1" } } as const;
       await settle(word);
       const before = await onlyCall(frame);
@@ -392,7 +493,26 @@ describe("#1843: one winner", () => {
       const error = await rejectionOf(settle({ ...word, ...other }));
 
       expect(error).toBeInstanceOf(OutboundCallError.NotPending);
+      expect(saveSpy).toHaveBeenCalledTimes(_name === "another result" ? 2 : 1);
       expect(await onlyCall(frame)).toEqual(before);
+    });
+
+    it("not when the stored settlement has no actor (erased): NotPending", async () => {
+      const { frame, id } = await pendingCall();
+      const { settle } = operatorOf(frame);
+      await settle({ id, outcome: "executed", result: { paid: "p-1" } });
+      const [[row, stored] = []] = [...frame.database.outboundCalls];
+      if (row !== undefined && stored?.settlement !== undefined) {
+        frame.database.outboundCalls.set(row, {
+          ...stored,
+          settlement: {
+            outcome: stored.settlement.outcome,
+            settledAt: stored.settlement.settledAt,
+          },
+        });
+      }
+      const error = await rejectionOf(settle({ id, outcome: "executed", result: { paid: "p-1" } }));
+      expect(error).toBeInstanceOf(OutboundCallError.NotPending);
     });
   });
 
@@ -506,14 +626,27 @@ describe("#1843: what is kept of an operator's word", () => {
 
   it("an audit log that fails: the settlement stands, and the loss is an error in the log", async () => {
     const { frame, id } = await pendingCall();
-    const { errors, settle } = operatorOf(frame, {
+    const call = await onlyCall(frame);
+    const loggedErrors: { code: string; text: string; subject: unknown }[] = [];
+    const { settle } = operatorOf(frame, {
       auditLog: { save: () => Promise.reject(new Error("disk full: ada")) },
+      log: {
+        ...SILENT_LOG,
+        error: (code, text, subject) => {
+          loggedErrors.push({ code, text, subject });
+        },
+      },
     });
 
     expect((await settle({ id })).status).toBe(OutboundCallStatus.Completed);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain("audit-log.failed");
-    expect(errors[0]).not.toMatch(/ada|disk/u);
+    expect(loggedErrors).toEqual([
+      {
+        code: "audit-log.failed",
+        text: `outbound call "${call.name}" (${call.operation} on ${call.target}, key ${call.idempotencyKey}) was settled as executed, but the audit log could not keep it (Error): who settled it and why is kept with the call`,
+        subject: { executionId: call.executionId, tenantId: "default" },
+      },
+    ]);
+    expect(loggedErrors[0]?.text).not.toMatch(/ada|disk/u);
   });
 });
 

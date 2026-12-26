@@ -102,8 +102,12 @@ export class StoreOutages {
     const key = JSON.stringify([...names]);
     this.#failed.delete(key);
     this.#failed.set(key, { names, at: this.clock.monotonicNow() });
-    const [oldest] = this.#failed.keys();
-    if (this.#failed.size > REMEMBERED && oldest !== undefined) this.#failed.delete(oldest);
+    if (this.#failed.size > REMEMBERED) {
+      for (const oldest of this.#failed.keys()) {
+        this.#failed.delete(oldest);
+        break;
+      }
+    }
   }
 
   /**

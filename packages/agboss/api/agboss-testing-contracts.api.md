@@ -415,6 +415,9 @@ export interface SabotageRun {
 export function scheduleContract(target: ContractTarget<ScheduleRepository>): void;
 
 // @public
+export function sealedCheckpointSaverContract(target: ContractTarget<BaseCheckpointSaver>): void;
+
+// @public
 export interface SeenLookup {
     // (undocumented)
     readonly filter: PauseFilter;

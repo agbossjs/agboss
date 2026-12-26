@@ -137,7 +137,7 @@ export async function undoneInFull(
   const second = late.entries.length === 0 ? undefined : await undo([...undone, ...late.entries]);
   assertNoneUnknown(late.byHand);
   if (second === undefined) return first;
-  const skipped = [...(first.skipped ?? []), ...(second.skipped ?? [])];
+  const skipped = second.skipped ?? [];
   return {
     ...second,
     closed: [...first.closed, ...second.closed],

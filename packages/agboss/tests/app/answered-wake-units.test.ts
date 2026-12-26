@@ -152,6 +152,7 @@ describe("#1187: the wake of a paused root beside an untaken answer", () => {
     );
     expect(released).toHaveBeenCalledOnce();
     expect(takes[0]?.isTakeover).toBe(true);
+    expect(takes[0]?.isReading).toBe(true);
   });
 
   it("its take reads the head checkpoint of the root's thread under the record's tenant", async () => {
@@ -273,5 +274,32 @@ describe("#1187: the wake of a paused root beside an untaken answer", () => {
     expect(completeIfStatus).not.toHaveBeenCalled();
     expect(released).toHaveBeenCalledOnce();
     mocks.treeResumeNow.mockReset();
+  });
+
+  it("#1878: a tree held while reading is not woken by its answer: the lease given back, nothing marked", async () => {
+    mocks.treeResumeNow.mockResolvedValue(RESUME);
+    const { parts, completeIfStatus, released } = partsOf();
+    const heldParts = {
+      ...parts,
+      leases: {
+        ...parts.leases,
+        tryHold: (_tree: unknown, _take: LeaseTake) =>
+          Promise.resolve({
+            release: released,
+            reading: { read: () => Promise.resolve() },
+          }),
+      },
+    } as never;
+    const hold = await import("../../src/app/takeover-hold.js");
+    const spy = vi.spyOn(hold, "heldUnread").mockResolvedValueOnce({ status: "held" } as never);
+    try {
+      expect(await wakeAnsweredOf(heldParts)(recordOf(ExecutionRecordStatus.Paused))).toBe(false);
+      expect(mocks.treeResumeNow).not.toHaveBeenCalled();
+      expect(completeIfStatus).not.toHaveBeenCalled();
+      expect(released).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+      mocks.treeResumeNow.mockReset();
+    }
   });
 });

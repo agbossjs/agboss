@@ -4,7 +4,12 @@ import { isUnreached } from "../../src/app/store-outages.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { StoreCallKind } from "../../src/app/store-call-kind.js";
 import { timedOut } from "../../src/app/store-call-outcome.js";
-import { FencedEffectRepository, StoreOutcomeSource } from "../../src/index.js";
+import { withTimedWork } from "../../src/app/timed-effect-work.js";
+import {
+  ExecutionRecordRepository,
+  FencedEffectRepository,
+  StoreOutcomeSource,
+} from "../../src/index.js";
 import { tellOfWork, timedWork } from "../../src/infrastructure/fenced-work-time.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds, type Milliseconds } from "../../src/units/index.js";
@@ -140,10 +145,83 @@ describe("a fenced effect's call that ran out of time", () => {
     const throwing = timedWork(clock, () => {
       throw failed;
     });
+    const plain = { plain: true };
 
     expect(timedWork(clock, () => 7)()).toBe(7);
+    expect(timedWork(clock, () => null)()).toBeNull();
+    expect(timedWork(clock, () => plain)()).toBe(plain);
     await expect(timedWork(clock, () => Promise.resolve(8))()).resolves.toBe(8);
     await expect(timedWork(clock, () => Promise.reject(failed))()).rejects.toBe(failed);
     expect(throwing).toThrow(failed);
+  });
+
+  it("stops timing a synchronous work when it returns", async () => {
+    const clock = new VirtualClock();
+    let work: () => unknown = () => undefined;
+    work = timedWork(clock, () => {
+      return 1;
+    });
+    expect(work()).toBe(1);
+    await clock.advance(seconds(30));
+    const timeout = timeoutOf(seconds(10));
+    tellOfWork(timeout, work);
+    expect(isUnreached(timeout)).toBe(true);
+  });
+
+  it("keeps an earlier thrown error when a later run succeeds", async () => {
+    const clock = new VirtualClock();
+    const other = timeoutOf(seconds(1));
+    let calls = 0;
+    const work = timedWork(clock, () => {
+      calls += 1;
+      if (calls === 1) throw other;
+      return "ok";
+    });
+    expect(work).toThrow(other);
+    expect(work()).toBe("ok");
+    tellOfWork(other, work, seconds(1));
+    expect(isUnreached(other)).toBe(true);
+  });
+
+  it("ignores non-timeout errors even when a shorter limit is passed", async () => {
+    const clock = new VirtualClock();
+    const work = timedWork(clock, () => clock.sleep(seconds(8)));
+    const ran = work();
+    await clock.advance(seconds(8));
+    await ran;
+    const lost = new StoreError.OutcomeUnknown({ ...call, source: StoreOutcomeSource.Transport });
+    tellOfWork(lost, work, seconds(1));
+    expect(isUnreached(lost)).toBe(true);
+  });
+});
+
+describe("withTimedWork", () => {
+  abstract class SubFenced extends FencedEffectRepository {}
+
+  it("wraps only runOnce on FencedEffectRepository (or a subclass) when work is a function", async () => {
+    const clock = new VirtualClock();
+    const fn = () => clock.sleep(seconds(8));
+    const same = (
+      contract: typeof FencedEffectRepository | typeof ExecutionRecordRepository,
+      op: string,
+      args: readonly unknown[],
+    ) => withTimedWork(contract, op, args, { clock });
+
+    expect(same(ExecutionRecordRepository, "runOnce", ["k", fn])[1]).toBe(fn);
+    expect(same(FencedEffectRepository, "read", ["k", fn])[1]).toBe(fn);
+    expect(same(FencedEffectRepository, "runOnce", ["k", "not-a-fn"])[1]).toBe("not-a-fn");
+
+    for (const contract of [FencedEffectRepository, SubFenced]) {
+      const wrapped = withTimedWork(contract, "runOnce", ["k", fn, "extra"], { clock });
+      expect(wrapped[0]).toBe("k");
+      expect(wrapped[1]).not.toBe(fn);
+      expect(wrapped[2]).toBe("extra");
+      const ran = (wrapped[1] as () => Promise<unknown>)();
+      await clock.advance(seconds(8));
+      await ran;
+      const err = timeoutOf(seconds(10));
+      tellOfWork(err, wrapped[1]);
+      expect(isUnreached(err)).toBe(false);
+    }
   });
 });
