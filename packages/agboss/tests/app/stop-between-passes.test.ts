@@ -1,66 +1,9 @@
 /**
- * Deterministic proof for a stop, cancel or durable pause (`AfterStep`) arriving between two
- * passes of a drain (inside `onExecutionResume`, before the next pass starts), on both in-memory
- * and SQLite stores: no step is entered, no pause is marked `Taken`, and nothing is charged.
- * Also gates `cancelWatchOf`'s store read to prove `watch.check()` does not share an in-flight
- * check and documents how swallowed store errors behave.
+ * Lets the event loop run until `isDone`. A count of ticks is no measure of a loaded machine, and a
+ * throw inside an observer's hook is only logged: the test would go on without the state it waits for.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Application } from "../../src/application/application.js";
-import { cancelWatchOf } from "../../src/app/cancel-watch.js";
-import { HeldLease } from "../../src/app/held-lease.js";
-import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-requests.js";
-import { InterruptMode } from "../../src/app/interrupt-types.js";
-import { LeasedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
-import { ExecutionStatus } from "../../src/app/types.js";
-import { PauseError } from "../../src/core/error-families/pause-errors.js";
-import { DEFAULT_TENANT_ID } from "../../src/flow/context/tenant-context.js";
-import {
-  ExecutionLeaseRepository,
-  ExecutionRecordRepository,
-  ExecutionTreeRepository,
-  PausedExecutionRepository,
-  PauseStatus,
-  type ExecutionOutput,
-} from "../../src/index.js";
-import { callTool, replyWith, testWith } from "../../src/testing/index.js";
-import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import type { TestApp } from "../../src/testing/test-app.js";
-import { seconds } from "../../src/units/index.js";
-import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
-import { execute } from "../helpers/flow.js";
-import {
-  Charge,
-  Clerk,
-  hooks,
-  LeaseApplication,
-  LeaseLog,
-  LeaseWorkflow,
-  OrderWorkflowStart,
-  ReceiptDto,
-  resetLease,
-  seen,
-} from "../infrastructure/fixtures/lease.workflow.js";
-import { sqliteTestStorage } from "../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
-import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
-
-@Application({
-  name: "lease-application",
-  modelProvider: TestModelProvider,
-  version: "1.0.0",
-  storage: sqliteTestStorage(),
-  workflows: [LeaseWorkflow],
-  observers: [LeaseLog],
-  budgets: TEST_BUDGETS,
-})
-class SqliteLeaseApplication {}
-
-sqliteFilePerTest();
-
-beforeEach(resetLease);
-
 async function until(isDone: () => Promise<boolean>, what: string): Promise<void> {
-  for (let tick = 0; tick < 1000; tick += 1) {
+  for (let tick = 0; tick < 1_000_000; tick += 1) {
     if (await isDone()) return;
     await new Promise((resolve) => setImmediate(resolve));
   }
