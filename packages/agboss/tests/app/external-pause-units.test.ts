@@ -25,6 +25,7 @@ import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionPausedError } from "../../src/app/lease-stopped.js";
 import { pausedTreeOf } from "../../src/app/paused-tree.js";
+import { NotPausedError } from "../../src/run/resume-agent.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 const mocks = vi.hoisted(() => ({ currentOutputOf: vi.fn() }));
@@ -317,6 +318,201 @@ describe("#1341c, #1458: the output a frozen tree's resume rests with", () => {
     const { parts, lease } = partsOf(HOLD);
 
     expect(await frozenOutputOf(parts, STATE, lease)).toBe(finished);
+  });
+
+  it("isBeforePass: asserts lease before writing and after reading output, and preserves pause/hold metadata", async () => {
+    const order: string[] = [];
+    const assertHeld = vi.fn(() => {
+      order.push("assertHeld");
+    });
+    const release = vi.fn(() => {
+      order.push("release");
+      return Promise.resolve();
+    });
+    const findByTenantIdAndRunId = vi.fn(() =>
+      Promise.resolve({ id: "turn-1", status: "running" }),
+    );
+    const completeIfStatus = vi.fn(() => {
+      order.push("record");
+      return Promise.resolve(true);
+    });
+    mocks.currentOutputOf.mockImplementationOnce(() => {
+      order.push("read");
+      return Promise.resolve(paused);
+    });
+    const parts = asFixture<Pick<TreeMoveParts, "deps" | "leases" | "paused">>({
+      deps: { turns: { findByTenantIdAndRunId, completeIfStatus } },
+      leases: { pauseOf: () => Promise.resolve(PAUSE) },
+      paused: { find: () => Promise.resolve(undefined) },
+    });
+    const lease = asFixture<HeldExecutionLease>({ release, assertHeld });
+
+    const out = await frozenOutputOf(parts, STATE, lease, { isBeforePass: true });
+    expect(out).toEqual({ ...paused, isExternallyPaused: true, reason: "ops" });
+    expect(order).toEqual(["assertHeld", "record", "read", "assertHeld", "release"]);
+
+    // assertHeld failure before write stops recordFrozen and releases lease
+    const lost = new Error("lease lost");
+    const assertLost = vi.fn(() => {
+      throw lost;
+    });
+    const release2 = vi.fn(() => Promise.resolve());
+    const complete2 = vi.fn(() => Promise.resolve(true));
+    const parts2 = asFixture<Pick<TreeMoveParts, "deps" | "leases" | "paused">>({
+      deps: { turns: { findByTenantIdAndRunId, completeIfStatus: complete2 } },
+      leases: { pauseOf: () => Promise.resolve(PAUSE) },
+      paused: { find: () => Promise.resolve(undefined) },
+    });
+    await expect(
+      frozenOutputOf(
+        parts2,
+        STATE,
+        asFixture<HeldExecutionLease>({ release: release2, assertHeld: assertLost }),
+        {
+          isBeforePass: true,
+        },
+      ),
+    ).rejects.toBe(lost);
+    expect(complete2).not.toHaveBeenCalled();
+    expect(release2).toHaveBeenCalledOnce();
+
+    // assertHeld false/omitted does not call assertHeld
+    const assertNever = vi.fn();
+    mocks.currentOutputOf.mockResolvedValueOnce(paused);
+    await frozenOutputOf(
+      parts2,
+      STATE,
+      asFixture<HeldExecutionLease>({ release: release2, assertHeld: assertNever }),
+      {
+        isBeforePass: false,
+      },
+    );
+    expect(assertNever).not.toHaveBeenCalled();
+
+    // pause without reason omits reason field; hold without pause sets isExternallyPaused: false; non-paused output unchanged
+    mocks.currentOutputOf.mockResolvedValueOnce(paused);
+    const noReason = await frozenOutputOf(
+      asFixture<Pick<TreeMoveParts, "deps" | "leases" | "paused">>({
+        deps: { turns: { findByTenantIdAndRunId, completeIfStatus } },
+        leases: { pauseOf: () => Promise.resolve(asFixture<Marks>({ pause: {} })) },
+        paused: { find: () => Promise.resolve(undefined) },
+      }),
+      STATE,
+      asFixture<HeldExecutionLease>({ release, assertHeld }),
+      { isBeforePass: true },
+    );
+    expect(noReason).toEqual({ ...paused, isExternallyPaused: true });
+    expect("reason" in (noReason ?? {})).toBe(false);
+
+    mocks.currentOutputOf.mockResolvedValueOnce(paused);
+    const holdOnly = await frozenOutputOf(
+      asFixture<Pick<TreeMoveParts, "deps" | "leases" | "paused">>({
+        deps: { turns: { findByTenantIdAndRunId, completeIfStatus } },
+        leases: { pauseOf: () => Promise.resolve(HOLD) },
+        paused: { find: () => Promise.resolve(undefined) },
+      }),
+      STATE,
+      asFixture<HeldExecutionLease>({ release, assertHeld }),
+      { isBeforePass: true },
+    );
+    expect(holdOnly).toMatchObject({ isExternallyPaused: false, isHeld: true });
+
+    mocks.currentOutputOf.mockResolvedValueOnce(finished);
+    const doneOut = await frozenOutputOf(
+      parts,
+      STATE,
+      asFixture<HeldExecutionLease>({ release, assertHeld }),
+      {
+        isBeforePass: true,
+      },
+    );
+    expect(doneOut).toBe(finished);
+  });
+
+  it("isBeforePass: handles NotPausedError and rethrows other errors from currentOutputOf", async () => {
+    const release = vi.fn(() => Promise.resolve());
+    const assertHeld = vi.fn();
+    const findByTenantIdAndRunId = vi.fn(() =>
+      Promise.resolve({ id: "turn-1", status: "running" }),
+    );
+    const completeIfStatus = vi.fn(() => Promise.resolve(true));
+    const parts = asFixture<Pick<TreeMoveParts, "deps" | "leases" | "paused">>({
+      deps: {
+        config: { name: "w" },
+        log: { warn: vi.fn() },
+        turns: { findByTenantIdAndRunId, completeIfStatus },
+        pause: { checkpointer: { getTuple: () => Promise.resolve(undefined) } },
+      },
+      leases: { pauseOf: () => Promise.resolve(HOLD) },
+      paused: { find: () => Promise.resolve(undefined) },
+    });
+    const lease = asFixture<HeldExecutionLease>({ release, assertHeld });
+
+    mocks.currentOutputOf.mockRejectedValueOnce(new Error("store boom"));
+    await expect(frozenOutputOf(parts, STATE, lease, { isBeforePass: true })).rejects.toThrow(
+      "store boom",
+    );
+
+    mocks.currentOutputOf.mockRejectedValueOnce(new NotPausedError({ message: "thread-1" }));
+    const parked = await frozenOutputOf(parts, STATE, lease, { isBeforePass: true });
+    expect(parked).toMatchObject({
+      status: ExecutionStatus.Paused,
+      isExternallyPaused: false,
+      isHeld: true,
+    });
+  });
+
+  it("isBeforePass: parkFirst runs when record is missing or initial checkpoint is absent", async () => {
+    const release = vi.fn(() => Promise.resolve());
+    const assertHeld = vi.fn();
+    const completeIfStatus = vi.fn(() => Promise.resolve(true));
+    const lease = asFixture<HeldExecutionLease>({ release, assertHeld });
+
+    const runCase = async (options: { record: unknown; pause?: unknown; tuple?: unknown }) => {
+      const parkFirst = vi.fn(() => Promise.resolve());
+      const getTuple = vi.fn(() => Promise.resolve(options.tuple));
+      const findByTenantIdAndRunId = vi.fn(() => Promise.resolve(options.record));
+      const pause =
+        options.pause === undefined
+          ? undefined
+          : options.pause === "no-saver"
+            ? {}
+            : { checkpointer: { getTuple } };
+      mocks.currentOutputOf.mockResolvedValueOnce(paused);
+      await frozenOutputOf(
+        asFixture<Pick<TreeMoveParts, "deps" | "leases" | "paused">>({
+          deps: { turns: { findByTenantIdAndRunId, completeIfStatus }, pause },
+          leases: { pauseOf: () => Promise.resolve(PAUSE) },
+          paused: { find: () => Promise.resolve(undefined) },
+        }),
+        STATE,
+        lease,
+        { isBeforePass: true, parkFirst },
+      );
+      return { parkFirst, getTuple };
+    };
+
+    const rec = { id: "turn-1", status: "running" };
+    // no record -> parks without reading checkpoint
+    const noRec = await runCase({ record: undefined, pause: "saver", tuple: { checkpoint: {} } });
+    expect(noRec.parkFirst).toHaveBeenCalledOnce();
+    expect(noRec.getTuple).not.toHaveBeenCalled();
+
+    // no pause store or no checkpointer -> assumes initial checkpoint exists
+    const noPause = await runCase({ record: rec, pause: undefined });
+    expect(noPause.parkFirst).not.toHaveBeenCalled();
+    const noSaver = await runCase({ record: rec, pause: "no-saver" });
+    expect(noSaver.parkFirst).not.toHaveBeenCalled();
+
+    // tuple exists -> does not park
+    const hasTuple = await runCase({ record: rec, pause: "saver", tuple: { checkpoint: {} } });
+    expect(hasTuple.parkFirst).not.toHaveBeenCalled();
+    expect(hasTuple.getTuple).toHaveBeenCalledOnce();
+
+    // tuple absent -> parks
+    const missingTuple = await runCase({ record: rec, pause: "saver", tuple: undefined });
+    expect(missingTuple.parkFirst).toHaveBeenCalledOnce();
+    expect(missingTuple.getTuple).toHaveBeenCalledOnce();
   });
 });
 

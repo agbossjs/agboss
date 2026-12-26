@@ -161,25 +161,22 @@ const maskedReason = async (
 ): Promise<string> => (mask === undefined ? reason : String(await mask.traceData(reason)));
 
 /** What an operator says, as the call keeps it. */
+type SettledActor = NonNullable<OutboundCallSettlement["actor"]>;
 interface Word {
-  readonly settlement: OutboundCallSettlement;
+  readonly settlement: OutboundCallSettlement & { readonly actor: SettledActor };
   readonly ending: OutboundCallEnding;
 }
 
 /** Whether the call was settled by this very operator, with this outcome and reason: as they are kept, after masking. */
-function isTheirs({ settlement }: OutboundCallRecord, word: Word): boolean {
+function isTheirs(settlement: OutboundCallSettlement, word: Word): boolean {
   const { outcome, actor, reason } = word.settlement;
-  const isSameActor =
-    settlement?.actor !== undefined &&
-    settlement.actor.id === actor?.id &&
-    settlement.actor.orgId === actor.orgId;
+  const isSameActor = settlement.actor?.id === actor.id && settlement.actor.orgId === actor.orgId;
   return isSameActor && settlement.outcome === outcome && settlement.reason === reason;
 }
 
 /** Whether the call still ends as the word said: a late answer of the other system may have taken its place since. */
 const isAsSaid = ({ status, result }: OutboundCallRecord, { ending }: Word): boolean =>
-  status === ending.status &&
-  (ending.status === OutboundCallStatus.Failed || ending.result === result);
+  status === ending.status && Reflect.get(ending, "result") === result;
 
 /** Keeps the word while the call is as it was read; `false`: somebody was first, or it was kept without an answer. */
 async function kept(
@@ -210,7 +207,7 @@ async function saidAgain(
   word: Word,
 ): Promise<OutboundCallRecord> {
   const now = await callOf(surface, asked);
-  if (now.settlement !== undefined && isTheirs(now, word)) {
+  if (now.settlement !== undefined && isTheirs(now.settlement, word)) {
     // its audit row and price booking may be lost with the answer: written again idempotently
     await booked(surface, now, now.settlement.outcome, now.settlement.settledAt);
     await audited(surface, now, asked, now.settlement.settledAt);
@@ -231,7 +228,7 @@ export async function settleOutboundCallIn(
   if (call.settlement === undefined) assertPending(surface, call);
   const mask = surface.maskOf(call.workflow);
   const { id, orgId } = asked.actor;
-  const settlement: OutboundCallSettlement = {
+  const settlement: Word["settlement"] = {
     outcome: asked.outcome,
     settledAt: surface.clock.now().toISOString(),
     actor: orgId === undefined ? { id } : { id, orgId },

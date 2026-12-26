@@ -47,6 +47,7 @@ export function timedWork(clock: Pick<Clock, "monotonicNow">, work: Work): Work 
   const timed = (): unknown => {
     // an attempt the store gave up on may still run when it runs the work again
     ended();
+    // Stryker disable next-line AssignmentOperator: latest is only compared for equality with run, so decrementing yields the same distinct token per run
     latest += 1;
     const run = latest;
     const failed = (error: unknown): never => {
@@ -78,8 +79,8 @@ export function timedWork(clock: Pick<Clock, "monotonicNow">, work: Work): Work 
  * `limit` is what the call had by itself, when its error names a shorter time: what was left of its lease.
  */
 export function tellOfWork(error: unknown, work: unknown, limit?: Milliseconds): void {
-  if (!(error instanceof StoreError.CallTimeout) || typeof work !== "function") return;
-  const time = timeOf.get(work);
+  if (!(error instanceof StoreError.CallTimeout)) return;
+  const time = timeOf.get(Object(work) as object);
   if (time === undefined || error.cause !== undefined || time.threw?.error === error) return;
   if (time.took() >= (limit ?? error.timeout) * SLOW_WORK_SHARE) ofSlowWork.add(error);
 }

@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  answeredWatchOf,
   startAnsweredWatch,
   watchTriedOf,
   type AnsweredWatchParts,
@@ -200,6 +201,20 @@ describe("the watch of recorded answers", () => {
     const { tried, onTried } = watchTriedOf();
     const watch = startAnsweredWatch({ pauses: {}, hear, clock, log, onTried });
     await expect(tried).resolves.toBeUndefined();
+    await watch.stop();
+  });
+
+  it("answeredWatchOf forwards signals from the store watch to the sweep", async () => {
+    const sweepHear = vi.fn();
+    const watch = answeredWatchOf(
+      { infrastructure: { pausedExecutions: { watchAnswered }, clock }, log } as never,
+      { hear: sweepHear },
+    );
+    await openedTimes(1);
+
+    onAnswered(ROOT);
+
+    expect(sweepHear).toHaveBeenCalledExactlyOnceWith(ROOT);
     await watch.stop();
   });
 });

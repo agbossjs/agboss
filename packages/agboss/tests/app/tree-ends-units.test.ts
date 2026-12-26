@@ -10,11 +10,18 @@ import type { HeldExecutionLease } from "../../src/app/execution-leases.js";
 import { forgetTree, leasedGraphDeps, passEnded } from "../../src/app/tree-ends.js";
 import type { GraphDeps } from "../../src/graph/deps.js";
 
-const mocks = vi.hoisted(() => ({ closeTreePauses: vi.fn(() => Promise.resolve()) }));
+const mocks = vi.hoisted(() => ({
+  closeTreePauses: vi.fn(() => Promise.resolve()),
+  cleanupsRan: vi.fn(() => Promise.resolve()),
+}));
 
 vi.mock("../../src/app/tree-end-pauses.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/app/tree-end-pauses.js")>()),
   closeTreePauses: mocks.closeTreePauses,
+}));
+vi.mock("../../src/flow/runtime/interrupt-wait.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/flow/runtime/interrupt-wait.js")>()),
+  cleanupsRan: mocks.cleanupsRan,
 }));
 
 const END = { cause: new Error("ended") };
@@ -276,5 +283,87 @@ describe("#633: forgetTree and passEnded", () => {
 
     expect(stepsClosed).toHaveBeenCalledTimes(2);
     expect(forget).toHaveBeenCalledWith({ tenantId: "acme", rootExecutionId: "root-1" });
+  });
+
+  it("passes cleanup args and combined lost signal, leaves lease to expire on open steps, and honours keepEntries", async () => {
+    mocks.cleanupsRan.mockClear();
+    const liveCtrl = new AbortController();
+    const leaseCtrl = new AbortController();
+    const leaveToExpire = vi.fn();
+    const forget = vi.fn();
+    const stepEntries = { entries: true } as never;
+    const clock = { now: () => new Date(0) } as never;
+    const bound = { until: 1 } as never;
+
+    await passEnded(
+      {
+        stepsClosed: () => Promise.resolve([]),
+        stopReason: undefined,
+        interruption: liveCtrl.signal,
+      },
+      {
+        stepEntries,
+        compensation: { interruptTimeout: 500, registry: { forget } },
+        clock,
+      } as never,
+      STATE,
+      { signal: leaseCtrl.signal, leaveToExpire },
+      true,
+      bound,
+    );
+    expect(mocks.cleanupsRan).toHaveBeenCalledOnce();
+    const callArgs = (mocks.cleanupsRan.mock.calls[0] as unknown[])[0] as {
+      tree: unknown;
+      stepEntries: unknown;
+      timeout: unknown;
+      clock: unknown;
+      bound: unknown;
+      lost: AbortSignal;
+    };
+    expect(callArgs.tree).toEqual({ tenantId: "acme", rootExecutionId: "root-1" });
+    expect(callArgs.stepEntries).toBe(stepEntries);
+    expect(callArgs.timeout).toBe(500);
+    expect(callArgs.clock).toBe(clock);
+    expect(callArgs.bound).toBe(bound);
+    expect(callArgs.lost.aborted).toBe(false);
+    leaseCtrl.abort();
+    expect(callArgs.lost.aborted).toBe(true);
+    expect(forget).not.toHaveBeenCalled();
+
+    const openStep = [{}] as never;
+    // open steps without lease do not throw and still forget; with lease leaveToExpire uses stopReason or fallback message
+    await passEnded(
+      {
+        stepsClosed: () => Promise.resolve(openStep),
+        stopReason: undefined,
+        interruption: liveCtrl.signal,
+      },
+      { stepEntries, compensation: { registry: { forget } }, clock } as never,
+      STATE,
+    );
+    expect(leaveToExpire).not.toHaveBeenCalled();
+    forget.mockClear();
+
+    await passEnded(
+      {
+        stepsClosed: () => Promise.resolve(openStep),
+        stopReason: undefined,
+        interruption: liveCtrl.signal,
+      },
+      { stepEntries, compensation: { registry: { forget } }, clock } as never,
+      STATE,
+      { signal: new AbortController().signal, leaveToExpire },
+    );
+    expect(leaveToExpire).toHaveBeenLastCalledWith(new Error("step still running at shutdown"));
+
+    const stopReason = new Error("graceful stop");
+    await passEnded(
+      { stepsClosed: () => Promise.resolve(openStep), stopReason, interruption: liveCtrl.signal },
+      { stepEntries, compensation: { registry: { forget } }, clock } as never,
+      STATE,
+      { signal: new AbortController().signal, leaveToExpire },
+    );
+    expect(leaveToExpire).toHaveBeenLastCalledWith(stopReason);
+    expect(forget).not.toHaveBeenCalled();
   });
 });

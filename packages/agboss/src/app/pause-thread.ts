@@ -64,6 +64,7 @@ export async function pauseThread(
     };
     // refused by the first tree nothing is written; by a later one the earlier are paused already
     await (marked === 0 ? markOne() : withinChange(markOne));
+    // Stryker disable next-line AssignmentOperator: marked is only tested against 0 (orWithinChange), so decrementing yields the same non-zero check
     marked += 1;
   };
   // a tree moved here: marked first, then its holder is told at once

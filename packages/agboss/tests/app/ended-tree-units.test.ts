@@ -20,9 +20,13 @@ import {
   undoBlockedError,
   type EndedTreeParts,
 } from "../../src/app/ended-tree.js";
+import { endRecordOf } from "../../src/app/ended-tree-record.js";
+import { ExecutionCancelledError as CancelledWithReason } from "../../src/core/errors.js";
 import { InterruptKind } from "../../src/app/interrupt-requests.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { recordToolCost } from "../../src/finops/usage.js";
+import { CompensationReason } from "../../src/flow/compensation.js";
+import type { CutOff } from "../../src/app/compensation/left-undone.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 const markTreeUnwindingStub = () => {
@@ -39,9 +43,38 @@ vi.mock("../../src/app/compensation/tree-unwind-state.js", async (importOriginal
 vi.mock("../../src/app/tree-unwind.js", () => ({
   undoneTreeEnd: (_deps: unknown, _state: unknown, failure: { error: Error }) => {
     kept.undone += 1;
+    kept.failures.push(failure);
+    if (kept.undoThrow !== undefined) {
+      const err = kept.undoThrow;
+      kept.undoThrow = undefined;
+      return Promise.reject(err);
+    }
     return Promise.resolve(failure.error);
   },
 }));
+vi.mock("../../src/app/held-undo.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/held-undo.js")>()),
+  undoHeld: (...args: unknown[]) => {
+    kept.heldCalls.push(args);
+    const err = args[3];
+    return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+  },
+}));
+vi.mock("../../src/app/compensation/left-undone.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/app/compensation/left-undone.js")>();
+  return {
+    ...actual,
+    markUnwindingCutOff: (...args: Parameters<typeof actual.markUnwindingCutOff>) => {
+      kept.cutCalls.push(args);
+      if (kept.cutOff !== undefined) return Promise.resolve(kept.cutOff);
+      return actual.markUnwindingCutOff(...args);
+    },
+    leftUndone: (...args: unknown[]) => {
+      kept.leftCalls.push(args);
+      return Promise.resolve(kept.leftComps);
+    },
+  };
+});
 vi.mock("../../src/app/tree-ends.js", () => ({
   forgetTree: () => {
     kept.forgotten += 1;
@@ -61,6 +94,13 @@ const kept = vi.hoisted(() => ({
   tallied: [] as unknown[][],
   lost: [] as unknown[],
   usage: [] as unknown[],
+  failures: [] as Record<string, unknown>[],
+  undoThrow: undefined as Error | undefined,
+  heldCalls: [] as unknown[][],
+  cutOff: undefined as CutOff | undefined,
+  cutCalls: [] as unknown[][],
+  leftCalls: [] as unknown[][],
+  leftComps: [{ status: "compensated" }] as unknown[],
 }));
 vi.mock("../../src/app/execution-history.js", () => ({
   keepExecutionRecord: () => Promise.resolve(),
@@ -85,6 +125,14 @@ vi.mock("../../src/app/cancelled-output.js", () => ({
 }));
 vi.mock("../../src/app/run-events.js", () => ({
   executionEventAt: () => ({ executionId: "root-1" }),
+}));
+vi.mock("../../src/run/versions.js", () => ({
+  executionVersions: () => ({
+    promptVersion: "p1",
+    modelVersion: "m1",
+    configVersion: "1",
+    configHash: "h1",
+  }),
 }));
 
 const MADE_AT = new Date("2026-01-05T09:00:00.000Z");
@@ -370,6 +418,112 @@ describe("#633: endedWithoutPass", () => {
     await endedWithoutPass(parts, STATE, end());
 
     expect(kept.unwound).toBe(1);
+  });
+
+  it("passes alreadyFailed to undoneTreeEnd only when provided and routes thrown errors to undoHeld", async () => {
+    kept.failures.length = 0;
+    kept.heldCalls.length = 0;
+    const { parts } = partsOf(true);
+
+    await endedWithoutPass(parts, STATE, end());
+    expect("alreadyFailed" in (kept.failures[0] ?? {})).toBe(false);
+
+    const alreadyFailed = { keys: new Set(["entry-1"]), records: [] };
+    await endedWithoutPass(parts, STATE, { ...end(), alreadyFailed });
+    expect(kept.failures[1]?.alreadyFailed).toBe(alreadyFailed);
+
+    const boom = new Error("hold me");
+    kept.undoThrow = boom;
+    await expect(endedWithoutPass(parts, STATE, end())).rejects.toBe(boom);
+    expect(kept.heldCalls).toHaveLength(1);
+    expect(kept.heldCalls[0]?.[3]).toBe(boom);
+  });
+
+  it("drops pause only when stored run matches and deferDropPause is not true", async () => {
+    const drop = vi.fn(() => Promise.resolve(undefined));
+    const make = (runId: string) => {
+      const made = partsOf(true);
+      return {
+        ...made,
+        parts: asFixture<EndedTreeParts>({
+          ...made.parts,
+          paused: {
+            find: () => Promise.resolve({ run: { runId }, workflowVersion: "1", configHash: "h" }),
+            drop,
+            settle: () => Promise.resolve(),
+          },
+        }),
+      };
+    };
+
+    await endedWithoutPass(make("other-run").parts, STATE, end());
+    expect(drop).not.toHaveBeenCalled();
+
+    await endedWithoutPass(make("root-1").parts, STATE, { ...end(), deferDropPause: true });
+    expect(drop).not.toHaveBeenCalled();
+
+    await endedWithoutPass(make("root-1").parts, STATE, { ...end(), deferDropPause: false });
+    expect(drop).toHaveBeenCalledOnce();
+  });
+
+  it("records left-undone entries when cutOff is returned unless isHeldStopMissing is true", async () => {
+    kept.leftCalls.length = 0;
+    kept.cutOff = { reason: CompensationReason.ExecutionCancelled };
+    const { parts } = partsOf(true);
+
+    const undo1: { compensations?: unknown[]; isHeldStopMissing?: boolean } = {};
+    await endedWithoutPass(parts, STATE, { ...end(), undo: undo1 as never });
+    expect(kept.leftCalls).toHaveLength(1);
+    expect(undo1.compensations).toEqual(kept.leftComps);
+
+    const undo2: { compensations?: unknown[]; isHeldStopMissing?: boolean } = {
+      isHeldStopMissing: true,
+    };
+    await endedWithoutPass(parts, STATE, { ...end(), undo: undo2 as never });
+    expect(kept.leftCalls).toHaveLength(1);
+    expect(undo2.compensations).toBeUndefined();
+    kept.cutOff = undefined;
+  });
+
+  it("passes operator reason in context when ending an existing record", async () => {
+    const { parts, completeUnderLease } = partsOf(true);
+    const cause = new CancelledWithReason({
+      message: "cancelled",
+      details: { reason: "ops-request" },
+    });
+    await endedWithoutPass(parts, STATE, { ...end(), cause });
+    expect(completeUnderLease).toHaveBeenCalledWith(
+      "tern-1",
+      expect.anything(),
+      { reason: "ops-request" },
+      undefined,
+    );
+  });
+
+  it("endRecordOf writes a first-pass cancelled record with empty route and task, and skips otherwise", async () => {
+    const appendIfRunAbsent = vi.fn(() => Promise.resolve({ isNew: true }));
+    const deps = {
+      config: { name: "w", version: "1", hash: "h", defaults: {}, agents: {} },
+      turns: { appendIfRunAbsent },
+    } as never;
+    const cancel = new CancelledWithReason({ message: "by user" });
+
+    expect(await endRecordOf(deps, STATE, undefined, cancel, {} as never, [], false)).toBe(false);
+    expect(await endRecordOf(deps, STATE, undefined, cancel, {} as never, [])).toBe(false);
+    expect(
+      await endRecordOf(deps, STATE, undefined, new Error("boom"), {} as never, [], true),
+    ).toBe(false);
+    expect(appendIfRunAbsent).not.toHaveBeenCalled();
+
+    expect(await endRecordOf(deps, STATE, undefined, cancel, {} as never, [], true)).toBe(true);
+    expect(appendIfRunAbsent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        route: [],
+        task: "",
+        status: "cancelled",
+        stopReason: "by user",
+      }),
+    );
   });
 });
 

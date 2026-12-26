@@ -42,30 +42,36 @@ export interface AttemptMaker {
 function stepIn(text: string): FencedEffectOrigin | undefined {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!Array.isArray(parsed)) return undefined;
     const [executionId, nodeId, visitNumber, itemIndex] = parsed as readonly unknown[];
-    return typeof executionId === "string" &&
+    if (
+      typeof executionId === "string" &&
       typeof nodeId === "string" &&
       typeof visitNumber === "number"
-      ? {
-          executionId,
-          nodeId,
-          visitNumber,
-          ...(typeof itemIndex === "number" ? { itemIndex } : {}),
-        }
-      : undefined;
+    )
+      return {
+        executionId,
+        nodeId,
+        visitNumber,
+        ...(typeof itemIndex === "number" ? { itemIndex } : {}),
+      };
   } catch {
-    return undefined;
+    // non-JSON or non-iterable text yields undefined below
   }
+  return undefined;
 }
 
 function ownerPartsOf(attemptOwner: string | undefined): {
   readonly mark: string | undefined;
   readonly text: string;
 } {
-  return typeof attemptOwner === "string"
-    ? { mark: attemptOwner[ID_LENGTH], text: attemptOwner.slice(ID_LENGTH + 1) }
-    : { mark: undefined, text: "" };
+  if (typeof attemptOwner === "string")
+    return { mark: attemptOwner[ID_LENGTH], text: attemptOwner.slice(ID_LENGTH + 1) };
+  // Stryker disable next-line ObjectLiteral: equivalent: when mark is undefined, text is never read
+  return {
+    mark: undefined,
+    // Stryker disable next-line StringLiteral: equivalent: when mark is undefined, text is never read
+    text: "",
+  };
 }
 
 function firstAttemptMaker(

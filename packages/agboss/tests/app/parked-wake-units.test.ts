@@ -276,6 +276,35 @@ describe("#1341c: the wake of a parked root", () => {
     expect(mocks.hasTreeCutShort).toHaveBeenCalledTimes(2);
   });
 
+  it("beside an open question with no status history, the tree is not woken and no lease is taken", async () => {
+    mocks.pauses.mockResolvedValue([{ status: "pending" }]);
+    const { parts, records, tryHold } = partsOf({ history: [] });
+
+    expect(await wakeParkedOf(parts, records)(recordOf(ExecutionRecordStatus.Paused))).toBe(false);
+    expect(tryHold).not.toHaveBeenCalled();
+    expect(mocks.hasTreeCutShort).not.toHaveBeenCalled();
+  });
+
+  it("#1878: beside an open question, a tree held while reading is not woken and its checkpoint is not read", async () => {
+    mocks.pauses.mockResolvedValue([{ status: "pending" }]);
+    mocks.hasTreeCutShort.mockResolvedValue(true);
+    const { parts, records, completeIfStatus, released } = partsOf({
+      history: [{ trigger: StatusTrigger.LiftHold }],
+    });
+    const hold = await import("../../src/app/takeover-hold.js");
+    const spy = vi.spyOn(hold, "heldUnread").mockResolvedValueOnce({ status: "held" } as never);
+    try {
+      expect(await wakeParkedOf(parts, records)(recordOf(ExecutionRecordStatus.Paused))).toBe(
+        false,
+      );
+      expect(mocks.hasTreeCutShort).not.toHaveBeenCalled();
+      expect(completeIfStatus).not.toHaveBeenCalled();
+      expect(released).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("an application with no pause stores has no business rest to read: the root is woken by its history alone", async () => {
     const { parts, records, completeIfStatus } = partsOf({ isWithoutPauses: true });
 

@@ -140,7 +140,7 @@ export class BudgetMeter implements BudgetCheck {
     return this.records.map((record) => counterOf(record, now));
   }
   reserve(idempotencyKey: string, costUsd: number, counters: readonly CostCounter[]): void {
-    if (this.records.length === 0 || !Number.isFinite(costUsd) || costUsd <= 0) return;
+    if (!Number.isFinite(costUsd) || costUsd <= 0) return;
     if (this.#reservations.hasActive(idempotencyKey)) return;
     const breach = this.breachIf({ usd: costUsd, tokens: 0 });
     if (breach !== undefined) throw breach;

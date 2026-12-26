@@ -40,7 +40,8 @@ function togetherOf(
 ): MixedEffects {
   const own = entries.flatMap((entry) => {
     if (isSettled(entry, all)) return [];
-    return othersOf(entry).length > 0 ? (entry.foreign?.own ?? []) : [entry.action];
+    const { foreign } = entry;
+    return foreign !== undefined && foreign.others.length > 0 ? foreign.own : [entry.action];
   });
   return { own, others: entries.flatMap(othersOf) };
 }
@@ -53,6 +54,7 @@ const settledReason = (
   newest.undoSkipped ?? {
     own: [],
     others: [],
+    // Stryker disable next-line ArrayDeclaration: equivalent: newest is settled without undoSkipped so onlyReplayed is defined
     otherSteps: onlyReplayed(newest, all) ?? [],
   };
 

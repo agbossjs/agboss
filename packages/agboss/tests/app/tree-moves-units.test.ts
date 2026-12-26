@@ -89,6 +89,7 @@ vi.mock("../../src/app/result.js", () => ({
 }));
 vi.mock("../../src/app/execution-history.js", () => ({
   keepExecutionRecord: () => Promise.resolve(),
+  keepRunningHeader: () => Promise.resolve(),
   historyRestOf: () => ({}),
   historyEndOf: () => ({}),
 }));
@@ -100,6 +101,8 @@ vi.mock("../../src/app/tree-origin.js", () => ({
 vi.mock("../../src/app/tree-ends.js", () => ({
   forgetTree: mocks.forgetTree,
   passEnded: mocks.passEnded,
+  markedIfWithoutRecovery: () => Promise.resolve(),
+  leasedDeps: (deps: unknown) => deps,
   treeOf: (state: { tenantId: string; runId: string }) => ({
     tenantId: state.tenantId,
     rootExecutionId: state.runId,
@@ -1108,5 +1111,101 @@ describe("#1356: the lift of an operator's pause", () => {
       ResumeReason.Answered,
       resumeOf("p-1"),
     ]);
+  });
+});
+
+describe("tree-moves: first, pins, admissionOf, takeover limit, expiry isLook", () => {
+  it("first() works without pins and wraps parkFirst with leasedDeps when given", async () => {
+    const made = partsOf();
+    const takeEnd = await import("../../src/app/take-end.js");
+    const spy = vi.spyOn(takeEnd, "endedAtTakeOf");
+    const trees = {
+      findByIdInTree: vi.fn(() => Promise.resolve(undefined)),
+      saveIfAbsentInTree: vi.fn(() => Promise.resolve()),
+    };
+    const parts = {
+      ...made.parts,
+      trees,
+      pins: undefined,
+      deps: { ...made.parts.deps, executionHistory: undefined },
+    } as never;
+    const moves = treeMovesOf(parts);
+    const state = { runId: ROOT, threadId: "thread-1", tenantId: "acme", startedVersion: "1.0.0" };
+    const pass = vi.fn(() => Promise.resolve(output(ExecutionStatus.Finished))) as never;
+    const parkFirst = vi.fn(() => Promise.resolve());
+    try {
+      const noPark = await moves.first(state, call, pass, made.lease);
+      expect(noPark).toMatchObject({ status: ExecutionStatus.Finished });
+      expect(spy.mock.calls[0]?.[3]).toMatchObject({ isFirstPass: true });
+      const firstOpts = spy.mock.calls[0]?.[3] as { parkFirst?: unknown };
+      expect(firstOpts.parkFirst).toBeUndefined();
+
+      await moves.first(state, call, pass, made.lease, parkFirst);
+      const opts = spy.mock.calls[1]?.[3] as {
+        isFirstPass?: boolean;
+        parkFirst?: (at: unknown) => Promise<void>;
+      };
+      expect(opts.isFirstPass).toBe(true);
+      expect(opts.parkFirst).toBeDefined();
+      await opts.parkFirst?.(made.lease);
+      expect(parkFirst).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("resumed() skips moving when pins say another instance owns the tree", async () => {
+    const made = partsOf();
+    const parts = {
+      ...made.parts,
+      pins: { movesHere: vi.fn(() => Promise.resolve(false)), begun: vi.fn() },
+    } as never;
+    const moves = treeMovesOf(parts);
+
+    const res = await moves.resumed(answerOf("1.0.0"), call);
+    expect(res).toMatchObject({ status: ExecutionStatus.Paused });
+    expect(made.leases.hold).not.toHaveBeenCalled();
+  });
+
+  it("resumed() continues when admissionOf is undefined", async () => {
+    const made = partsOf();
+    made.paused.find.mockResolvedValue(restOf());
+    mocks.treeResumeNow.mockResolvedValueOnce(resumeOf("pause-1"));
+    mocks.observedPass.mockResolvedValueOnce(output(ExecutionStatus.Finished));
+    const parts = { ...made.parts, admissionOf: undefined } as never;
+    const moves = treeMovesOf(parts);
+
+    const res = await moves.resumed(answerOf("1.0.0"), call);
+    expect(res).toMatchObject({ status: ExecutionStatus.Finished });
+    expect(mocks.observedPass).toHaveBeenCalledOnce();
+  });
+
+  it("recovered() returns held output when takeover limit is reached", async () => {
+    const made = partsOf();
+    const holdMod = await import("../../src/app/takeover-hold.js");
+    const held = output(ExecutionStatus.Paused);
+    const spy = vi.spyOn(holdMod, "heldAtTakeoverLimit").mockResolvedValueOnce(held);
+    try {
+      expect(await made.moves.recovered(INTERRUPTED, call)).toBe(held);
+      expect(mocks.recoveryPassOf).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("expired() calls endedAtTakeOf with isLook: true", async () => {
+    const made = partsOf();
+    const takeEnd = await import("../../src/app/take-end.js");
+    const spy = vi.spyOn(takeEnd, "endedAtTakeOf");
+    try {
+      await made.moves.expired(INTERRUPTED, call);
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({ isLook: true }),
+        expect.anything(),
+        made.lease,
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

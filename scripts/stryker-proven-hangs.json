@@ -261,6 +261,33 @@
     "reason": "the family machinery runs while the real error families load (ConfigError, StepError, ... each call defineFamily at import): the mutant makes every family declaration throw or build a class without its base, so the test files fail to load, outside any test, which Stryker counts as an error, not a kill; a spec this mutant would wrongly refuse or accept is judged by tests/errors/family-machinery-units.test.ts, whose declaration tests kill every mutant that does not stop the load; run alone: the same"
   },
   {
+    "shard": "takeover",
+    "file": "src/core/error-families/family.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): ErrorClass { const kind: unknown = Reflect.get(family.kinds, variant);",
+    "kind": "runtime-error",
+    "reason": "the family machinery runs while the real error families load (ConfigError, StepError, ... each call defineFamily at import): the mutant makes every family declaration throw or build a class without its base, so the test files fail to load, outside any test, which Stryker counts as an error, not a kill; a spec this mutant would wrongly refuse or accept is judged by tests/errors/family-machinery-units.test.ts, whose declaration tests kill every mutant that does not stop the load; run alone: the same"
+  },
+  {
+    "shard": "takeover",
+    "file": "src/core/error-families/family.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): TConstructor { const Base = familyBaseOf(family);",
+    "kind": "runtime-error",
+    "reason": "the family machinery runs while the real error families load (ConfigError, StepError, ... each call defineFamily at import): the mutant makes every family declaration throw or build a class without its base, so the test files fail to load, outside any test, which Stryker counts as an error, not a kill; a spec this mutant would wrongly refuse or accept is judged by tests/errors/family-machinery-units.test.ts, whose declaration tests kill every mutant that does not stop the load; run alone: the same"
+  },
+  {
+    "shard": "takeover",
+    "file": "src/core/error-families/family.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[]",
+    "anchor": "const variants = Object.fromEntries(names.map((name) => [name, variantOf(Base, family, name)]));",
+    "kind": "runtime-error",
+    "reason": "the family machinery runs while the real error families load (ConfigError, StepError, ... each call defineFamily at import): the mutant makes every family declaration throw or build a class without its base, so the test files fail to load, outside any test, which Stryker counts as an error, not a kill; a spec this mutant would wrongly refuse or accept is judged by tests/errors/family-machinery-units.test.ts, whose declaration tests kill every mutant that does not stop the load; run alone: the same"
+  },
+  {
     "shard": "once-mesh",
     "file": "src/mcp/mcp-dedupe.ts",
     "mutator": "ArrowFunction",

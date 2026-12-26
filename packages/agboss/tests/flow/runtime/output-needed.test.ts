@@ -19,7 +19,10 @@ import {
   needingOutputOf,
 } from "../../../src/flow/runtime/compensation/output-needed.js";
 import type { ScopeRecords } from "../../../src/flow/runtime/records.js";
+import { ComponentKind } from "../../../src/flow/runtime/records.js";
+import { EdgeKind } from "../../../src/flow/analyse/flow-graph.js";
 import { slotOfDto } from "../../../src/flow/analyse/scope.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { defined } from "../../../src/testing/defined.js";
 import { TestEnvironment } from "../../../src/testing/environment.js";
 import { days, seconds } from "../../../src/units/index.js";
@@ -237,5 +240,102 @@ describe("needingOutputOf", () => {
     expect(needingOutputOf(graph, nodeOf(graph, "need-give-action"), NOTHING)).toEqual([
       launch.joinNodeId,
     ]);
+  });
+
+  it("handles missing graph nodes/edges, error edges, cycles, unrelated writes, multi-field nodes, multiple launches, and sorted order", async () => {
+    const graph = await graphOf("need-extra", ({ Start, Finish }) => [
+      onStart(Start).toAction(Give).toAction(Book).toFinish(Finish),
+    ]);
+    expect(
+      needingOutputOf(
+        graph,
+        asFixture<Parameters<typeof needingOutputOf>[1]>({ id: "unknown-node" }),
+        NOTHING,
+      ),
+    ).toEqual([]);
+
+    const noteSlotKey = slotOfDto(NoteDto);
+    const otherSlotKey = slotOfDto(OtherNoteDto);
+    const actionDecl = { kind: ComponentKind.Action, options: { output: NoteDto } };
+    const fakeGraph = asFixture<Graph>({
+      branchNodes: new Set(["branch-a"]),
+      launches: [
+        { joinNodeId: "join-other", launch: { branches: [{ node: "branch-b" }] } },
+        { joinNodeId: "join-a", launch: { branches: [{ node: "branch-a" }] } },
+      ],
+      nodes: new Map([
+        ["missing-out", { fields: [] }],
+        [
+          "reader-z",
+          {
+            fields: [
+              { slot: otherSlotKey, isRequired: true },
+              { slot: noteSlotKey, isRequired: true },
+            ],
+          },
+        ],
+        ["reader-a", { fields: [{ slot: noteSlotKey, isRequired: true }] }],
+        ["reader-err", { fields: [{ slot: noteSlotKey, isRequired: true }] }],
+        ["mid", { fields: [] }],
+      ]),
+      analysis: {
+        graph: {
+          nodes: new Map([
+            ["src", { id: "src", declaration: actionDecl }],
+            ["branch-a", { id: "branch-a", declaration: actionDecl }],
+            ["missing-out", { id: "missing-out", declaration: actionDecl }],
+          ]),
+          edges: [
+            {
+              from: "src",
+              to: "reader-z",
+              kind: EdgeKind.Next,
+              writes: [{ shape: NoteDto }],
+            },
+            {
+              from: "src",
+              to: "reader-err",
+              kind: EdgeKind.Error,
+              writes: [{ shape: NoteDto }],
+            },
+            {
+              from: "src",
+              to: "mid",
+              kind: EdgeKind.Next,
+              writes: [{ shape: NoteDto }, { shape: OtherNoteDto }],
+            },
+            {
+              from: "mid",
+              to: "ghost",
+              kind: EdgeKind.Next,
+              writes: [{ shape: OtherNoteDto }],
+            },
+            { from: "ghost", to: "mid", kind: EdgeKind.Next, writes: [] },
+            { from: "mid", to: "reader-a", kind: EdgeKind.Next, writes: [] },
+          ],
+        },
+      },
+    });
+    expect(
+      needingOutputOf(
+        fakeGraph,
+        asFixture<Parameters<typeof needingOutputOf>[1]>({ id: "branch-a" }),
+        NOTHING,
+      ),
+    ).toStrictEqual(["join-a"]);
+    expect(
+      needingOutputOf(
+        fakeGraph,
+        asFixture<Parameters<typeof needingOutputOf>[1]>({ id: "missing-out" }),
+        NOTHING,
+      ),
+    ).toStrictEqual([]);
+    expect(
+      needingOutputOf(
+        fakeGraph,
+        asFixture<Parameters<typeof needingOutputOf>[1]>({ id: "src" }),
+        NOTHING,
+      ),
+    ).toStrictEqual(["reader-a", "reader-z"]);
   });
 });

@@ -120,6 +120,71 @@ describe("#1878: a call for the tree itself explains nothing", () => {
 
     expect(outages.explains(TREE)).toBe(true);
   });
+
+  it("ignores non-id arguments, exact key names only, depth > 2, and long strings", () => {
+    const sentinel = ["Stryker was here"];
+    const longId = "x".repeat(201);
+    const exactId = "y".repeat(200);
+    expect(explained(error, ExecutionLeaseRepository, [null, undefined, 42, false])).toBe(true);
+    expect(explained(error, ExecutionLeaseRepository, [null])).toBe(true);
+    expect(explained(error, ExecutionLeaseRepository, [undefined])).toBe(true);
+    expect(explained(error, ExecutionLeaseRepository, [[{ runId: "root-1" }]])).toBe(true);
+    expect(explained(error, ExecutionLeaseRepository, [{ my_run_id: "root-1" }])).toBe(true);
+    expect(explained(error, ExecutionLeaseRepository, [{ run_id_extra: "root-1" }])).toBe(true);
+    expect(explained(error, ExecutionLeaseRepository, [{ a: { b: { runId: "root-1" } } }])).toBe(
+      true,
+    );
+    expect(explained(error, ExecutionLeaseRepository, [{ other: "x" }])).toBe(true);
+    expect(explained(error, ExecutionLeaseRepository, [longId])).toBe(true);
+    expect(explained(error, ExecutionLeaseRepository, [exactId])).toBe(true);
+
+    const outages = new StoreOutages(new VirtualClock());
+    for (const args of [
+      [null],
+      [undefined],
+      [{ other: "x" }],
+      [{ a: { b: { runId: "root-1" } } }],
+      [longId],
+    ]) {
+      outages.saw({ contract: ExecutionLeaseRepository, operation: "renew", args }, error);
+      expect(outages.explains(sentinel)).toBe(true);
+    }
+    const longOnly = new StoreOutages(new VirtualClock());
+    longOnly.saw({ contract: ExecutionLeaseRepository, operation: "renew", args: [longId] }, error);
+    expect(longOnly.explains([longId])).toBe(true);
+    const exactOnly = new StoreOutages(new VirtualClock());
+    exactOnly.saw(
+      { contract: ExecutionLeaseRepository, operation: "renew", args: [exactId] },
+      error,
+    );
+    expect(exactOnly.explains([exactId])).toBe(false);
+  });
+
+  it("remembers at most 100 calls, evicting the least recently seen", () => {
+    const sawOn = (outages: StoreOutages, id: string) => {
+      outages.saw({ contract: ExecutionLeaseRepository, operation: "renew", args: [id] }, error);
+    };
+
+    const exact = new StoreOutages(new VirtualClock());
+    for (let i = 1; i <= 100; i += 1) sawOn(exact, `other-${String(i)}`);
+    const exceptFirst = Array.from({ length: 99 }, (_, i) => `other-${String(i + 2)}`);
+    expect(exact.explains(exceptFirst)).toBe(true);
+
+    // 101st evicts other-1
+    sawOn(exact, "other-101");
+    expect(exact.explains([...exceptFirst, "other-101"])).toBe(false);
+
+    // refreshing other-1 keeps it past eviction of other-2
+    const lru = new StoreOutages(new VirtualClock());
+    for (let i = 1; i <= 100; i += 1) sawOn(lru, `other-${String(i)}`);
+    sawOn(lru, "other-1");
+    sawOn(lru, "other-101");
+    const exceptFirstLru = [
+      ...Array.from({ length: 99 }, (_, i) => `other-${String(i + 2)}`),
+      "other-101",
+    ];
+    expect(lru.explains(exceptFirstLru)).toBe(true);
+  });
 });
 
 describe("#1878: how long a failure explains a takeover", () => {

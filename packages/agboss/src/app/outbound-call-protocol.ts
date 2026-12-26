@@ -97,10 +97,10 @@ async function recordedAndSent<TRequest, TResult>(
   const cost = callCostOf(run);
   // check room and hold reservation locally before saveIfAbsent so concurrent calls in one pass cannot both pass (#1843)
   reserveCallCost(run, cost);
-  const saved = { value: false };
+  const notSaved = { value: true };
   try {
     return await owning(run, owner, async () => {
-      saved.value = await run.parts.repository.saveIfAbsent(key, {
+      const isSaved = await run.parts.repository.saveIfAbsent(key, {
         rootExecutionId: rootFactsOf(frame.execution).executionId,
         executionId: frame.execution.executionId,
         workflow: frame.execution.workflow.name,
@@ -115,15 +115,16 @@ async function recordedAndSent<TRequest, TResult>(
         timeout: options.timeout,
         ...(cost === undefined ? {} : { cost }),
       });
+      notSaved.value = !isSaved;
       // another call recorded the same key at the same moment: an undo waits for that one (#1868)
-      if (!saved.value && key.isCompensation === true) return undefined;
-      if (!saved.value) throw inFlight(run);
+      if (!isSaved && key.isCompensation === true) return undefined;
+      if (!isSaved) throw inFlight(run);
       told(run, OutboundCallEventOutcome.Recorded, [OutboundCallStatus.Pending, 1]);
       madeBy(run, { by: frame.execution.executionId, attemptOwner: owner, step: key.origin });
       return sendNow(run, { attempt: 1, owner, isEarlierUnknown: false }, cost);
     });
   } finally {
-    if (!saved.value) releaseCallCost(run);
+    if (notSaved.value) releaseCallCost(run);
   }
 }
 
