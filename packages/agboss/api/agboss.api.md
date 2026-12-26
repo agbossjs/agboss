@@ -11506,6 +11506,7 @@ export type ReflectionRuleCode = "reflection.unbounded-ttl" | "reflection.invali
 
 // @public
 export interface ReflectionSampleReport extends ReflectionAnomalyEntry {
+    readonly preview?: ReflectionUntrustedPreview | undefined;
     // (undocumented)
     readonly structure: unknown;
 }
@@ -11514,6 +11515,7 @@ export interface ReflectionSampleReport extends ReflectionAnomalyEntry {
 export interface ReflectionSampleRequest {
     // (undocumented)
     readonly executionId: string;
+    readonly showText?: boolean | undefined;
     // (undocumented)
     readonly tenantId: string;
 }
@@ -11602,6 +11604,18 @@ export interface ReflectionSummary {
 export interface ReflectionSummaryRequest extends ReflectionWindowRequest {
     // (undocumented)
     readonly tenantId: string;
+}
+
+// @public
+export interface ReflectionUntrustedPreview {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly origin: "production-trace";
+    // (undocumented)
+    readonly preview: unknown;
+    // (undocumented)
+    readonly untrusted: true;
 }
 
 // @public
@@ -14153,7 +14167,7 @@ export enum StopRequestState {
 }
 
 // @public
-export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.object-driver-needs-database" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.rotating-encryption-secret" | "storage.ttl-invalid";
+export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.object-driver-needs-database" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.rotating-encryption-secret" | "storage.iam-url-has-password" | "storage.iam-tls-required" | "storage.ttl-invalid";
 
 // @public
 export interface StorageScrub {
@@ -17745,6 +17759,10 @@ export interface ZlibCodecOptions {
 // src/reflection/live-judges.ts - (ae-undocumented) Missing documentation for "refusal".
 // src/reflection/policy.ts - (ae-undocumented) Missing documentation for "enabled".
 // src/reflection/policy.ts - (ae-undocumented) Missing documentation for "Reflection".
+// src/reflection/preview-seal.ts - (ae-undocumented) Missing documentation for "untrusted".
+// src/reflection/preview-seal.ts - (ae-undocumented) Missing documentation for "origin".
+// src/reflection/preview-seal.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/reflection/preview-seal.ts - (ae-undocumented) Missing documentation for "preview".
 // src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "spentTokens".
 // src/reflection/scoring.ts - (ae-undocumented) Missing documentation for "stoppedBy".

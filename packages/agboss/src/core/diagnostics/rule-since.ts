@@ -123,6 +123,7 @@ export const SINCE_TEXT = `
   schedule.option-invalid schedule.start-unlisted schedule.timezone-invalid schedule.timezone-required
   vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target
   environment.secret-fetch-failed storage.rotating-encryption-secret
+  storage.iam-url-has-password storage.iam-tls-required
   storage.object-driver-needs-database
   model.unpinned-alias
 promoted:

@@ -1,5 +1,6 @@
 import type { AssembledApplication } from "../application/assemble.js";
 import type { AppDeps } from "../app/app-deps.js";
+import type { SealKeys } from "../app/sealed-checkpointer.js";
 import { Injectable } from "../components/decorators.js";
 import type { Class } from "../components/injection.js";
 import { AGBossError } from "../core/errors.js";
@@ -87,6 +88,30 @@ export class ReflectionScoreKeyError extends AGBossError {
   }
 }
 
+/** What reading a sample's masked preview checks: sealing keys and effective `historyTtl` per workflow. */
+export interface PreviewReadPolicy {
+  readonly keys?: SealKeys | undefined;
+  readonly now?: (() => Date) | undefined;
+  readonly historyTtls?: ReadonlyMap<string, number> | undefined;
+  /** When the run ended, by its kept history record; `undefined` once the record is gone. */
+  readonly endedAtOf?: (tenantId: string, executionId: string) => Promise<Date | undefined>;
+}
+
+/** Whether a stored preview is still within its workflow's effective `historyTtl`. */
+export function isPreviewKept(
+  // the run's end, never the sample's time: feedback writes a sample long after the run
+  sample: { readonly workflow: string; readonly endedAt: Date | undefined },
+  policy: PreviewReadPolicy | undefined,
+): boolean {
+  const ttls = policy?.historyTtls;
+  if (ttls === undefined) return true;
+  const ttl = ttls.get(sample.workflow);
+  if (ttl === undefined || ttl <= 0) return false;
+  const now = policy?.now?.();
+  if (now === undefined || sample.endedAt === undefined) return false;
+  return sample.endedAt.getTime() + ttl > now.getTime();
+}
+
 /** What scoring needs of the instance it runs on. */
 export interface ScoringInstance {
   readonly assembled: AssembledApplication;
@@ -96,6 +121,10 @@ export interface ScoringInstance {
   readonly clock: Clock;
   /** The deps of the application's workflows. */
   readonly workflows: readonly AppDeps[];
+  /** Keys for opening sealed anomaly previews when `@DatabaseStorage({ piiSecret })` is configured (#1664 AC4). */
+  readonly previewSeal?: SealKeys | undefined;
+  /** Effective history retention per workflow that keeps history; used to drop expired previews at read. */
+  readonly previewHistoryTtls?: ReadonlyMap<string, number> | undefined;
 }
 
 /**
@@ -111,6 +140,25 @@ export class ReflectionScoring {
   async score(request: ReflectionScoreRequest): Promise<ReflectionScoreReport> {
     const { scoredSample } = await lazyLoad(import("./score-sample.js"));
     return scoredSample(instances.get(this), request);
+  }
+
+  /** Sealing keys and history retention bounds for opening anomaly previews on this instance. */
+  previewPolicy(): PreviewReadPolicy | undefined {
+    const instance = instances.get(this);
+    if (instance === undefined) return undefined;
+    return {
+      keys: instance.previewSeal,
+      now: () => instance.clock.now(),
+      endedAtOf: async (tenantId, executionId) => {
+        const history = instance.workflows.find((one) => one.executionHistory !== undefined)
+          ?.executionHistory?.repository;
+        const record = await history?.findByTenantIdAndExecutionId(tenantId, executionId);
+        return record?.endedAt === undefined ? undefined : new Date(record.endedAt);
+      },
+      ...(instance.previewHistoryTtls === undefined
+        ? {}
+        : { historyTtls: instance.previewHistoryTtls }),
+    };
   }
 }
 

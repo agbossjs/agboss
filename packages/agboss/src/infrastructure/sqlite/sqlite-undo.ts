@@ -114,8 +114,7 @@ function refusedIfFenced(
   fenced: number | null,
 ): void {
   if (fenced === null) return;
-  const isRoot = lease.leaseExecutionId === tree.rootExecutionId;
-  if ((isRoot ? lease.token : rootTokenOf(database, tree)) > fenced) return;
+  if (rootTokenOf(database, tree) > fenced) return;
   throw pauseFencedOf({
     tenantId: tree.tenantId,
     rootExecutionId: tree.rootExecutionId,

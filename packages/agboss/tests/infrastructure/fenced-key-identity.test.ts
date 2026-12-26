@@ -331,6 +331,53 @@ describe("#909: the tree a key's cancel fences, and an undo's key", () => {
     expect(Object.keys(unowned)).not.toContain("ownerId");
     expect(owned.ownerId).toBe("u-1");
   });
+
+  it("itemIndex and undoId are carried when present and omitted when absent", () => {
+    const plain = effectKeyOf(testExecutionContext(), "charge");
+    expect(Object.keys(plain.origin ?? {})).not.toContain("itemIndex");
+    expect(Object.keys(plain)).not.toContain("undoId");
+
+    const base = testExecutionContext();
+    const withItem = effectKeyOf(
+      {
+        executionId: base.executionId,
+        root: base.root,
+        threadId: base.threadId,
+        step: {
+          nodeId: "charge-action",
+          visitNumber: 1,
+          itemIndex: 2,
+          idempotencyKey: "execution-1:charge-action:1:2",
+        },
+        [FENCE]: {
+          scopeKey: "default:execution-1",
+          tenantId: "default",
+          leaseExecutionId: "execution-1",
+          token: 1,
+        },
+      } as never,
+      "charge",
+    );
+    expect(withItem.origin?.itemIndex).toBe(2);
+
+    const withUndo = effectKeyOf(
+      {
+        executionId: base.executionId,
+        root: base.root,
+        threadId: base.threadId,
+        step: base.step,
+        [FENCE]: {
+          scopeKey: "default:execution-1",
+          tenantId: "default",
+          leaseExecutionId: "execution-1",
+          token: 1,
+          undoId: "undo-7",
+        },
+      } as never,
+      "charge",
+    );
+    expect(withUndo.undoId).toBe("undo-7");
+  });
 });
 
 describe("#825/#909: why a key made by hand is refused", () => {

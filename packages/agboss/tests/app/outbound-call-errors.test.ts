@@ -8,6 +8,9 @@ import { describe, expect, it } from "vitest";
 import { OutboundRecovery, Reconciliation } from "../../src/index.js";
 import {
   inFlightError,
+  notExecutedError,
+  notFoundError,
+  notPendingError,
   payloadTooLargeError,
   REDACTED,
   resultNotStoredError,
@@ -120,6 +123,39 @@ describe("#626: the outbound call's errors", () => {
 
   it("an unmaskable failure's text is stored as [redacted]", () => {
     expect(REDACTED).toBe("[redacted]");
+  });
+
+  it("OutboundCallError.NotExecuted, NotPending, and NotFound carry their exact text and fields", () => {
+    const key = "key-1";
+    const notExecuted = notExecutedError({ ...CALL, idempotencyKey: key });
+    expect(notExecuted).toMatchObject({
+      name: "OutboundCallError.NotExecuted",
+      code: "outbound-call.not-executed",
+      message:
+        'outbound call "charge" (charge on payments, key key-1) was not carried out: an operator settled it so — nothing was sent again',
+      ...CALL,
+      idempotencyKey: key,
+    });
+
+    const notPending = notPendingError({ ...CALL, idempotencyKey: key, status: "completed" });
+    expect(notPending).toMatchObject({
+      name: "OutboundCallError.NotPending",
+      code: "outbound-call.not-pending",
+      message:
+        'outbound call "charge" (charge on payments, key key-1) is completed: it has ended, there is nothing to settle — nothing was changed',
+      ...CALL,
+      idempotencyKey: key,
+      status: "completed",
+    });
+
+    const notFound = notFoundError(key);
+    expect(notFound).toMatchObject({
+      name: "OutboundCallError.NotFound",
+      code: "outbound-call.not-found",
+      message:
+        "no outbound call key-1 of this tenant — app.pendingOutboundCallsOf lists the pending ones",
+      idempotencyKey: key,
+    });
   });
 });
 

@@ -639,7 +639,7 @@ directory. The answers are the same envelope and the same exit codes as a local 
 
 `doctor` and `db` never go to a control plane: they look at this machine and at the project's own database. With `AGBOSS_REMOTE_URL` set both
 refuse (`remote.command-unsupported`, exit 2). `agboss run` runs locally whatever the variable says: it says on stderr that it is ignored (not under `--quiet`), and the
-output does not change. `agboss executions fork` also runs locally only and refuses with `remote.command-unsupported` (exit 2) when `AGBOSS_REMOTE_URL` is set.
+output does not change. `agboss executions fork --remote <url>` fetches the source execution and its thread's earlier records from the control plane (`GET /control/v1/executions/:id` and `GET /control/v1/executions?threadId=…&compact=false`) and runs the fork **locally** as a dry run (`--records` and `--live-effects` are refused with `usage.option-conflict`, exit 2).
 
 ### The CLI an agent operates (#1494)
 

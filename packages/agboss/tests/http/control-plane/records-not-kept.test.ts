@@ -57,6 +57,8 @@ const serve = async (application: Class): Promise<void> => {
 const exported = () =>
   post(served, "/control/v1/executions/export", TOKENS.admin, { tenantId: "acme" });
 const listed = () => get(served, "/control/v1/executions?tenantId=acme", TOKENS.viewer);
+const threadListed = () =>
+  get(served, "/control/v1/executions?threadId=t1&tenantId=acme", TOKENS.viewer);
 const one = () => get(served, "/control/v1/executions/e1?tenantId=acme", TOKENS.viewer);
 const stats = () => get(served, "/control/v1/executions/stats?tenantId=acme", TOKENS.viewer);
 
@@ -72,7 +74,13 @@ describe("#1626: an application that keeps no execution records", () => {
   it("refuses an export before it sends a line, a list, one by its id, and stats that have nothing to show", async () => {
     await serve(ForgetfulDeskApplication);
 
-    for (const answer of [await exported(), await stats(), await listed(), await one()])
+    for (const answer of [
+      await exported(),
+      await stats(),
+      await listed(),
+      await threadListed(),
+      await one(),
+    ])
       expect([answer.status, answer.body.error?.code]).toEqual([409, "records.not-kept"]);
     // the export was refused before it was attempted
     expect(auditsKept()).toMatchObject([

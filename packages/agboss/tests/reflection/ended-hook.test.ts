@@ -11,7 +11,7 @@ import type { LateFactsRead } from "../../src/reflection/recorder.js";
 import { PauseResolution } from "../../src/infrastructure/pause-record.js";
 import type { EndedRunFacts } from "../../src/reflection/run-facts.js";
 import { asFixture } from "../helpers/as-fixture.js";
-import { errorOf, visit } from "./run-facts.js";
+import { errorOf, SETTINGS, visit } from "./run-facts.js";
 
 vi.mock("../../src/app/run-events.js", () => ({
   executionEventAt: () => ({ executionId: "run-1", workflow: { name: "desk-workflow" } }),
@@ -44,7 +44,7 @@ function depsOf(
     expectations: {
       identity: () => ({ buildId: "build-9", snapshotHash: "snap", profile: "prod+economy" }),
     },
-    reflection: hasRecorder ? { recordEnded: keepIn(recorded) } : undefined,
+    reflection: hasRecorder ? { recordEnded: keepIn(recorded), settings: SETTINGS } : undefined,
   });
 }
 
@@ -152,7 +152,7 @@ describe("what an ended run hands the reflection recorder (#1664)", () => {
     const deps = asFixture<never>({
       config: { name: "desk-workflow" },
       turns: { threadOwner: () => Promise.resolve(undefined) },
-      reflection: { recordEnded: keepIn(recorded) },
+      reflection: { recordEnded: keepIn(recorded), settings: SETTINGS },
     });
 
     reflectEnded(deps, state, values(), { status: ExecutionHistoryStatus.Finished }, NOW);

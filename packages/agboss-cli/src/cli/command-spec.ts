@@ -52,6 +52,8 @@ export interface CommandDoc {
   readonly interactive: "headless" | "tty-optional" | "tty-required";
   /** A hardware-key touch is needed (in a project that requires one): refused at once where nobody can touch it. */
   readonly humanOnly?: boolean;
+  /** Runs the project's application on this machine even with `--remote`, so `mcp-cli --remote` does not offer it. */
+  readonly executesLocally?: boolean;
   readonly exitCodes: readonly [ExitCodeDoc, ...ExitCodeDoc[]];
   readonly environmentVariables?: readonly {
     readonly name: string;

@@ -37,6 +37,20 @@ export function historyTtlsOf(sources: HistoryTtlSources): ReadonlyMap<string, M
   );
 }
 
+/** Effective history retention per workflow that keeps history (`min(historyTtl, executionRecords)`); `Ttl.None` and unset retention are omitted. */
+export function previewRetentionOf(sources: HistoryTtlSources): ReadonlyMap<string, Milliseconds> {
+  const { workflows, componentOptions, executionRecordRetention: retention } = sources;
+  if (retention === undefined) return new Map();
+  return new Map(
+    workflows.flatMap((workflow): [string, Milliseconds][] => {
+      const declared = componentOptions.historyTtlOf(workflow.graph.type);
+      if (declared === Ttl.None) return [];
+      const ttl = typeof declared === "number" ? Math.min(declared, retention) : retention;
+      return [[workflow.config.name, ms(ttl)]];
+    }),
+  );
+}
+
 /**
  * `[store.history-ttl-unsupported]`: a workflow keeps its history shorter than the application, and the history store
  * does not declare that it sweeps by workflow — it would keep the records, personal data included, for longer than the

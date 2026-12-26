@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
+import { UndoScope } from "../../src/infrastructure/execution-undo.js";
 import {
   InMemoryExecutionLeaseRepository,
   type ExecutionLeaseRepository,
@@ -99,5 +100,12 @@ describe("#1604: each refused mark names its writer, on both stores", () => {
     );
     await expect(leases.latchHoldLift(TREE)).rejects.toMatchObject(refusalOf("latchHoldLift"));
     await expect(leases.clearSteer(TREE, "s-1")).rejects.toMatchObject(refusalOf("clearSteer"));
+    const lease = { leaseExecutionId: TREE.rootExecutionId, token: 1, holderInstanceId: "i-1" };
+    await expect(
+      leases.beginUndo(TREE, lease, { undoId: "u-1", scope: UndoScope.Part }),
+    ).rejects.toMatchObject(refusalOf("beginUndo"));
+    await expect(leases.finishUndo(TREE, lease, "u-1")).rejects.toMatchObject(
+      refusalOf("finishUndo"),
+    );
   });
 });

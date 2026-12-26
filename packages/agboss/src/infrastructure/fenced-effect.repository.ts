@@ -267,8 +267,9 @@ function observedCall<TResult>(
   frame: FrameSpec | undefined,
   call: Promise<IdempotencyRunOutcome<TResult>>,
 ): Promise<IdempotencyRunOutcome<TResult>> {
-  const lease = frame?.execution.lease;
-  if (frame === undefined || lease?.recordIdempotencyRun === undefined) return call;
+  if (frame === undefined) return call;
+  const lease = frame.execution.lease;
+  if (lease?.recordIdempotencyRun === undefined) return call;
   const record = lease.recordIdempotencyRun.bind(lease);
   const { name, scopeKey, token } = key;
   const report = (outcome: IdempotencyRunEventOutcome, tokens: object): void => {

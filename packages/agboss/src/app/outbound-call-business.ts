@@ -87,7 +87,8 @@ export function replayedFromOf(
   key: EffectKey,
   found: OutboundCallRecord,
 ): FencedEffectOrigin | undefined {
-  const origin = makerOfAttempt(found, key.origin?.executionId ?? "").step;
+  // Stryker disable next-line StringLiteral: makerOfAttempt(...).step never reads its readerId argument
+  const origin = makerOfAttempt(found, "").step;
   const isSame =
     origin === undefined ||
     (key.origin?.executionId === origin.executionId && isSameVisit(key.origin, origin));

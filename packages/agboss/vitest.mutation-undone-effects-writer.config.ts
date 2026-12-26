@@ -15,7 +15,7 @@ export default defineConfig({
       "tests/app/{fenced-effect-observed,business-key,undo-business-key}.test.ts",
       "tests/app/{undone-effects,undone-effects-race,undone-effects-takeover,undo-older-row}.test.ts",
       "tests/flow/runtime/{output-needed,held-undo-units,undo-owner-units,undo-target-units,undo-units}.test.ts",
-      "tests/infrastructure/{attempt-owner,store-conformance.in-memory}.test.ts",
+      "tests/infrastructure/{attempt-owner,effect-undo-units,store-conformance.in-memory}.test.ts",
     ],
   },
 });

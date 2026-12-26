@@ -2,6 +2,7 @@ import type { BuiltApp } from "../app/create-app.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import { bindScoring, ReflectionScoring } from "../reflection/scoring.js";
 import type { AssembledApplication } from "./assemble.js";
+import { previewRetentionOf } from "./history-ttl.js";
 
 /** The parts of a built instance its scoring reads. */
 interface ScoringParts {
@@ -21,6 +22,8 @@ export function boundScoringOf(
     ...{ assembled, env: processEnv, store: infrastructure.reflectionRollups },
     clock: businessClockOf(infrastructure),
     workflows: workflows.map((one) => one.deps),
+    ...(infrastructure.steerSeal === undefined ? {} : { previewSeal: infrastructure.steerSeal }),
+    previewHistoryTtls: previewRetentionOf(assembled),
   });
   return scoring;
 }

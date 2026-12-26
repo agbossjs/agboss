@@ -1,11 +1,15 @@
-import { ExecutionStatus, ForkError, type ForkProvenance } from "@agboss/core";
+import {
+  ExecutionStatus,
+  ForkError,
+  type ExportedExecutionRecord,
+  type ForkProvenance,
+} from "@agboss/core";
 import { textOption, type CommandContext, type CommandOutcome } from "../cli/context.js";
-import { usageError } from "../cli/errors.js";
+import { CliError, usageError } from "../cli/errors.js";
 import { writeOutputFile } from "../eval/output-file.js";
 import { openLocalOperatorSurface } from "../operator/local-surface.js";
-import { refuseRemote } from "../operator/remote-options.js";
 import type { LocalOperatorSurface } from "../operator/operator-surface.js";
-import { recordsReaderOf, type ForkRecordsReader } from "./fork-records.js";
+import { recordsReaderOf } from "./fork-records.js";
 import { forkErrorOf } from "./fork-refusals.js";
 import { effectLines, reachableLines, reported, sayReady } from "./fork-report.js";
 import { FORK, forkPlanOf, type ForkPlan } from "./fork-request.js";
@@ -66,10 +70,8 @@ async function forked(
   context: CommandContext,
   surface: LocalOperatorSurface,
   plan: ForkPlan,
-  read: ForkRecordsReader | undefined,
+  records: readonly ExportedExecutionRecord[] | undefined,
 ): Promise<CommandOutcome> {
-  const { executionId, tenantId } = plan.request;
-  const records = await read?.({ executionId, tenantId });
   const request = { ...plan.request, ...(records === undefined ? {} : { records }) };
   if (plan.isLive && !plan.isAcknowledged) throw await unacknowledged(surface, request);
   const result = await surface.forkExecution({
@@ -89,13 +91,25 @@ async function forked(
 }
 
 export async function executionFork(context: CommandContext): Promise<CommandOutcome> {
-  refuseRemote(context);
+  if (context.io.remote !== undefined)
+    throw new CliError(
+      "usage",
+      "remote.command-unsupported",
+      `agboss ${FORK} runs the project's application locally and cannot run under a remote MCP server`,
+    );
   const plan = forkPlanOf(context);
   const read = recordsReaderOf(context);
+  let records: readonly ExportedExecutionRecord[] | undefined;
+  try {
+    const { executionId, tenantId } = plan.request;
+    records = await read?.({ executionId, tenantId });
+  } catch (error) {
+    throw forkErrorOf(error, plan.request.executionId);
+  }
   const registersBuild = plan.isLive && plan.isAcknowledged;
   const surface = await openLocalOperatorSurface(context, { registersBuild });
   try {
-    return await forked(context, surface, plan, read);
+    return await forked(context, surface, plan, records);
   } catch (error) {
     throw forkErrorOf(error, plan.request.executionId);
   } finally {

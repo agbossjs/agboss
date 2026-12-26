@@ -3810,6 +3810,7 @@ export { PendingWrite }
 // @public
 export enum PiiKeyPurpose {
     ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
+    AnomalyPreviewSeal = "agboss/pii/anomaly-preview-seal/v1",
     CheckpointSeal = "agboss/pii/checkpoint-seal/v1",
     ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
     FieldSummary = "agboss-field-summary-v1",

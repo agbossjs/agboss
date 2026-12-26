@@ -18,7 +18,10 @@ export async function openOperatorSurface(
 }
 
 /** The client of the control plane the command goes to. */
-export async function remoteClientOf(context: CommandContext): Promise<RemoteClient> {
-  const target = await remoteTargetOf(context);
+export async function remoteClientOf(
+  context: CommandContext,
+  options?: { readonly allowLocalOptions?: boolean },
+): Promise<RemoteClient> {
+  const target = await remoteTargetOf(context, options);
   return new RemoteClient(target, context.io.fetch ?? fetch, context.auditDegraded);
 }

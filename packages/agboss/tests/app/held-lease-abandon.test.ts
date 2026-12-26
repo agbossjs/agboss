@@ -188,14 +188,50 @@ describe("#928 AC1: abandon", () => {
   it("#1850: a lease left to run out by a stop: its word is written before the release ends, nothing given back", async () => {
     const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
     const { lease, store } = await held(keptGivenUpIn(trees));
+    const cause = new Error("the app is stopping");
 
-    lease.leaveToExpire(new Error("the app is stopping"));
+    lease.leaveToExpire(cause);
     await lease.release();
 
     const own = { tree: TREE, executionId: TREE.rootExecutionId, token: 1 };
     expect(await whyGivenUp(trees, own)).toBe(GivenUpWhy.Stopped);
     expect(store.calls.release).toBe(0);
     expect(isHandedOver(lease.signal.reason)).toBe(true);
+    expect(lease.signal.reason).toMatchObject({ rootExecutionId: TREE.rootExecutionId, cause });
+  });
+
+  it("abandon after release() resolves cleanly when the current token is already cleared", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const { lease, abandon } = await held(keptGivenUpIn(trees));
+    await lease.release();
+
+    await expect(abandon()).resolves.toBeUndefined();
+    expect(
+      await whyGivenUp(trees, { tree: TREE, executionId: TREE.rootExecutionId, token: 1 }),
+    ).toBeUndefined();
+  });
+
+  it("release() waits for pending audit reports to settle before resolving", async () => {
+    const { audit, clock, lease } = await held();
+    audit.isQuiet = true;
+    const error = new ExecutionLeaseLostError({ rootExecutionId: TREE.rootExecutionId });
+    lease.recordHandOver?.({
+      event: nodeEventOf(testFrame()),
+      error,
+      site: HandOverSite.Step,
+    });
+    let released = false;
+    const releasing = lease.release().then(() => {
+      released = true;
+    });
+
+    await until(() => audit.asked === 1, "the report write started");
+    await clock.advance(seconds(14));
+    await settled();
+    expect(released).toBe(false);
+    await clock.advance(seconds(1));
+    await releasing;
+    expect(released).toBe(true);
   });
 
   it("AC1: abandon is idempotent: two concurrent calls, one hand-over, the first cause kept", async () => {

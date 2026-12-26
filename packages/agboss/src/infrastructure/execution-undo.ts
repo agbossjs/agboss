@@ -94,7 +94,6 @@ export const refusesStop = (fence: UndoFence): boolean =>
 
 /** Whether an undo's write is one of an undo the row records as begun. */
 export const isBegunUndo = (fence: Pick<UndoFence, "undos">, undoId: string | undefined): boolean =>
-  undoId !== undefined &&
   fence.undos.some((undo) => undo.undoId === undoId && undo.state === UndoState.Begun);
 
 /**

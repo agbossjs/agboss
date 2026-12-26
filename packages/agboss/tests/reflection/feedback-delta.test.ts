@@ -98,6 +98,59 @@ describe("the delta of a feedback (#1664)", () => {
     });
   });
 
+  it("always expires at recordedAt + anomalyTtl and keeps a preview only when endedAt + previewHistoryTtl >= recordedAt + anomalyTtl", () => {
+    const endedAt = new Date(AT.getTime() - 60_000);
+    const preview = '{"input":{"text":"hi"}}';
+    const withPreview = { ...judged(true), endedAt, maskedPreviewPayload: preview };
+    const withoutPreview = { ...judged(true), endedAt, maskedPreviewPayload: null };
+    const anomalyExpiry = new Date(AT.getTime() + SETTINGS.anomalyTtlMs);
+    const exactTtl = AT.getTime() - endedAt.getTime() + SETTINGS.anomalyTtlMs;
+
+    // Exact boundary: endedAt + previewTtl === recordedAt + anomalyTtlMs -> stored
+    expect(
+      feedback(withPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map([["support", exactTtl]]),
+      }).anomaly,
+    ).toMatchObject({ maskedPreviewPayload: preview, expiresAt: anomalyExpiry });
+
+    // Late feedback: previewTtl >= anomalyTtlMs alone would pass, but endedAt + previewTtl < recordedAt + anomalyTtlMs -> null
+    expect(
+      feedback(withPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map([["support", exactTtl - 1]]),
+      }).anomaly,
+    ).toMatchObject({ maskedPreviewPayload: null, expiresAt: anomalyExpiry });
+
+    // Shorter history without preview keeps full anomaly expiry
+    expect(
+      feedback(withoutPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map([["support", 1_000]]),
+      }).anomaly,
+    ).toMatchObject({ maskedPreviewPayload: null, expiresAt: anomalyExpiry });
+
+    // Longer history keeps preview and expires at recordedAt + anomalyTtlMs
+    expect(
+      feedback(withPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map([["support", SETTINGS.anomalyTtlMs * 2]]),
+      }).anomaly,
+    ).toMatchObject({ maskedPreviewPayload: preview, expiresAt: anomalyExpiry });
+
+    // No history / Ttl.None (empty map) or omitted map -> null preview, full anomaly expiry
+    expect(
+      feedback(withPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map(),
+      }).anomaly,
+    ).toMatchObject({ maskedPreviewPayload: null, expiresAt: anomalyExpiry });
+    expect(feedback(withPreview, -1, SETTINGS).anomaly).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
+  });
+
   it("keeps no sample for a good or neutral score or a ring of 0, and marks a shadow run's", () => {
     expect(feedback(judged(true), 1).anomaly).toBeUndefined();
     expect(feedback(judged(true), 0).anomaly).toBeUndefined();
