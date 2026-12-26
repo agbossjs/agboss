@@ -52,53 +52,6 @@ export function holdoutShard() {
 }
 
 /**
- * The `erasure` shard (#1471, ADR-0037): erasure by key — the lease store's job, block and tree state, the claim that
- * refuses a start an erasure blocks, the executors of the data maps (SQLite and in-memory), the tombstones that keep a
- * double-charge key and null its payload, and the engine behind `app.eraseData`, with an actor's anonymisation — its keys,
- * the walkers that find an id in each stored shape, the write guard and the index. A start that slips past a block, a
- * payload that survives its erasure, an id that comes back after its anonymisation or a key that is lost is a person's data kept or a customer charged twice: no mutant lives.
- */
-export function erasureShard() {
-  return {
-    configFile: "vitest.mutation-erasure.config.ts",
-    mutate: [
-      "src/app/erase-*.ts",
-      "src/app/bound-thread.ts",
-      "src/application/erase-calls.ts",
-      "src/application/operator-calls.ts",
-      "src/core/erasure-errors.ts",
-      "src/infrastructure/execution-erasure.ts",
-      "src/infrastructure/in-memory-erase*.ts",
-      "src/infrastructure/in-memory-erasure*.ts",
-      "src/infrastructure/in-memory-fork-claims.ts",
-      "src/infrastructure/in-memory-start-blocks.ts",
-      "src/infrastructure/in-memory-pause-erase.ts",
-      "src/infrastructure/turn-store-erase.ts",
-      // a write of a payload-writing store refused once its tree is erased (#1471, decision 25)
-      "src/infrastructure/erasure-write.ts",
-      // what a sweep tells of the rows it erased for an erasure that had left them (#1614)
-      "src/infrastructure/erasure-finished.ts",
-      "src/infrastructure/sqlite/sqlite-erase*.ts",
-      "src/infrastructure/sqlite/sqlite-erasure*.ts",
-      "src/infrastructure/sqlite/sqlite-fork-claims.ts",
-      "src/run/new-run-id.ts",
-      // an actor's anonymisation (#1471, decisions 118 and 122): the keys and the walkers, the write guard, the index
-      "src/application/actor-keyring.ts",
-      "src/core/actors/*.ts",
-      "src/infrastructure/actor-*.ts",
-      "src/infrastructure/in-memory-*actors.ts",
-      "src/infrastructure/turn-store-actors.ts",
-      "src/infrastructure/sqlite/sqlite-actor-*.ts",
-      "src/infrastructure/sqlite/sqlite-pause-notice-actors.ts",
-      // the rewrite of the file and the write-ahead log checkpoint before an erasure completes (#1471 AC7)
-      "src/infrastructure/sqlite/sqlite-scrub.ts",
-      "src/infrastructure/sqlite/sqlite-rewrite.ts",
-      "src/infrastructure/sqlite/sqlite-erase-actions.ts",
-    ],
-  };
-}
-
-/**
  * The `manifest` shard (#1461, ADR-0042): the build manifest and what start does with it — the format, the hashes, the
  * file inventory, the attestation, every fail-closed branch of the start check, the override and the composite-profile
  * rule — and the guard of a served model snapshot. An instance that starts on a build that is not the attested one
@@ -193,36 +146,6 @@ export function spendShard() {
 }
 
 /**
- * The `cancel` shard (#1356) of `stryker.config.mjs`: the cancel of a thread and of a resting tree (its durable
- * mark, a paused tree's undo and end, the sweep of a request that died half way, a request on another instance)
- * and what a lease reports and releases when it is lost, released or taken over.
- */
-export function cancelShard() {
-  return {
-    configFile: "vitest.mutation-cancel.config.ts",
-    mutate: [
-      "src/app/cancel-{bound,marks,paused,remote,requests,resting,thread,watch}.ts",
-      // #1341b: a stop is a cancel that undoes nothing — its requests, thread call and lease marks
-      "src/app/{interrupt-controls,interrupt-requests,stop-requests,stop-thread,lease-marks,interrupt-mode,request-checks,external-pause,take-end,lease-guard}.ts",
-      "src/app/{lease-lost,lease-stopped,lease-releases,lease-reporting}.ts",
-      // #1325b: a write refused after its tree's cancel, and the one test of what ends a tree as cancelled
-      "src/app/cancel-fenced.ts",
-      "src/core/execution-cancelled.ts",
-      // #1341c: an operator's pause and its lift — the command, the park, the unpause, the pause mark's reads
-      "src/app/{pause-thread,unpause-thread,unpause-move,unpause-continue,own-execution,parked-output,paused-tree}.ts",
-      // #1894: a call of the application from inside a step leaves that step's contexts
-      "src/core/step-local.ts",
-      "src/flow/runtime/outside-step.ts",
-      "src/application/app-door.ts",
-      // #1694: whether a holder's own token is under its tree's pause or hold fence, and the end it defers to its rest
-      "src/app/{fenced-holder,deferred-end,deferred-rest}.ts",
-      // #1624: who an interrupt is for and who asked — the owner, or an audited operator that may reach any owner's thread
-      "src/app/operator-caller.ts",
-    ],
-  };
-}
-
-/**
  * The `fenced-reach` shard (#1356) of `stryker.config.mjs`: the fenced effects a component injects (#890), the
  * execution's fence a step reads and the components that reach a fencing service.
  */
@@ -235,40 +158,6 @@ export function fencedReachShard() {
       "src/components/container/fenced-reach.ts",
       // the effect an A2A skill's nodes reach through their deps: a direct-reply skill must reach none (#1319)
       "src/a2a/a2a-effect-reach.ts",
-    ],
-  };
-}
-
-/**
- * The `pauses` shard (#1356) of `stryker.config.mjs`: the built-in in-memory pause store (#265, #267, #941, #946,
- * #1099): its transitions and their closers, the mailboxes of notices and their order, the scans, the
- * reassignment and the record's kind.
- */
-export function pausesShard() {
-  return {
-    configFile: "vitest.mutation-pauses.config.ts",
-    mutate: [
-      "src/infrastructure/{instants,pause-copies,pause-instants-valid,pause-key,pause-answer-instants,paused-run-instants,pause-answer-log,pause-bound,pause-closers,pause-closing,pause-log-repair,pause-mailboxes,pause-notice-plans,pause-limits-stored,pause-notices,pause-reassign-transition,pause-record,pause-replacement,pause-scans,pause-seen,pause-timeout-change,pause-transitions}.ts",
-      "src/infrastructure/in-memory-pause-{book,queries,store,lookup,polls}.ts",
-      // #1614: who is told of an answer recorded for the workers, and nothing of the pause
-      "src/infrastructure/in-memory-answer-watch.ts",
-      // #1458: the time a hold took is not counted: each open pause moves once per hold epoch, clamped to the run's deadline
-      "src/infrastructure/pause-hold-shift.ts",
-      "src/infrastructure/in-memory-step.ts",
-      // #1307: a refused decision at once marks the pause sent, so its listeners and channel are told
-      "src/flow/runtime/pause-asked.ts",
-      // #1307c: an answer is recorded only once its target's permitAnswer said true; fails closed
-      "src/app/{answer-assignee,answer-permit,answer-target,answer-parts,answer-verdict,answer-write,pause-expiry-reassign}.ts",
-      // #1520: whom a pause is for, what its channel verifies of a person, and an ask nobody could answer
-      "src/channels/{pause-assignment,verified-actor}.ts",
-      "src/flow/runtime/pause-answerable.ts",
-      // #1307, Q-D: where the limits are first written (the opening's deadline, cap and counts), read back (the expiry's context) and fail closed (the strict stored record)
-      "src/flow/runtime/pause-record-made.ts:182-270",
-      "src/flow/runtime/pause-open.ts",
-      "src/app/pause-expiry.ts:121-138",
-      "src/infrastructure/stored-pause.ts",
-      // #1307, #1310: the limits and the permission of a reassignment and a timeout change — the chain's counts and total wait, the destination, the deadline a change sets, the request's checks
-      "src/app/{timeout-request,pause-timeout,pause-limits,pause-reassign-deadline,pause-reassign-assignment,pause-reassign-names,pause-reassign-plan,pause-reassign-support}.ts",
     ],
   };
 }
@@ -295,6 +184,31 @@ export function pauseNoticesShard() {
   };
 }
 
+/** The `shadow` shard (#1477): the frozen world and verdict of shadow replay. */
+export function shadowShard() {
+  return {
+    configFile: "vitest.mutation-shadow.config.ts",
+    mutate: [
+      "src/eval/shadow/*.ts",
+      // the record of the calls a replay serves: an action visit's and an A2A client's call's (#1586)
+      "src/flow/runtime/runners/action-record.ts",
+      "src/a2a/client/a2a-call-record.ts",
+    ],
+  };
+}
+
+/** The `features` shard (#1703): decision feature sets and the cassette's check. */
+export function featuresShard() {
+  return {
+    configFile: "vitest.mutation-features.config.ts",
+    mutate: [
+      "src/llm/features/*.ts",
+      "src/components/feature-sets.ts",
+      "src/testing/vcr-feature-check.ts",
+    ],
+  };
+}
+
 export * from "./stryker-ranges-money.mjs";
 export * from "./stryker-ranges-steer.mjs";
 export * from "./stryker-ranges-root-queue.mjs";
@@ -306,3 +220,15 @@ export * from "./stryker-ranges-budget.mjs";
 export * from "./stryker-ranges-whole.mjs";
 export * from "./stryker-ranges-files.mjs";
 export * from "./stryker-ranges-files-pii.mjs";
+export * from "./stryker-ranges-cancel.mjs";
+export * from "./stryker-ranges-pauses.mjs";
+export * from "./stryker-ranges-erasure.mjs";
+export * from "./stryker-ranges-dry-run.mjs";
+export * from "./stryker-ranges-fork.mjs";
+export * from "./stryker-ranges-undone-effects.mjs";
+export * from "./stryker-ranges-replay.mjs";
+export * from "./stryker-ranges-expectations.mjs";
+export * from "./stryker-ranges-compression.mjs";
+export * from "./stryker-ranges-migrations.mjs";
+export * from "./stryker-ranges-http.mjs";
+export * from "./stryker-ranges-deploy.mjs";

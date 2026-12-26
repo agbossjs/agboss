@@ -1,8 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * The tests Stryker runs on the reflection rollups (#1664, shard `reflection` of `stryker.config.mjs`): the published store
- * contract on the in-memory and the SQLite store, and the pure merge. One process, no sockets.
+ * The tests Stryker runs on shard `reflection-sqlite` (split from `reflection`). One process, no sockets.
  */
 export default defineConfig({
   test: {
@@ -13,7 +12,6 @@ export default defineConfig({
     include: [
       "tests/infrastructure/reflection-rollup*.test.ts",
       "tests/reflection/*.test.ts",
-      "tests/infrastructure/store-conformance.in-memory.test.ts",
       "tests/infrastructure/store-conformance.sqlite.test.ts",
     ],
   },

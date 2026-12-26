@@ -2,24 +2,15 @@ import process from "node:process";
 import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
-import * as dryRun from "../../scripts/stryker-ranges-dry-run.mjs";
-import * as fork from "../../scripts/stryker-ranges-fork.mjs";
-import * as undoneEffects from "../../scripts/stryker-ranges-undone-effects.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
-import * as replay from "../../scripts/stryker-ranges-replay.mjs";
-import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 import * as reflection from "../../scripts/stryker-ranges-reflection.mjs";
 import * as experiments from "../../scripts/stryker-ranges-experiments.mjs";
 import * as schedules from "../../scripts/stryker-ranges-schedules.mjs";
-import * as compression from "../../scripts/stryker-ranges-compression.mjs";
-import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
 import * as proofs from "../../scripts/stryker-ranges-proofs.mjs";
-import * as httpAdapter from "../../scripts/stryker-ranges-http.mjs";
-import * as deploy from "../../scripts/stryker-ranges-deploy.mjs";
 import * as observability from "../../scripts/stryker-ranges-observability.mjs";
 
 /**
@@ -34,32 +25,58 @@ import * as observability from "../../scripts/stryker-ranges-observability.mjs";
  * Locally: `MUTATION_SHARD=<shard> npm run test:mutation` (3 workers at most).
  */
 export const SHARDS = {
-  fencing: core.fencingShard(),
-  "fencing-effects": core.fencingEffectsShard(),
+  "fencing-leases": core.fencingLeasesShard(),
+  "fencing-memory-fence": core.fencingMemoryFenceShard(),
+  "fencing-memory-hold": core.fencingMemoryHoldShard(),
+  "fencing-sqlite": core.fencingSqliteShard(),
+  "fencing-effects-stores": core.fencingEffectsStoresShard(),
+  "fencing-effects-calls": core.fencingEffectsCallsShard(),
+  "fencing-effects-protocol": core.fencingEffectsProtocolShard(),
   "sqlite-stores": core.sqliteStoresShard(),
   // #1356: the SQLite stores' other files, one shard each (a cold run of the one shard took past 240 min)
   "sqlite-tx": core.sqliteTxShard(),
   "sqlite-gate": core.sqliteGateShard(),
   "sqlite-calls": core.sqliteCallsShard(),
-  "keys-and-calls": core.keysAndCallsShard(),
+  "keys-and-calls-identity": core.keysAndCallsIdentityShard(),
+  "keys-and-calls-idempotency": core.keysAndCallsIdempotencyShard(),
+  "keys-and-calls-settle": core.keysAndCallsSettleShard(),
+  "keys-and-calls-runtime": core.keysAndCallsRuntimeShard(),
   // the holder's side of a takeover (#633): a lease yielded only while every caller waits and no
   // step runs (#471), a release that waits for its attempts (#508), the takes and their reports
   // (#501, #520), a hand-over that is not a failure (P5)
   takeover: ranges.takeoverShard(),
-  recovery: core.recoveryShard(),
-  undo: core.undoShard(),
-  unwind: core.unwindShard(),
+  "recovery-takeover": core.recoveryTakeoverShard(),
+  "recovery-wakes": core.recoveryWakesShard(),
+  "recovery-pass": core.recoveryPassShard(),
+  "recovery-ends": core.recoveryEndsShard(),
+  "undo-unknown": core.undoUnknownShard(),
+  "undo-entries": core.undoEntriesShard(),
+  "undo-core": core.undoCoreShard(),
+  "unwind-flow": core.unwindFlowShard(),
+  "unwind-calls": core.unwindCallsShard(),
+  "unwind-root": core.unwindRootShard(),
+  "unwind-state": core.unwindStateShard(),
+  "unwind-steps": core.unwindStepsShard(),
   // #1621: whose an effect is, who relies on it, and whether its undo runs
-  "undone-effects": undoneEffects.undoneEffectsShard(),
+  "undone-effects-undo": ranges.undoneEffectsUndoShard(),
+  "undone-effects-writer": ranges.undoneEffectsWriterShard(),
+  "undone-effects-verdict": ranges.undoneEffectsVerdictShard(),
+  "undone-effects-flow": ranges.undoneEffectsFlowShard(),
   money: core.moneyShard(),
   // spend (#1356): what a call or a service cost and which usage counts, the budget's rules and the run's budgets
   spend: ranges.spendShard(),
   // cancel and lost leases (#1356): the cancel of a thread and of a resting tree, what a lease reports and releases
-  cancel: ranges.cancelShard(),
+  "cancel-requests": ranges.cancelRequestsShard(),
+  "cancel-pause": ranges.cancelPauseShard(),
+  "cancel-leases": ranges.cancelLeasesShard(),
   // the fenced effects a component injects, the fence a step reads, the components that reach a fencing service (#1356)
   "fenced-reach": ranges.fencedReachShard(),
   // the built-in pause stores, their notices and the rate limits (#1356)
-  pauses: ranges.pausesShard(),
+  "pauses-stores": ranges.pausesStoresShard(),
+  "pauses-transitions": ranges.pausesTransitionsShard(),
+  "pauses-records": ranges.pausesRecordsShard(),
+  "pauses-reassign": ranges.pausesReassignShard(),
+  "pauses-answers": ranges.pausesAnswersShard(),
   "pauses-sqlite": ranges.pausesSqliteShard(),
   "pause-notices": ranges.pauseNoticesShard(),
   // #1492: a channel's poll of a pause it sent: the claim, the outcomes, the look, the pace, the guard
@@ -80,7 +97,13 @@ export const SHARDS = {
   // regions, answer and tool files, the start rules; and the PII key hierarchy: tokens, the policy set's
   // hash, the redaction and mask cache keys. One shard `files-pii` until #1696: it outgrew the four-hour job.
   files: ranges.filesShard(),
-  pii: ranges.piiShard(),
+  "pii-keys": ranges.piiKeysShard(),
+  "pii-media": ranges.piiMediaShard(),
+  "pii-text": ranges.piiTextShard(),
+  "pii-names": ranges.piiNamesShard(),
+  "pii-observed": ranges.piiObservedShard(),
+  "pii-sealed": ranges.piiSealedShard(),
+  "pii-withheld": ranges.piiWithheldShard(),
   // #1466, #1467: the approval ledger, the signers' registry, SSHSIG and the protected surfaces: a forged approval is a gate turned green
   trust: ranges.trustShard(),
   // #1461: the build manifest, its attestation and what start verifies; the guard of a served model snapshot
@@ -90,9 +113,12 @@ export const SHARDS = {
   // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
   "effect-guard": ranges.effectGuardShard(),
   // #1620: a dry run answers every write instead of making it; the seam list that fails closed
-  "dry-run": dryRun.dryRunShard(),
+  "dry-run": ranges.dryRunShard(),
   // #1621: the state a fork starts from, and the refusals before any model call
-  fork: fork.forkShard(),
+  "fork-state": ranges.forkStateShard(),
+  "fork-source": ranges.forkSourceShard(),
+  "fork-exec": ranges.forkExecShard(),
+  "fork-rules": ranges.forkRulesShard(),
   // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
   // hydration), the DTOs, the flow's worst-case bounds
   "scope-runtime": language.scopeRuntimeShard(),
@@ -106,7 +132,11 @@ export const SHARDS = {
   // a child on any instance and its queued pass, the end its worker announces; an outbound call's envelope and
   // a trusted MCP call that runs once (#1366)
   "once-state": ranges.onceStateShard(),
-  "once-child": ranges.onceChildShard(),
+  "once-child-step": ranges.onceChildStepShard(),
+  "once-child-remote": ranges.onceChildRemoteShard(),
+  "once-child-worker": ranges.onceChildWorkerShard(),
+  "once-child-settled": ranges.onceChildSettledShard(),
+  "once-child-owed": ranges.onceChildOwedShard(),
   "once-mesh": ranges.onceMeshShard(),
   // the fence, lease and cancel rules the completeness test of #1356 found in no shard (#1366)
   "fence-checkpoint": ranges.fenceCheckpointShard(),
@@ -154,21 +184,28 @@ export const SHARDS = {
   // the bounds of time and tokens (#1462): the timeouts, `maxTokens`, `maxModelCalls`, what a call and a start can take at most
   "assembly-bounds": ranges.assemblyBoundsShard(),
   // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones
-  erasure: ranges.erasureShard(),
+  "erasure-engine": ranges.erasureEngineShard(),
+  "erasure-run": ranges.erasureRunShard(),
+  "erasure-actors-app": ranges.erasureActorsAppShard(),
+  "erasure-memory-core": ranges.erasureMemoryCoreShard(),
+  "erasure-memory-stores": ranges.erasureMemoryStoresShard(),
+  "erasure-sqlite-core": ranges.erasureSqliteCoreShard(),
+  "erasure-sqlite-stores": ranges.erasureSqliteStoresShard(),
+  "erasure-actors-stores": ranges.erasureActorsStoresShard(),
   // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
-  "storage-compression": compression.storageCompressionShard(),
+  "storage-compression": ranges.storageCompressionShard(),
   // #1617: the schema stamp of a SQLite file with its min reader, and the report of it
-  "storage-migrations": migrations.storageMigrationsShard(),
+  "storage-migrations": ranges.storageMigrationsShard(),
   // #1617: the cloud HTTP adapter — probes, mounts, the drain, the fetch bridge
-  "http-adapter": httpAdapter.httpAdapterShard(),
+  "http-adapter": ranges.httpAdapterShard(),
   // #1617: the deployment manifests, written and read back, and the rules of agboss deploy check — the grace, the liveness window, the probes, SQLite, billing, scale to zero, the connection budget
-  "deploy-rules": deploy.deployRulesShard(),
+  "deploy-rules": ranges.deployRulesShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
-  replay: replay.replayShard(),
+  replay: ranges.replayShard(),
   // #1550: the expected cost and latency of a start — the percentiles, the tree summary, the soft limits
-  expectations: expectations.expectationsShard(),
+  expectations: ranges.expectationsShard(),
   // #1517: the native Anthropic driver: the wire, the stream, the cache planner, the usage it counts
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
@@ -184,24 +221,27 @@ export const SHARDS = {
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
   steer: ranges.steerShard(),
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
-  "root-queue": ranges.rootQueueShard(),
+  "root-queue-enqueue": ranges.rootQueueEnqueueShard(),
+  "root-queue-run": ranges.rootQueueRunShard(),
+  "root-queue-workers": ranges.rootQueueWorkersShard(),
+  "root-queue-memory-ops": ranges.rootQueueMemoryOpsShard(),
+  "root-queue-memory-variants": ranges.rootQueueMemoryVariantsShard(),
+  "root-queue-sqlite": ranges.rootQueueSqliteShard(),
   // #1664: the reflection rollups — a delta's additions, the key of a bucket, the reads' scope, the anomaly ring, the stores' rows
-  reflection: reflection.reflectionShard(),
+  "reflection-rollup": reflection.reflectionRollupShard(),
+  "reflection-policy": reflection.reflectionPolicyShard(),
+  "reflection-scoring": reflection.reflectionScoringShard(),
+  "reflection-hooks": reflection.reflectionHooksShard(),
+  "reflection-checks": reflection.reflectionChecksShard(),
+  "reflection-memory": reflection.reflectionMemoryShard(),
+  "reflection-sqlite": reflection.reflectionSqliteShard(),
   // #786: the wake demand of a pool at zero — the stores' counts, the cluster's leases, the sum, the gauges, the KEDA query
   "unleased-roots": ranges.unleasedRootsShard(),
   // #1616: the tenants' share of the durable queues — the options, the claim order, the virtual time, the cap per tenant
   "queue-fairness": ranges.queueFairnessShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
-  shadow: {
-    configFile: "vitest.mutation-shadow.config.ts",
-    mutate: [
-      "src/eval/shadow/*.ts",
-      // the record of the calls a replay serves: an action visit's and an A2A client's call's (#1586)
-      "src/flow/runtime/runners/action-record.ts",
-      "src/a2a/client/a2a-call-record.ts",
-    ],
-  },
+  shadow: ranges.shadowShard(),
   // #1612: the provider, RAG and channel metrics — what a call, a retrieval, a rerank and a delivery tell the meters,
   // the `model` label's bound, the breaker's state set and the call's outcome read from its failure
   metrics: observability.metricsShard(),
@@ -209,14 +249,7 @@ export const SHARDS = {
   // the answers kept with their versions, a workflow's sets checked: a mutant no test kills is a changed feature that keeps
   // its version (a stale build or recording taken as current) or a version that moves with a group; the cassette's check
   // of what changed since it was recorded (vcr-feature-check) is in it
-  features: {
-    configFile: "vitest.mutation-features.config.ts",
-    mutate: [
-      "src/llm/features/*.ts",
-      "src/components/feature-sets.ts",
-      "src/testing/vcr-feature-check.ts",
-    ],
-  },
+  features: ranges.featuresShard(),
   // #1623, #1625: the $0 path fuzzer and the crash-recovery helper, and what runs them with no test
   fuzz: proofs.fuzzShard(),
   chaos: proofs.chaosShard(),
@@ -228,7 +261,7 @@ export const SHARDS = {
   "rag-hybrid": embeddings.ragHybridShard(),
 };
 
-const shard = process.env.MUTATION_SHARD ?? "fencing";
+const shard = process.env.MUTATION_SHARD ?? "fencing-leases";
 const chosen = SHARDS[shard];
 if (chosen === undefined)
   throw new Error(`MUTATION_SHARD: "${shard}" is none of ${Object.keys(SHARDS).join(", ")}`);

@@ -9,7 +9,9 @@ import type { StoreSet } from "../../../src/testing/contracts/index.js";
  * (agbossjs/mongodb#103). Every other run, and every other shard, runs the whole set.
  */
 const SUBSET: Readonly<Record<string, readonly (keyof StoreSet)[]>> = {
-  pauses: ["pausedExecution"],
+  "pauses-stores": ["pausedExecution"],
+  "pauses-records": ["pausedExecution"],
+  "pauses-answers": ["pausedExecution"],
   "pauses-sqlite": ["pausedExecution"],
   "rate-limits": ["rateLimit"],
   "execution-stream": ["executionStream"],

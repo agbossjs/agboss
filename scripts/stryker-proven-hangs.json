@@ -279,7 +279,7 @@
     "reason": "a read by url with no tenant or owner key in its share crashes the test process ('Cannot convert object to primitive value' in the runner, 'Test runner crashed'), which Stryker counts as an error, not a kill; a2a-files-service-caller.test.ts kills it by the caller the pool is handed (#1644: the nightly of 2026-12-15 saw it Survived when neither the crash nor the timing of two reads showed it), the crash is only how the runner ends it when another test reaches it first"
   },
   {
-    "shard": "undo",
+    "shard": "undo-unknown",
     "file": "src/flow/runtime/compensation/durable-order.ts",
     "mutator": "ArrowFunction",
     "replacement": "() => undefined",
@@ -288,7 +288,7 @@
     "reason": "every place of the tree's undo order is then claimed under the same key (undefined), so after the first claim saveIfAbsentInTree answers false for ever and claimedSequence's probing loop (place = nextSequence(place), ask again) never ends: a loop of awaited promises that no timer, vitest's or Stryker's, can end, and whose mutated arrow runs once per turn of the loop, so Stryker's hit counter does not stop it either; run alone with the shard's tests the runner grows to its 4 GB heap limit in 16 s and dies (JavaScript heap out of memory), and on CI the run alone, 968.7 s, did not finish; tests/flow/runtime/durable-order-claims-units.test.ts asserts the exact key, the hang is the only reason the mutant is not Killed"
   },
   {
-    "shard": "pii",
+    "shard": "pii-keys",
     "file": "src/pii/tokens.ts",
     "mutator": "BlockStatement",
     "replacement": "{}",
@@ -558,7 +558,7 @@
     "reason": "the mutated class decorator's body is empty where the test files load it: '(0 , decorators[i]) is not a function' while they load, outside any test; Stryker counts an error, not a kill"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-stores",
     "file": "src/infrastructure/sqlite/sqlite-actor-anonymise.ts",
     "mutator": "BooleanLiteral",
     "replacement": "true",
@@ -567,7 +567,7 @@
     "reason": "setting drain to true on the pseudonym pass keeps offset at 0 while rewritten rows stay indexed under request.pseudonym, so done is never 0 and the async loop awaits connection.serve forever; passesOf runs once before the loop so Stryker's hit counter never fires; reproduced alone (--concurrency 1 --timeoutMS 180000) as a wall-clock Timeout (217.4 s)"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-stores",
     "file": "src/infrastructure/sqlite/sqlite-actor-anonymise.ts",
     "mutator": "AssignmentOperator",
     "replacement": "offset -= pass.drain ? 0 : BATCH",
@@ -576,7 +576,7 @@
     "reason": "negative OFFSET in SQLite reads as 0, so the non-draining pseudonym pass re-reads the same rows forever (done > 0): runs into Stryker's hit limit alone (29 s) and hits the wall-clock limit under 3 workers in the full cold run"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-stores",
     "file": "src/infrastructure/turn-store-actors.ts",
     "mutator": "ArrowFunction",
     "replacement": "() => undefined",
@@ -585,7 +585,7 @@
     "reason": "transaction returns undefined, so anonymisedOnSqlite gets done = undefined (never 0) and loops forever awaiting Promise.resolve(undefined), a microtask loop no timer ends; reproduced alone (--concurrency 1 --timeoutMS 180000) as a wall-clock Timeout (219.0 s)"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-stores",
     "file": "src/infrastructure/turn-store-actors.ts",
     "mutator": "ArrowFunction",
     "replacement": "() => undefined",
@@ -594,7 +594,7 @@
     "reason": "serve returns undefined, so anonymisedOnSqlite awaits undefined, gets done = undefined (never 0), and loops forever in a microtask loop no timer ends; reproduced alone (--concurrency 1 --timeoutMS 180000) as a wall-clock Timeout (210.6 s)"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-app",
     "file": "src/core/actors/actor-tables.ts",
     "mutator": "ObjectLiteral",
     "replacement": "{}",
@@ -603,7 +603,7 @@
     "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(PAUSES_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-app",
     "file": "src/core/actors/actor-tables.ts",
     "mutator": "ObjectLiteral",
     "replacement": "{}",
@@ -612,7 +612,7 @@
     "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(PAUSED_RUNS_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-app",
     "file": "src/core/actors/actor-tables.ts",
     "mutator": "ObjectLiteral",
     "replacement": "{}",
@@ -621,7 +621,7 @@
     "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(NOTICES_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-app",
     "file": "src/core/actors/actor-tables.ts",
     "mutator": "ObjectLiteral",
     "replacement": "{}",
@@ -630,7 +630,7 @@
     "reason": "TURN_ACTOR_TRIGGERS calls actorTriggerOf(ANSWERS_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-app",
     "file": "src/core/actors/actor-tables.ts",
     "mutator": "ObjectLiteral",
     "replacement": "{}",
@@ -639,7 +639,7 @@
     "reason": "BASELINE_ACTOR_TRIGGERS and TURN_ACTOR_TRIGGERS call actorTriggerOf(TRANSITIONS_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
   },
   {
-    "shard": "erasure",
+    "shard": "erasure-actors-app",
     "file": "src/core/actors/actor-tables.ts",
     "mutator": "ObjectLiteral",
     "replacement": "{}",
