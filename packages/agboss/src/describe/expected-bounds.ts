@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import { percentilesOf, type PercentileTriplet } from "../eval/percentile.js";
 import {
   ExecutionHistoryStatus,
@@ -217,9 +218,9 @@ export function computeStartExpectations(
     .map((group) => statsOf(group[0], group, { ctx, query, fromMs }))
     .sort(
       (a, b) =>
-        a.workflow.localeCompare(b.workflow) ||
-        a.start.localeCompare(b.start) ||
-        (a.profile ?? "").localeCompare(b.profile ?? ""),
+        byName(a.workflow, b.workflow) ||
+        byName(a.start, b.start) ||
+        byName(a.profile ?? "", b.profile ?? ""),
     );
 }
 

@@ -1792,10 +1792,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/a2a/client/a2a-wait.ts"],
   ),
   ...reviewed(
-    "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 130 mutants, 127 killed in the final run; the 3 that had lived in the first run each got a test (3), an equivalence reason (0) or was classed message text (0); covered by tests/files/file-bytes-slots.test.ts, tests/a2a/files/a2a-file-slots.test.ts, tests/sweep-1366h/a2a/files/a2a-file-slots-shares.test.ts; survivors listed in the #1366 round-8 notes",
-    ["src/a2a/files/a2a-file-slots.ts"],
-  ),
-  ...reviewed(
     "holds spend, rate-limit or deadline sites (msg files count >=; msg file size >=; msg files total >=; and 1 more) - not mutated: covered by tests/a2a/server/a2a-message-file-limits.test.ts, each sabotage of it (4 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/a2a/server/a2a-message-files.ts"],
   ),

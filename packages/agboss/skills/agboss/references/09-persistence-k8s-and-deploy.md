@@ -785,6 +785,21 @@ nothing of each other: such a test runs on a temp file (a storage with
 `SqliteDriver.inMemory()` — one temporary file shared by every instance made from it, removed at
 exit — or a path in the test's `env`).
 
+## Deployment manifests (`agboss deploy generate | check`) and IAM database auth
+
+Generate and verify Kubernetes, Cloud Run, or ECS (Fargate) manifests offline against shutdown grace
+windows, liveness/readiness probes, SQLite volume/replica rules, scale-to-zero triggers, and database
+connection budgets:
+
+```bash
+npx agboss deploy generate --target kubernetes --topology split --output deploy/k8s
+npx agboss deploy check deploy/k8s --max-db-connections 100
+```
+
+For short-lived IAM database credentials (instead of static passwords), `@agboss/core/stores` exports
+`DatabaseAuthProvider` along with the built-in signers `CloudSqlIamAuth`, `RdsIamAuth`, `RedisIamAuth`,
+and `MongoIamAuth`.
+
 ## Pitfalls
 
 - In-memory stores in production: pauses vanish on restart (`[application.in-memory-pauses]`),

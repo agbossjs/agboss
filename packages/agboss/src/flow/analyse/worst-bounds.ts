@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import type { ComponentName } from "../registry.js";
 import { reachableFrom, type FlowGraph, type FlowNode } from "./flow-graph.js";
 import { mostStepsFrom } from "./steps.js";
@@ -63,7 +64,7 @@ const partsOf = (
 ): readonly string[] =>
   [...bounds]
     .filter(([, bound]) => bound[measure] > 0)
-    .sort(([first], [second]) => first.localeCompare(second))
+    .sort(([first], [second]) => byName(first, second))
     .map(([name, bound]) => `${name}: ${bound.label}`);
 
 /** The bounds of one start: `maxSteps` is the limit the execution runs under. */

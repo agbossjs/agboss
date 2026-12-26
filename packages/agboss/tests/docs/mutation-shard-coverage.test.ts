@@ -46,7 +46,8 @@ const END_TO_END_ONLY =
 
 /** The shards are read once: the read starts a process. */
 const shardsRead = readShards();
-const shardPatterns = shardsRead.then(({ shards }) => Object.values(shards).flat());
+const shardLists = shardsRead.then(({ shards }) => Object.values(shards));
+const shardPatterns = shardLists.then((lists) => lists.flat());
 
 const sourcesOf = (dir: string): string[] =>
   readdirSync(join(pkg, dir), { withFileTypes: true }).flatMap((entry) =>
@@ -85,6 +86,12 @@ function mutatedBy(patterns: readonly string[]): (file: string) => boolean {
   return (file) => isIn(file) && !isOut(file);
 }
 
+/** Whether any shard mutates a file: a negation applies only to the shard that lists it (#1356). */
+function mutatedByShards(shards: readonly (readonly string[])[]): (file: string) => boolean {
+  const matchers = shards.map(mutatedBy);
+  return (file) => matchers.some((matches) => matches(file));
+}
+
 /** Whether `entry` of `NON_SHARDED_SRC` names `file`: the file itself, or the directory it is in (`dir/**`). */
 const names = (entry: string, file: string): boolean =>
   entry.endsWith("/**") ? file.startsWith(entry.slice(0, -2)) : file === entry;
@@ -109,8 +116,7 @@ describe("#1356: the mutation shards cover src/", { timeout: 120_000 }, () => {
   const sources = sourcesOf("src");
 
   it("every file of src/ is mutated by a shard or reviewed as not", async () => {
-    const shards = await shardPatterns;
-    const mutated = mutatedBy(shards);
+    const mutated = mutatedByShards(await shardLists);
     const loose = await filterYielding(
       sources,
       (file) => !mutated(file) && reviewedAs(file).length === 0,
@@ -120,11 +126,10 @@ describe("#1356: the mutation shards cover src/", { timeout: 120_000 }, () => {
   });
 
   it("a file named as not sharded exists, and no shard mutates it", async () => {
-    const shards = await shardPatterns;
     const stale = Object.keys(NON_SHARDED_SRC).filter(
       (entry) => !sources.some((file) => names(entry, file)),
     );
-    const mutated = mutatedBy(shards);
+    const mutated = mutatedByShards(await shardLists);
     const sharded = await filterYielding(
       sources,
       (file) => reviewedAs(file).length > 0 && mutated(file),
@@ -280,5 +285,13 @@ describe("#1356: the readers", () => {
     expect(mutatedBy(patterns)("src/a/x.ts")).toBe(false);
     expect(mutatedBy(patterns)("src/b/y.ts")).toBe(true);
     expect(mutatedBy(patterns)("src/b/other.ts")).toBe(false);
+  });
+
+  it("a negation in one shard does not mask a file included by another shard (#1356)", () => {
+    const a2aFiles = ["src/a2a/files/**/*.ts", "!src/a2a/files/a2a-file-slots.ts"];
+    const a2aServer = ["src/a2a/files/a2a-file-slots.ts"];
+
+    expect(mutatedByShards([a2aFiles, a2aServer])("src/a2a/files/a2a-file-slots.ts")).toBe(true);
+    expect(mutatedByShards([a2aFiles])("src/a2a/files/a2a-file-slots.ts")).toBe(false);
   });
 });
