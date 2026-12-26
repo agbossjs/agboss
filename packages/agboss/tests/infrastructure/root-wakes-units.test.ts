@@ -250,12 +250,13 @@ describe("RootWakes", () => {
     stopping.abort();
     await wakes.settled();
     wakes.wake(OTHER);
-    wakes.hear(OTHER);
+    wakes.hear({ tenantId: "acme", rootExecutionId: "run-3" });
     await wakes.settled();
 
     expect(recover).toHaveBeenCalledOnce();
     expect(sleep).toHaveBeenCalledOnce();
     expect(find).not.toHaveBeenCalledWith("acme", "run-2");
+    expect(find).not.toHaveBeenCalledWith("acme", "run-3");
   });
 
   it("a stop while the record is read starts no recovery", async () => {
@@ -536,14 +537,28 @@ describe("the bounds of the wake-ups", () => {
     await wakes.settled();
   });
 
-  it("settled waits for pending room-recheck and hear-spread sleeps", async () => {
+  it("settled waits for a pending room-recheck sleep", async () => {
     let releaseRecheck = (): void => undefined;
-    let releaseHear = (): void => undefined;
-    sleep
-      .mockImplementationOnce(() => new Promise((resolve) => (releaseRecheck = resolve)))
-      .mockImplementationOnce(() => new Promise((resolve) => (releaseHear = resolve)));
+    sleep.mockImplementationOnce(() => new Promise((resolve) => (releaseRecheck = resolve)));
     const wakes = wakesWith({ room: () => 0 });
     wakes.wake(ROOT);
+    let isSettled = false;
+    const done = wakes.settled().then(() => {
+      isSettled = true;
+    });
+    await settle();
+    expect(isSettled).toBe(false);
+    stopping.abort();
+    releaseRecheck();
+    await done;
+    expect(isSettled).toBe(true);
+  });
+
+  it("settled waits for a pending hear-spread sleep", async () => {
+    let releaseHear = (): void => undefined;
+    sleep.mockImplementationOnce(() => new Promise((resolve) => (releaseHear = resolve)));
+    find.mockResolvedValue(undefined);
+    const wakes = wakesWith({ room: () => 1 });
     wakes.hear(OTHER);
     let isSettled = false;
     const done = wakes.settled().then(() => {
@@ -551,10 +566,6 @@ describe("the bounds of the wake-ups", () => {
     });
     await settle();
     expect(isSettled).toBe(false);
-    releaseRecheck();
-    await settle();
-    expect(isSettled).toBe(false);
-    stopping.abort();
     releaseHear();
     await done;
     expect(isSettled).toBe(true);

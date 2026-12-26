@@ -172,13 +172,18 @@ describe("a fenced effect's call that ran out of time", () => {
     const clock = new VirtualClock();
     const other = timeoutOf(seconds(1));
     let calls = 0;
-    const work = timedWork(clock, () => {
+    const work = timedWork(clock, async () => {
       calls += 1;
+      await clock.sleep(seconds(1));
       if (calls === 1) throw other;
       return "ok";
     });
-    expect(work).toThrow(other);
-    expect(work()).toBe("ok");
+    const first = expect(work()).rejects.toBe(other);
+    await clock.advance(seconds(1));
+    await first;
+    const second = work();
+    await clock.advance(seconds(1));
+    await expect(second).resolves.toBe("ok");
     tellOfWork(other, work, seconds(1));
     expect(isUnreached(other)).toBe(true);
   });

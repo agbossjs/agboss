@@ -138,7 +138,6 @@ describe("#1878: a call for the tree itself explains nothing", () => {
     expect(explained(error, ExecutionLeaseRepository, [longId])).toBe(true);
     expect(explained(error, ExecutionLeaseRepository, [exactId])).toBe(true);
 
-    const outages = new StoreOutages(new VirtualClock());
     for (const args of [
       [null],
       [undefined],
@@ -146,8 +145,9 @@ describe("#1878: a call for the tree itself explains nothing", () => {
       [{ a: { b: { runId: "root-1" } } }],
       [longId],
     ]) {
-      outages.saw({ contract: ExecutionLeaseRepository, operation: "renew", args }, error);
-      expect(outages.explains(sentinel)).toBe(true);
+      const fresh = new StoreOutages(new VirtualClock());
+      fresh.saw({ contract: ExecutionLeaseRepository, operation: "renew", args }, error);
+      expect(fresh.explains(sentinel)).toBe(true);
     }
     const longOnly = new StoreOutages(new VirtualClock());
     longOnly.saw({ contract: ExecutionLeaseRepository, operation: "renew", args: [longId] }, error);

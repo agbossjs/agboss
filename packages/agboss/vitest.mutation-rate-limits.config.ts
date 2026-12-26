@@ -14,7 +14,7 @@ export default defineConfig({
     include: [
       "tests/infrastructure/store-conformance.in-memory.test.ts",
       "tests/infrastructure/store-conformance.sqlite.test.ts",
-      "tests/models/{rate-limit,rate-limit-429,rate-limit-policy}.test.ts",
+      "tests/models/{rate-limit,rate-limit-429,rate-limit-policy,shadow-shedding}.test.ts",
       "tests/infrastructure/rate-limit-units.test.ts",
     ],
   },

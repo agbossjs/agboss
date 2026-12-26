@@ -251,6 +251,26 @@ describe("storedReservationsOf", () => {
           counters: [appCounter],
         },
       },
+      {
+        tenantId: "t-other",
+        idempotencyKey: "other-2",
+        cost: {
+          usd: 2,
+          ledgerId: "outbound:other-2:price",
+          service: "outbound:stripe",
+          counters: [appCounter],
+        },
+      },
+      {
+        tenantId: "t-third",
+        idempotencyKey: "shared",
+        cost: {
+          usd: 6,
+          ledgerId: "outbound:shared-third:price",
+          service: "outbound:stripe",
+          counters: [appCounter],
+        },
+      },
     ]);
     const store: OutboundReservationStore = {
       findAllByTenantIdAndStatus,
@@ -270,9 +290,9 @@ describe("storedReservationsOf", () => {
     expect(findAllPendingByCounters).toHaveBeenCalledWith([
       { ...appCounter, budget: "application-daily" },
     ]);
-    expect(reserved.size).toBe(2);
+    expect(reserved.size).toBe(4);
     expect(reservedByCounterOf(reserved).get(tenantKey)).toBe(3);
-    expect(reservedByCounterOf(reserved).get(appKey)).toBe(8);
+    expect(reservedByCounterOf(reserved).get(appKey)).toBe(16);
   });
 
   it("scans only the execution root when only an Execution dollar cap is set", async () => {

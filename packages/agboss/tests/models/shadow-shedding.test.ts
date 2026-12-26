@@ -117,7 +117,7 @@ describe("#1665: a shadow call at the provider's rate limit", () => {
     expect(await letsIn(gate)).toBe(false);
   });
 
-  it("reads the thresholds the policy sets", async () => {
+  it("reads the thresholds the policy sets, including the allowed boundaries", async () => {
     const { gate } = setUp({
       maxConcurrentCalls: 4,
       shadowShedding: { atConcurrency: 0.5, belowHeadroom: 0 },
@@ -127,6 +127,15 @@ describe("#1665: a shadow call at the provider's rate limit", () => {
     await gate.enter(live);
 
     expect(await letsIn(gate)).toBe(false);
+
+    const atFull = setUp({
+      maxConcurrentCalls: 2,
+      shadowShedding: { atConcurrency: 1 },
+    });
+    await atFull.gate.enter(live);
+    expect(await letsIn(atFull.gate)).toBe(true);
+    await atFull.gate.enter(live);
+    expect(await letsIn(atFull.gate)).toBe(false);
   });
 
   it("is shed while the provider's queue is paused after a live 429 or a live call waits", async () => {
