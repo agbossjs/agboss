@@ -168,7 +168,7 @@ export class ReflectionService {
 
   /** The newest sample of an execution with the structure of its run; masked preview only when `showText: true`. */
   async getSample(request: ReflectionSampleRequest): Promise<ReflectionSampleReport | undefined> {
-    return (await readsFor(request)).sampleIn(this.store, request, this.scoring.previewPolicy());
+    return (await readsFor(request)).sampleIn(this.store, request, this.scoring.previewKeys());
   }
 
   /**

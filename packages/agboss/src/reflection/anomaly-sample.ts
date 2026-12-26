@@ -79,27 +79,20 @@ export function summaryOf(facts: EndedRunFacts): string {
 }
 
 /**
- * When a sample expires: `recordedAt + anomalyTtlMs`, capped at `recordedAt + effectiveHistoryTtl`
- * when the sample carries a preview so the existing sweep removes it in time (#1664 AC4).
- * A sample without a preview keeps its anomaly expiry.
+ * Whether a sample's masked preview can be stored without outliving the run's execution history:
+ * `endedAt + effectivePreviewRetention >= recordedAt + anomalyTtlMs` (#1664).
+ * Returns `false` when no history retention applies to the workflow (no history, `Ttl.None`,
+ * shorter history, or late feedback).
  */
-export function anomalyExpiresAt(
+export function isPreviewWithinHistory(
   workflow: string,
+  endedAt: Date,
   recordedAt: Date,
-  maskedPreviewPayload: string | null | undefined,
   settings: ReflectionSettings,
-): Date {
-  const baseMs = recordedAt.getTime();
-  const anomalyExpiryMs = baseMs + settings.anomalyTtlMs;
-  if (
-    maskedPreviewPayload === null ||
-    maskedPreviewPayload === undefined ||
-    settings.previewHistoryTtls === undefined
-  )
-    return new Date(anomalyExpiryMs);
-  const previewTtl = settings.previewHistoryTtls.get(workflow);
-  const cappedMs = previewTtl === undefined ? baseMs : baseMs + Math.max(0, previewTtl);
-  return new Date(Math.min(anomalyExpiryMs, cappedMs));
+): boolean {
+  const previewTtl = settings.previewHistoryTtls?.get(workflow);
+  if (previewTtl === undefined) return false;
+  return endedAt.getTime() + previewTtl >= recordedAt.getTime() + settings.anomalyTtlMs;
 }
 
 /** The sample of a run, or none: a run that went well and a ring of 0 leave none; a shadow dry run's is marked (Q6). */
@@ -112,7 +105,14 @@ export function anomalyOf(
   const found = kindOf(facts);
   if (found === undefined) return undefined;
   const errorCode: string | undefined = found.code === "" ? undefined : found.code;
-  const maskedPreviewPayload = facts.maskedPreviewPayload ?? null;
+  const maskedPreviewPayload = isPreviewWithinHistory(
+    facts.workflow,
+    facts.endedAt,
+    facts.endedAt,
+    settings,
+  )
+    ? (facts.maskedPreviewPayload ?? null)
+    : null;
   return {
     tenantId: facts.tenantId,
     anomalyId: `${facts.executionId}:${found.kind}`,
@@ -133,6 +133,6 @@ export function anomalyOf(
     durationMs: durationOf(facts.durationMs),
     structuralSummaryJson: summaryOf(facts),
     maskedPreviewPayload,
-    expiresAt: anomalyExpiresAt(facts.workflow, facts.endedAt, maskedPreviewPayload, settings),
+    expiresAt: new Date(facts.endedAt.getTime() + settings.anomalyTtlMs),
   };
 }

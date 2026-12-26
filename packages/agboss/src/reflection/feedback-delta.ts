@@ -3,7 +3,7 @@ import type {
   ReflectionAnomalySample,
   ReflectionFeedbackDelta,
 } from "../infrastructure/reflection-rollup-types.js";
-import { anomalyExpiresAt, summaryOf } from "./anomaly-sample.js";
+import { isPreviewWithinHistory, summaryOf } from "./anomaly-sample.js";
 import { bucketKeyOf } from "./bucket-key.js";
 import { durationOf } from "./histogram.js";
 import type { EndedRunFacts, ReflectionSettings } from "./run-facts.js";
@@ -59,7 +59,14 @@ const sampleOf = (
   recordedAt: Date,
   settings: ReflectionSettings,
 ): ReflectionAnomalySample => {
-  const maskedPreviewPayload = run.maskedPreviewPayload ?? null;
+  const maskedPreviewPayload = isPreviewWithinHistory(
+    run.workflow,
+    run.endedAt,
+    recordedAt,
+    settings,
+  )
+    ? (run.maskedPreviewPayload ?? null)
+    : null;
   return {
     tenantId: run.tenantId,
     anomalyId: `${run.executionId}:${bucketKind}`,
@@ -78,6 +85,6 @@ const sampleOf = (
     durationMs: durationOf(run.durationMs),
     structuralSummaryJson: summaryOf(run),
     maskedPreviewPayload,
-    expiresAt: anomalyExpiresAt(run.workflow, recordedAt, maskedPreviewPayload, settings),
+    expiresAt: new Date(recordedAt.getTime() + settings.anomalyTtlMs),
   };
 };

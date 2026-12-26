@@ -642,7 +642,7 @@ the store refused while it looked whether the old tree of its run can be collect
 - `detectHotspots(request, thresholds?)` — `{ hotspots, workflows }`: the places worth a look, the most severe first, by fixed rules over the
   counters, each with what to discuss and the runs that show it; `workflows` marks one with fewer than 20 runs as `insufficient-data`, which is
   not health; `judgeFirstBlocked` says a judge of that workflow is disagreed with, so calibrate it first;
-- `listAnomalies({ tenantId, bucketKind?, limit })` and `getSample({ tenantId, executionId })` — the samples.
+- `listAnomalies({ tenantId, bucketKind?, limit })` and `getSample({ tenantId, executionId })` — the samples. A sample lives for `anomalyTtl`; its masked preview (`showText: true`) is stored only when it cannot outlive the run's execution history (`endedAt + effectiveHistoryTtl >= recordedAt + anomalyTtl`), else it is omitted.
 
 A read's `scope` says whose runs it counts:
 

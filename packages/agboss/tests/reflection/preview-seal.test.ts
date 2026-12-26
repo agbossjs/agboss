@@ -12,6 +12,7 @@ import {
   PiiPolicy,
   Reflection,
   ReflectionService,
+  Workflow,
 } from "../../src/index.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -36,16 +37,16 @@ import { ReflectionService as RawReflectionService } from "../../src/reflection/
 import { ReflectionRollupRepository } from "../../src/stores/index.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { days, minutes } from "../../src/units/index.js";
+import { days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { erasedOn } from "../helpers/erased.js";
-import { execute } from "../helpers/flow.js";
+import { execute, onStart } from "../helpers/flow.js";
 import { sqliteTestStorage } from "../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 import {
   LookupTool,
   SupportAgent,
-  SupportWorkflow,
+  SupportWorkflowFinish,
   SupportWorkflowStart,
 } from "./fixtures/reflection.applications.js";
 import { errorOf, recordNow, runOf, SETTINGS, visit } from "./run-facts.js";
@@ -137,7 +138,11 @@ describe("anomaly preview sealing (#1664 AC4)", () => {
 describe("ReflectionService.getSample showText (#1664 AC4, #1030)", () => {
   async function seeded(keys?: { readonly key: string }) {
     const store = new InMemoryReflectionRollupRepository(new InMemoryDatabase());
-    const recorder = new ReflectionRecorder(store, SETTINGS, { warn: () => undefined });
+    const recorder = new ReflectionRecorder(
+      store,
+      { ...SETTINGS, previewHistoryTtls: new Map([["support", SETTINGS.anomalyTtlMs]]) },
+      { warn: () => undefined },
+    );
     const plain = boundedPreviewJson({ input: { text: INJECTION }, output: { text: "[EMAIL]" } });
     const maskedPreviewPayload = sealedPreviewOf(keys, SITE, plain);
     await recordNow(
@@ -270,15 +275,25 @@ const PREVIEW_SECRET_VAR = "PREVIEW_TEST_PII_SECRET_1664";
 })
 class PreviewEmailPolicy {}
 
+@Workflow({
+  defaults: { models: { maxTokens: 1000 } },
+  name: "sealed-support-workflow",
+  version: "1.0.0",
+  runTtl: days(1),
+  historyTtl: days(2),
+  flow: [onStart(SupportWorkflowStart).toAgent(SupportAgent).toFinish(SupportWorkflowFinish)],
+})
+class SealedSupportWorkflow {}
+
 @Application({
   name: "sealed-preview-application",
   modelProvider: TestModelProvider,
   version: "1.0.0",
   storage: sqliteTestStorage({ pii: { secret: PREVIEW_SECRET_VAR } }),
   piiPolicies: [PreviewEmailPolicy],
-  workflows: [SupportWorkflow],
+  workflows: [SealedSupportWorkflow],
   budgets: TEST_BUDGETS,
-  retention: { executionRecords: minutes(1) },
+  retention: { executionRecords: days(2) },
   reflection: Reflection.periodic({ rollupTtl: days(2), anomalyTtl: days(1) }),
 })
 class SealedPreviewApplication {}

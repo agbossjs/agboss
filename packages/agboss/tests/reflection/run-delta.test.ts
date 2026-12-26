@@ -337,11 +337,10 @@ describe("the anomaly sample of an ended run (#1664)", () => {
     expect(anomaly).toMatchObject({ spendMicros: 2000, durationMs: 4200 });
   });
 
-  it("caps expiresAt to recordedAt + previewHistoryTtl only when the sample carries a preview", () => {
+  it("always expires at endedAt + anomalyTtl and keeps a preview only when endedAt + previewHistoryTtl >= endedAt + anomalyTtl", () => {
     const failing = [visit("a", 1, { error: errorOf("limit.visits") })];
     const endedAt = new Date(Date.UTC(2026, 11, 23, 10, 20, 4, 200));
-    const shortTtl = 60_000;
-    const expiryOf = (
+    const sampleOf = (
       maskedPreviewPayload: string | null,
       previewHistoryTtls?: ReadonlyMap<string, number>,
     ) => {
@@ -349,18 +348,38 @@ describe("the anomaly sample of an ended run (#1664)", () => {
         runOf(failing, { status: ExecutionHistoryStatus.Failed, endedAt, maskedPreviewPayload }),
         previewHistoryTtls === undefined ? SETTINGS : { ...SETTINGS, previewHistoryTtls },
       );
-      return "anomaly" in made ? made.anomaly?.expiresAt : undefined;
+      return "anomaly" in made ? made.anomaly : undefined;
     };
     const preview = '{"input":{"text":"hi"}}';
-    const shortMap = new Map([["support", shortTtl]]);
+    const exactMap = new Map([["support", SETTINGS.anomalyTtlMs]]);
+    const justShortMap = new Map([["support", SETTINGS.anomalyTtlMs - 1]]);
     const longMap = new Map([["support", SETTINGS.anomalyTtlMs * 2]]);
     const anomalyExpiry = new Date(endedAt.getTime() + SETTINGS.anomalyTtlMs);
 
-    expect(expiryOf(preview, shortMap)).toEqual(new Date(endedAt.getTime() + shortTtl));
-    expect(expiryOf(null, shortMap)).toEqual(anomalyExpiry);
-    expect(expiryOf(preview, longMap)).toEqual(anomalyExpiry);
-    expect(expiryOf(preview, new Map())).toEqual(endedAt);
-    expect(expiryOf(preview)).toEqual(anomalyExpiry);
+    expect(sampleOf(preview, exactMap)).toMatchObject({
+      maskedPreviewPayload: preview,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(preview, longMap)).toMatchObject({
+      maskedPreviewPayload: preview,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(preview, justShortMap)).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(null, justShortMap)).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(preview, new Map())).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
+    expect(sampleOf(preview)).toMatchObject({
+      maskedPreviewPayload: null,
+      expiresAt: anomalyExpiry,
+    });
   });
 
   it("describes the run by names, statuses and codes only — never a value", () => {

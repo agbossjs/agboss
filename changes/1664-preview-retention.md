@@ -6,10 +6,9 @@ issue: 1664
 **Masked anomaly preview redaction and history retention enforcement** (#1664):
 `maskedPreviewOf` now merges `end.failedVisit` before building `heldValuesHidden`, so sensitive
 tool arguments present only in the failed visit never leak into the preview when quoted in the
-start input or output. Anomaly previews are now built only when execution history is kept (not when
-`retention.executionRecords` is unset or a workflow sets `historyTtl: Ttl.None`),
-`ReflectionService.getSample({ showText: true })` drops previews past the workflow's effective
-`historyTtl` (`min(workflow.historyTtl, retention.executionRecords)`), and on both write paths
-(ended runs and feedback) any anomaly sample carrying a preview has its `expiresAt` capped to
-`min(anomalyExpiry, recordedAt + effectiveHistoryTtl)` so the existing retention sweep deletes it in
-time. Samples without a preview keep their anomaly expiry.
+start input or output. Every anomaly sample keeps its full expiry (`recordedAt + anomalyTtlMs`),
+and a masked preview is stored only when it cannot outlive the run's execution history:
+`endedAt + effectiveHistoryTtl >= recordedAt + anomalyTtlMs` (where `effectiveHistoryTtl` is
+`min(workflow.historyTtl, retention.executionRecords)`). When history is unset, `Ttl.None`,
+shorter than `anomalyTtl`, or feedback arrives too late for the preview to fit inside the run's
+history window, `maskedPreviewPayload` is `null` (and the ended-run path skips building it).

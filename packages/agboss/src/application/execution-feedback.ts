@@ -177,25 +177,31 @@ async function reflectFeedback(
   const { tenantId, threadId, executionId } = found;
   try {
     const { identityOf, ownerFactsOf } = await lazyLoad(import("../app/reflection-hook.js"));
+    const { isPreviewWithinHistory } = await lazyLoad(import("../reflection/anomaly-sample.js"));
     const { factsOfRecord } = await lazyLoad(import("../reflection/record-facts.js"));
     const { boundedPreviewJson, sealedPreviewOf } = await lazyLoad(
       import("../reflection/preview-seal.js"),
     );
-    const maskedPreviewPayload =
-      own.deps.executionHistory !== undefined && reflection.settings.anomalyReservoirPerBucket > 0
-        ? sealedPreviewOf(
-            own.deps.steering.seal,
-            { tenantId, executionId },
-            boundedPreviewJson(
-              "output" in found
-                ? { input: found.input, output: found.output }
-                : { input: found.input },
-            ),
-          )
-        : null;
+    const facts = factsOfRecord(found, identityOf(own.deps));
+    const recordedAt = new Date(entry.recordedAt);
+    const keepPreview =
+      own.deps.executionHistory !== undefined &&
+      reflection.settings.anomalyReservoirPerBucket > 0 &&
+      isPreviewWithinHistory(facts.workflow, facts.endedAt, recordedAt, reflection.settings);
+    const maskedPreviewPayload = keepPreview
+      ? sealedPreviewOf(
+          own.deps.steering.seal,
+          { tenantId, executionId },
+          boundedPreviewJson(
+            "output" in found
+              ? { input: found.input, output: found.output }
+              : { input: found.input },
+          ),
+        )
+      : null;
     reflection.recordFeedback(
-      { ...factsOfRecord(found, identityOf(own.deps)), maskedPreviewPayload },
-      { recordedAt: new Date(entry.recordedAt), score: entry.score },
+      { ...facts, maskedPreviewPayload },
+      { recordedAt, score: entry.score },
       () => ownerFactsOf(own.deps, { workflow: found.workflow.name, tenantId, threadId }),
     );
   } catch {
