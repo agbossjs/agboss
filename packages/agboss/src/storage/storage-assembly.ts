@@ -13,6 +13,7 @@ import {
   type ObjectStorageMeta,
 } from "./storage-decorators.js";
 import { storageDriverOf, StorageRole, type StorageDriver } from "./storage-driver.js";
+import { assertIamSettings, storageIamAuthOf } from "./storage-iam-rules.js";
 
 /**
  * `@Application({ storage })` (#1321, #1324): `storage: AppDatabaseStorage` or `storage: { database,
@@ -132,15 +133,11 @@ export function resolvedStorageOf(
     role: StorageRole,
   ): ResolvedSettings | undefined => {
     const driver = driverOf(meta, role);
-    return driver === undefined
-      ? undefined
-      : openedSettings(
-          resolveReferences(
-            driver.settings,
-            processEnv,
-            `${DECORATOR_OF[role]} driver`,
-          ) as ResolvedSettings,
-        );
+    if (driver === undefined) return undefined;
+    const where = `${DECORATOR_OF[role]} driver`;
+    const resolved = resolveReferences(driver.settings, processEnv, where) as ResolvedSettings;
+    assertIamSettings(resolved, where);
+    return openedSettings(resolved);
   };
   return {
     database: resolve(storage.database?.meta, StorageRole.Database),
@@ -155,6 +152,13 @@ export interface DescribedStorage {
   readonly name: string;
   readonly backend: string;
   readonly describes: string;
+}
+
+/** The driver's `describes`, with its IAM database auth mode appended once when present (#1619 AC5). */
+function describedDriverLine(driver: StorageDriver): string {
+  const auth = storageIamAuthOf(driver.settings);
+  if (auth === undefined || driver.describes.includes(auth.describes)) return driver.describes;
+  return `${driver.describes} · ${auth.describes}`;
 }
 
 /** The application's storage components, by role. */
@@ -175,7 +179,7 @@ export function storageLinesOf(storage: AssembledStorage | undefined): readonly 
             role: role as StorageRole,
             name: found.meta.name,
             backend: driver.backend,
-            describes: driver.describes,
+            describes: describedDriverLine(driver),
           },
         ];
   });

@@ -14148,7 +14148,7 @@ export enum StopRequestState {
 }
 
 // @public
-export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.object-driver-needs-database" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.rotating-encryption-secret" | "storage.ttl-invalid";
+export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.object-driver-needs-database" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.rotating-encryption-secret" | "storage.iam-url-has-password" | "storage.iam-tls-required" | "storage.ttl-invalid";
 
 // @public
 export interface StorageScrub {

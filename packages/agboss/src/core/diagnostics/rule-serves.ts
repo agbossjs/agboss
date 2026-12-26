@@ -64,7 +64,8 @@ S8:
   pii.secret-required rag.not-a-reranker storage.cluster-needs-durable-lease-store
   storage.database-required storage.driver-invalid storage.not-a-storage storage.providers-conflict
   storage.object-driver-needs-database storage.retention-conflict storage.secret-shared
-  storage.rotating-encryption-secret store.data-map-missing store.history-ttl-unsupported
+  storage.rotating-encryption-secret storage.iam-url-has-password storage.iam-tls-required
+  store.data-map-missing store.history-ttl-unsupported
   schedule.not-a-schedule schedule.start-unlisted
   tool-interceptor.not-an-interceptor
   tool-interceptor.target-not-a-tool tool-interceptor.unresolved-tool workflow.file-policy-required
