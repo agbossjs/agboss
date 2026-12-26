@@ -218,6 +218,7 @@ export async function plantHistory(
       ownerId: subject.rootExecutionId,
       fileId: `${subject.rootExecutionId}.0`,
       text: ledger.of(subject, "a2aFiles.bytes"),
+      filename: ledger.of(subject, "a2aFiles.filename"),
     }),
   );
 }

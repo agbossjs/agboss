@@ -138,10 +138,15 @@ class Questions {
       reportToFrame(records);
     };
     const spec = { caller, settings, sent: messages, sink };
+    const signal = currentFrame()?.execution.signal;
     // no callbacks of the run: what is sent and answered is personal data, and goes on no span of a trace; the detection has its own
     const response = await chargedCall(
       spec,
-      (own) => model.invoke(messages, { callbacks: own }),
+      (own) =>
+        model.invoke(
+          messages,
+          signal === undefined ? { callbacks: own } : { callbacks: own, signal },
+        ),
       [],
     );
     this.usage.push(answeredUsageOf(spec, response));

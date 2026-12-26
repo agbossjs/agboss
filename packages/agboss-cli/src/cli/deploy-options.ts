@@ -57,8 +57,12 @@ function targetOption(context: CommandContext): DeployTarget {
   );
 }
 
-/** What `agboss deploy generate` is asked for, its defaults filled in: one replica of SQLite, a file of one instance. */
-export function deployRequestOf(context: CommandContext, facts: DeployFacts): DeployRequest {
+/** What `agboss deploy generate` (or `helm`) is asked for, its defaults filled in: one replica of SQLite, a file of one instance. */
+export function deployRequestOf(
+  context: CommandContext,
+  facts: DeployFacts,
+  fixedTarget?: DeployTarget,
+): DeployRequest {
   const minReplicas = countOption(context, "min-replicas", 1, 0);
   const maxReplicas = countOption(context, "max-replicas", facts.backend === "sqlite" ? 1 : 4, 1);
   if (minReplicas > maxReplicas)
@@ -76,7 +80,7 @@ export function deployRequestOf(context: CommandContext, facts: DeployFacts): De
       "option --with-api needs --topology split: the one workload of a unified topology already answers execute and resume",
     );
   return {
-    target: targetOption(context),
+    target: fixedTarget ?? targetOption(context),
     topology,
     withApi,
     minReplicas,

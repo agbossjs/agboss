@@ -182,7 +182,7 @@ describe("#1621: the effects a live fork can do again", () => {
 
 describe("#1621: a live fork over masked values", () => {
   masked(
-    "is refused with every field: the charge would go out under another key",
+    "is refused with every field without allowSurrogateLiveEffects, and runs when confirmed",
     async ({ app }) => {
       const executionId = await paid(app);
 
@@ -192,12 +192,27 @@ describe("#1621: a live fork over masked values", () => {
         acknowledgeNonIdempotentEffects: ["charge-action", "ship-action"],
       });
 
-      expect(error).toBeInstanceOf(ForkError.MaskedSource);
+      expect(error).toBeInstanceOf(ForkError.SurrogateLiveRefused);
       expect(error).toMatchObject({
-        code: "fork.masked-source",
+        code: "fork.surrogate-live-refused",
         fields: expect.arrayContaining(["input.payer", "scope.PayDto.payer"]) as unknown,
       });
       expect(String(error)).not.toContain(PAY.payer);
+
+      const confirmed = await app.fork({
+        executionId,
+        fromStep: "charge-action",
+        dryRun: false,
+        allowSurrogateLiveEffects: true,
+        acknowledgeNonIdempotentEffects: ["charge-action", "ship-action"],
+      });
+      expect(confirmed.fork).toMatchObject({
+        sourceExecutionId: executionId,
+        isSurrogated: true,
+      });
+      expect(outside.slice(-2)[0]).toContain("charge o7 ");
+      expect(outside.slice(-2)[0]).not.toContain(PAY.payer);
+      expect(outside.at(-1)).toBe("ship c-o7");
     },
   );
 });
@@ -218,7 +233,7 @@ describe("#1621: a masked field of a list", () => {
       hasRedactedFields: false,
     });
     expect(await refused(app, request)).toMatchObject({
-      code: "fork.masked-source",
+      code: "fork.surrogate-live-refused",
       fields: expect.arrayContaining(["scope.list:CardDto[0].card_token"]) as unknown,
     });
   });

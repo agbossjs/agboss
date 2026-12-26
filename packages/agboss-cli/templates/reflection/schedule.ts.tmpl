@@ -1,0 +1,16 @@
+import { Schedule } from "@agboss/core";
+import { TextWorkflowStart } from "./text.workflow-start.js";
+
+/**
+ * Starts {{kebab}}-workflow once a day in UTC. Listed in `@Application({ schedules })`; change the cron or timeZone, or
+ * disable it per profile under `schedules: { "{{kebab}}-schedule": { enabled: false } }`.
+ */
+@Schedule({
+  name: "{{kebab}}-schedule",
+  description: "Runs {{title}} once a day",
+  cron: "0 6 * * *",
+  timeZone: "UTC",
+  start: TextWorkflowStart,
+  input: { text: "daily digest" },
+})
+export class {{pascal}}Schedule {}

@@ -29,6 +29,10 @@ export function planReflectionWorkflow(
       }),
     },
     {
+      path: `${at.dir}/${workflow.kebab}.schedule.ts`,
+      content: render("reflection/schedule.ts.tmpl", names),
+    },
+    {
       path: test,
       content: render("reflection/workflow.test.ts.tmpl", {
         ...names,

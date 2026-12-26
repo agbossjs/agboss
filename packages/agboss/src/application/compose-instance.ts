@@ -1,5 +1,6 @@
 import type { BuildOptions } from "../app/app-deps.js";
 import type { BuiltApp } from "../app/create-app.js";
+import type { ProfileSelection } from "../config/profile-names.js";
 import type { ContainerOptions } from "../components/container/container.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -45,6 +46,24 @@ const baseSurfaceOf = (env: FinishEnv, seams: InstanceSeams) => ({
   resolvedSecrets: seams.rotation?.secrets,
 });
 
+const forkWithProfileOf = (
+  assembled: AssembledApplication,
+  options: BuildOptions,
+  seams: InstanceSeams,
+  env: FinishEnv,
+) =>
+  seams.host !== undefined
+    ? undefined
+    : async (profile: ProfileSelection) => {
+        const { candidateApplicationOf } = await lazyLoad(import("./candidate-application.js"));
+        const built = await candidateApplicationOf(
+          { assembled, options, seams, base: env.base },
+          profile,
+          env.buildApplication,
+        );
+        return { workflows: built.workflows, close: () => built.app.close() };
+      };
+
 /** Starts workflows, builds the instance surface, and composes the final `BuiltApplication`. */
 export async function finishBuiltApplication(
   assembled: AssembledApplication,
@@ -72,20 +91,21 @@ export async function finishBuiltApplication(
   });
   const wfParts = {
     ...common,
-    contexts,
-    observer,
-    onPassEnded: seams.onPassEnded,
-    piiKey,
+    ...{ contexts, observer, piiKey, experiments, onPassEnded: seams.onPassEnded },
     budgets: budgetsOf(assembled),
     ...keys,
-    experiments,
   };
   await startWorkflowsIn(
     assembled,
     { options: { ...options, container }, parts: wfParts, mask, created },
     workflows,
   );
-  const surface = surfaceOf({ ...common, experiments }, baseSurfaceOf(env, seams), seams);
+  const forkWithProfile = forkWithProfileOf(assembled, options, seams, env);
+  const surface = surfaceOf(
+    { ...common, experiments, forkWithProfile },
+    baseSurfaceOf(env, seams),
+    seams,
+  );
   const moved = experiments?.routed(workflows) ?? workflows;
   const app = composedOf(assembled, moved, surface, channelsOf(options, seams, observed));
   const built = { ...app, assembled, workflows: moved, rebuild };

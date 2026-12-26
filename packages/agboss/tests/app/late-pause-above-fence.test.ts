@@ -87,22 +87,21 @@ class Finish {}
 })
 class M4Workflow {}
 
-@Application({
-  name: "m4-app-application",
-  version: "1.0.0",
-  modelProvider: TestModelProvider,
-  storage: sqliteTestStorage({ pii: { secret: "M4_PII_SECRET" } }),
-  workflows: [M4Workflow],
-  budgets: TEST_BUDGETS,
-  retention: { executionRecords: hours(24) },
-})
-class M4AppApplication {}
-
-const pair = testWith(M4AppApplication, {
-  storage: "listed",
-  concurrency: TestConcurrency.Real,
-  instances: 2,
-});
+function makeM4App(store: "memory" | "sqlite") {
+  @Application({
+    name: `m4-app-${store}-application`,
+    version: "1.0.0",
+    modelProvider: TestModelProvider,
+    ...(store === "sqlite"
+      ? { storage: sqliteTestStorage({ pii: { secret: "M4_PII_SECRET" } }) }
+      : {}),
+    workflows: [M4Workflow],
+    budgets: TEST_BUDGETS,
+    retention: { executionRecords: hours(24) },
+  })
+  class M4AppApplication {}
+  return M4AppApplication;
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -113,44 +112,52 @@ afterEach(() => {
   stepGate = Promise.resolve();
 });
 
-describe("#1852 Immediate pause stores late write above the fence (M4)", () => {
-  pair(
-    "takes a fresh lease above fencedThroughToken to store the late write, then second instance cancels and undoes it",
-    async ({ apps, clock }) => {
-      const [first, second] = apps;
-      if (first === undefined || second === undefined) throw new Error("two instances");
-      await first.ready();
-      await second.ready();
+for (const store of ["memory", "sqlite"] as const) {
+  const pair = testWith(makeM4App(store), {
+    storage: "listed",
+    concurrency: TestConcurrency.Real,
+    instances: 2,
+  });
 
-      const leases = first.resolve(ExecutionLeaseRepository);
-      const renewSpy = vi.spyOn(leases, "renew");
-      const acquireSpy = vi.spyOn(leases, "acquire");
+  describe(`#1852 (${store}): Immediate pause stores late write above the fence (M4)`, () => {
+    pair(
+      "takes a fresh lease above fencedThroughToken to store the late write, then second instance cancels and undoes it",
+      async ({ apps, clock }) => {
+        const [first, second] = apps;
+        if (first === undefined || second === undefined) throw new Error("two instances");
+        await first.ready();
+        await second.ready();
 
-      stepGate = new Promise<void>((resolve) => {
-        releaseStep = resolve;
-      });
+        const leases = first.resolve(ExecutionLeaseRepository);
+        const renewSpy = vi.spyOn(leases, "renew");
+        const acquireSpy = vi.spyOn(leases, "acquire");
 
-      const run = execute(first, Start, { text: "m4" }, { threadId: "t-m4" });
-      await until(() => stepStarted, "book step to start");
+        stepGate = new Promise<void>((resolve) => {
+          releaseStep = resolve;
+        });
 
-      await first.pause("t-m4", { mode: InterruptMode.Immediate });
-      await until(() => stepSignal?.aborted === true, "step signal to abort");
-      const fenceAfterPause = (
-        await leases.pauseOf({ tenantId: "default", rootExecutionId: "execution-1" })
-      ).fencedThroughToken;
-      expect(fenceAfterPause).toBeGreaterThanOrEqual(1);
+        const run = execute(first, Start, { text: "m4" }, { threadId: "t-m4" });
+        await until(() => stepStarted, "book step to start");
 
-      const acquiresBeforeRelease = acquireSpy.mock.calls.length;
-      const renewsBeforeRelease = renewSpy.mock.calls.length;
-      releaseStep();
-      const parked = await run;
-      expect(parked.status).toBe("paused");
-      expect(acquireSpy.mock.calls.length).toBeGreaterThan(acquiresBeforeRelease);
-      expect(renewSpy.mock.calls.length).toBeGreaterThan(renewsBeforeRelease);
+        await first.pause("t-m4", { mode: InterruptMode.Immediate });
+        await until(() => stepSignal?.aborted === true, "step signal to abort");
+        const fenceAfterPause = (
+          await leases.pauseOf({ tenantId: "default", rootExecutionId: "execution-1" })
+        ).fencedThroughToken;
+        expect(fenceAfterPause).toBeGreaterThanOrEqual(1);
 
-      await second.cancel("t-m4");
-      for (let i = 0; i < 6; i += 1) await clock.advance(seconds(5));
-      expect(undoneCount).toBe(1);
-    },
-  );
-});
+        const acquiresBeforeRelease = acquireSpy.mock.calls.length;
+        const renewsBeforeRelease = renewSpy.mock.calls.length;
+        releaseStep();
+        const parked = await run;
+        expect(parked.status).toBe("paused");
+        expect(acquireSpy.mock.calls.length).toBeGreaterThan(acquiresBeforeRelease);
+        expect(renewSpy.mock.calls.length).toBeGreaterThan(renewsBeforeRelease);
+
+        await second.cancel("t-m4");
+        for (let i = 0; i < 6; i += 1) await clock.advance(seconds(5));
+        expect(undoneCount).toBe(1);
+      },
+    );
+  });
+}

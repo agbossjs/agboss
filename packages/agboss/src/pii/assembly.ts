@@ -10,6 +10,7 @@ import {
 import type { InheritedPii } from "./inheritance.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
 import { piiPolicyMetaOf } from "./policy-checks.js";
+import type { RuntimePiiPolicy } from "./runtime-policy.js";
 
 /** A policy's model detection as a model use (`pii.<name>`), checked against the providers (#266). */
 export interface PiiDetectorUse {
@@ -55,6 +56,35 @@ const detectorsOf = (classes: readonly Class[], resolver?: ModelResolver): PiiDe
     const own = { model: meta.model, provider: meta.modelProvider };
     return [{ name: meta.name, ...componentModelOf(resolver, `pii.${meta.name}`, own) }];
   });
+
+/** The workflow's and any inherited policies' detection models, each once by policy name (#1301). */
+export function mergedDetectorsOf(
+  own: readonly PiiDetectorUse[],
+  inherited: readonly RuntimePiiPolicy[],
+): readonly PiiDetectorUse[] {
+  const detectorsByName = new Map<string, PiiDetectorUse>(own.map((one) => [one.name, one]));
+  for (const policy of inherited) {
+    if (policy.detector === undefined || detectorsByName.has(policy.name)) continue;
+    const { model, modelProvider } = policy.detector;
+    detectorsByName.set(policy.name, {
+      name: policy.name,
+      model,
+      ...(modelProvider === undefined ? {} : { modelProvider }),
+    });
+  }
+  return [...detectorsByName.values()];
+}
+
+/** What the cascade resolved a policy's detection model to, when it has one (`pii.detectors`). */
+export function detectorOf(
+  pii: AssembledPii,
+  name: string,
+): { readonly detector?: { readonly model: string; readonly modelProvider?: string | undefined } } {
+  const found = pii.detectors.find((detector) => detector.name === name);
+  return found === undefined
+    ? {}
+    : { detector: { model: found.model, modelProvider: found.modelProvider } };
+}
 
 /** What one workflow's PII policies are assembled from (#120, #1150). */
 export interface PiiSources {

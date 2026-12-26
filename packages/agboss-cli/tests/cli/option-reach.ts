@@ -311,6 +311,13 @@ export const EXECUTIONS: Readonly<Record<string, Reach>> = {
       "auto-approve": flag("pausePolicy=auto-approve"),
       "strict-dry-run": flag("onUnstubbedWrite=fail"),
       "live-effects": flag("dryRun=false", [...FORK_BASE, "--ack-effects", "none"]),
+      "confirm-surrogate-live": flag("allowSurrogateLiveEffects=true", [
+        ...FORK_BASE,
+        "--live-effects",
+        "--ack-effects",
+        "none",
+      ]),
+      "surrogate-pii": flag("surrogatePii=true"),
       "ack-effects": {
         given: ["a-1"],
         pair: "acknowledgeNonIdempotentEffects=a-1",

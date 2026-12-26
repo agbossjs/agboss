@@ -7,7 +7,6 @@ import { moduleOf } from "../components/module.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
 import { containerProvidersOf } from "../models/resolution.js";
 import * as P from "./effective-options.js";
-import { rememberProfileEnv } from "./env-overrides.js";
 import type { Milliseconds, Ttl } from "../units/index.js";
 import { limitFieldsOf } from "./limit-fields.js";
 import { childFieldsOf, type ChildFields } from "./child-fields.js";
@@ -20,10 +19,6 @@ import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { queueFairnessOf, type QueueFairness } from "./queue-fairness.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import type { ExecutionStreamRetention } from "./retention-stream.js";
-import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
-import { iamStorageOverrideViolations } from "../storage/storage-iam-rules.js";
-import { rotatingEncryptionSecretViolations } from "./storage-rotating-secrets.js";
-import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { assembledRuleViolations } from "./assembled-rules.js";
 import { keyFieldsOf } from "./assembled-keys.js";
 import { storageFieldsOf, type StorageFields } from "../storage/storage-fields.js";
@@ -114,7 +109,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   /** The profiles `createApp({ profile })` named, as given: a fork is started with the same (#1286b). */
   readonly profileSelection?: ProfileSelection;
   /** The same application assembled the same way with the profile of an experiment's variant (#1665) layered over its own. */
-  readonly withCandidateProfile?: (profile: string) => Promise<AssembledApplication>;
+  readonly withCandidateProfile?: (profile: ProfileSelection) => Promise<AssembledApplication>;
   /** `@Application({ executionLimits: { maxConcurrentSteps } })` (#332): the instance's cap on steps; absent = none. */
   readonly maxConcurrentSteps?: number;
   /** `@Application({ executionLimits: { maxAnswerTakes } })` (#1614); absent = the sweep's default. */
@@ -212,19 +207,6 @@ function checkedOptions(options: ApplicationOptions): void {
   checkObservers(options.observers ?? []);
 }
 
-/** The rules that need the assembled application whole, then its profile environment remembered. */
-function checkAssembled(result: AssembledApplication, assembly: ApplicationAssembly): void {
-  // the storage's secrets are read by nothing else (#1324b): needs the assembled workflows and options
-  throwIfAny(sharedStorageSecretViolations(result), []);
-  // a key sealed under what a storage keeps, or a PII policy tokenizes, does not rotate live (#1619)
-  throwIfAny(rotatingEncryptionSecretViolations(result), []);
-  // an IAM storage driver's url overridden by a profile's configureEnv (#1619 AC5)
-  throwIfAny(iamStorageOverrideViolations(result.name, result.storage, result.envOverrides), []);
-  // a durable database with a PII surface needs the key a checkpoint is sealed under (#1401); a test's assembly has its own
-  if (assembly.withoutIdempotencyKeys !== true) throwIfAny(piiSecretRequiredViolations(result), []);
-  rememberProfileEnv(result.workflows, result.envOverrides);
-}
-
 export async function applicationOf(
   application: Class,
   assembly: ApplicationAssembly = {},
@@ -271,6 +253,5 @@ export async function applicationOf(
       applicationOf(application, { ...assembly, candidateProfile }, where),
     ...keyFieldsOf(options),
   };
-  checkAssembled(result, assembly);
-  return result;
+  return F.finalizeAssembled(result, applied, assembly);
 }

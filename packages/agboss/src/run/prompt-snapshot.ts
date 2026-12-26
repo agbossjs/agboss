@@ -3,6 +3,9 @@ import type { AssembledReplyInterpreter } from "../channels/discovery.js";
 import type { LoadedModelGuardrail } from "../guardrails/loaded.js";
 import type { FeatureSet } from "../llm/features/feature-set.js";
 import { normalisePromptText } from "../components/prompt-render.js";
+import type { AgentsConfigOf } from "../config/types.js";
+import type { PiiRuntime } from "../pii/runtime.js";
+import { componentModels } from "./operational-config.js";
 
 /**
  * The model reply interpreters' rendered instructions (#1347c), only where there is one: a workflow
@@ -59,3 +62,26 @@ export const guardrailModels = (guardrails: readonly LoadedModelGuardrail[]): ob
   guardrails.length === 0
     ? {}
     : { guardrails: guardrails.map(({ name, model }) => ({ name, model })) };
+
+/** The PII policies' detection models in the model version, only where there is one (#1301). */
+const piiDetectorModels = (pii: PiiRuntime | undefined): object => {
+  const detectors = [...(pii?.detectors ?? [])]
+    .map(({ name, model, modelProvider }) => ({
+      name,
+      model,
+      ...(modelProvider === undefined ? {} : { modelProvider }),
+    }))
+    .sort((left, right) => byName(left.name, right.name));
+  return detectors.length === 0 ? {} : { piiDetectors: detectors };
+};
+
+/** Models outside agents, routers and arbiters: judges, compactions, guardrails and PII detectors. */
+export const extraComponentModels = (
+  operational: AgentsConfigOf<string>,
+  guardrails: readonly LoadedModelGuardrail[],
+  pii: PiiRuntime | undefined,
+): object => ({
+  ...componentModels(operational),
+  ...guardrailModels(guardrails),
+  ...piiDetectorModels(pii),
+});

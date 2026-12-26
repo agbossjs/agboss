@@ -9,6 +9,7 @@ import type { AnyPiiAction } from "../pii/actions.js";
 import type { AssembledPii } from "../pii/assembly.js";
 import { isCustomPolicy, type PiiPolicyMeta } from "../pii/pii-policy.decorator.js";
 import { piiPolicyMetaOf } from "../pii/policy-checks.js";
+import { providerIdOf } from "../pii/policy-hash.js";
 import type { PiiRuntime } from "../pii/runtime.js";
 import { agentLoopPromptTexts } from "../prompts/agents.js";
 import type { AgentExecutionDeps } from "./types.js";
@@ -33,6 +34,8 @@ export interface PiiPolicyFingerprint {
   readonly name: string;
   readonly rules?: readonly PiiRuleFingerprint[];
   readonly model?: string;
+  /** The `@ModelProvider`'s name serving `model`; only when declared on the policy (#1301). */
+  readonly modelProvider?: string;
   /** What it lets happen to files (#899): only a policy that says. */
   readonly files?: string;
   readonly action?: Readonly<Record<string, unknown>>;
@@ -109,6 +112,8 @@ function piiPolicyFingerprint(meta: PiiPolicyMeta): PiiPolicyFingerprint {
       action: actionFingerprint(meta.action),
       ...(meta.files === undefined ? {} : { files: meta.files }),
     };
+  const modelProvider =
+    meta.modelProvider === undefined ? undefined : (providerIdOf(meta.modelProvider) ?? undefined);
   return {
     name: meta.name,
     ...(meta.files === undefined ? {} : { files: meta.files }),
@@ -117,6 +122,7 @@ function piiPolicyFingerprint(meta: PiiPolicyMeta): PiiPolicyFingerprint {
       action: actionFingerprint(rule.action),
     })),
     ...(meta.model === undefined ? {} : { model: meta.model }),
+    ...(modelProvider === undefined ? {} : { modelProvider }),
   };
 }
 

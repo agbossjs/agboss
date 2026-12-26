@@ -31,8 +31,17 @@ import {
   type WorkflowResumeContract,
 } from "../resume/resume-snapshot.js";
 import { describedPiiPoliciesOf, type DescribedPiiPolicy } from "./pii-policies.js";
+import { describedSecretsFieldOf, type DescribedSecret } from "./secret-lines.js";
 import { workflowSnapshotOf, type WorkflowSnapshot } from "./snapshot.js";
 import { describedTreeOf, type DescribedWorkflowTree } from "./tree.js";
+import type {
+  DescribedAgent,
+  DescribedRouter,
+  DescribedTool,
+  DescribedToolLink,
+} from "./workflow-types.js";
+
+export type { DescribedAgent, DescribedRouter, DescribedTool, DescribedToolLink };
 
 /**
  * `agboss describe --json` as typed data (#268 AC4, #1324): the application and each of its
@@ -56,6 +65,8 @@ export interface DescribedApplication {
   readonly implementations: readonly DescribedImplementation[];
   /** `@Application({ storage })`: each storage component with its driver; absent = none declared. */
   readonly storage?: readonly DescribedStorage[];
+  /** Bound cloud secrets (`configureSecrets` / `secret.from`, #1619); absent = none. */
+  readonly secrets?: readonly DescribedSecret[];
   readonly modelProviders: readonly DescribedModelProvider[];
   readonly budgets: readonly DescribedBudget[];
   readonly executionBudgets: readonly DescribedExecutionBudget[];
@@ -75,45 +86,6 @@ export interface DescribedApplication {
   readonly channels: readonly DescribedChannel[];
   /** What it exports and consumes, each DTO with its `schemaHash` (#398: `check --against`). */
   readonly contracts: ApplicationContracts;
-}
-
-/** A tool of a described workflow: a local one, or one of an MCP server. */
-export interface DescribedTool {
-  readonly name: string;
-  readonly description: string;
-  readonly kind: "local" | "mcp";
-  /** The MCP server it belongs to (`kind: "mcp"`). */
-  readonly server?: string;
-  /** The pause target it waits on (a `@ToolApproval`'s name). */
-  readonly approval?: string;
-  /** The sibling tools its model should prefer, each with when (#1527). */
-  readonly preferInstead?: readonly DescribedToolLink[];
-  /** Its own words per top-level input field (#1527). */
-  readonly parameterPrompts?: Readonly<Record<string, string>>;
-}
-
-/** A `preferInstead` link of a described tool (#1527): the sibling's name and when to prefer it. */
-export interface DescribedToolLink {
-  readonly tool: string;
-  readonly when: string;
-}
-
-/** A router of a described workflow. */
-export interface DescribedRouter {
-  readonly name: string;
-  readonly model: string;
-  readonly description: string;
-  readonly maxVisits?: number;
-}
-
-/** An agent of a described workflow. */
-export interface DescribedAgent {
-  readonly name: string;
-  readonly model: string;
-  readonly description: string;
-  readonly tools: readonly string[];
-  /** The names of its knowledge bases. */
-  readonly rag: readonly string[];
 }
 
 /** One workflow at a glance as data, with its declarative snapshot (#268 S93). */
@@ -156,11 +128,12 @@ export function applicationDataOf(assembled: AssembledApplication): DescribedApp
   const described = describedApplicationOf(assembled);
   return {
     ...described,
+    ...describedSecretsFieldOf(assembled),
     maxConcurrentSteps: described.maxConcurrentSteps ?? null,
-    implementations: described.implementations.map((choice) => ({
-      contract: choice.contract.name,
-      implementation: choice.implementation.name,
-      reason: choice.reason,
+    implementations: described.implementations.map(({ contract, implementation, reason }) => ({
+      contract: contract.name,
+      implementation: implementation.name,
+      reason,
     })),
     tree: describedTreeOf(assembled).workflows,
     channels: describedChannelsOf(assembled),

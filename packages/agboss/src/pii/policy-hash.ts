@@ -11,7 +11,7 @@ export const hashableOf = (_key: string, value: unknown): unknown =>
   value instanceof RegExp ? { source: value.source, flags: value.flags } : value;
 
 /** What names a policy's model provider in a hash: the `@ModelProvider`'s name; none when left to the cascade. */
-const providerIdOf = (provider: Class | undefined): string | null =>
+export const providerIdOf = (provider: Class | undefined): string | null =>
   provider === undefined
     ? null
     : isModelProviderClass(provider)

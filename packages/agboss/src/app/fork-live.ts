@@ -130,8 +130,11 @@ const RULES: readonly LiveRule[] = [
   },
   {
     check: (parts) => {
-      const fields = parts.isRaw ? [] : maskedFieldsOf(parts);
-      refuseAny(fields, (found) => new ForkError.MaskedSource({ fields: found }));
+      const fields =
+        parts.isRaw || parts.request.allowSurrogateLiveEffects === true
+          ? []
+          : maskedFieldsOf(parts);
+      refuseAny(fields, (found) => new ForkError.SurrogateLiveRefused({ fields: found }));
     },
   },
   {

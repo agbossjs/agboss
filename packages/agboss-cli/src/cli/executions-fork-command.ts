@@ -10,7 +10,7 @@ export const EXECUTIONS_FORK_COMMAND: LeafCommandSpec = {
   summary:
     "run a kept, paused or exported execution again from one of its steps, with another prompt or model: a dry run unless --live-effects",
   usage:
-    "agboss executions fork <executionId> --from-step <nodeId[:visit]> [--records <export.jsonl> | --remote <url>] [--prompt <agent=text>...] [--prompt-file <agent=file>...] [--model <component=[provider:]model>...] [--mock-tool <name=json|@file>...] [--mock-action <name=json|@file>...] [--mock-a2a <agent[.op]=json|@file>...] [--mock-mcp <server__tool=json|@file>...] [--replay-reads | --freeze-boundaries] [--auto-approve] [--strict-dry-run] [--live-effects --ack-effects <id,...|none>] [--max-spend <usd>] [--max-tokens <n>] [--report <file.json>] [--tenant <id|json>] [--execution <json>] [--owner <ownerId> | --actor <id> [--org <orgId>] --any-owner] [--ephemeral] [--profile <list>] [--application <path>]",
+    "agboss executions fork <executionId> --from-step <nodeId[:visit]> [--records <export.jsonl> | --remote <url>] [--prompt <agent=text>...] [--prompt-file <agent=file>...] [--model <component=[provider:]model>...] [--mock-tool <name=json|@file>...] [--mock-action <name=json|@file>...] [--mock-a2a <agent[.op]=json|@file>...] [--mock-mcp <server__tool=json|@file>...] [--replay-reads | --freeze-boundaries] [--auto-approve] [--strict-dry-run] [--live-effects [--confirm-surrogate-live] --ack-effects <id,...|none>] [--surrogate-pii] [--max-spend <usd>] [--max-tokens <n>] [--report <file.json>] [--tenant <id|json>] [--execution <json>] [--owner <ownerId> | --actor <id> [--org <orgId>] --any-owner] [--ephemeral] [--profile <list>] [--application <path>]",
   positionals: "<executionId>",
   options: [
     text(
@@ -56,6 +56,14 @@ export const EXECUTIONS_FORK_COMMAND: LeafCommandSpec = {
     flag("auto-approve", "answer every approval approved instead of pausing"),
     flag("strict-dry-run", "a write nothing answers ends the fork"),
     flag("live-effects", "make the writes, on a new execution and thread with keys of their own"),
+    flag(
+      "confirm-surrogate-live",
+      "with --live-effects: allow running live on masked values replaced by surrogates (allowSurrogateLiveEffects: true)",
+    ),
+    flag(
+      "surrogate-pii",
+      "replace masked PII values with deterministic surrogates even on a live paused/held checkpoint (default on)",
+    ),
     text(
       "ack-effects",
       "<id,...|none>",
@@ -83,7 +91,7 @@ export const EXECUTIONS_FORK_COMMAND: LeafCommandSpec = {
     ...REMOTE_OPTIONS,
   ],
   description:
-    "Starts a new execution right before the step, on the state the source's earlier steps left; none of them runs again, and the source is never changed. By default a dry run: its reads and model calls are live and spend, none of its writes is made, and the result lists each. Masked values of the source are given as surrogates, also those of a paused execution. With --remote <url> the source and its thread's earlier records are fetched from the control plane and the fork runs locally as a dry run (--records and --live-effects are refused). --live-effects makes the writes: a step of the source the fork reaches is done again unless a business key answers it, so without --ack-effects the command only lists what that is and exits 2. It is refused where the source does not prove that going on is safe: after an approval, a check or undone work, on masked values, on a changed workflow, or on an export without the application's seal. Prompts, models, mocks and kept answers are a dry run's. The thread's owner is checked as for agboss run (--owner), whatever the record says.",
+    "Starts a new execution right before the step, on the state the source's earlier steps left; none of them runs again, and the source is never changed. By default a dry run: its reads and model calls are live and spend, none of its writes is made, and the result lists each. Masked values of the source are given as surrogates, also those of a paused execution (--surrogate-pii makes this explicit). With --remote <url> the source and its thread's earlier records are fetched from the control plane and the fork runs locally as a dry run (--records and --live-effects are refused). --live-effects makes the writes: a step of the source the fork reaches is done again unless a business key answers it, so without --ack-effects the command only lists what that is and exits 2; on masked/surrogated values it also requires --confirm-surrogate-live (fork.surrogate-live-refused). It is refused where the source does not prove that going on is safe: after an approval, a check or undone work, on a changed workflow, or on an export without the application's seal. Prompts, models, mocks and kept answers are a dry run's. The thread's owner is checked as for agboss run (--owner), whatever the record says.",
   examples: [
     {
       command: "agboss executions fork 7f3a9c --from-step writer-agent:2 --json",

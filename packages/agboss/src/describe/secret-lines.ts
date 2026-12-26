@@ -1,6 +1,11 @@
 import type { SecretKeyBinding } from "../environments/overrides.js";
 import { Ttl } from "../units/index.js";
-import { isImmutablePin, placeTextOf, selectorOf } from "../application/secret-coordinates.js";
+import {
+  isImmutablePin,
+  placeTextOf,
+  secretIdTextOf,
+  selectorOf,
+} from "../application/secret-coordinates.js";
 import type { AssembledApplication } from "../application/assemble.js";
 
 /**
@@ -16,12 +21,53 @@ function placeOf(keyed: SecretKeyBinding): string {
   return placeTextOf(keyed) + named + exact;
 }
 
-/** `pinned`: the version's content never changes. `asked once`: nothing is polled, but a pod started later may read another value. */
-function renewalOf(keyed: SecretKeyBinding): string {
-  if (isImmutablePin(keyed)) return " · pinned";
+/** A bound cloud secret as data (#1619 AC5): store description, coordinate and renewal mode; never a value. */
+export interface DescribedSecret {
+  readonly key: string;
+  readonly store: string;
+  readonly secretId: string;
+  readonly jsonKey?: string;
+  readonly version?: string;
+  readonly versionId?: string;
+  readonly renewal: "rotating" | "asked-once" | "pinned";
+}
+
+function renewalModeOf(keyed: SecretKeyBinding): DescribedSecret["renewal"] {
+  if (isImmutablePin(keyed)) return "pinned";
   const interval =
     keyed.refreshInterval ?? ("create" in keyed.source ? keyed.source.refreshInterval : undefined);
-  return interval === Ttl.Forever ? " · asked once" : "";
+  return interval === Ttl.Forever ? "asked-once" : "rotating";
+}
+
+/** `pinned`: the version's content never changes. `asked once`: nothing is polled, but a pod started later may read another value. */
+function renewalOf(keyed: SecretKeyBinding): string {
+  const mode = renewalModeOf(keyed);
+  if (mode === "pinned") return " · pinned";
+  return mode === "asked-once" ? " · asked once" : "";
+}
+
+/** The bound cloud secrets as data; never a value, a token or an answer. */
+export function describedSecretsOf(assembled: AssembledApplication): readonly DescribedSecret[] {
+  return assembled.secretBindings.map((keyed) => {
+    const selector = selectorOf(keyed.target);
+    return {
+      key: keyed.key,
+      store: keyed.source.describes,
+      secretId: secretIdTextOf(keyed.target),
+      ...(selector?.jsonKey === undefined ? {} : { jsonKey: selector.jsonKey }),
+      ...(selector?.version === undefined ? {} : { version: selector.version }),
+      ...(selector?.versionId === undefined ? {} : { versionId: selector.versionId }),
+      renewal: renewalModeOf(keyed),
+    };
+  });
+}
+
+/** `{ secrets }` when any cloud secret is bound; empty otherwise. */
+export function describedSecretsFieldOf(assembled: AssembledApplication): {
+  readonly secrets?: readonly DescribedSecret[];
+} {
+  const secrets = describedSecretsOf(assembled);
+  return secrets.length === 0 ? {} : { secrets };
 }
 
 /** The lines of the secrets section; none without a bound secret. */

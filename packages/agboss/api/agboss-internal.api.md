@@ -276,7 +276,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly tenantContext: TenantContextClass;
     // (undocumented)
     readonly version: string;
-    readonly withCandidateProfile?: (profile: string) => Promise<AssembledApplication>;
+    readonly withCandidateProfile?: (profile: ProfileSelection) => Promise<AssembledApplication>;
     readonly workflows: readonly AssembledWorkflow[];
 }
 
@@ -2439,6 +2439,9 @@ export interface GeneratedFile {
     // (undocumented)
     readonly path: string;
 }
+
+// @public
+export function generateHelmChart(facts: DeployFacts, request: Omit<DeployRequest, "target">): GeneratedDeployment;
 
 // @public
 export function generateVariantDrafts(options: GenerateVariantsOptions): Promise<GenerateVariantsResult>;

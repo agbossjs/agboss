@@ -1,4 +1,5 @@
 import type { ReflectionScoring } from "../reflection/scoring.js";
+import type { ForkSources } from "../app/fork.js";
 import { ExecutionRole } from "../app/execution-role.js";
 import { intakeOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
@@ -88,8 +89,8 @@ export interface InstanceSurface
   readonly dryRun?: DryRunHost | undefined;
   /** The instance's log pipeline (#1610): `app.flushLogs()`, and what a call settles before it returns. */
   readonly logs?: LogPipeline | undefined;
-  /** What `app.reflection.scoreSample` scores on (#1664). */
   readonly reflectionScoring?: ReflectionScoring | undefined;
+  readonly forkWithProfile?: ForkSources["withProfile"];
   /** The instance's own log: what an operator's call could not record (#1843). */
   readonly log: FrameworkLog;
   /** This instance, as the audit log names it. */
@@ -167,6 +168,7 @@ export function composeApp(
     ...keptExecutionCallsOf(
       {
         ...{ surface, workflows, settled },
+        withProfile: surface.forkWithProfile,
         executeOn: (workflow) => foregroundOn(() => workflow).execute,
       },
       () => app,
@@ -205,8 +207,8 @@ export interface InstanceAppParts extends InstanceParts {
   readonly dryRun?: DryRunHost | undefined;
   /** The instance's window of ended executions (#1550). */
   readonly expectations?: ExpectationRecorder | undefined;
-  /** What `app.reflection.scoreSample` scores on (#1664). */
   readonly reflectionScoring?: ReflectionScoring | undefined;
+  readonly forkWithProfile?: ForkSources["withProfile"];
 }
 
 /** The instance's stop and sweep started, its start logged, its app composed (the sweep's erasures bound last, #1471). */
@@ -233,12 +235,9 @@ export function instanceAppOf(
     wake: (root: AnsweredRoot) => {
       probes.sweep.wake(root);
     },
-    dryRun: parts.dryRun,
-    logs: parts.logs,
-    log,
+    ...{ dryRun: parts.dryRun, logs: parts.logs, log, role: parts.role },
+    ...{ reflectionScoring: parts.reflectionScoring, forkWithProfile: parts.forkWithProfile },
     instanceId: parts.contexts.application.instanceId,
-    role: parts.role,
-    reflectionScoring: parts.reflectionScoring,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);

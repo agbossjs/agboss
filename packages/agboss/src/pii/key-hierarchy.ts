@@ -1,7 +1,7 @@
 import { createHmac, hkdfSync } from "node:crypto";
 
 /**
- * The PII key hierarchy (#1269). One root, the application's PII key (`@DatabaseStorage({ piiSecret })`; a key of the instance when none is set, S94; a policy's own `pseudonymKey` for
+ * The PII key hierarchy (#1269). One root, the application's PII key (`@DatabaseStorage({ piiSecret })`; a key of the instance when none is set, S94; a policy's own `secret` for
  * its tokens), and below it one key per purpose: HKDF-SHA256 of the root under the purpose's own label.
  * No two purposes share a key, so one input never gives the same digest in two places (a token is never
  * a cache key, a cache key never a policy's hash), and no digest of one purpose tells anything of another.

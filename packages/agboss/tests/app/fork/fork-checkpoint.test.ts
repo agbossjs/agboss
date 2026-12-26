@@ -190,7 +190,7 @@ describe("#1621: a live fork of a paused execution", () => {
       .fork({ ...LIVE, executionId })
       .catch((error: unknown) => error);
 
-    expect(refused).toBeInstanceOf(ForkError.MaskedSource);
+    expect(refused).toBeInstanceOf(ForkError.SurrogateLiveRefused);
     expect(refused).toMatchObject({
       fields: expect.arrayContaining(["scope.ForkOrderDto.holder"]) as string[],
     });
@@ -347,11 +347,17 @@ describe("#1621: a live fork of a paused execution", () => {
     const { executionId } = await execute(app, ForkOrderStart, plain, { threadId });
 
     await expect(app.fork({ ...LIVE, executionId })).rejects.toMatchObject({
-      kind: "masked-source",
+      kind: "surrogate-live-refused",
       fields: expect.arrayContaining([
         expect.stringMatching(`^thread.${first.executionId}.input`),
       ]) as string[],
     });
+    const confirmed = await app.fork({
+      ...LIVE,
+      executionId,
+      allowSurrogateLiveEffects: true,
+    });
+    expect(confirmed.fork.hasThreadMemory).toBe(true);
     const raw = await app.fork({ ...LIVE, executionId, surrogatePii: false });
     expect(raw.fork.hasThreadMemory).toBe(true);
   });

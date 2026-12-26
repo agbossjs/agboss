@@ -62,7 +62,7 @@ function assertPlain(turns: KeptTurns): void {
     ...hiddenPaths(`thread.${executionId}.input`, input),
     ...hiddenPaths(`thread.${executionId}.output`, output),
   ]);
-  if (fields.length > 0) throw new ForkError.MaskedSource({ fields });
+  if (fields.length > 0) throw new ForkError.SurrogateLiveRefused({ fields });
 }
 
 /** Writes the thread's turns before the source from the records that keep them, through the source's surrogates; how many. */
@@ -89,6 +89,7 @@ export async function forkMemoryOf(
   source: ResolvedForkSource,
   history: ExecutionHistoryRepository,
   isLive: boolean,
+  allowSurrogateLiveEffects = false,
 ): Promise<ThreadMemory | undefined> {
   const { deps } = source.workflow;
   const own = withOwnTurns(deps);
@@ -96,7 +97,7 @@ export async function forkMemoryOf(
   if (source.isRaw) written = await copyRawTurns(deps, own, source);
   else {
     const turns = await keptTurnsOf(source, history);
-    if (isLive) assertPlain(turns);
+    if (isLive && !allowSurrogateLiveEffects) assertPlain(turns);
     written = await writeKeptTurns(own, source, turns);
   }
   return written === 0 ? undefined : threadMemoryOf(own, source.record);
