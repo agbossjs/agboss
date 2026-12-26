@@ -65,11 +65,52 @@ export const noDateIdentityCompare = {
   },
 };
 
+export const noLocaleOrder = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      locale:
+        'localeCompare without a locale sorts by the locale of the process — use byName (core/src/core/order.ts); for text a person reads, localeCompare(other, "en")',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        if (node.arguments.length !== 1) return;
+        const { callee } = node;
+        if (
+          callee.type === "MemberExpression" &&
+          !callee.computed &&
+          callee.property.type === "Identifier" &&
+          callee.property.name === "localeCompare"
+        )
+          context.report({ node, messageId: "locale" });
+      },
+    };
+  },
+};
+
 export const repoPlugin = {
   rules: {
     "no-date-identity-compare": noDateIdentityCompare,
     "no-unguarded-cause-walk": noUnguardedCauseWalk,
+    "no-locale-order": noLocaleOrder,
   },
+};
+
+export const localeOrderRules = {
+  files: [
+    "packages/agboss/src/describe/**/*.ts",
+    "packages/agboss/src/run/**/*.ts",
+    "packages/agboss/src/resume/**/*.ts",
+    "packages/agboss/src/manifest/**/*.ts",
+    "packages/agboss/src/turns/**/*.ts",
+    "packages/agboss/src/flow/**/*.ts",
+    "packages/agboss/src/components/**/*.ts",
+  ],
+  plugins: { repo: repoPlugin },
+  rules: { "repo/no-locale-order": "error" },
 };
 
 export const causeWalkRules = {
@@ -109,4 +150,5 @@ export const agbossRules = [
   generatedTypesRules,
   dateIdentityRules,
   causeWalkRules,
+  localeOrderRules,
 ];

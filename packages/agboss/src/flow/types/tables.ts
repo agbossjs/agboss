@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { ComponentKind } from "../runtime/records.js";
 import type { RuleViolation } from "../../graph/rule-error.js";
 import type { FlowAnalysis } from "../analyse/analyse.js";
@@ -70,7 +71,7 @@ function nodesOf(workflows: readonly AnalysedWorkflow[]): ReadonlyMap<ComponentN
   for (const { analysis } of workflows)
     for (const node of analysis.graph.nodes.values())
       if (!nodes.has(node.name)) nodes.set(node.name, node);
-  return new Map([...nodes].sort(([first], [second]) => first.localeCompare(second)));
+  return new Map([...nodes].sort(([first], [second]) => byName(first, second)));
 }
 
 /** The routers a launch follows, in any workflow: `route()` returns a list there (#280). */

@@ -456,6 +456,23 @@ test("the record shows the path, the scope and the spend", async ({ app, mockMod
 });
 ```
 
+## Structured step logging (`StepLogger`) and observability artifacts
+
+- **`StepLogger`** (`@agboss/core`): inject `deps: [StepLogger]` in a `@Tool`, `@Action`, `@Router`,
+  `@Judge`, `@Guardrail`, `@Observer`, `@Channel`, or `@Injectable` (no extra provider needed). Calls
+  to `debug`, `info`, `warn`, and `error(code, message, attributes?)` are stamped with execution tree,
+  node, visit, lease, and trace metadata, masked by the workflow chain's `@PiiPolicy` policies, and
+  forwarded to the application's `Logger` and `loggerProvider`. A failing logger or policy never fails
+  the step.
+- **`agboss observability`**: generate and verify offline OpenTelemetry Collector configuration,
+  Prometheus recording/alerting rules, and a Grafana dashboard from the application's declarations and
+  metric catalog (`agboss.cluster.*` gauges aggregated with `max`, `agboss.instance.*` with `sum`):
+
+```bash
+npx agboss observability generate --out-dir ops/observability --json
+npx agboss observability check --dir ops/observability
+```
+
 ## Pitfalls
 
 - An observer in `@Workflow` or found by a decorator scan — list it in `@Application({ observers })`.

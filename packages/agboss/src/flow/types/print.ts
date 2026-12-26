@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { ComponentKind } from "../runtime/records.js";
 import { channelInterpreterOf } from "../../channels/channel-interpreter.js";
 import { declarationOf } from "../decorators/declaration.js";
@@ -38,7 +39,7 @@ function entryLines(key: string, type: string, depth: number): readonly string[]
 /** An interface of entries at `depth` (1: in the module, 2: in `namespace AGBossTypes`). */
 function tableLines(table: string, entries: TypeTable, depth = 2): readonly string[] {
   if (entries.size === 0) return [];
-  const sorted = [...entries].sort(([first], [second]) => first.localeCompare(second));
+  const sorted = [...entries].sort(([first], [second]) => byName(first, second));
   return [
     `${pad(depth)}interface ${table} {`,
     ...sorted.flatMap(([key, type]) => entryLines(key, type, depth + 1)),
@@ -108,7 +109,7 @@ function brandBlocks(names: ImportTable): readonly string[] {
   const byModule = new Map<string, string[]>();
   const branded = names.classes
     .filter((found) => names.isBranded(found.component))
-    .sort((first, second) => first.component.name.localeCompare(second.component.name));
+    .sort((first, second) => byName(first.component.name, second.component.name));
   for (const imported of branded) {
     const lines = brandLines(imported, names);
     if (lines.length === 0) continue;
@@ -116,7 +117,7 @@ function brandBlocks(names: ImportTable): readonly string[] {
     byModule.set(from, [...(byModule.get(from) ?? []), ...lines]);
   }
   return [...byModule]
-    .sort(([first], [second]) => first.localeCompare(second))
+    .sort(([first], [second]) => byName(first, second))
     .flatMap(([from, lines]) => ["", `declare module "${from}" {`, ...lines, "}"]);
 }
 

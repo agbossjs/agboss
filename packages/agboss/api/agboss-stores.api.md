@@ -2151,6 +2151,16 @@ export interface FireToReserve extends ReservedFire {
 }
 
 // @public
+export interface ForkOrigin {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly threadId?: string | undefined;
+}
+
+// @public
 export class ForkSourceGoneError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
@@ -5940,6 +5950,11 @@ export interface UnleasedRootCounts {
 }
 
 // @public
+export function unrecognisedAuditEventOf(row: Omit<ExecutionAuditEventBase, "kind"> & {
+    readonly kind: string;
+}): UnrecognisedAuditEventRecord | undefined;
+
+// @public
 export interface UnrecognisedAuditEventRecord extends ExecutionAuditEventBase {
     // (undocumented)
     readonly kind: ExecutionAuditEventKind.Unrecognised;
@@ -6485,6 +6500,9 @@ export interface WrittenTree {
 // src/infrastructure/fenced-effect-key.ts - (ae-undocumented) Missing documentation for "origin".
 // src/infrastructure/fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "result".
+// src/infrastructure/fork-origin.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/fork-origin.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/fork-origin.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/in-memory-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/in-memory-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/in-memory-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".

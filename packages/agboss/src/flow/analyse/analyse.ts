@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { ComponentKind } from "../runtime/records.js";
 import { definedOf } from "../../infrastructure/clock.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
@@ -126,8 +127,8 @@ const naming =
 const canonical = (found: readonly RuleViolation[]): readonly RuleViolation[] =>
   [...found].sort((first, second) =>
     first.code === second.code
-      ? first.message.localeCompare(second.message)
-      : first.code.localeCompare(second.code),
+      ? byName(first.message, second.message)
+      : byName(first.code, second.code),
   );
 
 /** The rules whose violations are warnings — errors only where `gates.yaml` promotes them (#1464). */

@@ -93,6 +93,15 @@ After the change has run in production for as long as the window you compared, r
 with `--build <buildId>` for the new build, and tell the developer whether the numbers moved the way the choice in
 Step 3 expected. If they did not, say so first.
 
+To verify a candidate profile or build on live traffic before promoting it as the default, use
+`agboss experiments` (canaries, A/B splits, and shadow runs; mutating subcommands require `--yes`):
+
+```bash
+npx agboss experiments list --status active --json
+npx agboss experiments status --id exp-1 --json
+npx agboss experiments gate --id exp-1 --variant v1 --json
+```
+
 To have the application tell you by itself, generate a workflow that reads the same hotspots with no model
 call, and start it from your scheduler:
 
