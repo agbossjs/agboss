@@ -705,7 +705,7 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | `PausedExecutionRepository` | `save(…)` | keeps a paused run only while its execution has not ended and no newer one rests on the thread, both looked at in its own transaction (`wakeDemandContract`, #1889) |
 | | `resolveByTenantIdAndPauseId(…)` | keeps `assigneeGroups` and `assigneeOrgId` as it keeps `assignees`, and compares `seen` |
 | `PausePollRepository` | `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` | `seen` is required: an answer does not count when the pause was given to somebody else meanwhile |
-| `OutboundCallRepository` | `findByTenantIdAndIdempotencyKey`, `settle`, `pendingSince` | an operator ends a call of unknown outcome; one of several settlements and attempts wins |
+| `OutboundCallRepository` | `findByTenantIdAndIdempotencyKey`, `settle`, `pendingSince`, `findAllPendingByCounters` | an operator ends a call of unknown outcome; one of several settlements and attempts wins; application budgets see pending priced calls across all tenants (#1843) |
 | | `markPending` with `request` | the request of a new attempt is written over the recorded one; left out, that one stays (#1910) |
 | `RootExecutionQueueRepository` | `parkByTenantIdAndExecutionId`, `unparkByTenantIdAndExecutionId`, `findParked`, and `parked` in `countByStatus` | a paused root is claimed by nobody and comes back at its place in the order (#1890) |
 | `BuildStore` | `forgetExecutionBuilds(trees)` | removes the build identity of ended trees |

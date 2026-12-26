@@ -58,7 +58,8 @@ SQLite) it can close a live sender's lease early and lift the hold.
 **Declared price reservation and repeat guard** (#1843):
 - A call that declares `costPerCall` (`Idempotency.sendOnce` or `@A2AAgent`) stores that price on its pending intent,
   reserves it against the execution's budgets across restarts, takeovers, pauses, holds, cancels, and child executions
-  (against the root's budget), books it once under a deterministic ledger id when executed or settled as `"executed"`,
+  (against the root's budget) — and across every tenant for `BudgetScope.Application` dollar budgets via
+  `findAllPendingByCounters` — books it once under a deterministic ledger id when executed or settled as `"executed"`,
   and releases the reservation when not executed.
 - In an agent loop, once a tool leaves an unsettled unknown outbound call or runs with its answer withheld, repeating
   the same tool with canonical-equal arguments is refused deterministically (`tool.repeat-unknown-outcome` /

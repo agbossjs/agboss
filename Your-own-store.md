@@ -1581,6 +1581,10 @@ write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/
       `static store = { backend, sweepsByWorkflow: true }` (#1318).
 - [ ] `findAllByTenantIdAndStatus({ tenantId, status, limit, after? })` pages on an immutable order
       of your own (a sequence, a row id) with an opaque cursor — never an offset (#825).
+- [ ] `findAllPendingByCounters(counters)` returns `{ tenantId, idempotencyKey, cost }` for every
+      `Pending`, non-erased call of every tenant whose `cost.counters` contains at least one counter
+      matching `(budget, scope, key, period)`. Each call once; calls without `cost` omitted; empty
+      `counters` returns `[]` (#1843).
 - [ ] A pause's times are `Date`s in memory and `toISOString()` text (or a `timestamptz` / BSON `Date` column, never mixed
       with text) in the database; a text is read only through `instantOfText`, any other spelling is
       `StoreError.UnreadableRecord`; two times are compared with `sameInstant` / `isBefore`, never `===`; the
