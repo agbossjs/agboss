@@ -1,4 +1,9 @@
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
+import { EffectUndoState } from "../../src/infrastructure/effect-undo.js";
+import { readFencedUndoState } from "../../src/infrastructure/effect-undo-read.js";
+import { isOfSlowWork, timedWork } from "../../src/infrastructure/fenced-work-time.js";
+import { StoreOutcomeSource } from "../../src/infrastructure/store-call-timeout.js";
 import { onEffectCommit } from "../../src/infrastructure/in-memory-effect-writes.js";
 /**
  * #500 — what the in-memory fenced-effect store and the contract's base class do beyond the
@@ -16,7 +21,12 @@ import {
   ExecutionLeaseRepository,
   InMemoryExecutionLeaseRepository,
 } from "../../src/infrastructure/execution-lease.repository.js";
-import { IdempotencyRunStatus } from "../../src/infrastructure/fenced-effect.repository.js";
+import {
+  IdempotencyRunStatus,
+  type EffectKey,
+  type FencedEffectWork,
+  type IdempotencyRunOutcome,
+} from "../../src/infrastructure/fenced-effect.repository.js";
 import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryFencedEffectRepository } from "../../src/infrastructure/in-memory-fenced-effect.repository.js";
 import { keyOf } from "../../src/testing/contracts/fenced-effect-data.js";
@@ -260,6 +270,117 @@ describe("#500: the in-memory fenced-effect store", () => {
       leaseRepository: "ElsewhereExecutionLeaseRepository",
     });
     expect(database.fencedEffectResults.size).toBe(0);
+  });
+
+  it("#1878: a timeout caused by a slow leader work is marked before a joined follower sees it", async () => {
+    const { clock, database, leases } = storesOn();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const timeout = new StoreError.CallTimeout({
+      store: "in-memory",
+      operation: "runInTransaction",
+      timeout: seconds(10),
+      source: StoreOutcomeSource.Framework,
+    });
+    class TimeoutAfterSlowWork extends InMemoryFencedEffectRepository {
+      protected override async runInTransaction<TResult>(
+        _key: EffectKey,
+        work: FencedEffectWork<TResult>,
+      ): Promise<IdempotencyRunOutcome<TResult>> {
+        void work();
+        await gate;
+        await clock.advance(seconds(6));
+        throw timeout;
+      }
+    }
+    const effects = new TimeoutAfterSlowWork(storeClockOf(clock), database, leases);
+    const key = keyOf(await held(leases));
+    const leaderWork = timedWork(clock, () => new Promise(() => undefined)) as FencedEffectWork<{
+      receipt: string;
+    }>;
+
+    const leader = effects.runOnce(key, leaderWork).catch((error: unknown) => error);
+    const follower = effects.runOnce(key, receipt("follower")).catch((error: unknown) => error);
+    release();
+    const [leaderError, followerError] = await Promise.all([leader, follower]);
+
+    expect(leaderError).toBe(timeout);
+    expect(followerError).toBe(timeout);
+    expect(isOfSlowWork(leaderError)).toBe(true);
+    expect(isOfSlowWork(followerError)).toBe(true);
+  });
+
+  it("#1621: markUndoBegun and relyOn refuse to run beside another lease store", async () => {
+    const { clock, database, leases } = storesOn();
+    const effects = new InMemoryFencedEffectRepository(
+      storeClockOf(clock),
+      database,
+      new ElsewhereExecutionLeaseRepository(),
+    );
+    const key = effectKeyForTesting(keyOf(await held(leases)), {
+      businessKey: "biz-1",
+      withoutFingerprint: true,
+    });
+
+    const markRefused = effects.markUndoBegun(key, { by: "a".repeat(64) });
+    const relyRefused = effects.relyOn(key, {});
+
+    await expect(markRefused).rejects.toBeInstanceOf(IdempotencyError.StoreMismatch);
+    await expect(relyRefused).rejects.toBeInstanceOf(IdempotencyError.StoreMismatch);
+    await expect(markRefused).rejects.toMatchObject({
+      fencedEffectRepository: "InMemoryFencedEffectRepository",
+      leaseRepository: "ElsewhereExecutionLeaseRepository",
+    });
+    expect(database.fencedEffectMarks.size).toBe(0);
+  });
+
+  it("#1621: markUndoBegun raises the scope's high-water mark so a lower token is fenced", async () => {
+    const { database, leases, effects } = storesOn();
+    const first = await held(leases);
+    await leases.release(first);
+    const second = await held(leases);
+    const key = effectKeyForTesting(keyOf(second), {
+      businessKey: "biz-1",
+      withoutFingerprint: true,
+    });
+
+    await effects.markUndoBegun(key, { by: "a".repeat(64) });
+
+    expect(database.fencedEffectMarks.get(key.scopeKey)?.highestToken).toBe(second.token);
+    // Lease store wiped so epoch starts from 1 again; the raised mark at 2 still fences token 1.
+    database.executionLeases.delete(treeKeyOf("default", "execution-1"));
+    const again = await held(leases);
+    const refused = await effects
+      .runOnce(keyOf(again), receipt("r1"))
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ExecutionError.Fenced);
+    expect(refused).toMatchObject({ token: 1, observedToken: second.token });
+  });
+
+  it("#1621: readFencedUndoState reports absent, unmarked, and begun states from the in-memory store", async () => {
+    const { leases, effects } = storesOn();
+    const key = effectKeyForTesting(keyOf(await held(leases)), {
+      businessKey: "biz-1",
+      withoutFingerprint: true,
+    });
+
+    expect(await readFencedUndoState(effects, key)).toBeUndefined();
+
+    await effects.runOnce(key, receipt("ok"));
+    expect(await readFencedUndoState(effects, key)).toEqual({
+      undoState: undefined,
+      makerId: undefined,
+      reliedBy: undefined,
+    });
+
+    await effects.markUndoBegun(key, { by: "a".repeat(64) });
+    expect(await readFencedUndoState(effects, key)).toEqual({
+      undoState: EffectUndoState.Begun,
+      makerId: undefined,
+      reliedBy: undefined,
+    });
   });
 });
 

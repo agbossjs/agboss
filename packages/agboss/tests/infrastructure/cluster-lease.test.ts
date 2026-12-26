@@ -16,6 +16,7 @@ import { ErasureKind, ErasureStatus } from "../../src/infrastructure/execution-e
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { InMemoryCluster } from "../../src/infrastructure/in-memory-cluster-lease.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { TreeGone } from "../../src/infrastructure/tree-gone.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { memoryStatusLog, StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
@@ -277,6 +278,10 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
 
     expect(await one.leases.treeGoneOf({ tenantId: "default", executionId: "root-1" })).toBe(
       await one.database.treeGoneOf({ tenantId: "default", executionId: "root-1" }),
+    );
+    await one.database.markErased({ tenantId: "default", rootExecutionId: "root-1" });
+    expect(await one.leases.treeGoneOf({ tenantId: "default", executionId: "root-1" })).toBe(
+      TreeGone.Erased,
     );
     expect(await one.leases.countUnfinishedErasures?.()).toBe(0);
   });
