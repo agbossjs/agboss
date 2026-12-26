@@ -68,6 +68,25 @@ describe("#591: ExecutionIds", () => {
     expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(second).not.toBe(first);
   });
+
+  it("closeUnused forwards to the lease store when supported and is a no-op otherwise", async () => {
+    const closed: { tenantId: string; executionId: string }[] = [];
+    const withClose = {
+      ...idsStore(true),
+      closeUnusedExecutionId: (execution: { tenantId: string; executionId: string }) => {
+        closed.push(execution);
+        return Promise.resolve();
+      },
+    };
+    const execution = { tenantId: "acme", executionId: "e-1" };
+
+    await executionIdsOf(new FixedIdGenerator(), withClose).closeUnused?.(execution);
+    await expect(
+      executionIdsOf(new FixedIdGenerator(), idsStore(true)).closeUnused?.(execution),
+    ).resolves.toBeUndefined();
+
+    expect(closed).toEqual([execution]);
+  });
 });
 
 describe("#807: ReservedExecutionIds — an id reserved before its execution starts", () => {

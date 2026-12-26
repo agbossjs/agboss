@@ -22,6 +22,18 @@ import {
 import { IdempotencyRunStatus } from "../../src/infrastructure/fenced-effect.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryFencedEffectRepository } from "../../src/infrastructure/in-memory-fenced-effect.repository.js";
+import {
+  erasedCallOf,
+  foundFor,
+  isCallEmptied,
+} from "../../src/infrastructure/in-memory-outbound-call-rows.js";
+import {
+  inMemoryPendingSince,
+  inMemorySentWith,
+} from "../../src/infrastructure/in-memory-outbound-call-settle.js";
+import { settledOf } from "../../src/infrastructure/outbound-call-changes.js";
+import type { OutboundCallRecord } from "../../src/infrastructure/outbound-call-record.js";
+import { OutboundCallStatus } from "../../src/infrastructure/outbound-call-status.js";
 import { keyOf } from "../../src/testing/contracts/fenced-effect-data.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { hours, seconds, type Bytes } from "../../src/units/index.js";
@@ -383,5 +395,162 @@ describe("#1471: erasure and scope keys on the in-memory fenced-effect store", (
     await expect(
       effects.runOnce(keyOf(lease, "after-erase"), () => ({ ok: 1 })),
     ).rejects.toBeInstanceOf(ExecutionError.Erased);
+  });
+});
+
+describe("in-memory outbound call rows, settling and changes", () => {
+  const sampleCall = (overrides: Partial<OutboundCallRecord> = {}): OutboundCallRecord => ({
+    tenantId: "default",
+    rootExecutionId: "execution-1",
+    executionId: "execution-1",
+    leaseExecutionId: "execution-1",
+    workflow: "charge-workflow",
+    name: "charge",
+    target: "bank",
+    operation: "transfer",
+    idempotencyKey: "k-1",
+    request: "",
+    status: OutboundCallStatus.Pending,
+    attempt: 1,
+    attemptOwner: "owner-1",
+    token: 1,
+    step: { nodeId: "n-1", visitNumber: 1 },
+    recordedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  });
+
+  it("foundFor with attemptOwner returns undefined when no row is stored", async () => {
+    const { database, leases } = storesOn();
+    const key = keyOf(await held(leases), "missing");
+
+    expect(foundFor(database, key, "owner-1").found).toBeUndefined();
+  });
+
+  it("isCallEmptied checks request, result, failure.message, settlement.actor and settlement.reason", () => {
+    const failure = { name: "Error", code: "ERR", message: "" };
+    const settlement = { outcome: "executed" as const, settledAt: "2026-01-01T00:00:00.000Z" };
+
+    expect(isCallEmptied(sampleCall())).toBe(true);
+    expect(isCallEmptied(sampleCall({ failure }))).toBe(true);
+    expect(isCallEmptied(sampleCall({ settlement }))).toBe(true);
+    expect(isCallEmptied(sampleCall({ request: "{}" }))).toBe(false);
+    expect(isCallEmptied(sampleCall({ result: "{}" }))).toBe(false);
+    expect(isCallEmptied(sampleCall({ result: "" }))).toBe(false);
+    expect(isCallEmptied(sampleCall({ failure: { ...failure, message: "boom" } }))).toBe(false);
+    expect(isCallEmptied(sampleCall({ settlement: { ...settlement, actor: { id: "a" } } }))).toBe(
+      false,
+    );
+    expect(isCallEmptied(sampleCall({ settlement: { ...settlement, reason: "why" } }))).toBe(false);
+    expect(
+      isCallEmptied(sampleCall({ request: "{}", failure: undefined, settlement: undefined })),
+    ).toBe(false);
+    expect(isCallEmptied(sampleCall({ request: "{}", settlement: undefined }))).toBe(false);
+    expect(
+      isCallEmptied(
+        sampleCall({ request: "{}", settlement: { ...settlement, actor: { id: "a" } } }),
+      ),
+    ).toBe(false);
+  });
+
+  it("erasedCallOf empties request, deletes result, keeps absence of failure/settlement, and strips settlement actor/reason", () => {
+    const bare = erasedCallOf(sampleCall({ request: '{"p":1}', result: '{"ok":1}' }));
+    expect(bare.request).toBe("");
+    expect("result" in bare).toBe(false);
+    expect("failure" in bare).toBe(false);
+    expect("settlement" in bare).toBe(false);
+
+    const rich = erasedCallOf(
+      sampleCall({
+        request: '{"p":1}',
+        result: '{"ok":1}',
+        failure: { name: "Error", code: "declined", message: "card 4242" },
+        settlement: {
+          outcome: "executed",
+          settledAt: "2026-01-01T00:00:00.000Z",
+          actor: { id: "ada", orgId: "bank" },
+          reason: "checked books",
+        },
+      }),
+    );
+    expect(rich.request).toBe("");
+    expect("result" in rich).toBe(false);
+    expect(rich.failure).toStrictEqual({ name: "Error", code: "declined", message: "" });
+    expect(rich.settlement).toStrictEqual({
+      outcome: "executed",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("inMemorySentWith skips erased rows, keeps unscoped rows, and orders pending newest-first then ended newest-first", () => {
+    const database = new InMemoryDatabase();
+    database.outboundCalls.set(
+      "r1",
+      sampleCall({ status: OutboundCallStatus.Completed, attempt: 1 }),
+    );
+    database.outboundCalls.set(
+      "r2",
+      sampleCall({ status: OutboundCallStatus.Pending, attempt: 2 }),
+    );
+    database.outboundCalls.set("r3", sampleCall({ status: OutboundCallStatus.Failed, attempt: 3 }));
+    database.outboundCalls.set(
+      "r4",
+      sampleCall({ status: OutboundCallStatus.Pending, attempt: 4 }),
+    );
+    database.outboundCalls.set(
+      "r5",
+      sampleCall({ status: OutboundCallStatus.Pending, attempt: 5 }),
+    );
+    database.outboundCallScopes.set("r5", { isErased: true });
+    database.outboundCallScopes.set("r4", { ownerId: "o-1" });
+
+    const sent = inMemorySentWith(database, "default", "k-1");
+
+    expect(sent.map((entry) => entry.row)).toEqual(["r4", "r2", "r3", "r1"]);
+  });
+
+  it("inMemoryPendingSince counts stale non-erased pending calls and returns the oldest", () => {
+    const database = new InMemoryDatabase();
+    database.outboundCalls.set(
+      "erased",
+      sampleCall({ attemptStartedAt: "2026-01-01T00:00:00.000Z", attempt: 1 }),
+    );
+    database.outboundCallScopes.set("erased", { isErased: true });
+    database.outboundCalls.set(
+      "newer",
+      sampleCall({ attemptStartedAt: "2026-01-01T00:02:00.000Z", attempt: 2 }),
+    );
+    database.outboundCalls.set(
+      "oldest",
+      sampleCall({ attemptStartedAt: "2026-01-01T00:01:00.000Z", attempt: 3 }),
+    );
+
+    const stale = inMemoryPendingSince(database, new Date("2026-01-01T00:05:00.000Z"));
+
+    expect(stale.count).toBe(2);
+    expect(stale.oldest?.attempt).toBe(3);
+    const empty = inMemoryPendingSince(
+      new InMemoryDatabase(),
+      new Date("2026-01-01T00:05:00.000Z"),
+    );
+    expect(empty.count).toBe(0);
+    expect("oldest" in empty).toBe(false);
+  });
+
+  it("settledOf omits the settlement property when neither the record nor the settling has one", () => {
+    const found = sampleCall();
+    const settled = settledOf(
+      found,
+      {
+        tenantId: "default",
+        idempotencyKey: "k-1",
+        expected: { status: OutboundCallStatus.Pending, attempt: 1, attemptOwner: "owner-1" },
+        ending: { status: OutboundCallStatus.Completed, result: "{}" },
+        expiresAt: null,
+      },
+      "2026-01-01T00:01:00.000Z",
+    );
+
+    expect(settled).toBeDefined();
+    expect("settlement" in (settled ?? {})).toBe(false);
   });
 });

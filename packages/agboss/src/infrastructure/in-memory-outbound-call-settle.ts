@@ -81,6 +81,7 @@ export function inMemoryCallsAnonymised(
   const map = anonymisingMap(keyring, tenantId, { id: actorId, ...rewrite });
   let changed = 0;
   for (const [row, call] of database.outboundCalls) {
+    // Stryker disable next-line ArrayDeclaration: equivalent: no operator is named by the text the mutant puts there, nor by any other that no actor has
     const named = call.tenantId === tenantId ? actorIdsOf(ActorShape.OutboundCall, call) : [];
     if (!named.includes(actorId) && !named.includes(rewrite.pseudonym)) continue;
     const next = rewrittenActors(ActorShape.OutboundCall, call, map) as OutboundCallRecord;

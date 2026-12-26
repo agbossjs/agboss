@@ -10,10 +10,12 @@ import { ValidationError } from "../../src/core/error-families/effect-errors.js"
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import type { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { isLeaseOfAnother, NO_GUARD } from "../../src/infrastructure/finishing-lease.js";
 import {
   inMemoryEndGuardOf,
   raisedFenceOnReclaim,
 } from "../../src/infrastructure/in-memory-tree-fence.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import {
   InMemoryDatabase,
   treeKeyOf,
@@ -113,12 +115,14 @@ describe.each([
     const stopped = change(ThreadStatus.Stopping, StatusTrigger.Stop);
 
     for (const mode of ["graceful", "after_step", "Immediate", "", undefined, null] as never[]) {
-      await expect(leases.requestStop(TREE, mode, stopped)).rejects.toBeInstanceOf(
-        ValidationError.DtoInvalid,
-      );
-      await expect(leases.requestPause(TREE, { mode }, stopped)).rejects.toBeInstanceOf(
-        ValidationError.DtoInvalid,
-      );
+      await expect(leases.requestStop(TREE, mode, stopped)).rejects.toMatchObject({
+        name: ValidationError.DtoInvalid.name,
+        dto: "requestStop",
+      });
+      await expect(leases.requestPause(TREE, { mode }, stopped)).rejects.toMatchObject({
+        name: ValidationError.DtoInvalid.name,
+        dto: "requestPause",
+      });
     }
 
     expect(await leases.markedOf(TREE)).toStrictEqual({ isCancelRequested: false });
@@ -360,5 +364,69 @@ describe("#1341c, #1336: the fence a reclaim raises", () => {
       externalPause: { mode: InterruptMode.Immediate },
       fencedThroughToken: 2,
     });
+  });
+});
+
+describe("in-memory wake refusals on release vs retire, and finishing-lease helpers", () => {
+  it("release keeps wake refusals for the tree; retire forgets only that tree's refusals", async () => {
+    const clock = new VirtualClock();
+    const database = new InMemoryDatabase();
+    const leases = new InMemoryExecutionLeaseRepository(storeClockOf(clock), contextOf(), database);
+    const otherTree = { tenantId: "default", rootExecutionId: "root-2" };
+    database.wakeRefusals.set("refusal-1", {
+      kind: WakeRefusalKind.Root,
+      rowId: TREE.rootExecutionId,
+      tenantId: TREE.tenantId,
+      rootExecutionId: TREE.rootExecutionId,
+      application: "app",
+      build: undefined,
+      version: "1",
+      reason: WakeRefusalReason.Failed,
+      attempts: 1,
+      nextAttemptAt: Number.MAX_SAFE_INTEGER,
+    });
+    database.wakeRefusals.set("refusal-2", {
+      kind: WakeRefusalKind.Root,
+      rowId: otherTree.rootExecutionId,
+      tenantId: otherTree.tenantId,
+      rootExecutionId: otherTree.rootExecutionId,
+      application: "app",
+      build: undefined,
+      version: "1",
+      reason: WakeRefusalReason.Failed,
+      attempts: 1,
+      nextAttemptAt: Number.MAX_SAFE_INTEGER,
+    });
+
+    const first = await leases.acquire(TREE.tenantId, TREE.rootExecutionId, hours(1));
+    if (first === undefined) throw new Error("expected lease");
+    await leases.release(first);
+    expect(database.wakeRefusals.size).toBe(2);
+
+    const second = await leases.acquire(TREE.tenantId, TREE.rootExecutionId, hours(1));
+    if (second === undefined) throw new Error("expected lease");
+    await leases.retire(second);
+    expect(database.wakeRefusals.size).toBe(1);
+    expect([...database.wakeRefusals.values()][0]?.rootExecutionId).toBe(otherTree.rootExecutionId);
+  });
+
+  it("isLeaseOfAnother compares stored and finishing leases by token and optional holder", () => {
+    expect(isLeaseOfAnother(undefined, { token: 1, holderInstanceId: "a" })).toBe(false);
+    expect(isLeaseOfAnother({ token: 1, holderInstanceId: "a" }, undefined)).toBe(false);
+    expect(
+      isLeaseOfAnother({ token: 2, holderInstanceId: "a" }, { token: 1, holderInstanceId: "a" }),
+    ).toBe(true);
+    expect(
+      isLeaseOfAnother({ token: 1, holderInstanceId: "a" }, { token: 1, holderInstanceId: "a" }),
+    ).toBe(false);
+    expect(
+      isLeaseOfAnother({ token: 1, holderInstanceId: "a" }, { token: 1, holderInstanceId: "b" }),
+    ).toBe(true);
+    expect(isLeaseOfAnother({ token: 1, holderInstanceId: "a" }, { token: 1 })).toBe(false);
+  });
+
+  it("NO_GUARD reports neither interrupted nor lease lost", () => {
+    expect(NO_GUARD.isInterrupted(TREE)).toBe(false);
+    expect(NO_GUARD.isLeaseLost(TREE)).toBe(false);
   });
 });

@@ -2,11 +2,12 @@
  * #825 — the paged listing's parts on their own: a page and its cursor, the limit's and the cursor's
  * refusals with their texts, an in-memory row's place, and a pruned row's place gone with it.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import {
+  inMemoryPageOf,
   nextPlaceIn,
   outboundCallPageOf,
   pageLimitOf,
@@ -108,5 +109,32 @@ describe("#825: an in-memory row's place in the record order", () => {
 
     expect(database.outboundCalls.size).toBe(0);
     expect(database.outboundCallOrder.size).toBe(0);
+  });
+
+  it("slices to limit + 1 before cloning so rows past the next-page sentinel are not cloned", async () => {
+    const database = new InMemoryDatabase();
+    for (let index = 1; index <= 5; index += 1) {
+      const row = `row-${String(index)}`;
+      database.outboundCalls.set(row, {
+        tenantId: "default",
+        status: OutboundCallStatus.Pending,
+        name: `call-${String(index)}`,
+      } as OutboundCallRecord);
+      database.outboundCallOrder.set(row, nextPlaceIn(database));
+    }
+    const cloneSpy = vi.spyOn(globalThis, "structuredClone");
+    try {
+      const page = await inMemoryPageOf(database, {
+        tenantId: "default",
+        status: OutboundCallStatus.Pending,
+        limit: 2,
+      });
+
+      expect(page.items.map((item) => item.name)).toEqual(["call-1", "call-2"]);
+      expect(page.nextCursor).toBe("2");
+      expect(cloneSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      cloneSpy.mockRestore();
+    }
   });
 });

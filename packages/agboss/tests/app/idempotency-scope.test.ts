@@ -6,7 +6,12 @@
 import { describe, expect, it } from "vitest";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { LiveSpendRecorder } from "../../src/components/spend-recorder.js";
-import { inRunOnce, runOnceNameOf } from "../../src/app/idempotency-scope.js";
+import {
+  assertAppCallOutsideRunOnce,
+  callRefusedInRunOnce,
+  inRunOnce,
+  runOnceNameOf,
+} from "../../src/app/idempotency-scope.js";
 import { OutboundRecovery } from "../../src/index.js";
 import { hours, seconds } from "../../src/units/index.js";
 import { outboundFrame, rejectionOf } from "../helpers/outbound-frame.js";
@@ -131,5 +136,35 @@ describe("#1317c: refused inside runOnce", () => {
     ]);
 
     expect(outcomes.map((outcome) => outcome.result)).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
+  it("callRefusedInRunOnce returns the call outside runOnce and refuses it inside without calling it", async () => {
+    await expect(callRefusedInRunOnce("judge.invoke", () => Promise.resolve("ok"))).resolves.toBe(
+      "ok",
+    );
+    let called = false;
+
+    const error = await rejectionOf(
+      inRunOnce("charge", () =>
+        callRefusedInRunOnce("judge.invoke", () => {
+          called = true;
+          return Promise.resolve("nope");
+        }),
+      ),
+    );
+
+    expect(error).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
+    expect(error).toMatchObject({ message: expect.stringContaining("judge.invoke") as unknown });
+    expect(called).toBe(false);
+  });
+
+  it("assertAppCallOutsideRunOnce names app.<name> and explains why nothing was started", () => {
+    expect(() => {
+      inRunOnce("charge", () => {
+        assertAppCallOutsideRunOnce("execute");
+      });
+    }).toThrow(
+      'app.execute inside runOnce "charge": the effect\'s transaction covers none of what another execution does — nothing was started or changed: make the call after runOnce, or in a step of its own',
+    );
   });
 });
