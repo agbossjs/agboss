@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ApplicationOptions } from "../../src/application/application.js";
-import { withIsolatedStorage } from "../../src/application/isolated-storage.js";
+import { isTemporaryStorage, withIsolatedStorage } from "../../src/application/isolated-storage.js";
 import type { Class } from "../../src/components/injection.js";
 import { ChildPlacement } from "../../src/flow/child-placement.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
@@ -101,6 +101,18 @@ describe("#1356: the shape of `storage` after the file replaces the in-memory da
 
     expect(typeof (storage as { database: unknown }).database).toBe("function");
     expect((storage as { cluster: unknown }).cluster).toBe(Object);
+  });
+
+  it("marks the generated storage as temporary and does not cache it when isShared is false", async () => {
+    const options = optionsWith(undefined);
+    const first = await withIsolatedStorage(options, undefined, false);
+    const second = await withIsolatedStorage(options, undefined, false);
+    const shared = await withIsolatedStorage(options, undefined, true);
+
+    expect(first.storage).not.toBe(second.storage);
+    expect(shared.storage).not.toBe(first.storage);
+    expect(isTemporaryStorage(first.storage as Class)).toBe(true);
+    expect(isTemporaryStorage(InMemoryDatabaseStorage)).toBe(false);
   });
 });
 

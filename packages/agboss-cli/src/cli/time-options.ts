@@ -10,6 +10,7 @@ const UNITS: Readonly<Record<string, number>> = { m: 60_000, h: 3_600_000, d: DA
 export function sinceTimeOf(command: string, given: string, now: Date): Date {
   const duration = /^(\d+)([mhdw])$/u.exec(given);
   if (duration !== null)
+    // Stryker disable next-line StringLiteral: regex group 2 is required ([mhdw]) and always defined on match
     return new Date(now.getTime() - Number(duration[1]) * (UNITS[duration[2] ?? "d"] ?? DAY));
   const at = new Date(given);
   if (!Number.isNaN(at.getTime())) return at;

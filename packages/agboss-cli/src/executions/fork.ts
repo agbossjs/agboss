@@ -20,6 +20,7 @@ import { FORK, forkPlanOf, type ForkPlan } from "./fork-request.js";
 /** Ends a fork before its first step, once it is known what it is made of. */
 class OnlyLooked extends Error {
   constructor(readonly fork: ForkProvenance) {
+    // Stryker disable next-line StringLiteral: internal sentinel caught by instanceof OnlyLooked; its message is never read
     super("only looked at");
   }
 }

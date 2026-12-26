@@ -6,6 +6,7 @@ import { detachedApplicationOf, newDetachment } from "./detached-application.js"
 import { detachedPartsOf, type DetachedParts } from "./detached-workflow.js";
 import { TestEnvironment } from "./environment.js";
 import { fuzzSummaryOf, type FuzzSummary } from "./fuzz/fuzz-summary.js";
+import { fuzzSeedOf } from "./fuzz/fuzz-rng.js";
 import { fuzzWorkflowPaths } from "./fuzz/fuzz-workflow-paths.js";
 
 /**
@@ -78,7 +79,7 @@ export async function fuzzWorkflow(
     profile,
     workflows: [workflow],
     throwOnViolation: false,
-    ...(seed === undefined ? {} : { seed }),
+    seed: fuzzSeedOf(seed),
   });
   // one workflow asked for, one reported
   return { workflow: defined(report.workflows[0]).workflow, ...fuzzSummaryOf(report) };

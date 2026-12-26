@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { env } from "../../../src/environments/env-readers.js";
 import { secret } from "../../../src/environments/secret.js";
+import { GcpAuth } from "../../../src/cloud/auth-descriptors.js";
 import { recordedOptionsOf } from "../../../src/components/option-keys.js";
 import {
   GeminiEmbeddingsDriver,
@@ -124,6 +125,16 @@ describe("#1519: what each driver factory keeps", () => {
       parameters: { project: "p", location: "global", tokenUrl: "https://t.test" },
     });
     expect(recordedOptionsOf(full)[0]?.decorator).toBe("VertexGeminiEmbeddingsDriver");
+    const workload = VertexGeminiEmbeddingsDriver({ project: "p", location: "global" });
+    expect("apiKey" in workload.settings).toBe(false);
+    expect(() =>
+      VertexGeminiEmbeddingsDriver({
+        project: "p",
+        location: "global",
+        auth: GcpAuth.workloadIdentity(),
+        credentials: secret("C"),
+      }),
+    ).toThrow(/^VertexGeminiEmbeddingsDriver: give auth, or credentials/);
   });
 
   it.each([
@@ -345,6 +356,27 @@ describe("#1519: the service's run", () => {
     await expect(inRunOnce("charge", () => live.embed("m", ["a"]))).rejects.toThrow(
       'Embeddings.embed of docs inside runOnce "charge"',
     );
+    expect(specs).toHaveLength(0);
+  });
+
+  it("inside a re-run for an undo it is refused by consumer name before anything is sent", async () => {
+    const { service, specs } = fakeService();
+    const live = new LiveEmbeddings("docs", service);
+    await expect(
+      runInFrame(
+        {
+          execution: {
+            executionId: "e1",
+            tenant: {},
+            signal: new AbortController().signal,
+            lease: { scopeKey: "s", tenantId: "t", leaseExecutionId: "l", token: 1 },
+          },
+          step: { isForUndo: true },
+          services: { reportUsage: () => undefined },
+        } as never,
+        () => live.embed("m", ["a"]),
+      ),
+    ).rejects.toThrow("Embeddings.embed of docs");
     expect(specs).toHaveLength(0);
   });
 

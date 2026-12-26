@@ -121,11 +121,13 @@ const SCHEDULE_REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>
 export type RefusedCommand = "stop" | "settle" | "cancel" | "schedules";
 
 /** What only the one command is told: a step that an answer or an unpause woke fails its undo too, and nobody asked for a cancel. */
-const OWN_REFUSALS: Readonly<Partial<Record<RefusedCommand, ReadonlyMap<string, Refusal>>>> = {
-  settle: SETTLE_REFUSALS,
-  schedules: SCHEDULE_REFUSALS,
-  cancel: new Map([["execution.compensation-failed", conflict("thread.cancel-failed")]]),
-};
+const OWN_REFUSALS: ReadonlyMap<RefusedCommand | undefined, ReadonlyMap<string, Refusal>> = new Map(
+  [
+    ["settle", SETTLE_REFUSALS],
+    ["schedules", SCHEDULE_REFUSALS],
+    ["cancel", new Map([["execution.compensation-failed", conflict("thread.cancel-failed")]])],
+  ],
+);
 
 /** What `agboss threads stop` calls every conflict of the thread's state. */
 const AS_REFUSED: ReadonlySet<string> = new Set([
@@ -151,7 +153,7 @@ export function operatorErrorByCode(
   message: string,
   command?: RefusedCommand,
 ): CliError | undefined {
-  const own = command === undefined ? undefined : OWN_REFUSALS[command]?.get(code);
+  const own = OWN_REFUSALS.get(command)?.get(code);
   const refusal = own ?? REFUSALS.get(code);
   if (refusal === undefined) return undefined;
   const mapped = refusal(message);

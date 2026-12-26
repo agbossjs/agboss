@@ -39,10 +39,11 @@ describe("#1366: limitViolations", () => {
     (value) => {
       const limits = { maxAnswerTakes: value } as never;
       expect(limitViolations(options({ executionLimits: limits }))).toEqual([
-        expect.objectContaining({
+        {
           code: "limits.max-answer-takes-invalid",
           message: `its executionLimits.maxAnswerTakes is ${String(value)}, not a whole number from 1 — @Application({ executionLimits: { maxAnswerTakes: 10 } }) lets this instance try to take 10 answered executions at once`,
-        }),
+          nodes: [NAME],
+        },
       ]);
       expect(limitViolations(options({ executionLimits: { maxAnswerTakes: 1 } }))).toEqual([]);
     },

@@ -84,10 +84,34 @@ describe("#1400: [storage.object-driver-needs-database]", () => {
       await applicationOf(appOn(SqliteStorage, objectDriverOf("postgres", "postgres")));
       expect.unreachable("the application assembled");
     } catch (error) {
-      const text = error instanceof ConfigError.GraphRules ? JSON.stringify(error.violations) : "";
+      const violations = error instanceof ConfigError.GraphRules ? error.violations : [];
+      expect(violations).toHaveLength(1);
+      expect(violations[0]?.nodes).toEqual(["object-driver-application"]);
+      const text = JSON.stringify(violations);
       expect(text).toContain("postgres database");
       expect(text).toContain("is sqlite");
     }
+  });
+
+  it("does not emit object-driver-needs-database when the database has no driver", async () => {
+    @DatabaseStorage({
+      driver: { notADriver: true } as never,
+      auditLogTtl: days(90),
+      ledgerEntriesTtl: days(30),
+    })
+    class InvalidDatabase {}
+
+    const codes = await violationsOf(
+      appOn(InvalidDatabase, objectDriverOf("postgres", "postgres")),
+    );
+    expect(codes).not.toContain("storage.object-driver-needs-database");
+    expect(codes).toContain("storage.driver-invalid");
+  });
+
+  it("does not emit object-driver-needs-database when no database is set", async () => {
+    const codes = await violationsOf(appOn(undefined, objectDriverOf("postgres", "postgres")));
+    expect(codes).not.toContain("storage.object-driver-needs-database");
+    expect(codes).toContain("storage.database-required");
   });
 
   it("is also refused beside the in-memory database", async () => {

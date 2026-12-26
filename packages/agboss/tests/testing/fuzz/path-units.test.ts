@@ -13,10 +13,13 @@ import { traversedEdgesOf } from "../../../src/testing/fuzz/path-checks.js";
 import type { NodeOrder } from "../../../src/testing/fuzz/path-director.js";
 import {
   isModelNode,
+  patchFileModels,
   patchInstance,
   scriptedTurnOf,
   type Driving,
 } from "../../../src/testing/fuzz/path-drivers.js";
+import { ModelImageRedactor } from "../../../src/files/file-redactor.js";
+import { ModelFileTranscriber } from "../../../src/files/file-transcriber.js";
 import { outputValueOf, startInputOf } from "../../../src/testing/fuzz/shape-values.js";
 import { seconds } from "../../../src/units/index.js";
 import { CodeReviewApplication, CodeDto, ReviewGate } from "../fixtures/code-review.workflow.js";
@@ -109,6 +112,47 @@ describe("traversedEdgesOf", () => {
     const notStarted = { edge: edgeOf(shop, "charge-card-action", "ship-gate-router") };
     expect(traversedEdgesOf(shop, ["ship-gate-router"], [notStarted])).toEqual([]);
   });
+
+  it("ignores error and join-error edges of undriven nodes, and normal edges of a start whose join was made to fail", () => {
+    const startId = "fake-start";
+    const errEdge: FlowEdge = {
+      from: startId,
+      to: "after",
+      kind: EdgeKind.Error,
+      writes: [],
+    } as never;
+    const joinErrEdge: FlowEdge = {
+      from: startId,
+      to: "after",
+      kind: EdgeKind.JoinError,
+      writes: [],
+    } as never;
+    const joinEdge: FlowEdge = {
+      from: startId,
+      to: "after",
+      kind: EdgeKind.Join,
+      writes: [],
+    } as never;
+    const fakeGraph: RuntimeGraph = {
+      nodes: new Map([[startId, { declaration: { kind: "start" } }]]),
+      analysis: { graph: { edges: [errEdge, joinErrEdge, joinEdge] } },
+    } as never;
+    // neither error nor join-error is read passively
+    expect(
+      traversedEdgesOf(
+        {
+          ...fakeGraph,
+          analysis: { graph: { edges: [errEdge, joinErrEdge] } },
+        } as never,
+        [startId, "after"],
+        [],
+      ),
+    ).toEqual([]);
+    // when the start has a driven edge, its passive Join edge is not read either
+    expect(traversedEdgesOf(fakeGraph, [startId, "after"], [{ edge: joinErrEdge }])).toEqual([
+      edgeKey(joinErrEdge),
+    ]);
+  });
 });
 
 /** A driving that answers every node with `order`, on the shop's graph first. */
@@ -178,6 +222,32 @@ describe("patchInstance", () => {
       ReleaseStockAction,
     ]);
     expect(Reflect.get(real, "execute")).toBe(Reflect.get(ReleaseStockAction.prototype, "execute"));
+  });
+
+  it("patches ModelImageRedactor and ModelFileTranscriber only", async () => {
+    const redactor = Object.create(ModelImageRedactor.prototype) as {
+      redactWith: (b: unknown, a: unknown, file: unknown) => Promise<unknown>;
+    };
+    patchFileModels(redactor);
+    await expect(redactor.redactWith(null, null, { id: "f1" })).resolves.toEqual({
+      file: { id: "f1" },
+      found: [],
+    });
+    expect(Reflect.get(redactor, "transcribeWith")).toBeUndefined();
+
+    const transcriber = Object.create(ModelFileTranscriber.prototype) as {
+      transcribeWith: () => Promise<unknown>;
+    };
+    patchFileModels(transcriber);
+    await expect(transcriber.transcribeWith()).resolves.toEqual({
+      text: "a transcription the path fuzzer gave",
+    });
+    expect(Reflect.get(transcriber, "redactWith")).toBeUndefined();
+
+    const plain: Record<string, unknown> = {};
+    patchFileModels(plain);
+    expect(plain.redactWith).toBeUndefined();
+    expect(plain.transcribeWith).toBeUndefined();
   });
 
   it("routes a code router to the order's target, else to a seeded route of its own", () => {

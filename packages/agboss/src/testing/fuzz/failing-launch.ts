@@ -53,11 +53,8 @@ function launchedOf(launch: FlowLaunch, listed: readonly string[]): number {
 /** Whether `quorum` is out of reach once one of the launch's branches gave no answer, and `error` catches that. */
 function isMissedByOne(quorum: Quorum, launch: FlowLaunch, count: number, error: ErrorClass) {
   const all = launch.form === "in-parallel" ? launch.listed.length : count;
-  return (
-    quorum.kind === QuorumKind.Count &&
-    quorum.min >= all &&
-    isCaught([error], fuzzedErrorOf(StepError.QuorumNotReached))
-  );
+  if (quorum.kind !== QuorumKind.Count) return false;
+  return quorum.min >= all && isCaught([error], fuzzedErrorOf(StepError.QuorumNotReached));
 }
 
 /** The branches that fail the join of `edge`, a `JoinError`, for its error; undefined when none can. */
@@ -69,8 +66,9 @@ export function failingBranchesOf(
   const launch = defined(edge.launch);
   const error = defined(edge.error);
   const { edges } = graph.analysis.graph;
-  const quorum = edges.find((one) => one.kind === EdgeKind.Join && one.launch === launch)?.join
-    ?.quorum;
+  const join = edges.find((one) => one.kind === EdgeKind.Join && one.launch === launch)?.join;
+  // Stryker disable next-line OptionalChaining: every compiled Join edge carries its join metadata
+  const quorum = join?.quorum;
   const skipOf = (id: string): readonly ErrorClass[] =>
     launch.branches.find((one) => one.node === id)?.skip ?? [];
   const listed = launch.listed.filter((id) => {

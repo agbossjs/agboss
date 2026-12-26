@@ -18,6 +18,7 @@ export default defineConfig({
       "tests/testing/fuzz/fuzz-errors.test.ts",
       "tests/testing/fuzz/fuzz-files.test.ts",
       "tests/testing/fuzz/fuzz-joins.test.ts",
+      "tests/testing/fuzz/fuzz-one-path.test.ts",
       "tests/testing/fuzz/refused-files.test.ts",
       "tests/testing/fuzz/fuzz-summary.test.ts",
       "tests/testing/test-summary.test.ts",

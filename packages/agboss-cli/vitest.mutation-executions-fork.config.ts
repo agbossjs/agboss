@@ -19,6 +19,7 @@ export default defineConfig({
   test: {
     include: [
       "tests/cli/executions-fork.test.ts",
+      "tests/cli/executions-fork-cmd.test.ts",
       "tests/cli/executions-fork-units.test.ts",
       "tests/cli/threads-cli.test.ts",
     ],

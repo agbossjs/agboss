@@ -17,6 +17,9 @@ import {
   refusedKindOf,
 } from "../../src/models/calls/input-refusal.js";
 import { attemptOnce, ticketOf, type AttemptCarrier } from "../../src/models/calls/model-call.js";
+import { runModelCall } from "../../src/models/calls/attempt-runner.js";
+import { sharedRoomFor } from "../../src/models/calls/shared-room.js";
+import { partialSpendOf } from "../../src/models/transport/stream-partial.js";
 import { untilAborted } from "../../src/models/calls/per-attempt.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
 import { CircuitBreaker, ModelCallError } from "../../src/models/circuit-breaker.js";
@@ -95,6 +98,95 @@ describe("#1745 the provider's fetch: what an answer is", () => {
 
     expect(response.headers.get("content-type")).toBe("text/plain;charset=UTF-8");
     expect(await response.text()).toBe("plain");
+  });
+
+  it("labels a bodyless-header markup answer as text/html only when it opens with < in the first 64 bytes", async () => {
+    const raw = (text: string, contentType?: string) => {
+      const headers = new Headers();
+      if (contentType !== undefined) headers.set("content-type", contentType);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(text));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers });
+    };
+    const cases: [string, string | undefined, string | null][] = [
+      ["   <html>", undefined, "text/html"],
+      ["<html>", undefined, "text/html"],
+      [`${" ".repeat(64)}<`, undefined, null],
+      ['{"a":"<b/>"}', undefined, null],
+      ['{"ok":true}', undefined, null],
+      ["<html>", "application/json", "application/json"],
+    ];
+    for (const [text, given, expected] of cases) {
+      const response = await clientOf(providerOf([() => raw(text, given)]).send)(URL, POST);
+      expect(response.headers.get("content-type")).toBe(expected);
+    }
+  });
+
+  it("does not attach partial spend to a failed status or an HTML page whose body fails", async () => {
+    const failingStream = () =>
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.error(new Error("cut"));
+        },
+      });
+    const pageFailure = await clientOf(
+      providerOf([
+        () =>
+          new Response(failingStream(), { status: 200, headers: { "content-type": "text/html" } }),
+      ]).send,
+    )(URL, POST).catch((error: unknown) => error);
+    const statusFailure = await clientOf(
+      providerOf([
+        () =>
+          new Response(failingStream(), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          }),
+      ]).send,
+    )(URL, POST).catch((error: unknown) => error);
+    const jsonPage = await clientOf(
+      providerOf([
+        () =>
+          new Response(failingStream(), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      ]).send,
+    )(URL, POST).catch((error: unknown) => error);
+
+    expect(partialSpendOf(pageFailure)).toBeUndefined();
+    expect(partialSpendOf(statusFailure)).toBeUndefined();
+    expect(partialSpendOf(jsonPage)).toBeDefined();
+  });
+
+  it("does not retry or record a breaker failure when send throws a retryable error after the caller signal aborted", async () => {
+    const clock = new VirtualClock();
+    const breaker = breakerOf(clock, 1);
+    const caller = new AbortController();
+    const abortErr = new TypeError("fetch failed");
+    let calls = 0;
+    const send = () => {
+      calls += 1;
+      caller.abort(abortErr);
+      return Promise.reject(abortErr);
+    };
+    const client = clientOf(send, {
+      clock,
+      breaker,
+      retryPolicy: RetryPolicy.fixed({
+        maxAttempts: 3,
+        delay: seconds(1),
+        retryOn: [ModelFailure.NetworkError],
+      }),
+    });
+
+    await expect(client(URL, { ...POST, signal: caller.signal })).rejects.toBe(abortErr);
+    expect(calls).toBe(1);
+    expect(await breaker.isOpen()).toBe(false);
   });
 
   it("a body-less answer (204) is the answer as it is", async () => {
@@ -582,6 +674,58 @@ describe("#1745 the circuit breaker", () => {
 
     expect(await breaker.isOpen()).toBe(true);
     expect(told).toEqual([{ from: "closed", to: "open" }]);
+  });
+});
+
+describe("#1745 runModelCall undo guard and sharedRoomFor", () => {
+  it("refuses a model call during a re-run for undo, naming the provider", async () => {
+    const carrier: AttemptCarrier<string> = {
+      send: () => Promise.resolve({ kind: "answered", answer: "ok" }),
+      hold: (answer) => answer,
+      drop: () => Promise.resolve(),
+    };
+    await expect(
+      runInFrame(
+        {
+          execution: {
+            executionId: "e1",
+            tenant: {},
+            signal: new AbortController().signal,
+            lease: { scopeKey: "s", tenantId: "t", leaseExecutionId: "l", token: 1 },
+          },
+          step: { isForUndo: true },
+        } as never,
+        () =>
+          runModelCall(
+            {
+              provider: "unit-provider",
+              timeout: seconds(5),
+              maxStreamDuration: minutes(1),
+              clock: new VirtualClock(),
+            },
+            carrier,
+            undefined,
+          ),
+      ),
+    ).rejects.toThrow("a model call to unit-provider");
+  });
+
+  it("sharedRoomFor omits lease without maxConcurrentCalls and includes lease with it", async () => {
+    const clock = new VirtualClock();
+    const rateLimits = instanceCalls(clock, new InMemoryDatabase(), "instance-1").rateLimits;
+    const keys = { slots: "s", calls: "c", tokens: "t", cooldown: "d" };
+    const noLease = await sharedRoomFor(
+      { rateLimits, policy: RateLimitPolicy.of({ perMinute: { calls: 2 } }), keys },
+      { isSettled: () => false },
+    );
+    const withLease = await sharedRoomFor(
+      { rateLimits, policy: RateLimitPolicy.of({ maxConcurrentCalls: 2 }), keys },
+      { isSettled: () => false },
+    );
+
+    expect(noLease).toStrictEqual({ kind: "granted" });
+    expect(withLease.kind).toBe("granted");
+    expect("lease" in withLease && withLease.lease !== undefined).toBe(true);
   });
 });
 

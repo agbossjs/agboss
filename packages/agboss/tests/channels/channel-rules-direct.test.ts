@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   channelRuleViolations,
   channelsOf,
+  checkChannels,
   isNotShorter,
   isPauseTimeout,
   isRemindBefore,
@@ -274,5 +275,14 @@ describe("#1366: a channel interpreter shared by two targets", () => {
     ]);
     expect(sharedInterpreterViolations([useOf(one), useOf(own), useOf(none)])).toEqual([]);
     expect(sharedInterpreterViolations([])).toEqual([]);
+  });
+
+  it("checkChannels defaults others to empty when omitted", () => {
+    class EmptyWorkflow {
+      readonly mark = "empty";
+    }
+    expect(() => {
+      checkChannels(EmptyWorkflow, [], ComponentOptions.none, true);
+    }).not.toThrow();
   });
 });

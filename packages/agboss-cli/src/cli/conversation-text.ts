@@ -21,8 +21,16 @@ const SEQUENCE = new RegExp(
   `${CONTROL}[@-~]|${STRING}(?:\u0007|\u009c|${ESC}\\\\)?|${SHORT}[0-~]`,
   "gu",
 );
-const UNFINISHED = new RegExp(`(?:${CONTROL}|${STRING}${ESC}?|${SHORT})$`, "u");
-const STRING_BODY = new RegExp(`^(${STRING_START})[^${ESC}]*`, "u");
+const UNFINISHED = new RegExp(
+  `(?:${CONTROL}|${STRING}${ESC}?|${SHORT})$`,
+  // Stryker disable next-line StringLiteral: every character class is in 0x00-0x9F, so u changes no match
+  "u",
+);
+const STRING_BODY = new RegExp(
+  `^(${STRING_START})[^${ESC}]*`,
+  // Stryker disable next-line StringLiteral: every character class is in 0x00-0x9F, so u changes no match
+  "u",
+);
 const ACTING = /[^\P{Cc}\n\t]|[\u202a-\u202e\u2066-\u2069]/gu;
 
 /** `text`, whole, without what acts on a terminal. */

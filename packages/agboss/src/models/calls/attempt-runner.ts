@@ -118,12 +118,12 @@ async function tellBreakerOfAnswer<T>(
 
 /** A shadow run's 429 (#1665) sheds it: no retry, and the live queue is not slowed down — a live call meets the limit itself. */
 async function shedAtLimit<T>(
-  attempt: Attempt<T>,
+  attempt: Tried<T>,
   provider: string,
   carrier: AttemptCarrier<T>,
 ): Promise<void> {
   const shadow = currentShadowRun();
-  if (shadow === undefined || attempt.kind === "rejected") return;
+  if (shadow === undefined) return;
   if (attempt.failure !== ModelFailure.RateLimited) return;
   if (attempt.kind === "answered") await carrier.drop(attempt.answer);
   throw shedOf(shadow, provider, "rate_limit");
@@ -136,9 +136,9 @@ async function outcomeOf<T>(
   options: ResilienceOptions,
   carrier: AttemptCarrier<T>,
 ): Promise<AttemptOutcome<T>> {
-  await shedAtLimit(attempt, options.provider, carrier);
   // a request the provider refused itself: thrown as it is, never retried, the breaker not told
   if (attempt.kind === "rejected") throw attempt.error;
+  await shedAtLimit(attempt, options.provider, carrier);
   if (attempt.kind === "answered" && attempt.failure === undefined) {
     await tellBreakerOfAnswer(attempt, options);
     return { answer: attempt.answer };

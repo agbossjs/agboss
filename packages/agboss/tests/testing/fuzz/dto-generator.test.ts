@@ -23,7 +23,8 @@ import {
   Validate,
   validate,
 } from "../../../src/dto/index.js";
-import { generateDtoValues } from "../../../src/testing/fuzz/dto-generator.js";
+import { generateDtoValues, dtoValuesWith } from "../../../src/testing/fuzz/dto-generator.js";
+import { FileDto } from "../../../src/dto/standard/file.js";
 import { markOpen } from "../../../src/dto/metadata.js";
 import { DtoFuzzError } from "../../../src/testing/fuzz/fuzz-errors.js";
 import {
@@ -243,5 +244,44 @@ describe("generateDtoValues, exactly", () => {
         b: false,
       },
     );
+  });
+
+  it("handles file DTOs directly and keeps overfull file values only when none fit maxFiles", () => {
+    const file = FileDto.fromBytes(Buffer.from("hi"), { mediaType: "text/csv", filename: "a.csv" });
+    const files = new Map([[FileDto, { values: [file], maxFiles: 1 }]]);
+    expect(dtoValuesWith(FileDto, new FuzzRng(1), { files })).toEqual([file]);
+
+    class TwoFilesDto {
+      @Nested(FileDto) first!: FileDto;
+      @Nested(FileDto) second!: FileDto;
+    }
+    const twoFiles = new Map<
+      typeof FileDto | typeof TwoFilesDto,
+      { values: FileDto[]; maxFiles: number }
+    >([
+      [FileDto, { values: [file], maxFiles: 1 }],
+      [TwoFilesDto, { values: [file], maxFiles: 1 }],
+    ]);
+    expect(dtoValuesWith(TwoFilesDto, new FuzzRng(1), { files: twoFiles })).toEqual([
+      { first: file, second: file },
+    ]);
+
+    class MaybeTwoFilesDto {
+      @Nested(FileDto) first!: FileDto;
+      @Nested(FileDto, { optional: true }) second?: FileDto;
+    }
+    const maybeFiles = new Map<
+      typeof FileDto | typeof MaybeTwoFilesDto,
+      { values: FileDto[]; maxFiles: number }
+    >([
+      [FileDto, { values: [file], maxFiles: 1 }],
+      [MaybeTwoFilesDto, { values: [file], maxFiles: 1 }],
+    ]);
+    const examples = new Map([[MaybeTwoFilesDto, [{ first: file, second: file }]]]);
+    const kept = dtoValuesWith(MaybeTwoFilesDto, new FuzzRng(1), {
+      files: maybeFiles,
+      dtoExamples: examples,
+    });
+    expect(kept).toEqual([{ first: file }]);
   });
 });

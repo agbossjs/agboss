@@ -4,10 +4,12 @@ import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { BacktraceMode } from "@agboss/core";
+import { ProfileError, ProfileErrorReason } from "@agboss/core/internal";
 import { describe, expect, it } from "vitest";
 import { blank, commandLineOf, optionOf, type CommandPart } from "../../src/cli/command-line.js";
 import { jsonText, printableLine } from "../../src/cli/printable.js";
-import { errorTextOf, lineTextOf, warnTextOf } from "../../src/cli/text-output.js";
+import { debugTextOf, errorTextOf, lineTextOf, warnTextOf } from "../../src/cli/text-output.js";
 import { NASTY, wordsOf, type Shell } from "./shell-words.js";
 
 const SHELLS: readonly Shell[] = [
@@ -130,14 +132,23 @@ describe("#1626 text and JSON on a terminal", () => {
     expect(lineTextOf("holds", HOSTILE)).toBe(shown);
   });
 
-  it("another command keeps its line feeds", () => {
+  it("another command keeps its line feeds, and an unknown command too", () => {
     expect(lineTextOf("eval", "\na\u001bb")).toBe("\na\\u{1b}b");
+    expect(lineTextOf("no-such-command", "\na\u001bb")).toBe("\na\\u{1b}b");
   });
 
   it("a note in the middle of a stream is one dim line of its own, whatever it names", () => {
     expect(stripVTControlCharacters(warnTextOf("run", "tool a\u009b1m\nb", "mid-text"))).toBe(
       "\ntool a\\u{9b}1m\\u{a}b\n",
     );
+    expect(warnTextOf("run", "plain a\nb")).toBe("plain a\\u{a}b\n");
+  });
+
+  it("debug output prints a full backtrace for an AGBossError and inspects anything else", () => {
+    const error = new ProfileError({ reason: ProfileErrorReason.Unknown, message: "bad config" });
+    expect(debugTextOf(error)).toBe(`${error.format({ backtrace: BacktraceMode.Full })}\n`);
+    expect(debugTextOf(error)).not.toBe(`${error.format({})}\n`);
+    expect(debugTextOf("boom\u001b")).toBe("'boom\\x1B'\n");
   });
 
   it("an error is one line, for every command", () => {

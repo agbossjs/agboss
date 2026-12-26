@@ -136,6 +136,7 @@ describe("AC3: a dry run", () => {
     const one = await fork(source, "--from-step", "writer-agent", "--report", "out/fork.json");
 
     expect(envelope(one)).toMatchObject({ created: ["out/fork.json"] });
+    expect(one.stderr).toContain("report: out/fork.json");
     expect(JSON.parse(readFileSync(join(CWD, "out/fork.json"), "utf8"))).toEqual(resultOf(one));
   });
 });
@@ -151,11 +152,18 @@ describe("AC3: a live fork", () => {
     const one = await fork(plain, ...FROM);
 
     expect(errorOf(one)).toMatchObject({ exit: 2, code: "fork.unacknowledged-effects" });
-    expect(errorOf(one).message).toContain("file-ticket-action  action, at-least-once");
+    expect(errorOf(one).message).toContain("; file-ticket-action  action, at-least-once; ");
     expect(errorOf(one).message).toContain(
-      "file-ticket-action:1  action file-ticket-action  MAY BE DONE AGAIN",
+      "; file-ticket-action:1  action file-ticket-action  MAY BE DONE AGAIN; nothing was run",
     );
+    expect(errorOf(one).message).not.toContain(";   ");
     expect(JSON.stringify(envelope(one).error)).toContain("--ack-effects file-ticket-action");
+    expect(envelope(one).error).toMatchObject({
+      details: {
+        effects: [{ id: "file-ticket-action" }],
+        sourceEffects: [{ component: "file-ticket-action" }],
+      },
+    });
     expect(state()).toEqual(before);
   });
 
@@ -201,6 +209,9 @@ describe("AC3: a live fork", () => {
       status: "paused",
       fork: { sourceKind: "live-checkpoint" },
     });
+    expect(one.stderr + one.stdout).toContain(
+      "it waits for an answer: agboss pauses list shows its pauses",
+    );
   });
 
   it("on masked values, a paused execution's too, is refused before anything is asked to be named", async () => {
