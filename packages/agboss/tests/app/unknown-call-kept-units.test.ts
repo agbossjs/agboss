@@ -228,7 +228,7 @@ describe("#1843: ends of a call that hold nothing", () => {
     const call = { ...payment(key, reset), onUnknown: "ignore" as never };
 
     await expect(run.inFrame(key, () => run.idempotency.sendOnce(call))).rejects.toMatchObject({
-      message: expect.stringContaining("onUnknown"),
+      message: expect.stringContaining("Idempotency.sendOnce: onUnknown"),
     });
   });
 

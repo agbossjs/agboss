@@ -13,6 +13,7 @@ import {
   isKeyFingerprint,
 } from "../../src/infrastructure/fenced-effect-fingerprint.js";
 import {
+  effectUndone,
   FingerprintProblem,
   fingerprintNotJson,
   fingerprintRequired,
@@ -235,5 +236,26 @@ describe("#1317: the other errors of an idempotent effect", () => {
 
     expect(error).toBeInstanceOf(IdempotencyError.InvalidKey);
     expect(error.message).toBe("not a key effectKeyOf made");
+  });
+
+  it("IdempotencyError.EffectUndone: carries effect, handle when present, and omits businessKeyHash when absent", () => {
+    const cause = new Error("undone");
+    const withHandle = effectUndone({ effect: "charge", businessKeyHash: "a1b2c3d4e5f6", cause });
+    expect(withHandle).toBeInstanceOf(IdempotencyError.EffectUndone);
+    expect(withHandle).toMatchObject({
+      name: "IdempotencyError.EffectUndone",
+      code: "idempotency.effect-undone",
+      effect: "charge",
+      businessKeyHash: "a1b2c3d4e5f6",
+      cause,
+      message:
+        '"charge" under this key (handle a1b2c3d4e5f6) is undone, or its undo has begun or waits for a person: refused, nothing ran — a new attempt is a new effect, give it a business key of its own',
+    });
+
+    const withoutHandle = effectUndone({ effect: "charge" });
+    expect(withoutHandle.message).toBe(
+      '"charge" under this key is undone, or its undo has begun or waits for a person: refused, nothing ran — a new attempt is a new effect, give it a business key of its own',
+    );
+    expect(Object.keys(withoutHandle)).not.toContain("businessKeyHash");
   });
 });
