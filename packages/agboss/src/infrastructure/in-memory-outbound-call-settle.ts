@@ -1,11 +1,13 @@
 import { anonymisingMap } from "../core/actors/actor-guard.js";
 import { ActorShape, actorIdsOf, rewrittenActors } from "../core/actors/actor-shapes.js";
+import { counterKeyOf, type CostCounter } from "./cost-ledger.repository.js";
 import type { ActorAnonymisation } from "./execution-erasure.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { pendingFrom, settledOf } from "./outbound-call-changes.js";
 import type {
   OutboundCallRecord,
   OutboundCallSettling,
+  PendingCallCost,
   StalePendingCalls,
 } from "./outbound-call-record.js";
 import { OutboundCallStatus } from "./outbound-call-status.js";
@@ -70,6 +72,26 @@ export function inMemoryPendingSince(database: InMemoryDatabase, before: Date): 
     count: stale.length,
     ...(oldest === undefined ? {} : { oldest: structuredClone(oldest) }),
   };
+}
+
+/** Every pending, not erased call of every tenant matching at least one counter in `counters` (#1843). */
+export function inMemoryPendingByCounters(
+  database: InMemoryDatabase,
+  counters: readonly CostCounter[],
+): readonly PendingCallCost[] {
+  if (counters.length === 0) return [];
+  const wanted = new Set(counters.map(counterKeyOf));
+  const matches: PendingCallCost[] = [];
+  for (const { record } of kept(database)) {
+    if (record.status !== OutboundCallStatus.Pending || record.cost === undefined) continue;
+    if (!record.cost.counters.some((counter) => wanted.has(counterKeyOf(counter)))) continue;
+    matches.push({
+      tenantId: record.tenantId,
+      idempotencyKey: record.idempotencyKey,
+      cost: structuredClone(record.cost),
+    });
+  }
+  return matches;
 }
 
 /** Replaces an operator in the settlements of the tenant's calls (#1471): scanned, nothing indexes them. */

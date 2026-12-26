@@ -130,10 +130,11 @@ export class BudgetMeter implements BudgetCheck {
   }
 
   async #readCounters(): Promise<ReadonlyMap<string, Spend>> {
+    const now = this.clock.now();
     // Load pending reservations BEFORE reading ledger spend so a call booking between the two
     // reads can never produce a transient undercount ($0 spent + $0 reserved).
-    await this.#reservations.load(this.outboundCalls, this.records, this.knownTenantId);
-    return countersOf(this.ledger, this.records, this.clock.now());
+    await this.#reservations.load(this.outboundCalls, this.records, this.knownTenantId, now);
+    return countersOf(this.ledger, this.records, now);
   }
   countersNow(now = this.clock.now()): readonly CostCounter[] {
     return this.records.map((record) => counterOf(record, now));

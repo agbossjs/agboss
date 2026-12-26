@@ -457,6 +457,7 @@ describe("#1665/#1843: openBudgets for shadow runs and outbound reservations", (
             } as never,
           ]),
         findAllByTenantIdAndStatus: () => Promise.resolve({ items: [] }),
+        findAllPendingByCounters: () => Promise.resolve([]),
       },
     };
 

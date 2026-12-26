@@ -1,4 +1,5 @@
 import { StoreError } from "../core/error-families/store-errors.js";
+import type { CostCounter } from "../infrastructure/cost-ledger.repository.js";
 import type { OutboundCallLeaseState } from "../infrastructure/execution-audit-log.repository.js";
 import type { EffectKey } from "../infrastructure/fenced-effect.repository.js";
 import {
@@ -20,6 +21,7 @@ import {
   type OutboundCallSettling,
   type OutboundCallState,
   type OutboundCallStatusQuery,
+  type PendingCallCost,
   type StalePendingCalls,
 } from "../infrastructure/outbound-call.repository.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
@@ -82,7 +84,6 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     const found = await readable(this.calls.findByKey(key));
     return found === undefined ? undefined : this.#opened(found);
   }
-
   async findByKeyAndAttemptOwner(
     key: EffectKey,
     attemptOwner: string,
@@ -177,6 +178,10 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     return { count, ...(oldest === undefined ? {} : { oldest: this.#listed(oldest) }) };
   }
 
+  findAllPendingByCounters(counters: readonly CostCounter[]): Promise<readonly PendingCallCost[]> {
+    return readable(this.calls.findAllPendingByCounters(counters));
+  }
+
   async findAllByTenantIdAndRootExecutionId(
     tenantId: string,
     rootExecutionId: string,
@@ -219,9 +224,8 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
   #sealedEnding(row: OutboundCallRecord, ending: OutboundCallEnding): OutboundCallEnding {
     if (ending.status === OutboundCallStatus.Completed)
       return { ...ending, result: this.#sealed({ ...row, part: "result" }, ending.result) };
-    const { failure } = ending;
-    const message = this.#sealed({ ...row, part: "failure" }, failure.message);
-    return { ...ending, failure: { ...failure, message } };
+    const message = this.#sealed({ ...row, part: "failure" }, ending.failure.message);
+    return { ...ending, failure: { ...ending.failure, message } };
   }
 
   #sealed(site: SealSite, text: string): string {
