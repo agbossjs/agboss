@@ -337,6 +337,32 @@ describe("the anomaly sample of an ended run (#1664)", () => {
     expect(anomaly).toMatchObject({ spendMicros: 2000, durationMs: 4200 });
   });
 
+  it("caps expiresAt to recordedAt + previewHistoryTtl only when the sample carries a preview", () => {
+    const failing = [visit("a", 1, { error: errorOf("limit.visits") })];
+    const endedAt = new Date(Date.UTC(2026, 11, 23, 10, 20, 4, 200));
+    const shortTtl = 60_000;
+    const expiryOf = (
+      maskedPreviewPayload: string | null,
+      previewHistoryTtls?: ReadonlyMap<string, number>,
+    ) => {
+      const made = runRollupOf(
+        runOf(failing, { status: ExecutionHistoryStatus.Failed, endedAt, maskedPreviewPayload }),
+        previewHistoryTtls === undefined ? SETTINGS : { ...SETTINGS, previewHistoryTtls },
+      );
+      return "anomaly" in made ? made.anomaly?.expiresAt : undefined;
+    };
+    const preview = '{"input":{"text":"hi"}}';
+    const shortMap = new Map([["support", shortTtl]]);
+    const longMap = new Map([["support", SETTINGS.anomalyTtlMs * 2]]);
+    const anomalyExpiry = new Date(endedAt.getTime() + SETTINGS.anomalyTtlMs);
+
+    expect(expiryOf(preview, shortMap)).toEqual(new Date(endedAt.getTime() + shortTtl));
+    expect(expiryOf(null, shortMap)).toEqual(anomalyExpiry);
+    expect(expiryOf(preview, longMap)).toEqual(anomalyExpiry);
+    expect(expiryOf(preview, new Map())).toEqual(endedAt);
+    expect(expiryOf(preview)).toEqual(anomalyExpiry);
+  });
+
   it("describes the run by names, statuses and codes only — never a value", () => {
     const { anomaly } = rollupOf([visit("a", 1, { error: errorOf("limit.visits") })], {
       status: ExecutionHistoryStatus.Failed,

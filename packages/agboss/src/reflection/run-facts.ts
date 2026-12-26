@@ -94,6 +94,8 @@ export interface ReflectionSettings {
   readonly stalledPauseAfterMs: number;
   /** How long after its end a run is left to its own instance before another records it. */
   readonly repeatAfterMs: number;
+  /** Effective history retention per workflow that keeps history (`previewRetentionOf`); caps expiry of samples carrying a preview. */
+  readonly previewHistoryTtls?: ReadonlyMap<string, number> | undefined;
   /** Who may score kept runs, and how long a claim of one holds; absent: nobody. */
   readonly scoring?: ReflectionScoringSettings | undefined;
 }

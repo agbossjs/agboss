@@ -158,6 +158,7 @@ describe("app.recordFeedback and the reflection recorder (#1664)", () => {
       deps: {
         config: { name: "desk-workflow" },
         pii: undefined,
+        steering: { seal: undefined },
         executionHistory: { clock: { now: () => AT } },
         turns: { threadOwner: () => Promise.resolve({ owner: "ann" }) },
         reflection: recorder,
@@ -172,11 +173,14 @@ describe("app.recordFeedback and the reflection recorder (#1664)", () => {
       (_run: EndedRunFacts, _feedback: FeedbackFacts, _late?: LateFactsRead) => undefined,
     );
 
-    const done = await recordFeedbackIn(sources({ recorder: { recordFeedback } }), {
-      executionId: "run-1",
-      score: -1,
-      kind: "thumbs",
-    });
+    const done = await recordFeedbackIn(
+      sources({ recorder: { recordFeedback, settings: SETTINGS } }),
+      {
+        executionId: "run-1",
+        score: -1,
+        kind: "thumbs",
+      },
+    );
 
     expect(done).toBe(true);
     expect(recordFeedback).toHaveBeenCalledTimes(1);
@@ -193,10 +197,16 @@ describe("app.recordFeedback and the reflection recorder (#1664)", () => {
     const request = { executionId: "run-1", score: 1, kind: "thumbs" };
 
     expect(
-      await recordFeedbackIn(sources({ found: false, recorder: { recordFeedback } }), request),
+      await recordFeedbackIn(
+        sources({ found: false, recorder: { recordFeedback, settings: SETTINGS } }),
+        request,
+      ),
     ).toBe(false);
     expect(
-      await recordFeedbackIn(sources({ appended: false, recorder: { recordFeedback } }), request),
+      await recordFeedbackIn(
+        sources({ appended: false, recorder: { recordFeedback, settings: SETTINGS } }),
+        request,
+      ),
     ).toBe(false);
     expect(recordFeedback).not.toHaveBeenCalled();
   });
@@ -207,7 +217,12 @@ describe("app.recordFeedback and the reflection recorder (#1664)", () => {
     });
 
     const request = { executionId: "run-1", score: 1, kind: "thumbs" };
-    expect(await recordFeedbackIn(sources({ recorder: { recordFeedback } }), request)).toBe(true);
+    expect(
+      await recordFeedbackIn(
+        sources({ recorder: { recordFeedback, settings: SETTINGS } }),
+        request,
+      ),
+    ).toBe(true);
     expect(warn).toHaveBeenCalledWith(
       "reflection.failed",
       expect.not.stringContaining("secret"),

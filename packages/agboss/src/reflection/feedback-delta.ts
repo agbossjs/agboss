@@ -3,7 +3,7 @@ import type {
   ReflectionAnomalySample,
   ReflectionFeedbackDelta,
 } from "../infrastructure/reflection-rollup-types.js";
-import { summaryOf } from "./anomaly-sample.js";
+import { anomalyExpiresAt, summaryOf } from "./anomaly-sample.js";
 import { bucketKeyOf } from "./bucket-key.js";
 import { durationOf } from "./histogram.js";
 import type { EndedRunFacts, ReflectionSettings } from "./run-facts.js";
@@ -58,23 +58,26 @@ const sampleOf = (
   bucketKind: AnomalyBucketKind,
   recordedAt: Date,
   settings: ReflectionSettings,
-): ReflectionAnomalySample => ({
-  tenantId: run.tenantId,
-  anomalyId: `${run.executionId}:${bucketKind}`,
-  executionId: run.executionId,
-  threadId: run.threadId,
-  ownerId: run.ownerId,
-  workflow: run.workflow,
-  buildId: run.buildId,
-  profile: run.profile,
-  experimentId: run.experimentId,
-  variantId: run.variantId,
-  isShadowDryRun: run.isShadowDryRun,
-  bucketKind,
-  recordedAt,
-  spendMicros: Math.round(run.spend.totalUsd * 1_000_000),
-  durationMs: durationOf(run.durationMs),
-  structuralSummaryJson: summaryOf(run),
-  maskedPreviewPayload: run.maskedPreviewPayload ?? null,
-  expiresAt: new Date(recordedAt.getTime() + settings.anomalyTtlMs),
-});
+): ReflectionAnomalySample => {
+  const maskedPreviewPayload = run.maskedPreviewPayload ?? null;
+  return {
+    tenantId: run.tenantId,
+    anomalyId: `${run.executionId}:${bucketKind}`,
+    executionId: run.executionId,
+    threadId: run.threadId,
+    ownerId: run.ownerId,
+    workflow: run.workflow,
+    buildId: run.buildId,
+    profile: run.profile,
+    experimentId: run.experimentId,
+    variantId: run.variantId,
+    isShadowDryRun: run.isShadowDryRun,
+    bucketKind,
+    recordedAt,
+    spendMicros: Math.round(run.spend.totalUsd * 1_000_000),
+    durationMs: durationOf(run.durationMs),
+    structuralSummaryJson: summaryOf(run),
+    maskedPreviewPayload,
+    expiresAt: anomalyExpiresAt(run.workflow, recordedAt, maskedPreviewPayload, settings),
+  };
+};

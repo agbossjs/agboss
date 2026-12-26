@@ -98,6 +98,41 @@ describe("the delta of a feedback (#1664)", () => {
     });
   });
 
+  it("caps expiresAt to recordedAt + previewHistoryTtl only when the feedback sample carries a preview", () => {
+    const shortTtl = 60_000;
+    const longTtl = SETTINGS.anomalyTtlMs * 2;
+    const withPreview = { ...judged(true), maskedPreviewPayload: '{"input":{"text":"hi"}}' };
+    const withoutPreview = { ...judged(true), maskedPreviewPayload: null };
+
+    expect(
+      feedback(withPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map([["support", shortTtl]]),
+      }).anomaly?.expiresAt,
+    ).toEqual(new Date(AT.getTime() + shortTtl));
+    expect(
+      feedback(withoutPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map([["support", shortTtl]]),
+      }).anomaly?.expiresAt,
+    ).toEqual(new Date(AT.getTime() + SETTINGS.anomalyTtlMs));
+    expect(
+      feedback(withPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map([["support", longTtl]]),
+      }).anomaly?.expiresAt,
+    ).toEqual(new Date(AT.getTime() + SETTINGS.anomalyTtlMs));
+    expect(
+      feedback(withPreview, -1, {
+        ...SETTINGS,
+        previewHistoryTtls: new Map(),
+      }).anomaly?.expiresAt,
+    ).toEqual(AT);
+    expect(feedback(withPreview, -1, SETTINGS).anomaly?.expiresAt).toEqual(
+      new Date(AT.getTime() + SETTINGS.anomalyTtlMs),
+    );
+  });
+
   it("keeps no sample for a good or neutral score or a ring of 0, and marks a shadow run's", () => {
     expect(feedback(judged(true), 1).anomaly).toBeUndefined();
     expect(feedback(judged(true), 0).anomaly).toBeUndefined();

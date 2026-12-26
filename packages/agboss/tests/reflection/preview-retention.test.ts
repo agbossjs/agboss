@@ -29,7 +29,7 @@ import { mergedRecordsOf } from "../../src/flow/runtime/carried-records.js";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import { ReflectionRollupRepository } from "../../src/stores/index.js";
-import { callTool, testWith } from "../../src/testing/index.js";
+import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { days, minutes } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -250,6 +250,7 @@ describe("masked anomaly previews follow execution history retention (#1664)", (
       const store = app.resolve(ReflectionRollupRepository);
       const raw = await store.findAnomalyByExecutionId("default", entry?.executionId ?? "");
       expect(raw?.maskedPreviewPayload).toBeNull();
+      expect(raw?.expiresAt.getTime()).toBe((raw?.recordedAt.getTime() ?? 0) + days(1));
 
       const shown = await app.reflection.getSample({
         tenantId: "default",
@@ -318,6 +319,7 @@ describe("masked anomaly previews follow execution history retention (#1664)", (
       const store = app.resolve(ReflectionRollupRepository);
       const raw = await store.findAnomalyByExecutionId("default", entry?.executionId ?? "");
       expect(raw?.maskedPreviewPayload).toBeNull();
+      expect(raw?.expiresAt.getTime()).toBe((raw?.recordedAt.getTime() ?? 0) + days(1));
 
       const shown = await app.reflection.getSample({
         tenantId: "default",
@@ -330,7 +332,7 @@ describe("masked anomaly previews follow execution history retention (#1664)", (
   );
 
   testWith(ShortHistoryTtlReflectionApplication)(
-    "drops the preview at read once past the workflow's short historyTtl while keeping the structural sample",
+    "caps an ended-run preview sample's expiry at historyTtl and deletes it on sweep",
     async ({ app, mockModel, clock }) => {
       mockModel(SupportAgent).thenReturn(spin, spin, spin);
       await expect(execute(app, SupportWorkflowStart, { text: SPIN_INPUT })).rejects.toBeInstanceOf(
@@ -342,6 +344,7 @@ describe("masked anomaly previews follow execution history retention (#1664)", (
       const store = app.resolve(ReflectionRollupRepository);
       const before = await store.findAnomalyByExecutionId("default", executionId);
       expect(before?.maskedPreviewPayload).toBeTruthy();
+      expect(before?.expiresAt.getTime()).toBe((before?.recordedAt.getTime() ?? 0) + minutes(1));
 
       const withinTtl = await app.reflection.getSample({
         tenantId: "default",
@@ -354,22 +357,39 @@ describe("masked anomaly previews follow execution history retention (#1664)", (
         executionId,
       });
 
-      // Past SupportWorkflow's historyTtl (1 minute), well before anomalyTtl (1 day)
+      // Past SupportWorkflow's historyTtl (1 minute), well before anomalyTtl (1 day): sweep deletes it
       await clock.advance(minutes(2));
 
-      const afterExpiry = await app.reflection.getSample({
-        tenantId: "default",
-        executionId,
-        showText: true,
-      });
-      expect(afterExpiry).toBeDefined();
-      expect(afterExpiry?.structure).toMatchObject({ errorCodes: ["limit.tool-spin"] });
-      expect(afterExpiry).not.toHaveProperty("preview");
-      expect(JSON.stringify(afterExpiry)).not.toContain(SPIN_INPUT);
+      expect(await store.findAnomalyByExecutionId("default", executionId)).toBeUndefined();
+      expect(
+        await app.reflection.getSample({ tenantId: "default", executionId, showText: true }),
+      ).toBeUndefined();
+    },
+  );
 
-      // Structural sample's expiry is unchanged
-      const after = await store.findAnomalyByExecutionId("default", executionId);
-      expect(after?.expiresAt.getTime()).toBe(before?.expiresAt.getTime());
+  testWith(ShortHistoryTtlReflectionApplication)(
+    "caps a feedback preview sample's expiry at historyTtl and deletes it on sweep",
+    async ({ app, mockModel, clock }) => {
+      mockModel(SupportAgent).thenReturn(replyWith("Done."));
+      const answered = await execute(app, SupportWorkflowStart, { text: SPIN_INPUT });
+      expect(
+        await app.recordFeedback({ executionId: answered.executionId, score: -1, kind: "thumbs" }),
+      ).toBe(true);
+
+      const [entry] = await app.reflection.listAnomalies({ tenantId: "default", limit: 10 });
+      const executionId = entry?.executionId ?? "";
+      const store = app.resolve(ReflectionRollupRepository);
+      const before = await store.findAnomalyByExecutionId("default", executionId);
+      expect(before?.maskedPreviewPayload).toBeTruthy();
+      expect(before?.expiresAt.getTime()).toBe((before?.recordedAt.getTime() ?? 0) + minutes(1));
+
+      // Past SupportWorkflow's historyTtl (1 minute), well before anomalyTtl (1 day): sweep deletes it
+      await clock.advance(minutes(2));
+
+      expect(await store.findAnomalyByExecutionId("default", executionId)).toBeUndefined();
+      expect(
+        await app.reflection.getSample({ tenantId: "default", executionId, showText: true }),
+      ).toBeUndefined();
     },
   );
 
