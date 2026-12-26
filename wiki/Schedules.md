@@ -70,7 +70,9 @@ sees the same slots. It is from 10 seconds to 365 days.
 | anything else | `input`, or a `buildInput(tick)` method |
 
 `buildInput` only reads: a dependency that writes is `[effect.read-only-kind]` in `agboss check`, and it may be called more
-than once for one slot. Its `tick` also says whether the slot had waited for an earlier run (`isBufferedCatchUp`) and whether an
+than once for one slot. At run time, both `buildInput` and a dynamic `@WorkingCalendar`'s `resolveSchedule` / `addWorkingTime`
+run under the read-only effect guard (ADR-0041), refusing any call on a writing or outbound dependency with
+`IdempotencyError.UnprotectedWrite`. Its `tick` also says whether the slot had waited for an earlier run (`isBufferedCatchUp`) and whether an
 operator started the run (`isManual`). A schedule has no caller, so an application whose `executionContext` has required fields cannot be scheduled.
 
 ## What fires a slot
