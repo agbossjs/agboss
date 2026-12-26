@@ -3,7 +3,7 @@
  * a stop to the thread's history, whichever instance was asked.
  */
 import { beforeEach, describe, expect } from "vitest";
-import { ExecutionStatus } from "../../src/index.js";
+import { ExecutionStatus, InterruptMode } from "../../src/index.js";
 import { TestConcurrency, testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
@@ -36,7 +36,11 @@ describe("#1850: the reason of an operator's end, in the thread's history", () =
             remoteEffects.payments[0]?.refuse();
           });
 
-          operator[how](THREAD, { reason: REASON }).catch(() => undefined);
+          const ending =
+            how === "stop"
+              ? operator.stop(THREAD, { reason: REASON, mode: InterruptMode.Immediate })
+              : operator.cancel(THREAD, { reason: REASON });
+          ending.catch(() => undefined);
 
           const last = async () => (await app.getStatusHistory(THREAD)).at(-1);
           const ends: readonly string[] = [ExecutionStatus.Cancelled, ExecutionStatus.Stopped];

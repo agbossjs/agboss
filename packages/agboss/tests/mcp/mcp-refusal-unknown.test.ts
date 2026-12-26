@@ -457,9 +457,6 @@ describe("#1843: the bank over a socket, through Node's own fetch", () => {
   /** `bank.test` on a loopback port. `fault` strikes at the first payment, the next one goes through. */
   async function socketBank(fault: Fault): Promise<typeof fetch> {
     const send = fetch;
-    const dead = createServer();
-    const deadUrl = await listeningAt(dead);
-    await new Promise((closed) => dead.close(closed));
     let isStruck = false;
     const live = createServer((request, response) => {
       void text(request).then(async (body) => {
@@ -475,7 +472,11 @@ describe("#1843: the bank over a socket, through Node's own fetch", () => {
       });
     });
     sockets.push(live);
+    // bind `live` first so closing `dead` cannot release a port `live` reuses
     const liveUrl = await listeningAt(live);
+    const dead = createServer();
+    const deadUrl = await listeningAt(dead);
+    await new Promise((closed) => dead.close(closed));
     return (_input, init) => {
       const isPayment = typeof init?.body === "string" && init.body.includes('"tools/call"');
       if (fault !== "gone" || !isPayment || isStruck) return send(liveUrl, init);
