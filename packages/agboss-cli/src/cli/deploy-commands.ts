@@ -109,7 +109,7 @@ export const DEPLOY_COMMAND: CommandSpec = {
         ...PROFILE_OPTIONS,
       ],
       description:
-        "Assembles the application (no key needed), validates the Kubernetes manifests against the same rules as agboss deploy generate --target kubernetes (and --max-db-connections when given), and writes a deterministic Helm v2 chart (Chart.yaml, values.yaml, templates/_helpers.tpl, templates/*.yaml, and ROLLOUT.md for non-SQLite stores). The migration Job carries pre-install,pre-upgrade Helm hook annotations so Helm runs it before deploying the workloads. Existing differing files are not overwritten without --force (exit 4, deploy.output-exists). To verify rendered templates with custom values, run helm template and pass the output to agboss deploy check.",
+        "Assembles the application (no key needed), validates the Kubernetes manifests against the same rules agboss deploy generate applies to its Kubernetes target (and --max-db-connections when given), and writes a deterministic Helm v2 chart (Chart.yaml, values.yaml, templates/_helpers.tpl, templates/*.yaml, and ROLLOUT.md for non-SQLite stores). The migration Job carries pre-install,pre-upgrade Helm hook annotations so Helm runs it before deploying the workloads. Existing differing files are not overwritten without --force (exit 4, deploy.output-exists). To verify rendered templates with custom values, run helm template and pass the output to agboss deploy check.",
       examples: [
         { command: "agboss deploy helm --topology split --output deploy/chart" },
         { command: "agboss deploy helm --keda --output deploy/chart --json" },
