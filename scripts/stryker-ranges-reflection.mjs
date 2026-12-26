@@ -1,12 +1,7 @@
-/**
- * The `reflection` shard (#1664): the runtime reflection rollups — what a delta adds to its hourly bucket (counters, histograms,
- * nodes by name, error codes, the later expiry), the key that keeps a canary's and a shadow run's buckets apart, the reads'
- * scope and filters, the anomaly reservoir's ring (the newest kept, never more than its size) and the stores' rows. A delta
- * lost to a concurrent one, a canary merged into the control or a ring that overshoots is a guarantee broken: no mutant lives.
- */
-export function reflectionShard() {
+/** The `reflection-rollup` shard (split from `reflection`). */
+export function reflectionRollupShard() {
   return {
-    configFile: "vitest.mutation-reflection.config.ts",
+    configFile: "vitest.mutation-reflection-rollup.config.ts",
     mutate: [
       "src/reflection/histogram.ts",
       "src/reflection/names.ts",
@@ -19,29 +14,106 @@ export function reflectionShard() {
       "src/reflection/repeat-ended.ts",
       "src/reflection/verdicts.ts",
       "src/reflection/summary.ts",
-      "src/reflection/service{,-reads}.ts",
-      "src/reflection/policy.ts",
-      "src/reflection/hotspot-{detector,rules,advice}.ts",
       "src/reflection/record-facts.ts",
-      "src/reflection/{live-judges,judge-certificate,certificate-check,certify,scoring,score-request,score-pair,score-sample,score-turn,score-lease,score-spend}.ts",
-      "src/application/instance-{reflection,scoring,certificates}.ts",
-      "src/reflection/{run-pauses,pause-events}.ts",
-      "src/application/pause-{reflection,stalled-look}.ts",
-      "src/app/{reflection-hook,ended-run-observers,run-pauses}.ts",
+      "src/infrastructure/reflection-metrics-text.ts",
+    ],
+  };
+}
+
+/** The `reflection-policy` shard (split from `reflection`). */
+export function reflectionPolicyShard() {
+  return {
+    configFile: "vitest.mutation-reflection-policy.config.ts",
+    mutate: [
+      "src/reflection/service.ts",
+      "src/reflection/service-reads.ts",
+      "src/reflection/policy.ts",
+      "src/reflection/hotspot-detector.ts",
+      "src/reflection/hotspot-rules.ts",
+      "src/reflection/hotspot-advice.ts",
+      "src/application/instance-reflection.ts",
+    ],
+  };
+}
+
+/** The `reflection-scoring` shard (split from `reflection`). */
+export function reflectionScoringShard() {
+  return {
+    configFile: "vitest.mutation-reflection-scoring.config.ts",
+    mutate: [
+      "src/reflection/scoring.ts",
+      "src/reflection/score-request.ts",
+      "src/reflection/score-pair.ts",
+      "src/reflection/score-sample.ts",
+      "src/reflection/score-turn.ts",
+      "src/reflection/score-lease.ts",
+      "src/reflection/score-spend.ts",
+      "src/application/instance-scoring.ts",
+    ],
+  };
+}
+
+/** The `reflection-hooks` shard (split from `reflection`). */
+export function reflectionHooksShard() {
+  return {
+    configFile: "vitest.mutation-reflection-hooks.config.ts",
+    mutate: [
+      "src/reflection/live-judges.ts",
+      "src/reflection/judge-certificate.ts",
+      "src/reflection/certificate-check.ts",
+      "src/reflection/certify.ts",
+      "src/application/instance-certificates.ts",
+      "src/reflection/run-pauses.ts",
+      "src/reflection/pause-events.ts",
+      "src/application/pause-reflection.ts",
+      "src/application/pause-stalled-look.ts",
+      "src/app/reflection-hook.ts",
+      "src/app/ended-run-observers.ts",
+      "src/app/run-pauses.ts",
       "src/flow/runtime/approval-correction.ts",
+    ],
+  };
+}
+
+/** The `reflection-checks` shard (split from `reflection`). */
+export function reflectionChecksShard() {
+  return {
+    configFile: "vitest.mutation-reflection-checks.config.ts",
+    mutate: [
       "src/infrastructure/reflection-rollup-check.ts",
       "src/infrastructure/reflection-rollup-merge.ts",
       "src/infrastructure/reflection-rollup-order.ts",
       "src/infrastructure/reflection-rollup-filter.ts",
-      "src/infrastructure/in-memory-reflection-{rollup.repository,store,scores,score-requests}.ts",
       "src/infrastructure/reflection-score-request-check.ts",
       "src/infrastructure/reflection-score-claims.ts",
-      "src/infrastructure/reflection-metrics-text.ts",
+    ],
+  };
+}
+
+/** The `reflection-memory` shard (split from `reflection`). */
+export function reflectionMemoryShard() {
+  return {
+    configFile: "vitest.mutation-reflection-memory.config.ts",
+    mutate: [
+      "src/infrastructure/in-memory-reflection-rollup.repository.ts",
+      "src/infrastructure/in-memory-reflection-store.ts",
+      "src/infrastructure/in-memory-reflection-scores.ts",
+      "src/infrastructure/in-memory-reflection-score-requests.ts",
+    ],
+  };
+}
+
+/** The `reflection-sqlite` shard (split from `reflection`). */
+export function reflectionSqliteShard() {
+  return {
+    configFile: "vitest.mutation-reflection-sqlite.config.ts",
+    mutate: [
       "src/infrastructure/sqlite/sqlite-reflection-rollup.repository.ts",
       "src/infrastructure/sqlite/sqlite-reflection-store.ts",
       "src/infrastructure/sqlite/sqlite-reflection-queries.ts",
       "src/infrastructure/sqlite/sqlite-reflection-rows.ts",
-      "src/infrastructure/sqlite/sqlite-reflection-{scores,score-requests}.ts",
+      "src/infrastructure/sqlite/sqlite-reflection-scores.ts",
+      "src/infrastructure/sqlite/sqlite-reflection-score-requests.ts",
       "src/infrastructure/sqlite/sqlite-reflection-writes.ts",
     ],
   };
