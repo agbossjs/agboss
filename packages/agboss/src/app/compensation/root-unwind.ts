@@ -67,6 +67,7 @@ export {
 const treeUndoOf = (state: TreeState): UndoRequest => undoOf(UndoKind.Tree, state.runId);
 
 /** An undo of the pass that ends its own tree: no takeover. */
+// Stryker disable next-line ArrowFunction: await undefined resolves identically to await Promise.resolve()
 const NOT_COUNTED: UndoTakeover = { counted: () => Promise.resolve() };
 const takeoverOf = ({ takeover = NOT_COUNTED }: TreeUnwindCall<unknown>): UndoTakeover => takeover;
 
