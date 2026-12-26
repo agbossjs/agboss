@@ -84,7 +84,7 @@ interface MadeBy {
 
 function madeByOf(key: EffectKey, outcome: WrittenOutcome, own: string): MadeBy {
   const by = writerOf(outcome, own);
-  return { by, visit: by === own ? otherVisitOf(key, outcome.replayedFrom) : undefined };
+  return { by, visit: otherVisitOf(key, outcome.replayedFrom) };
 }
 
 /** Notes for the frame's step whose the effect is (#1621); the returned call takes the note back. */

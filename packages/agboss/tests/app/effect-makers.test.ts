@@ -1,9 +1,36 @@
 import { describe, expect, it } from "vitest";
 import {
   EffectMaker,
+  effectMadeBy,
   effectsOfStep,
+  noteOwnEffect,
+  noteReadCall,
+  readCallsOf,
   type MadeEffect,
 } from "../../src/flow/context/effect-makers.js";
+import {
+  distinctKeyed,
+  keyedEffectOf,
+  KeyedEffectKind,
+} from "../../src/flow/context/keyed-effects.js";
+import { inFenced } from "../../src/app/fenced-scope.js";
+import { guardCall, inComponent } from "../../src/app/effect-guard.js";
+import {
+  declinedBy,
+  madeBy as noteCallMadeBy,
+  makerOf,
+  notMade,
+} from "../../src/app/outbound-call-maker.js";
+import {
+  assertNotUndoneCall,
+  relianceFor,
+  reliedUpon,
+} from "../../src/app/outbound-call-reliance.js";
+import { EffectUndoState, Reliance } from "../../src/infrastructure/effect-undo.js";
+import { effectUndoTargetOf } from "../../src/infrastructure/effect-undo-read.js";
+import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
+import type { FrameSpec } from "../../src/flow/context/frame.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import {
   currentFrame,
   inLoopFrame,
@@ -232,5 +259,257 @@ describe("runOnce and fenced: whose the effect is", () => {
       at.idempotency.fenced("label", () => Promise.resolve(1)),
     );
     expect(effects).toEqual([{ name: "label", maker: EffectMaker.Own }]);
+  });
+});
+
+describe("fenced-scope, effect-makers, keyed-effects, outbound-call-maker, outbound-call-reliance units", () => {
+  it("inFenced opens a fenced effect scope and notes own effect only when a frame exists", () => {
+    expect(() =>
+      inComponent("c", "idempotent", () =>
+        inFenced("write-x", () => {
+          guardCall({ service: "svc", effect: "writes-idempotent" });
+          return 42;
+        }),
+      ),
+    ).not.toThrow();
+    expect(() => {
+      noteOwnEffect(undefined, "x");
+    }).not.toThrow();
+    const step = asFixture<StepDescriptor>({ nodeId: "n", visitNumber: 1, idempotencyKey: "k" });
+    expect(readCallsOf(step).size).toBe(0);
+    noteReadCall(step, "call-1");
+    expect([...readCallsOf(step)]).toStrictEqual(["call-1"]);
+
+    expect(
+      effectMadeBy(asFixture<FrameSpec>({ execution: { executionId: "e-1" } }), "c", undefined),
+    ).toStrictEqual({
+      name: "c",
+      maker: EffectMaker.Unknown,
+    });
+  });
+
+  it("keyedEffectOf omits undefined fields and distinctKeyed keeps made before declined without duplicating", () => {
+    const bareKey = asFixture<Parameters<typeof keyedEffectOf>[0]>({
+      name: "charge",
+      businessKey: "bk",
+      expiresAt: null,
+    });
+    expect(keyedEffectOf(bareKey, KeyedEffectKind.Call, undefined)).toStrictEqual({
+      kind: KeyedEffectKind.Call,
+      name: "charge",
+      businessKey: "bk",
+      expiresAt: null,
+    });
+    const fullKey = asFixture<Parameters<typeof keyedEffectOf>[0]>({
+      name: "charge",
+      businessKey: "bk",
+      previousBusinessKey: "old-bk",
+      businessKeyHash: "h1",
+      expiresAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    const made = keyedEffectOf(fullKey, KeyedEffectKind.Call, "m1", {
+      nodeId: "pay",
+      visitNumber: 2,
+    });
+    expect(made).toStrictEqual({
+      kind: KeyedEffectKind.Call,
+      name: "charge",
+      businessKey: "bk",
+      previousBusinessKey: "old-bk",
+      businessKeyHash: "h1",
+      maker: "m1",
+      madeBy: { nodeId: "pay", visitNumber: 2 },
+      expiresAt: "2026-01-01T00:00:00.000Z",
+    });
+    if (made === undefined) throw new Error("expected keyed");
+    const declinedOne = { ...made, isDeclined: true as const };
+    const declinedOnly = { ...made, name: "other", isDeclined: true as const };
+    expect(distinctKeyed([declinedOne, made, declinedOnly])).toStrictEqual([made, declinedOnly]);
+  });
+
+  it("outbound-call-maker handles unkeyed calls, declined calls, and notMade without a prior note", () => {
+    const step = asFixture<StepDescriptor>({ nodeId: "pay", visitNumber: 1, idempotencyKey: "k" });
+    const answer: { made?: unknown; declined?: unknown } = {};
+    const unkeyedRun = asFixture<Parameters<typeof declinedBy>[0]>({
+      key: { name: "charge", expiresAt: null },
+      frame: { execution: { executionId: "e-1" }, step },
+      answer,
+    });
+    expect(makerOf(unkeyedRun, asFixture<OutboundCallRecord>({ attemptOwner: "o-1" }))).toBe("e-1");
+    expect(() => {
+      notMade(unkeyedRun);
+      declinedBy(unkeyedRun, "o-1");
+    }).not.toThrow();
+    expect(answer.declined).toBeUndefined();
+
+    const keyedRun = asFixture<Parameters<typeof declinedBy>[0]>({
+      key: {
+        name: "charge",
+        businessKey: "bk",
+        businessKeyHash: "h1",
+        expiresAt: null,
+        origin: { executionId: "e-1", nodeId: "pay", visitNumber: 1 },
+      },
+      frame: { execution: { executionId: "e-1" }, step },
+      answer,
+    });
+    noteCallMadeBy(keyedRun, {
+      by: "e-2",
+      attemptOwner: "o-2",
+      step: { nodeId: "other", visitNumber: 2 },
+    });
+    expect(effectsOfStep(step)).toStrictEqual([
+      { name: "charge", maker: EffectMaker.Other, executionId: "e-2" },
+    ]);
+    declinedBy(keyedRun, "o-1");
+    expect(answer.declined).toStrictEqual({ by: "e-1", attemptOwner: "o-1" });
+    expect(effectsOfStep(step)).toStrictEqual([]);
+  });
+
+  it("outbound-call-reliance refuses undone calls, determines reliance, and takes back notes on missing/mismatched records", async () => {
+    const step = asFixture<StepDescriptor>({ nodeId: "pay", visitNumber: 1, idempotencyKey: "k" });
+    const answer: { made?: { takenBack: () => void } } = {};
+    const key = {
+      name: "charge",
+      businessKey: "bk",
+      businessKeyHash: "h1",
+      origin: { executionId: "e-1", nodeId: "pay", visitNumber: 1 },
+    };
+    const relyOn = async () =>
+      asFixture<
+        Awaited<ReturnType<Parameters<typeof reliedUpon>[0]["parts"]["repository"]["relyOn"]>>
+      >({
+        reliance: Reliance.Missing,
+      });
+    const run = asFixture<Parameters<typeof reliedUpon>[0]>({
+      key,
+      frame: { execution: { executionId: "e-1" }, step },
+      answer,
+      parts: { repository: { relyOn } },
+    });
+
+    let caught: unknown;
+    try {
+      assertNotUndoneCall(
+        run,
+        asFixture<OutboundCallRecord>({
+          undoState: EffectUndoState.Refused,
+          status: OutboundCallStatus.Failed,
+          attempt: 1,
+          executionId: "e-2",
+          attemptOwner: "o-2",
+        }),
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(IdempotencyError.EffectUndone);
+    expect(caught).toMatchObject({ effect: "charge", businessKeyHash: "h1" });
+    expect(effectUndoTargetOf(caught)).toStrictEqual({ kind: "outbound", key });
+
+    expect(
+      relianceFor(
+        asFixture<Parameters<typeof relianceFor>[0]>({
+          ...run,
+          key: { ...key, businessKey: undefined },
+        }),
+        {
+          by: "e-2",
+          attemptOwner: "o-2",
+        },
+      ),
+    ).toBeUndefined();
+    expect(
+      relianceFor(
+        asFixture<Parameters<typeof relianceFor>[0]>({
+          ...run,
+          key: { ...key, isCompensation: true },
+        }),
+        {
+          by: "e-1",
+          attemptOwner: "o-1",
+          step: { nodeId: "other", visitNumber: 2 },
+        },
+      ),
+    ).toBeUndefined();
+    expect(
+      relianceFor(run, {
+        by: "e-1",
+        attemptOwner: "o-1",
+        step: { nodeId: "other", visitNumber: 2 },
+      }),
+    ).toStrictEqual({ isOwnExecution: true });
+    expect(relianceFor(run, { by: "e-1", attemptOwner: "o-1" })).toBeUndefined();
+
+    let takenBackCount = 0;
+    answer.made = {
+      takenBack: () => {
+        takenBackCount += 1;
+      },
+    };
+    expect(await reliedUpon(run, "o-1", {})).toBeUndefined();
+    expect(takenBackCount).toBe(1);
+
+    answer.made = {
+      takenBack: () => {
+        takenBackCount += 1;
+      },
+    };
+    const wrongOwnerRun = asFixture<Parameters<typeof reliedUpon>[0]>({
+      ...run,
+      parts: {
+        repository: {
+          relyOn: () =>
+            Promise.resolve({
+              reliance: Reliance.Relied,
+              record: { status: OutboundCallStatus.Completed, attemptOwner: "other" },
+            }),
+        },
+      },
+    });
+    expect(await reliedUpon(wrongOwnerRun, "o-1", {})).toBeUndefined();
+    expect(takenBackCount).toBe(2);
+
+    answer.made = {
+      takenBack: () => {
+        takenBackCount += 1;
+      },
+    };
+    const wrongStatusRun = asFixture<Parameters<typeof reliedUpon>[0]>({
+      ...run,
+      parts: {
+        repository: {
+          relyOn: () =>
+            Promise.resolve({
+              reliance: Reliance.Relied,
+              record: { status: OutboundCallStatus.Pending, attemptOwner: "o-1" },
+            }),
+        },
+      },
+    });
+    expect(await reliedUpon(wrongStatusRun, "o-1", {})).toBeUndefined();
+    expect(takenBackCount).toBe(3);
+
+    let undoneErr: unknown;
+    const undoneRun = asFixture<Parameters<typeof reliedUpon>[0]>({
+      ...run,
+      parts: {
+        repository: {
+          relyOn: () => Promise.resolve({ reliance: Reliance.Undone }),
+        },
+      },
+    });
+    answer.made = {
+      takenBack: () => {
+        takenBackCount += 1;
+      },
+    };
+    try {
+      await reliedUpon(undoneRun, "o-1", {});
+    } catch (error) {
+      undoneErr = error;
+    }
+    expect(undoneErr).toBeInstanceOf(IdempotencyError.EffectUndone);
+    expect(takenBackCount).toBe(4);
   });
 });

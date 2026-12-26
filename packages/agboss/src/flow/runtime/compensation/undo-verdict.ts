@@ -143,7 +143,6 @@ function verdictOf({ effects: { besides } }: VerdictSite, gathered: Gathered): U
 /** An effect that may be the step's own or stand with the visit that made it: a person decides, and nobody new is given it. */
 async function leftUnsure(site: VerdictSite, to: Gathered, effect: KeyedEffect): Promise<void> {
   to.mine.push(effect.name);
-  to.isOtherUndo = true;
   await markedFor(site, effect, { isHeld: true });
 }
 
