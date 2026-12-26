@@ -81,7 +81,7 @@ describe("AC3: the refusals of a fork", () => {
     ],
     [new ForkError.CallerChanged({ fields: ["execution.plan"] }), { fields: ["execution.plan"] }],
     [new ForkError.GraphChanged({ nodes: ["pay"] }), { nodes: ["pay"] }],
-    [new ForkError.MaskedSource({ fields: ["input.note"] }), { fields: ["input.note"] }],
+    [new ForkError.SurrogateLiveRefused({ fields: ["input.note"] }), { fields: ["input.note"] }],
     [
       new ForkError.UnacknowledgedEffects({ effects: ["pay"], unknown: [] }),
       { effects: ["pay"], unknown: [] },

@@ -35,6 +35,7 @@ describe("#1664: generate workflow --template reflection", () => {
 
     expect(create.map((file) => file.path).sort()).toEqual([
       "src/actions/ops-reflect-digest.action.ts",
+      "src/workflows/ops-reflect/ops-reflect.schedule.ts",
       "src/workflows/ops-reflect/ops-reflect.workflow.ts",
       "src/workflows/ops-reflect/text.workflow-finish.ts",
       "src/workflows/ops-reflect/text.workflow-start.ts",
@@ -43,10 +44,13 @@ describe("#1664: generate workflow --template reflection", () => {
     const textOf = (end: string) => create.find((file) => file.path.endsWith(end))?.content;
     // the tenant is the run's own: no text a caller gives names another one
     expect(textOf("digest.action.ts")).toContain("tenantId: this.tenant.tenantId");
+    expect(textOf("ops-reflect.schedule.ts")).toContain("@Schedule(");
+    expect(textOf("ops-reflect.schedule.ts")).toContain('name: "ops-reflect-schedule"');
     expect(textOf("ops-reflect.workflow.ts")).toContain(
       'import { OpsReflectDigestAction } from "../../actions/ops-reflect-digest.action.js";',
     );
     expect(modify[0]?.content).toContain("workflows: [Desk, OpsReflectWorkflow],");
+    expect(modify[0]?.content).toContain("schedules: [OpsReflectSchedule]");
   });
 
   it("belongs to a workflow alone", async () => {

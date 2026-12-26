@@ -24,7 +24,7 @@ export enum ForkErrorKind {
   UnsettledCall = "unsettled-call",
   CallerChanged = "caller-changed",
   GraphChanged = "graph-changed",
-  MaskedSource = "masked-source",
+  SurrogateLiveRefused = "surrogate-live-refused",
   UnacknowledgedEffects = "unacknowledged-effects",
 }
 
@@ -51,7 +51,7 @@ export type ForkError =
   | ForkError.UnsettledCall
   | ForkError.CallerChanged
   | ForkError.GraphChanged
-  | ForkError.MaskedSource
+  | ForkError.SurrogateLiveRefused
   | ForkError.UnacknowledgedEffects;
 
 /** The variants of `ForkError`, each with the facts it carries: node names and counts, never a value. */
@@ -171,8 +171,11 @@ export declare namespace ForkError {
   export type GraphChanged = ErrorVariant<ForkErrorKind.GraphChanged, "fork.graph-changed"> & {
     readonly nodes: readonly string[];
   };
-  /** A live fork on values a mask hid: `fields` by path. The real ones are in no record. */
-  export type MaskedSource = ErrorVariant<ForkErrorKind.MaskedSource, "fork.masked-source"> & {
+  /** A live fork on masked values replaced by surrogates without `allowSurrogateLiveEffects: true`: `fields` by path. */
+  export type SurrogateLiveRefused = ErrorVariant<
+    ForkErrorKind.SurrogateLiveRefused,
+    "fork.surrogate-live-refused"
+  > & {
     readonly fields: readonly string[];
   };
   /**
@@ -210,7 +213,7 @@ export const ForkError: FamilyConstructor<
     UnsettledCall: ForkError.UnsettledCall;
     CallerChanged: ForkError.CallerChanged;
     GraphChanged: ForkError.GraphChanged;
-    MaskedSource: ForkError.MaskedSource;
+    SurrogateLiveRefused: ForkError.SurrogateLiveRefused;
     UnacknowledgedEffects: ForkError.UnacknowledgedEffects;
   }
 > = defineFamily({

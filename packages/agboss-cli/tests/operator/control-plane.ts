@@ -89,6 +89,16 @@ function fakeApp(
       if (outcome instanceof Error) throw outcome;
       return outcome;
     };
+  app.reflection = Object.fromEntries(
+    ["summarize", "detectHotspots", "listAnomalies", "getSample", "scoreSample"].map((method) => [
+      method,
+      async (...args: readonly unknown[]) => {
+        const outcome = await answer(method, args);
+        if (outcome instanceof Error) throw outcome;
+        return outcome;
+      },
+    ]),
+  );
   return app as never;
 }
 

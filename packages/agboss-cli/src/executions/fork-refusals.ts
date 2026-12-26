@@ -23,7 +23,7 @@ function factsOf(error: ForkError): Readonly<Record<string, readonly string[]>> 
   if (error instanceof ForkError.UnsettledCall)
     return { executions: [error.executionId], calls: error.calls };
   if (error instanceof ForkError.GraphChanged) return { nodes: error.nodes };
-  if (error instanceof ForkError.MaskedSource || error instanceof ForkError.CallerChanged)
+  if (error instanceof ForkError.SurrogateLiveRefused || error instanceof ForkError.CallerChanged)
     return { fields: error.fields };
   if (error instanceof ForkError.UnacknowledgedEffects)
     return { effects: error.effects, unknown: error.unknown };

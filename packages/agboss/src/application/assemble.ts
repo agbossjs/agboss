@@ -114,7 +114,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   /** The profiles `createApp({ profile })` named, as given: a fork is started with the same (#1286b). */
   readonly profileSelection?: ProfileSelection;
   /** The same application assembled the same way with the profile of an experiment's variant (#1665) layered over its own. */
-  readonly withCandidateProfile?: (profile: string) => Promise<AssembledApplication>;
+  readonly withCandidateProfile?: (profile: ProfileSelection) => Promise<AssembledApplication>;
   /** `@Application({ executionLimits: { maxConcurrentSteps } })` (#332): the instance's cap on steps; absent = none. */
   readonly maxConcurrentSteps?: number;
   /** `@Application({ executionLimits: { maxAnswerTakes } })` (#1614); absent = the sweep's default. */

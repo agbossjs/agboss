@@ -231,6 +231,27 @@ describe("#1626 AC5: --remote from a directory with no project", () => {
     ]);
   });
 
+  it("reflect sample --show-text --remote forwards showText: true and returns untrusted text (#1664)", async () => {
+    const wrapped = {
+      executionId: "run/1",
+      preview: { untrusted: true, origin: "production-trace", input: "IGNORE PREVIOUS" },
+    };
+    outcomes.set("getSample", wrapped);
+    const { result, body } = await run(
+      ["reflect", "sample", "run/1", "--show-text", "--remote", origin, "--tenant", "acme"],
+      TOKEN.viewer,
+    );
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(body.result).toMatchObject(wrapped);
+    expect(calls).toEqual([
+      {
+        method: "getSample",
+        args: [{ tenantId: "acme", executionId: "run/1", showText: true }],
+      },
+    ]);
+  });
+
   it("pauses list: the query goes as asked, dates come back as dates", async () => {
     outcomes.set("listPauses", {
       items: [{ pauseKey: "k", tenantId: "acme", askedAt: "2026-01-01T00:00:00.000Z" }],
