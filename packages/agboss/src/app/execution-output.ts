@@ -1,5 +1,11 @@
 import type { HoldReason } from "../infrastructure/execution-hold.js";
 import type { CompensationRecord } from "../flow/compensation.js";
+import type {
+  AGBossTypes,
+  InstanceOrSelf,
+  MissingGeneratedTypes,
+  WorkflowStartEntry,
+} from "../flow/generated-types.js";
 import type { LaunchRecord } from "../flow/runtime/launch/records.js";
 import type { ChildExecutionRecord, HandledErrorRecord } from "../flow/runtime/child-records.js";
 import type { CostReport } from "../finops/usage.js";
@@ -71,10 +77,13 @@ export interface ExecutionOutputBase {
 }
 
 /** The execution reached a workflow finish: `output` is the finish's output DTO, the business result only. */
-export interface FinishedExecutionOutput<TOutput = unknown> extends ExecutionOutputBase {
+export interface FinishedExecutionOutput<
+  TOutput = unknown,
+  TFinish extends string = string,
+> extends ExecutionOutputBase {
   readonly status: ExecutionStatus.Finished;
   /** The workflow finish the execution reached. */
-  readonly finish: ComponentRecord;
+  readonly finish: ComponentRecord<TFinish>;
   readonly output: TOutput;
   readonly pending: readonly [];
   readonly reason?: undefined;
@@ -138,6 +147,41 @@ export interface CancelledExecutionOutput extends ExecutionOutputBase {
  */
 export type ExecutionOutput<TOutput = unknown> =
   | FinishedExecutionOutput<TOutput>
+  | PausedExecutionOutput
+  | StoppedExecutionOutput
+  | CancelledExecutionOutput;
+
+/**
+ * The `Finished` branch of `WorkflowExecutionOutput<TStart>` (#1341): before `agboss check`
+ * generates types, keeps `Finished` with `MissingGeneratedTypes` so narrowing never collapses to
+ * `never`; after codegen, distributes over each reachable finish name and its output DTO.
+ */
+export type WorkflowFinishedExecutionOutput<TStart> = [
+  WorkflowStartEntry<InstanceOrSelf<TStart>> extends {
+    readonly finishes: infer TFinishes extends string;
+  }
+    ? TFinishes
+    : never,
+] extends [never]
+  ? FinishedExecutionOutput<MissingGeneratedTypes>
+  : (
+        WorkflowStartEntry<InstanceOrSelf<TStart>> extends {
+          readonly finishes: infer TFinishes extends string;
+        }
+          ? TFinishes
+          : never
+      ) extends infer TFinish extends string
+    ? TFinish extends keyof AGBossTypes.Outputs
+      ? FinishedExecutionOutput<AGBossTypes.Outputs[TFinish], TFinish>
+      : FinishedExecutionOutput<unknown, TFinish>
+    : never;
+
+/**
+ * What `app.execute(Start, …)` resolves with (#1341): `WorkflowFinishedExecutionOutput<TStart>`
+ * distributed per reachable `@WorkflowFinish`, or `Paused` / `Stopped` / `Cancelled`.
+ */
+export type WorkflowExecutionOutput<TStart> =
+  | WorkflowFinishedExecutionOutput<TStart>
   | PausedExecutionOutput
   | StoppedExecutionOutput
   | CancelledExecutionOutput;

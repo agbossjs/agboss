@@ -83,6 +83,8 @@ const endedChild: EndedChildRecord = {
   start: bareRecordOf("start", ComponentKind.WorkflowStart),
   input: {},
   status: ChildExecutionStatus.Finished,
+  finish: bareRecordOf("finish", ComponentKind.WorkflowFinish),
+  output: {},
   path: [],
   spend: CostReport.fromUsage([]),
   toolCalls: [],

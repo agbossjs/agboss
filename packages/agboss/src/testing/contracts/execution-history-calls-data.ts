@@ -139,7 +139,7 @@ const childBase = {
   launchedBy: { nodeId: "refund-workflow", visitNumber: 1 },
   start: bareRecordOf("refund-workflow-start", ComponentKind.WorkflowStart),
   input: { orderId: "order-7" },
-  status: ChildExecutionStatus.Finished,
+  status: ChildExecutionStatus.Finished as const,
   finish: bareRecordOf("refund-workflow-finish", ComponentKind.WorkflowFinish),
   output: { refunded: true },
   path: ["refund-workflow-start", "refund-action", "refund-workflow-finish"],

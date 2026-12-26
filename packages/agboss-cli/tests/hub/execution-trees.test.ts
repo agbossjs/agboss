@@ -81,6 +81,8 @@ const childOf = (
   start: bareRecordOf("vendor-check-workflow-start", ComponentKind.WorkflowStart),
   input: {},
   status: ChildExecutionStatus.Finished,
+  finish: bareRecordOf("vendor-check-workflow-finish", ComponentKind.WorkflowFinish),
+  output: {},
   path: [],
   spend: CostReport.fromUsage([]),
   toolCalls,

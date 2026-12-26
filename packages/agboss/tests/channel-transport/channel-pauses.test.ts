@@ -100,9 +100,9 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
       { ...query, externalRef: TELEGRAM_REF },
     ])
       expect((await findChannelPauses(app, elsewhere)).items).toEqual([]);
-    await expect(findChannelPauses(app, { channel, anyStatus: true })).rejects.toThrow(
-      /name the message \(externalRef\)/,
-    );
+    const withoutRef = findChannelPauses(app, { channel, anyStatus: true });
+    await expect(withoutRef).rejects.toBeInstanceOf(ValidationError.DtoInvalid);
+    await expect(withoutRef).rejects.toThrow(/name the message \(externalRef\)/);
   });
 
   test("an erased thread leaves no closed pause to find, by its message or its id", async ({

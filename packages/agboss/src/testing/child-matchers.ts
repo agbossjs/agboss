@@ -66,12 +66,11 @@ function endsAsExpected(record: ChildExecutionRecord, expected: ExpectedChildExe
   const { finish, failedWith, cancelled } = expected;
   if (finish !== undefined)
     return (
-      record.status === ChildExecutionStatus.Finished && record.finish?.name === nodeNameOf(finish)
+      record.status === ChildExecutionStatus.Finished && record.finish.name === nodeNameOf(finish)
     );
   if (failedWith !== undefined)
     return (
       record.status === ChildExecutionStatus.Failed &&
-      record.error !== undefined &&
       recordMatches(record.error, codeOfErrorClass(failedWith))
     );
   return cancelled !== true || record.status === ChildExecutionStatus.Cancelled;
