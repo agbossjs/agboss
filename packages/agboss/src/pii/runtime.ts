@@ -2,19 +2,19 @@ import type { Clock } from "../infrastructure/clock.js";
 import type { Class } from "../components/injection.js";
 import type { KnownContexts } from "../flow/context/context-values.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
-import type { AssembledPii } from "./assembly.js";
+import {
+  detectorOf,
+  mergedDetectorsOf,
+  type AssembledPii,
+  type PiiDetectorUse,
+} from "./assembly.js";
 import { NO_PII } from "./no-pii.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
 import { piiPolicyMetaOf } from "./policy-checks.js";
 import { observabilityMasksOf } from "./execution-mask.js";
 import { policyKeysOf } from "./policy-keys.js";
 import { PiiPolicySet, type PreviousPiiKeys } from "./policy-set.js";
-import {
-  runtimePolicyOf,
-  type ModelDetection,
-  type ResolvedDetector,
-  type RuntimePiiPolicy,
-} from "./runtime-policy.js";
+import { runtimePolicyOf, type ModelDetection, type RuntimePiiPolicy } from "./runtime-policy.js";
 import type { SensitiveShapes } from "./sensitive-shapes.js";
 import type { ContextPii } from "./sensitive-values.js";
 import type { ObservabilityMask } from "./observability-mask.js";
@@ -71,6 +71,8 @@ export interface PiiRuntime {
   readonly shapes?: SensitiveShapes | undefined;
   /** The policies the workflow declares, none inherited: what its `configHash` covers (#1150). */
   readonly declared: PiiRuntime;
+  /** The policies' detection models as resolved by the cascade (#1301): what `modelVersion` hashes. */
+  readonly detectors?: readonly PiiDetectorUse[] | undefined;
   /** A policy this workflow's runtime made, by its `@PiiPolicy` name; `undefined` for none. */
   readonly policyNamed: (name: string) => RuntimePiiPolicy | undefined;
 }
@@ -101,14 +103,6 @@ export interface PiiRuntimeParts {
   readonly onMaskFailed?: (strings: number) => void;
   /** Told the name of a policy whose match was longer than its declared `maxMatchLength`. */
   readonly onPolicyViolation?: (policy: string) => void;
-}
-
-/** What the cascade resolved a policy's detection model to, when it has one (`pii.detectors`). */
-function detectorOf(pii: AssembledPii, name: string): { readonly detector?: ResolvedDetector } {
-  const found = pii.detectors.find((detector) => detector.name === name);
-  return found === undefined
-    ? {}
-    : { detector: { model: found.model, modelProvider: found.modelProvider } };
 }
 
 function runtimePoliciesOf(
@@ -174,6 +168,8 @@ interface OwnPii {
   /** The names an element (or, `undefined`, the workflow) removes at its models. */
   readonly excludedAt: (element: string | undefined) => ReadonlySet<string>;
   readonly parts: PiiRuntimeParts;
+  /** The workflow's own detection models as resolved by the cascade (#1301). */
+  readonly detectors: readonly PiiDetectorUse[];
 }
 
 /** Each element's set under `inherited` (#708: one no list names reads the workflow's, never none). */
@@ -226,6 +222,7 @@ function runtimeOf(
     get declared() {
       return declared ?? runtime;
     },
+    detectors: mergedDetectorsOf(own.detectors, inherited),
     policyNamed: (name) => byName.get(name),
   };
   return runtime;
@@ -261,6 +258,7 @@ function ownPiiOf(pii: AssembledPii, parts: PiiRuntimeParts): OwnPii {
     excludedAt: (element) =>
       element === undefined ? workflowExcluded : (elementExcluded.get(element) ?? workflowExcluded),
     parts,
+    detectors: pii.detectors,
   };
 }
 

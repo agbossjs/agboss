@@ -42,7 +42,7 @@
         // the ESLint worker thread tests/helpers/lint.ts starts by path (#1587)
         "tests/helpers/lint-worker.mjs",
         // the process the locale tests start by path, and the script its fixtures were written with (#1757)
-        "tests/fixtures/locale-order/{process,write}.ts",
+        "tests/fixtures/locale-order/{process,examples-process,write}.ts",
         // the process an isolated fork of a signed build starts by url (#1758)
         "tests/app/isolated-attested-process.ts",
         "src/testing/vitest.ts",

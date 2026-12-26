@@ -51,4 +51,21 @@ describe("one build under two locales", () => {
     },
     2 * TWO_PROCESSES,
   );
+
+  it(
+    "pauses and answers the two-output child workflow (PickStart) across C.UTF-8 and da_DK.UTF-8",
+    async () => {
+      const database = temporaryFile("pick-pods.sqlite");
+      const english = await ran("C.UTF-8", "pause", database, "PickStart");
+      const danish = await ran("da_DK.UTF-8", "pause", database, "PickStart");
+      const byDanish = await ran("da_DK.UTF-8", "answer", database, String(english.pauseId));
+      const byEnglish = await ran("C.UTF-8", "answer", database, String(danish.pauseId));
+
+      expect([english.locale, danish.locale]).toEqual(["en-US", "da-DK"]);
+      expect([byDanish.status, byEnglish.status]).toEqual(["finished", "finished"]);
+      expect(danish.build).toEqual(english.build);
+      expect(english.build).toMatchObject({ buildSequence: 1 });
+    },
+    2 * TWO_PROCESSES,
+  );
 });

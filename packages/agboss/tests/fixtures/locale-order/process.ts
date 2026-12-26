@@ -22,7 +22,7 @@ import { execute } from "../../helpers/flow.js";
 import { builtDirectory } from "../../manifest/fixture.js";
 import { localeOrderApplication } from "./application.js";
 
-const [, , mode, file = "", pauseId = ""] = process.argv;
+const [, , mode, file = "", arg = ""] = process.argv;
 
 async function sealedOrStarted(): Promise<object> {
   const assembled = await applicationOf(localeOrderApplication().app);
@@ -66,10 +66,11 @@ async function pod(): Promise<object> {
       piiTestKey: TEST_PSEUDONYM_KEY,
     },
   );
+  const start = arg === "PickStart" ? frozen.PickStart : frozen.NotesStart;
   const output =
     mode === "pause"
-      ? await execute(app, frozen.NotesStart, { topic: "t" })
-      : await app.resume({ pauseId, decision: { approved: true } });
+      ? await execute(app, start, { topic: "t" })
+      : await app.resume({ pauseId: arg, decision: { approved: true } });
   const build = await infrastructure.records.builds.executionBuild("default", output.executionId);
   await app.close();
   return { status: output.status, pauseId: output.pending[0]?.pauseId, build: build?.latest };

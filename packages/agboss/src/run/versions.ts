@@ -15,7 +15,7 @@ import type { AgentExecutionDeps } from "./types.js";
 
 import type { AgentsConfigOf } from "../config/types.js";
 import { stripFunctions } from "./strip-functions.js";
-import { componentModels, withoutOperational } from "./operational-config.js";
+import { withoutOperational } from "./operational-config.js";
 import type { AssembledToolInterceptors } from "../tool-interceptors/assembly.js";
 import { effectsOfGraph } from "../describe/effects.js";
 import {
@@ -25,8 +25,8 @@ import {
 } from "./policy-snapshots.js";
 import { transportSnapshot } from "./transport-snapshot.js";
 import {
+  extraComponentModels,
   featureSetPrompts,
-  guardrailModels,
   guardrailPrompts,
   interpreterPrompts,
   rerankerPrompts,
@@ -255,9 +255,8 @@ export function executionVersions<TName extends string>(
       // the arbiters' models, never their prompts: those are the prompt version's
       ...(arbitersOf(deps).length === 0 ? {} : { arbiters: arbiterModelsOf(deps) }),
       agents: operational.agents,
-      // every other model-backed component too: the judges' and the compactions' models
-      ...componentModels(operational),
-      ...guardrailModels(guardrails),
+      // every other model-backed component too: judges, compactions, guardrails and PII detectors
+      ...extraComponentModels(operational, guardrails, deps.pii),
     }),
     configVersion: deps.config.version,
     configHash: versionOf(configSnapshot(deps)),
