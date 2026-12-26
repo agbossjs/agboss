@@ -38,6 +38,7 @@ export function forkExecShard() {
     mutate: [
       "src/app/fork.ts",
       "src/app/fork-effects.ts",
+      "src/app/fork-profile.ts",
       "src/app/fork-live.ts",
       "src/app/fork-line.ts",
       "src/app/fork-replay.ts",
