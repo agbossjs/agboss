@@ -1,6 +1,7 @@
 import { isVariableReference, resolveReferences } from "../environments/define-env.js";
-import type { SecretRef } from "../environments/env-ref.js";
-import { variableOfSecretRef } from "../environments/secret.js";
+import type { EnvContract, SecretRef } from "../environments/env-ref.js";
+import { invalidValueError } from "../environments/environment-rules.js";
+import { directSecretOf, variableOfSecretRef } from "../environments/secret.js";
 import type { SecretFieldSelector, SecretKeyBinding } from "../environments/overrides.js";
 import { canonicalPlaceOf, type CanonicalPlace } from "../cloud/secret-places.js";
 
@@ -155,3 +156,39 @@ export function placeTextOf(keyed: SecretKeyBinding): string {
 export const isVouchedPin = (keyed: SecretKeyBinding): boolean =>
   isImmutablePin(keyed) &&
   ("create" in keyed.source || keyed.source.isImmutableVersion !== undefined);
+
+/**
+ * Merges `secret.from(…)` bindings discovered across an application's references into `explicit` (#1619).
+ * An explicit `configureSecrets` binding on the same reference wins; unbinding a `secret.from(…)` reference
+ * with `fromProcess` fails closed because it has no process variable to fall back to.
+ */
+export function withDirectSecrets(
+  explicit: readonly SecretKeyBinding[],
+  references: readonly { readonly path: string; readonly reference: unknown }[],
+  unbound: ReadonlySet<unknown>,
+): readonly SecretKeyBinding[] {
+  const seen = new Set<unknown>(
+    explicit.map((keyed): unknown => Reflect.get(keyed.contract, keyed.key)),
+  );
+  const added: SecretKeyBinding[] = [];
+  for (const { path, reference } of references) {
+    const direct = directSecretOf(reference);
+    if (direct === undefined || seen.has(reference)) continue;
+    if (unbound.has(reference))
+      throw invalidValueError(
+        `${path} is bound with secret.from(…) and has no process variable — cannot unbind it with fromProcess`,
+      );
+    seen.add(reference);
+    const depsKey = /\.deps\.(?:\d+\.)?(.+)$/u.exec(path);
+    const key = depsKey === null ? path : (depsKey[1] ?? path);
+    added.push({
+      contract: Object.freeze({ [key]: reference }) as EnvContract,
+      key,
+      source: direct.source,
+      target: direct.target,
+      refreshInterval: direct.refreshInterval,
+      timeout: direct.timeout,
+    });
+  }
+  return added.length === 0 ? explicit : [...explicit, ...added];
+}

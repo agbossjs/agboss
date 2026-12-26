@@ -10,6 +10,7 @@ import { VaultSecretProvider } from "../../src/cloud/vault-secrets.js";
 import type { SecretSourceProvider } from "../../src/environments/secret-runtime.js";
 import { configureSecrets, defineEnv, env, secret } from "../../src/index.js";
 import { describeAssembledApplication } from "../../src/describe/describe-application.js";
+import { applicationDataOf } from "../../src/describe/describe-data.js";
 import { Ttl } from "../../src/units/index.js";
 import { BookOrderWorkflow } from "../app/fixtures/rotation/rotation.application.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -104,5 +105,61 @@ describe("#1619: describe's exact versions", () => {
     expect(lines).toContain(
       "  apiKey → aws-secrets-manager (aws-iam) prod/key (versionId abc-123) · pinned",
     );
+  });
+});
+
+describe("#1619 AC5: describe JSON secrets field", () => {
+  it("projects bound secrets with store, coordinate and renewal mode, and omits the field when none", async () => {
+    @Application({
+      name: "described-json-secrets-application",
+      version: "1.0.0",
+      workflows: [BookOrderWorkflow],
+      budgets: TEST_BUDGETS,
+      secrets: [
+        configureSecrets(
+          appEnv,
+          VaultSecretProvider({
+            address: "https://vault.internal:8200",
+            auth: { kind: "token", token: secret("DESC_VAULT_TOKEN") },
+          }),
+          { apiKey: { secretId: "agboss/llm", jsonKey: "key", version: "3" } },
+        ),
+        configureSecrets(appEnv, custom, { dbUrl: "prod/db" }, { refreshInterval: Ttl.Forever }),
+      ],
+    })
+    class WithSecretsApplication {}
+
+    const withData = applicationDataOf(
+      await applicationOf(WithSecretsApplication, { withoutIdempotencyKeys: true }),
+    );
+    expect(withData.secrets).toEqual([
+      {
+        key: "apiKey",
+        store: "vault (token)",
+        secretId: "agboss/llm",
+        jsonKey: "key",
+        version: "3",
+        renewal: "pinned",
+      },
+      {
+        key: "dbUrl",
+        store: "the enterprise vault",
+        secretId: "prod/db",
+        renewal: "asked-once",
+      },
+    ]);
+
+    @Application({
+      name: "described-json-no-secrets-application",
+      version: "1.0.0",
+      workflows: [BookOrderWorkflow],
+      budgets: TEST_BUDGETS,
+    })
+    class WithoutSecretsApplication {}
+
+    const withoutData = applicationDataOf(
+      await applicationOf(WithoutSecretsApplication, { withoutIdempotencyKeys: true }),
+    );
+    expect(withoutData.secrets).toBeUndefined();
   });
 });
