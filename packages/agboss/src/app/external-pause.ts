@@ -113,19 +113,6 @@ async function recordFrozen(
     });
 }
 
-async function parkedOrCurrent(
-  parts: Pick<TreeMoveParts, "deps" | "leases" | "paused">,
-  state: TreeState,
-  lease: HeldExecutionLease,
-  marks: FreezeMarks,
-  options?: FrozenOptions,
-): Promise<ExecutionOutput | undefined> {
-  if (options?.isBeforePass !== true) return undefined;
-  const output = await currentOrParkedOf(parts, state, marks);
-  lease.assertHeld();
-  return output;
-}
-
 async function hasInitialCheckpoint(
   deps: Pick<TreeMoveParts["deps"], "pause">,
   state: TreeState,
@@ -154,12 +141,13 @@ async function ensuredRecord(
   );
 }
 
-async function frozenMarksWhileHeld(
+async function frozenMarksWhileHeld<TOutput extends ExecutionOutput | undefined>(
   parts: Pick<TreeMoveParts, "deps" | "leases" | "paused">,
   state: TreeState,
   lease: HeldExecutionLease,
-  options?: FrozenOptions,
-): Promise<{ readonly marks: FreezeMarks; readonly output?: ExecutionOutput } | undefined> {
+  options: FrozenOptions | undefined,
+  readOutput: (marks: FreezeMarks) => Promise<TOutput>,
+): Promise<{ readonly marks: FreezeMarks; readonly output: TOutput } | undefined> {
   const marks =
     options?.prefetchedMarks ??
     (await orReleased(lease, () => parts.leases.pauseOf(treeOf(state))));
@@ -168,16 +156,16 @@ async function frozenMarksWhileHeld(
     parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId),
   );
   if (isEndedWithoutFinish(found, state)) return undefined;
-  let output: ExecutionOutput | undefined;
+  let output: TOutput;
   try {
     if (options?.isBeforePass === true) lease.assertHeld();
     const record = await ensuredRecord(parts, state, lease, found, options?.parkFirst);
     await recordFrozen(parts, record, marks);
-    output = await parkedOrCurrent(parts, state, lease, marks, options);
+    output = await readOutput(marks);
   } finally {
     await lease.release();
   }
-  return output === undefined ? { marks } : { marks, output };
+  return { marks, output };
 }
 
 function withFreezeMarks(output: ExecutionOutput, marks: FreezeMarks): ExecutionOutput {
@@ -201,6 +189,8 @@ export async function heldWhileFrozen(
       parts as Pick<TreeMoveParts, "deps" | "leases" | "paused">,
       state,
       lease,
+      undefined,
+      () => Promise.resolve(undefined),
     )) !== undefined
   );
 }
@@ -212,18 +202,23 @@ export async function frozenOutputOf(
   lease: HeldExecutionLease,
   options?: FrozenOptions,
 ): Promise<ExecutionOutput | undefined> {
-  const frozen = await frozenMarksWhileHeld(parts, state, lease, options);
-  if (frozen === undefined) return undefined;
-  const { marks } = frozen;
-  if (options?.isBeforePass !== true) {
-    const output = await currentOutputOf(parts.deps, parts.paused, state);
-    const { hold } = await parts.leases.pauseOf(treeOf(state));
-    return hold !== undefined && output.status === ExecutionStatus.Paused
-      ? { ...output, isHeld: true, holdReason: hold.reason }
-      : output;
+  if (options?.isBeforePass === true) {
+    const frozen = await frozenMarksWhileHeld(parts, state, lease, options, async (marks) => {
+      const output = await currentOrParkedOf(parts, state, marks);
+      lease.assertHeld();
+      return output;
+    });
+    return frozen === undefined ? undefined : withFreezeMarks(frozen.output, frozen.marks);
   }
-  const output = frozen.output ?? (await currentOrParkedOf(parts, state, marks));
-  return withFreezeMarks(output, marks);
+  const frozen = await frozenMarksWhileHeld(parts, state, lease, options, () =>
+    Promise.resolve(undefined),
+  );
+  if (frozen === undefined) return undefined;
+  const output = await currentOutputOf(parts.deps, parts.paused, state);
+  const { hold } = await parts.leases.pauseOf(treeOf(state));
+  return hold !== undefined && output.status === ExecutionStatus.Paused
+    ? { ...output, isHeld: true, holdReason: hold.reason }
+    : output;
 }
 
 async function currentOrParkedOf(

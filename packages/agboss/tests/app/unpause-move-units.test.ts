@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
-import { unpausedMove } from "../../src/app/unpause-move.js";
+import { toldUnpaused, unpausedMove } from "../../src/app/unpause-move.js";
 import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +35,9 @@ vi.mock("../../src/app/current-output.js", () => ({
 }));
 vi.mock("../../src/app/tree-expiry.js", () => ({
   restedPassOf: (...args: unknown[]) => mocks.restedPassOf(...args) as unknown,
+}));
+vi.mock("../../src/app/run-events.js", () => ({
+  executionEventAt: () => ({ executionId: "run-1" }),
 }));
 
 beforeEach(() => {
@@ -432,5 +435,56 @@ describe("#1356: the move of an unpause", () => {
 
       expect(await unpausedMove(parts, hooks as never, STATE, call, command)).toBe(finished);
     });
+  });
+
+  it("works when admissionOf is undefined both parked and at a business pause", async () => {
+    const parked = setup();
+    await expect(
+      unpausedMove(
+        { ...(parked.parts as object), admissionOf: undefined } as never,
+        parked.hooks as never,
+        STATE,
+        call,
+        {},
+      ),
+    ).resolves.toBe("drained");
+
+    const resting = setup({ business: true });
+    mocks.restedPassOf.mockResolvedValueOnce({ planned: { pass: vi.fn() }, reason: "answered" });
+    await expect(
+      unpausedMove(
+        { ...(resting.parts as object), admissionOf: undefined } as never,
+        resting.hooks as never,
+        STATE,
+        call,
+        {},
+      ),
+    ).resolves.toBe("drained");
+  });
+
+  it("toldUnpaused emits onExecutionResume with unpauseReason only when provided", async () => {
+    const onExecutionResume = vi.fn((_event: unknown) => Promise.resolve());
+    const deps = {
+      config: { name: "w", version: "1", hash: "h" },
+      observer: { onExecutionResume },
+    } as never;
+
+    await toldUnpaused(deps, STATE, "back online");
+    await toldUnpaused(deps, STATE, undefined);
+
+    expect(onExecutionResume).toHaveBeenCalledTimes(2);
+    expect(onExecutionResume.mock.calls[0]?.[0]).toMatchObject({
+      reason: "unpaused",
+      decision: undefined,
+      actor: undefined,
+      unpauseReason: "back online",
+    });
+    const second = onExecutionResume.mock.calls[1]?.[0];
+    expect(second).toMatchObject({
+      reason: "unpaused",
+      decision: undefined,
+      actor: undefined,
+    });
+    expect("unpauseReason" in (second as object)).toBe(false);
   });
 });

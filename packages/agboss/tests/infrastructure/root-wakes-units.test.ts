@@ -145,6 +145,7 @@ describe("RootWakes", () => {
 
       expect(recover).not.toHaveBeenCalled();
       expect(find).toHaveBeenCalledOnce();
+      expect(report).not.toHaveBeenCalled();
     },
   );
 
@@ -200,6 +201,7 @@ describe("RootWakes", () => {
 
     expect(recover).toHaveBeenCalledOnce();
     expect(sleep).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
   });
 
   it("looks once more at a resting root whose lease was held, and continues it then", async () => {
@@ -211,10 +213,30 @@ describe("RootWakes", () => {
       expect(sleep).toHaveBeenCalledOnce();
     });
     expect(recover).not.toHaveBeenCalled();
+    expect(find).toHaveBeenCalledOnce();
     status = "running";
     await afterRecheck(wakes);
 
     expect(recover).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a resting root alone without reporting when wakes map or entry is missing", async () => {
+    status = "paused";
+    const noMap = wakesWith({ wakes: undefined });
+    noMap.wake(ROOT);
+    await vi.waitFor(() => {
+      expect(sleep).toHaveBeenCalledTimes(1);
+    });
+    const noEntry = wakesWith({ wakes: new Map() });
+    noEntry.wake(OTHER);
+    await vi.waitFor(() => {
+      expect(sleep).toHaveBeenCalledTimes(2);
+    });
+    expect(report).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
+    stopping.abort();
+    await noMap.settled();
+    await noEntry.settled();
   });
 
   it("a stop ends the wait for the second look, and nothing is continued after it", async () => {
@@ -228,9 +250,11 @@ describe("RootWakes", () => {
     stopping.abort();
     await wakes.settled();
     wakes.wake(OTHER);
+    wakes.hear(OTHER);
     await wakes.settled();
 
     expect(recover).toHaveBeenCalledOnce();
+    expect(sleep).toHaveBeenCalledOnce();
     expect(find).not.toHaveBeenCalledWith("acme", "run-2");
   });
 
@@ -450,5 +474,89 @@ describe("the bounds of the wake-ups", () => {
     stopping.abort();
     trees.endAll();
     await wakes.settled();
+  });
+
+  it("removes a finished entry so a later wake of the same tree runs again", async () => {
+    const wakes = wakesWith();
+    wakes.wake(ROOT);
+    await wakes.settled();
+    status = "running";
+
+    wakes.wake(ROOT);
+    await wakes.settled();
+
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(recover).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not decrement active looks below zero when leave runs both early and at end", async () => {
+    const trees = holding();
+    recover.mockImplementation(trees.recoverHeld);
+    const wakes = wakesWith({ atOnce: 2 });
+    for (const id of ["a", "b"]) wakes.wake(rootOf(id));
+    await settle();
+    trees.take("a");
+    trees.take("b");
+    trees.end("a");
+    trees.end("b");
+    await wakes.settled();
+
+    const resolvers: (() => void)[] = [];
+    find.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(() => {
+            resolve(undefined);
+          });
+        }),
+    );
+    for (const id of ["c", "d", "e", "f"]) wakes.wake(rootOf(id));
+    await settle();
+
+    expect(find).toHaveBeenCalledTimes(4);
+    stopping.abort();
+    for (const resolve of resolvers) resolve();
+    await wakes.settled();
+  });
+
+  it("releases its reading slot as soon as recovery starts so the next tree can begin", async () => {
+    const trees = holding();
+    recover.mockImplementation(trees.recoverHeld);
+    const wakes = wakesWith({ atOnce: 2, room: () => 2 - trees.started.length });
+    wakes.wake(rootOf("a"));
+    await settle();
+    expect(trees.started).toEqual(["a"]);
+
+    wakes.wake(rootOf("b"));
+    await settle();
+    expect(trees.started).toEqual(["a", "b"]);
+
+    stopping.abort();
+    trees.endAll();
+    await wakes.settled();
+  });
+
+  it("settled waits for pending room-recheck and hear-spread sleeps", async () => {
+    let releaseRecheck = (): void => undefined;
+    let releaseHear = (): void => undefined;
+    sleep
+      .mockImplementationOnce(() => new Promise((resolve) => (releaseRecheck = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (releaseHear = resolve)));
+    const wakes = wakesWith({ room: () => 0 });
+    wakes.wake(ROOT);
+    wakes.hear(OTHER);
+    let isSettled = false;
+    const done = wakes.settled().then(() => {
+      isSettled = true;
+    });
+    await settle();
+    expect(isSettled).toBe(false);
+    releaseRecheck();
+    await settle();
+    expect(isSettled).toBe(false);
+    stopping.abort();
+    releaseHear();
+    await done;
+    expect(isSettled).toBe(true);
   });
 });

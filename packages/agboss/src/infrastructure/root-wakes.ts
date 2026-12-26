@@ -95,7 +95,7 @@ export class RootWakes {
 
   /** The tree of an answer recorded here: continued at once; a failure is told, never thrown. */
   wake(root: AnsweredRoot): void {
-    if (this.sources.stopped.aborted) return;
+    // bounded by MAX_WAKES, and look() / #lookLater() both guard on stopped.aborted
     this.#queue.wake(root);
     this.look();
   }
