@@ -32,6 +32,7 @@ const [dir = "", mode = ""] = process.argv.slice(2);
 const file = join(dir, "app.sqlite");
 process.env.AGBOSS_SQLITE_TEST_PATH = file;
 process.env.AGBOSS_ISOLATED_TEST_DIR = dir;
+if (mode === "chains") process.env.AGBOSS_ISOLATED_TEST_HOLD = "1";
 
 interface Line {
   readonly phase: string;
@@ -80,9 +81,13 @@ if (mode === "nested" || mode === "slots") {
   const out = await execute(app, IsolatedNestedRootWorkflowStart, item("a"));
   await report({ status: out.status, lines: lines() });
 } else if (mode === "chains") {
-  const run = (name: string) =>
-    execute(app, IsolatedChainRootWorkflowStart, { ...item(name), delay: 200 });
-  const [one, other] = await Promise.all([run("a"), run("b")]);
+  const run = (name: string) => execute(app, IsolatedChainRootWorkflowStart, item(name));
+  const call = Promise.all([run("a"), run("b")]);
+  const started = () => lines().filter((line) => line.phase === "work-start").length;
+  // both are at work before either may end
+  await Promise.race([call, until(() => started() >= 2)]);
+  writeFileSync(join(dir, "release"), "");
+  const [one, other] = await call;
   await report({ status: `${one.status} ${other.status}`, lines: lines() });
 } else if (mode === "branches") {
   const call = execute(app, IsolatedBranchesRootWorkflowStart, item("hold"));
