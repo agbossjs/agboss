@@ -10,6 +10,9 @@ import { storageDriverOf, StorageRole, type StorageDriver } from "./storage-driv
 /**
  * The IAM login of a storage driver (`DatabaseAuthProvider`, #1619 AC5): read structurally so the
  * storage rules and `agboss describe` never load the cloud modules.
+ *
+ * These rules are an early report of what the url itself says (a password, TLS switched off). They are no
+ * enforcement: the driver must itself refuse a login over TLS it has not checked, as the published stores do.
  */
 export interface StorageIamAuth {
   readonly kind: string;
@@ -97,7 +100,7 @@ function iamUrlProblemsOf(where: string, url: string, auth: StorageIamAuth): Iam
   if (auth.requiresTls && disablesTls(parsed))
     problems.push({
       code: "storage.iam-tls-required",
-      message: `${where}'s driver uses IAM auth (${auth.describes}) which requires TLS, but its url disables TLS — enable TLS (use sslmode=require, remove ssl=false / ssl=0 / tls=false, or use rediss://)`,
+      message: `${where}'s driver uses IAM auth (${auth.describes}) which requires TLS, but its url disables TLS — enable TLS with a checked certificate (sslmode=verify-full, remove ssl=false / ssl=0 / tls=false, or use rediss://)`,
     });
   return problems;
 }
