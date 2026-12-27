@@ -10,6 +10,7 @@ export async function checkCertificates(
   assembled: AssembledApplication,
   options: BuildOptions,
 ): Promise<void> {
+  // Stryker disable next-line ArrayDeclaration: "Stryker was here".certificate is undefined, so every() still returns true and exits early
   const judges = assembled.reflection?.scoring?.judges ?? [];
   if (judges.every((one) => one.certificate === undefined)) return;
   const { assertCertificates } = await lazyLoad(import("../reflection/certificate-check.js"));

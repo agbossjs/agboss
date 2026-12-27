@@ -8,6 +8,7 @@ import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryReflectionRollupRepository } from "../../src/infrastructure/in-memory-reflection-rollup.repository.js";
 import { SqliteReflectionRollupRepository } from "../../src/infrastructure/sqlite/sqlite-reflection-rollup.repository.js";
+import { SqliteReflectionStore } from "../../src/infrastructure/sqlite/sqlite-reflection-store.js";
 import { isSqliteImplementation } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import {
   deltaOf,
@@ -89,6 +90,42 @@ describe("reflection-memory and reflection-sqlite row & boundary checks (#1664)"
       .get("run-2") as { state: string; passed: number | null };
     expect(scoredRow).toEqual({ state: "scored", passed: 1 });
 
+    // read back settled "failed" and "scored" rows through ScoreRow
+    expect((await store.claimScore(claim)).isClaimed).toBe(false);
+    expect((await store.claimScore(claim2)).isClaimed).toBe(false);
+
+    // exercise every spin pattern and anomaly kind in the first test so static enum schemas are covered
+    const initSpins = ["identical-calls", "ping-pong", "consecutive-errors"] as const;
+    const initKinds = [
+      "judge-human-disagreement",
+      "tool-approval-intervention",
+      "cycle-saturation",
+      "incident-or-abandoned-pause",
+    ] as const;
+    let initIdx = 0;
+    for (const spinPattern of initSpins) {
+      initIdx += 1;
+      await recordSample(
+        store,
+        sampleOf(`init-spin-${String(initIdx)}`, initIdx, {
+          bucketKind: "tool-spin",
+          spinPattern,
+        }),
+      );
+    }
+    for (const bucketKind of initKinds) {
+      initIdx += 1;
+      await recordSample(store, sampleOf(`init-kind-${String(initIdx)}`, initIdx, { bucketKind }));
+    }
+    const initListed = await store.listAnomalies({ tenantId: "acme", limit: 20 });
+    expect(
+      initListed
+        .map((s) => s.spinPattern)
+        .filter(Boolean)
+        .sort(),
+    ).toEqual([...initSpins].sort());
+    for (const kind of initKinds) expect(initListed.some((s) => s.bucketKind === kind)).toBe(true);
+
     // corrupt request row names "reflection score request"
     connection.database.exec(
       "UPDATE agboss_reflection_score_requests SET spend_micros = 'bad' WHERE request_key = 'rk-1'",
@@ -141,6 +178,13 @@ describe("reflection-memory and reflection-sqlite row & boundary checks (#1664)"
     ).toEqual([...spins].sort());
     for (const kind of kinds) expect(listed.some((s) => s.bucketKind === kind)).toBe(true);
 
+    // corrupt bucket row column (non-string bucket_width_ms) triggers BucketRow readStoredRow label
+    connection.database.exec("UPDATE agboss_reflection_rollups SET bucket_width_ms = 'nope'");
+    const rowErr = await store.queryBuckets(ALL).catch((e: unknown) => e);
+    expect(rowErr).toBeInstanceOf(StoreError.UnreadableRecord);
+    expect((rowErr as Error).message).toContain("reflection rollup bucket");
+    connection.database.exec("UPDATE agboss_reflection_rollups SET bucket_width_ms = 3600000");
+
     // corrupt bucket row names "reflection rollup bucket", tenant and workflow
     connection.database.exec("UPDATE agboss_reflection_rollups SET metrics = 'nope'");
     const bucketErr = await store.queryBuckets(ALL).catch((e: unknown) => e);
@@ -154,6 +198,27 @@ describe("reflection-memory and reflection-sqlite row & boundary checks (#1664)"
     await expect(store.listAnomalies({ tenantId: "acme", limit: 5 })).rejects.toThrow(
       /reflection anomaly sample/,
     );
+  });
+
+  it("SqliteReflectionStore stops querying later tables once the sweep limit reaches 0", async () => {
+    const { connection, store } = sqliteStore();
+    await store.recordRunDelta(deltaOf({ expiresAt: new Date(100) }));
+    const queried: string[] = [];
+    const db = connection.database;
+    const origPrepare = db.prepare.bind(db);
+    const wrappedDb = Object.create(db) as typeof db;
+    Object.defineProperty(wrappedDb, "prepare", {
+      value: (sql: string) => {
+        queried.push(sql);
+        return origPrepare(sql);
+      },
+    });
+    const direct = new SqliteReflectionStore({
+      database: wrappedDb,
+      transaction: (fn) => connection.transaction(fn),
+    });
+    expect(direct.deleteExpiredBefore(new Date(9999), 1)).toBe(1);
+    expect(queried).toHaveLength(1);
   });
 
   it("in-memory holdsDataOf tracks recorded trees and deleteExpiredBefore removes the oldest expired rows first", async () => {

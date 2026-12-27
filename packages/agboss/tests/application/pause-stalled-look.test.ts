@@ -171,12 +171,11 @@ describe("the look for stalled pauses (#1664)", () => {
   });
 
   it("tracks pauses with the same pauseId in different tenants separately", async () => {
-    const { look, told, passed } = world([
-      waiting("same-id", { tenantId: "tenant-a" }),
-      waiting("same-id", { tenantId: "tenant-b" }),
-    ]);
+    const open = [waiting("same-id", { tenantId: "tenant-a" })];
+    const { look, told, passed } = world(open);
 
     await look.run();
+    open.push(waiting("same-id", { tenantId: "tenant-b" }));
     await passed(STALLED_LOOK_EVERY);
 
     expect(told()).toHaveLength(2);
