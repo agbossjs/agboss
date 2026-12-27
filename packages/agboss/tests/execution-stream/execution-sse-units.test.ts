@@ -653,4 +653,41 @@ describe("draining execution SSE streams (#1617)", () => {
     expect(slept).toBe(0);
     clock.sleep = origSleep;
   });
+
+  it("executionSseResponse forwards drain signal and leave to framesOf so a pulled stream yields RETRY_FRAME and aborts immediately", async () => {
+    const clock = new VirtualClock();
+    const watchSignals: AbortSignal[] = [];
+    const app = asFixture<Parameters<typeof eventsOf>[0]>({
+      watchExecution: (_id: string, options: { signal: AbortSignal }) => {
+        watchSignals.push(options.signal);
+        let sent = false;
+        return {
+          [Symbol.asyncIterator]: () => ({
+            next: () => {
+              if (!sent) {
+                sent = true;
+                return Promise.resolve({ done: false as const, value: event(1) });
+              }
+              return new Promise<IteratorResult<SequencedExecutionEvent>>(() => undefined);
+            },
+            return: () => Promise.resolve({ done: true, value: undefined }),
+          }),
+        };
+      },
+    });
+    const res = await executionSseResponse(app, clock, "r", new Request("http://x/y"), {});
+    const reader = res.body?.getReader();
+    if (reader === undefined) throw new Error("expected response body");
+    const decoder = new TextDecoder();
+    expect(decoder.decode((await reader.read()).value)).toBe("retry: 1000\n\n");
+    expect(decoder.decode((await reader.read()).value)).toBe(frameOf(event(1)));
+
+    const waiting = reader.read();
+    drainStreams(app);
+    const drained = await waiting;
+    expect(drained.done).toBe(false);
+    expect(decoder.decode(drained.value)).toBe("retry: 1000\n\n");
+    expect(watchSignals[0]?.aborted).toBe(true);
+    expect((await reader.read()).done).toBe(true);
+  });
 });

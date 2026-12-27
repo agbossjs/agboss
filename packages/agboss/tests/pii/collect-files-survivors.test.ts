@@ -53,7 +53,7 @@ const stateOf = (files: {
     fileTally: { count: 0, bytes: 0 },
     fileTranscripts: {},
     piiTokens: {},
-    piiValues: {},
+    piiValues: [],
     piiKey: "k",
   });
 
@@ -172,5 +172,50 @@ describe("collect-files callbacks, spend, logging, and error handling", () => {
       deps,
     );
     expect(refusedOut.messages).toHaveLength(1);
+  });
+
+  it("does not cache masked texts when there are no policies, and caches not-shown messages when policies are present", async () => {
+    const baseDeps = asFixture<Parameters<typeof fileMessagesOf>[2]>({
+      agent: { name: "alpha" },
+      fileRuntime: { settings: { maxFiles: 10, maxTotalFileSize: 1000 } },
+      budgets: { check: vi.fn(), tally: vi.fn((r: readonly UsageRecord[]) => r) },
+      log: { error: vi.fn() },
+    });
+
+    filePiecesOf.mockResolvedValueOnce({
+      pieces: [],
+      tokens: {},
+      maskedTexts: ["masked-text"],
+      usage: [],
+    });
+    const noPolicy = await fileMessagesOf(
+      stateOf({}),
+      [{ callId: "c1", tool: "fetch", args: {} }],
+      baseDeps,
+    );
+    expect(noPolicy.piiMasked).toEqual({});
+
+    const { PiiPolicySet } = await import("../../src/pii/policy-set.js");
+    const { runtimePolicyOf } = await import("../../src/pii/runtime-policy.js");
+    const { PiiKind } = await import("../../src/index.js");
+    const policy = runtimePolicyOf({
+      meta: { name: "mask-emails", rules: [PiiKind.Email.mask()], deps: [] },
+      instance: {},
+      key: "k",
+    });
+    const policyDeps = asFixture<Parameters<typeof fileMessagesOf>[2]>({
+      ...baseDeps,
+      pii: new PiiPolicySet([policy], "k"),
+    });
+    filePiecesOf.mockRejectedValueOnce(new AnswerUnreadError([], new Error("boom")));
+    const withPolicy = await fileMessagesOf(
+      stateOf({}),
+      [{ callId: "c1", tool: "fetch", args: {} }],
+      policyDeps,
+    );
+    const keys = Object.keys(withPolicy.piiMasked);
+    expect(keys).toHaveLength(1);
+    const key = keys[0];
+    expect(key === undefined ? undefined : withPolicy.piiMasked[key]).toContain("fetch");
   });
 });

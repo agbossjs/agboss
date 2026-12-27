@@ -141,9 +141,13 @@ describe("eval review", () => {
   });
 
   it("says that nothing waits where nothing does", async () => {
-    await evalReviewCommand(contextOf());
+    const context = contextOf();
+    await evalReviewCommand(context);
 
     expect(said).toEqual(["nothing waits for a signature"]);
+    expect(mocks.analyse).toHaveBeenCalledWith(context, "eval review", {
+      withSourceProblems: false,
+    });
   });
 
   it("says how many items wait and since when the oldest, then each distinct change with its first five items and how many more", async () => {

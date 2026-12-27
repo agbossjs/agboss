@@ -367,4 +367,49 @@ describe("what each view shows (#1613)", () => {
     await reading;
     expect(seen).toHaveLength(1);
   });
+
+  it("a spurious wake-up before the stream exists (readAfter returns undefined) does not throw and waits for the poll", async () => {
+    const { clock, watch } = world({ ownerId: "u1" });
+    let reads = 0;
+    let wake = (): void => undefined;
+    let resolveRead: (() => void) | undefined;
+    const waitForRead = (target: number): Promise<void> =>
+      reads >= target
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            resolveRead = () => {
+              if (reads >= target) {
+                resolveRead = undefined;
+                resolve();
+              }
+            };
+          });
+    const store = asFixture<ExecutionStreamRepository>({
+      readAfter: () => {
+        reads += 1;
+        resolveRead?.();
+        return Promise.resolve(undefined);
+      },
+      watchTree: (_tree: unknown, onWake: () => void) => {
+        wake = onWake;
+        return Promise.resolve({ close: () => Promise.resolve() });
+      },
+    });
+    const stop = new AbortController();
+    const reading = drain(watch({ signal: stop.signal }, { streams: store }));
+    await waitForRead(1);
+
+    // first wake triggers a second read that still returns undefined (#isWoken is true, slice is undefined)
+    wake();
+    await waitForRead(2);
+    expect(reads).toBe(2);
+
+    // poll advances and reads again
+    await clock.advance(WATCH_POLL);
+    await waitForRead(3);
+    expect(reads).toBe(3);
+
+    stop.abort();
+    expect(await reading).toEqual([]);
+  });
 });

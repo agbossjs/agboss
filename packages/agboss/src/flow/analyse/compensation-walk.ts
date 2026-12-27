@@ -81,6 +81,7 @@ function uncompensatedAt(
   sidePath: SidePathEntry,
 ): readonly CompensationFinding[] {
   const still = new Set(stillOpen(state));
+  // Stryker disable next-line MethodExpression: equivalent: closing removes an action from sidePath.owed via owingNoMore, so sidePath.owed is always a subset of stillOpen(state)
   const missing = sidePath.owed.filter((name) => still.has(name));
   return [false, true].flatMap((isRepeated) => {
     const some = missing.filter((name) => isRepeatedIn(state, name) === isRepeated);

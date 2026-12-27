@@ -123,6 +123,7 @@ function takenAt(
 ): Taken | "unknown" | undefined {
   const { nodeId } = step.step;
   if (step.error !== undefined) {
+    // Stryker disable next-line ArrayDeclaration: equivalent: rankedOf ignores entries without an error property
     const to = errorHandlerOf(graph.nodes.get(nodeId)?.exits ?? { errors: [] }, step.error)?.to;
     return to === undefined ? undefined : { error: step.error, at: nodeId, to, isJoin: false };
   }

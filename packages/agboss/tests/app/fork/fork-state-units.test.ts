@@ -181,6 +181,7 @@ describe("fork-checkpoint liveRecordOf", () => {
         await import("../../../src/app/fork-checkpoint.js");
       const raw = await freshLiveRecordOf(deps, state, true);
       expect(now).toHaveBeenCalled();
+      expect(findBytes).toHaveBeenCalledTimes(2);
       expect(findBytes).toHaveBeenCalledWith({ tenantId: "t1", fileId: "f-found" });
       expect(findBytes).toHaveBeenCalledWith({ tenantId: "t1", fileId: "f-missing" });
       expect(raw.input).toEqual([
@@ -364,16 +365,81 @@ describe("fork-counters", () => {
     // only launcher (Router) counts: refused branch and unknown branch node do not
     expect(refusedBranch.steps).toBe(1);
 
-    // launch with no entered next is not unknown
+    // launch with no entered next, and launch finishing at a winning group, are not unknown
     expect(
       knownStepsOf(
         asFixture<ForkSource>({
-          steps: [stepOf("launcher", 1, { decision: "launch:b1" })],
+          steps: [stepOf("launcher", 1, { decision: "variant:v1" })],
           compensations: [],
         }),
         graph,
       ),
     ).toBe(1);
+    expect(
+      knownStepsOf(
+        asFixture<ForkSource>({
+          steps: [stepOf("launcher", 1, { decision: "variant:v1" })],
+          compensations: [],
+        }),
+        graph,
+        "win",
+      ),
+    ).toBe(1);
+
+    // variant-less launch without items distinguishes route:/other:route:/undefined and launch:/other:launch:
+    const plainLaunchGraph = asFixture<ForkGraph>({
+      nodes: new Map([
+        ["start", nodeOf("start", ComponentKind.WorkflowStart)],
+        ["b1", nodeOf("b1", ComponentKind.Agent)],
+        ["b2", nodeOf("b2", ComponentKind.Agent)],
+      ]),
+      branchNodes: new Set(["b1", "b2"]),
+      launches: [
+        {
+          variant: undefined,
+          joinNodeId: "join",
+          join: { to: "after" },
+          joinErrors: [],
+          groups: [],
+          launch: { launcher: "start", branches: [{ node: "b1" }, { node: "b2" }] },
+        },
+      ],
+    });
+    expect(
+      countersAfter(
+        source,
+        [asFixture(stepOf("start", 1, { decision: "route:x" }))],
+        plainLaunchGraph,
+        "after",
+      ).visits,
+    ).toEqual({ start: 1 });
+    expect(
+      countersAfter(
+        source,
+        [asFixture(stepOf("start", 1, { decision: "other:route:" }))],
+        plainLaunchGraph,
+        "after",
+      ).visits,
+    ).toEqual({ start: 1, b1: 1, b2: 1 });
+    expect(
+      countersAfter(source, [asFixture(stepOf("start", 1))], plainLaunchGraph, "after").visits,
+    ).toEqual({ start: 1, b1: 1, b2: 1 });
+    expect(
+      countersAfter(
+        source,
+        [asFixture(stepOf("start", 1, { decision: "launch:x1,x2" }))],
+        plainLaunchGraph,
+        "after",
+      ).visits,
+    ).toEqual({ start: 1, x1: 1, x2: 1 });
+    expect(
+      countersAfter(
+        source,
+        [asFixture(stepOf("start", 1, { decision: "other:launch:" }))],
+        plainLaunchGraph,
+        "after",
+      ).visits,
+    ).toEqual({ start: 1, b1: 1, b2: 1 });
   });
 
   it("tracks isAfterLimit across chained handlers, join handlers, skipped compensations, and missing handler component", () => {
@@ -609,16 +675,40 @@ describe("fork-visits and fork-rehydrate", () => {
     expect(stepTargetOf("a:2x")).toEqual({ nodeId: "a:2x" });
     expect(stepTargetOf("a:12")).toEqual({ nodeId: "a", visit: 12 });
 
-    // decision without "variant:" prefix follows next, not cases
+    // decision without "variant:" prefix follows next, not cases (even with an 8-char prefix before a case key)
     const nonVariant = addressableVisits(
       asFixture<ForkSource>({
         status: ExecutionHistoryStatus.Stopped,
         start: { name: "a" },
-        steps: [stepOf("a", 1, { decision: "foo" })],
+        steps: [stepOf("a", 1, { decision: "otherxx:foo" })],
       }),
       graph,
     );
     expect(nonVariant.map((v) => v.nodeId)).toEqual(["a", "b"]);
+
+    // frontier pointing to a branch node is excluded even though it is defined
+    const toBranchGraph = asFixture<ForkGraph>({
+      ...graph,
+      nodes: new Map([
+        ...graph.nodes,
+        [
+          "to-branch",
+          asFixture<ForkGraph["nodes"] extends ReadonlyMap<string, infer N> ? N : never>(
+            nodeOf("to-branch", ComponentKind.Agent, { next: { to: "br1" } }),
+          ),
+        ],
+      ]),
+    });
+    expect(
+      addressableVisits(
+        asFixture<ForkSource>({
+          status: ExecutionHistoryStatus.Stopped,
+          start: { name: "to-branch" },
+          steps: [stepOf("to-branch", 1)],
+        }),
+        toBranchGraph,
+      ).map((v) => v.nodeId),
+    ).toEqual(["to-branch"]);
 
     // unknown last step yields no frontier
     expect(

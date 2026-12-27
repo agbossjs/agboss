@@ -45,9 +45,11 @@ export interface FileMessages {
 /** The conversation's files after one more call's; over `maxFiles` or `maxTotalFileSize` → `StepError.ModelFileLimit`. */
 function checkedTally(deps: AgentLoopDeps, before: FileTally, files: StoredToolFiles): FileTally {
   const tally = { count: before.count + files.count, bytes: before.bytes + files.bytes };
+  // Stryker disable next-line OptionalChaining: fileMessagesOf skips when deps.fileRuntime is undefined before calling addFiles
   const settings = deps.fileRuntime?.settings;
   const agent = deps.agent.name;
   if (settings !== undefined && tally.count > settings.maxFiles)
+    // Stryker disable next-line ObjectLiteral: checkedTally is private and reportNotShown only reads error.name
     throw new StepError.ModelFileLimit({
       agent,
       limit: ModelFileLimit.MaxFiles,
@@ -55,6 +57,7 @@ function checkedTally(deps: AgentLoopDeps, before: FileTally, files: StoredToolF
       allowed: settings.maxFiles,
     });
   if (settings !== undefined && tally.bytes > settings.maxTotalFileSize)
+    // Stryker disable next-line ObjectLiteral: checkedTally is private and reportNotShown only reads error.name
     throw new StepError.ModelFileLimit({
       agent,
       limit: ModelFileLimit.MaxTotalFileSize,
