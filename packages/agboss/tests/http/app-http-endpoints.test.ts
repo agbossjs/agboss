@@ -188,6 +188,47 @@ describe("#1617 AC1: the endpoints of a real application, over fetch", () => {
       a2aSpy.mockRestore();
     }
   });
+
+  it("omits undefined optional keys when forwarding options to mounted MCP and A2A listeners", async () => {
+    const app = await shop();
+    const dummy = () => undefined;
+    const mcpSpy = vi.spyOn(mcpHttp, "mcpHttpListener").mockReturnValue(dummy);
+    const a2aSpy = vi.spyOn(a2aHttp, "a2aHttpListener").mockReturnValue(dummy);
+    try {
+      endpointListenerOf(app, { endpoint: ShopMcpEndpoint, base: "/mcp" }, {});
+      const mcpOpts = mcpSpy.mock.calls[0]?.[1];
+      expect(mcpOpts).toStrictEqual({ endpoint: ShopMcpEndpoint, base: "/mcp" });
+      for (const key of ["authenticator", "allowAnonymous", "maxBodySize", "publicUrl", "onError"])
+        expect(Object.hasOwn(mcpOpts ?? {}, key)).toBe(false);
+
+      endpointListenerOf(
+        app,
+        { endpoint: ShopA2AExpose, base: "/a2a" },
+        { publicUrl: "https://shop.example.test" },
+      );
+      const a2aOpts = a2aSpy.mock.calls[0]?.[1];
+      expect(a2aOpts).toStrictEqual({
+        endpoint: ShopA2AExpose,
+        base: "/a2a",
+        publicUrl: "https://shop.example.test",
+      });
+      for (const key of ["authenticator", "allowAnonymous", "maxBodySize", "onError"])
+        expect(Object.hasOwn(a2aOpts ?? {}, key)).toBe(false);
+    } finally {
+      mcpSpy.mockRestore();
+      a2aSpy.mockRestore();
+    }
+  });
+
+  it("names endpoints[0].base when an endpoint mount path is invalid", async () => {
+    const app = await shop();
+
+    expect(() =>
+      createAppHttpHandler(app, {
+        endpoints: [{ endpoint: ShopMcpEndpoint, base: "mcp", allowAnonymous: true }],
+      }),
+    ).toThrow(/endpoints\[0\]\.base/u);
+  });
 });
 
 describe("#1617 AC1: serveAppHttp over a real socket", () => {

@@ -53,6 +53,7 @@ function effectsOfNode(deps: Deps, node: RuntimeNode, above: readonly unknown[])
     return effect === "read-only" ? [] : [{ id, kind: "action", effect }];
   }
   if (declaration.kind === ComponentKind.Agent)
+    // Stryker disable next-line ArrayDeclaration: componentOf("Stryker was here") is undefined, so it maps to []
     return (declaration.options.tools ?? []).flatMap((tool) => {
       const component = componentOf(tool);
       if (component?.kind !== "tool" || component.meta.effect === "read-only") return [];

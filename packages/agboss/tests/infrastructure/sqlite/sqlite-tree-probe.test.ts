@@ -12,6 +12,9 @@ import {
   type DataMap,
 } from "../../../src/infrastructure/data-map.js";
 import { sqliteHoldsDataOf } from "../../../src/infrastructure/sqlite/sqlite-erase-by-map.js";
+import { markedLeaseEnded } from "../../../src/infrastructure/sqlite/sqlite-erasure-trees.js";
+import { EXECUTION_LEASES_SCHEMA } from "../../../src/infrastructure/sqlite/sqlite-lease-schema.js";
+import { EXECUTION_IDS_SCHEMA } from "../../../src/infrastructure/sqlite/sqlite-tables.js";
 
 const columns = (...names: string[]) =>
   Object.fromEntries(names.map((name) => [name, DataKind.None]));
@@ -90,5 +93,33 @@ describe("#1689: the SQLite probe of a data map", () => {
 
     expect(sqliteHoldsDataOf(database, MAP, tree("kept-root"))).toBe(false);
     expect(sqliteHoldsDataOf(database, MAP, tree("lonely-root"))).toBe(false);
+  });
+});
+
+describe("#1689: markedLeaseEnded", () => {
+  it("returns false when the execution id is absent in the tenant, and true while recording ended_token when present", () => {
+    const database = new DatabaseSync(":memory:");
+    database.exec(EXECUTION_IDS_SCHEMA);
+    database.exec(EXECUTION_LEASES_SCHEMA);
+    database
+      .prepare(
+        "INSERT INTO execution_ids (execution_id, tenant_id, root_execution_id) VALUES ('root-1', 't1', 'root-1')",
+      )
+      .run();
+    database
+      .prepare(
+        "INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch, expires_at, released) VALUES ('t1', 'root-1', 'inst-1', 7, 100, 1)",
+      )
+      .run();
+
+    expect(markedLeaseEnded(database, { tenantId: "t1", rootExecutionId: "unclaimed" })).toBe(
+      false,
+    );
+    expect(markedLeaseEnded(database, { tenantId: "t2", rootExecutionId: "root-1" })).toBe(false);
+    expect(markedLeaseEnded(database, { tenantId: "t1", rootExecutionId: "root-1" })).toBe(true);
+    const row = database
+      .prepare("SELECT ended_token FROM execution_ids WHERE execution_id = 'root-1'")
+      .get();
+    expect(row).toEqual({ ended_token: 7 });
   });
 });

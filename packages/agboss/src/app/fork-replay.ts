@@ -83,6 +83,7 @@ export class ForkReplay implements DryRunReplay {
       (call) => (isFrozen || call.answer.kind !== "fails") && !isOpaque(call.input),
     );
     // no text and no field is masked for the comparison: two values a mask shows as one are two calls
+    // Stryker disable next-line StringLiteral: fieldKey only hashes both sides identically when a shape is passed, and ForkReplay never passes a shape
     this.#cassette = new ShadowCassette(calls, this.#tripwire, new ShadowProjection(""));
   }
 

@@ -117,6 +117,7 @@ function requestsOf(serving: Serving) {
   };
 
   const listener = (req: IncomingMessage, res: ServerResponse): void => {
+    // Stryker disable next-line AssignmentOperator: begun is only compared with !== against its prior value in idle(), so += 1 and -= 1 are equivalent
     begun += 1;
     answering.set(res, req.socket);
     if (isClosing) sayClose();

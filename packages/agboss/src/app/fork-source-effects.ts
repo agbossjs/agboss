@@ -43,6 +43,7 @@ export function sourceEffectsOf(
   record: ExecutionHistoryRecord,
   graph: RuntimeGraph,
   state: ForkRehydrated,
+  // Stryker disable next-line ArrayDeclaration: equivalent — componentOf looks up a WeakMap and returns undefined for a string element, yielding the empty set
   toolClasses: readonly Class[] = [],
 ): readonly ForkSourceEffect[] {
   const reachable: ReadonlySet<string> = new Set(
@@ -78,6 +79,7 @@ export function sourceEffectsOf(
   const tools = record.toolCalls
     .filter(({ step }) => !reading.has(step.component.name))
     .flatMap(({ step }) => effectOf(step, step.component.name, "tool"));
+  // Stryker disable next-line ArrayDeclaration: equivalent — a stand-in string has executionId undefined, which never matches record.executionId
   const calls = (record.outboundCalls ?? [])
     .filter((call) => call.executionId === record.executionId)
     .flatMap((call) =>
