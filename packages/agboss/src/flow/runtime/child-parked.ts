@@ -40,7 +40,6 @@ function pauseOf(error: unknown, signal: AbortSignal): Error | undefined {
   if (isGraphInterrupt(error) || handedOverOf(error, signal) !== undefined) return undefined;
   // the pause the run was refused by comes before the one it was aborted by
   const candidates: readonly unknown[] = signal.aborted ? [error, signal.reason] : [error];
-  // Stryker disable next-line MethodExpression: equivalent: `isPause` walks only `Error` instances via `errorChainOf`, so non-Errors never match
   return candidates.filter((met) => met instanceof Error).find(isPause);
 }
 
@@ -89,7 +88,7 @@ export async function assertNotParked(
 
 const isPausedOrStopped = (error: unknown, signal: AbortSignal): boolean => {
   const reason: unknown = signal.aborted ? signal.reason : undefined;
-  return isStop(error) || isStop(reason);
+  return isPause(error) || isPause(reason) || isStop(error) || isStop(reason);
 };
 
 const shouldMarkGivenUp = (parent: ChildParent, thrown: unknown, signal: AbortSignal): boolean => {
