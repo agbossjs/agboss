@@ -36,6 +36,7 @@ import { Logger, SilentLogger } from "../../src/infrastructure/logger.js";
 import { InlineFileRepository } from "../../src/infrastructure/file.repository.js";
 import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { DATABASE_SETTINGS } from "../../src/storage/settings.js";
+import { ModelProvider } from "../../src/models/model-provider.decorator.js";
 import { LocalDiskDriver, SqliteDriver } from "../../src/storage/drivers.js";
 import { proofs } from "../../src/testing/workflow-proofs.js";
 import { days, hours, seconds } from "../../src/units/index.js";
@@ -573,24 +574,79 @@ describe("openedSqliteOf and detached guards", () => {
   });
 
   it("detachedPartsOf leaves non-function values untouched and treats syntax errors without the missing-table hint", async () => {
+    let seenThen: unknown = "unset";
     @Injectable({ deps: [SqliteConnection], effect: "writes-db" })
     class RawSqlRepo {
       constructor(private readonly connection: SqliteConnection) {}
       runBadSql(): void {
         const tx = this.connection.requireTransaction();
-        expect(typeof Reflect.get(tx, "isTransaction")).toBe("boolean");
+        seenThen = Reflect.get(tx, "then");
         tx.prepare("NOT VALID SQL").run();
       }
     }
     const wf = workflowWith("bad-sql", [RawSqlRepo], (r: RawSqlRepo) => {
       r.runBadSql();
     });
-    await expect(proofs.verifyWorkflowRecovery(applicationOf({}, wf), wf, 1)).rejects.not.toThrow(
-      /empty SQLite database in memory/u,
+    const caught: unknown = await proofs.verifyWorkflowRecovery(applicationOf({}, wf), wf, 1).then(
+      () => undefined,
+      (error: unknown) => error,
     );
+    expect(seenThen).toBeUndefined();
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toMatch(/syntax error/iu);
+    expect((caught as Error).message).not.toMatch(/empty SQLite database in memory/u);
   });
 
-  it("detachedPartsOf filters model providers, handles value tokens, built-in stores and workflow-level token stores", () => {
+  it("does not append the missing-table hint when 'no such table:' has extra prefix or suffix text", async () => {
+    @Injectable({ deps: [SqliteConnection], effect: "writes-db" })
+    class TriggerErrorRepo {
+      constructor(private readonly connection: SqliteConnection) {
+        connection.ensureSchema(
+          "trigger-err",
+          `CREATE TABLE IF NOT EXISTS trigger_err (msg TEXT);
+           CREATE TRIGGER IF NOT EXISTS tr_err BEFORE INSERT ON trigger_err
+           BEGIN SELECT RAISE(ABORT, NEW.msg); END;`,
+        );
+      }
+      failWith(message: string): void {
+        this.connection
+          .requireTransaction()
+          .prepare("INSERT INTO trigger_err (msg) VALUES (?)")
+          .run(message);
+      }
+    }
+    for (const [id, message] of [
+      ["prefix", "prefix: no such table: foo"],
+      ["suffix", "no such table: foo extra"],
+    ] as const) {
+      const wf = workflowWith(`trigger-${id}`, [TriggerErrorRepo], (r: TriggerErrorRepo) => {
+        r.failWith(message);
+      });
+      const caught: unknown = await proofs
+        .verifyWorkflowRecovery(applicationOf({}, wf), wf, 1)
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toContain(message);
+      expect((caught as Error).message).not.toMatch(/empty SQLite database in memory/u);
+    }
+  });
+
+  it("detachedPartsOf filters model providers, checks workflow components, handles plain deps, and scopes near modules", () => {
+    @Injectable()
+    class PlainService {}
+    @Port({ effect: "reads" })
+    abstract class ScopedPort {}
+    @Injectable({ injectAs: ScopedPort, effect: "reads" })
+    class SafeScopedImpl extends ScopedPort {}
+    @Injectable({ injectAs: ScopedPort, effect: "reads" })
+    class OtherWorkflowScopedImpl extends ScopedPort {}
+    @Injectable({ deps: [ScopedPort] })
+    class ScopedConsumer {}
+    @Injectable({ deps: [PlainService] })
+    class NeedsPlain {}
     const VALUE_TOKEN = new InjectionToken<string>("VALUE_TOKEN");
     @Injectable({ deps: [InMemoryCostLedgerRepository] })
     class NeedsBuiltin {}
@@ -604,6 +660,18 @@ describe("openedSqliteOf and detached guards", () => {
     class MidUnreplaceable {}
     @Injectable({ deps: [MidUnreplaceable] })
     class OuterUnreplaceable {}
+    @ModelProvider({
+      name: "detached-model-provider",
+      timeout: seconds(10),
+      maxStreamDuration: seconds(30),
+      deps: [UnreplaceableOwn],
+    })
+    class UnreplaceableModelProvider {
+      constructor(readonly own: UnreplaceableOwn) {}
+      complete(): Promise<never> {
+        return Promise.reject(new Error("not called"));
+      }
+    }
 
     const detachment = newDetachment();
     const parts = detachedPartsOf(
@@ -614,6 +682,9 @@ describe("openedSqliteOf and detached guards", () => {
               provide(VALUE_TOKEN, "hello"),
               SystemClock,
               InMemoryCostLedgerRepository,
+              PlainService,
+              SafeScopedImpl,
+              NeedsPlain,
               NeedsBuiltin,
               NeedsValue,
               NeedsClock,
@@ -622,6 +693,7 @@ describe("openedSqliteOf and detached guards", () => {
               OuterUnreplaceable,
             ],
           },
+          { providers: [OtherWorkflowScopedImpl] },
         ],
         workflows: [
           {
@@ -632,7 +704,15 @@ describe("openedSqliteOf and detached guards", () => {
               launches: [],
               workflow: "order-workflow",
             },
-            components: [TestModelProvider, NeedsBuiltin, NeedsValue, NeedsClock],
+            components: [
+              TestModelProvider,
+              UnreplaceableModelProvider,
+              NeedsPlain,
+              ScopedConsumer,
+              NeedsBuiltin,
+              NeedsValue,
+              NeedsClock,
+            ],
           },
         ],
         observers: [],
@@ -643,5 +723,52 @@ describe("openedSqliteOf and detached guards", () => {
     expect(parts.services.length).toBeGreaterThanOrEqual(2);
     expect(parts.storage).toBeUndefined();
     expect(parts.hasSeams).toBe(false);
+
+    // omitting workflow.components is treated as empty
+    const withoutComponents = detachedPartsOf(
+      {
+        modules: [{ providers: [] }],
+        workflows: [
+          {
+            graph: {
+              type: OrderWorkflow,
+              nodes: new Map(),
+              starts: [],
+              launches: [],
+              workflow: "order-workflow",
+            },
+          },
+        ],
+        observers: [],
+        budgets: [],
+      } as never,
+      newDetachment(),
+    );
+    expect(withoutComponents.storage).toBeUndefined();
+    expect(withoutComponents.hasSeams).toBe(false);
+
+    // a non-model component in workflow.components that reaches an unreplaceable store is refused
+    expect(() =>
+      detachedPartsOf(
+        {
+          modules: [{ providers: [UnreplaceableOwn, MidUnreplaceable] }],
+          workflows: [
+            {
+              graph: {
+                type: OrderWorkflow,
+                nodes: new Map(),
+                starts: [],
+                launches: [],
+                workflow: "order-workflow",
+              },
+              components: [MidUnreplaceable],
+            },
+          ],
+          observers: [],
+          budgets: [],
+        } as never,
+        newDetachment(),
+      ),
+    ).toThrow(/MidUnreplaceable .*UnreplaceableOwn/su);
   });
 });

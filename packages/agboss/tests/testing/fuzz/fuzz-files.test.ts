@@ -1,22 +1,39 @@
 import { describe, expect, it } from "vitest";
 
+import { Application } from "../../../src/application/application.js";
+import { ProfileError } from "../../../src/config/profile-error.js";
 import { FileDto } from "../../../src/dto/standard/file.js";
+import { Text, WorkflowFinishTextDto } from "../../../src/dto/index.js";
+import { FilePolicy } from "../../../src/files/file-policy.js";
 import { FileView, ModelFiles, type ModelFilesOptions } from "../../../src/files/model-files.js";
+import {
+  Agent,
+  inline as inlinePrompt,
+  Ttl,
+  Workflow,
+  WorkflowFinish,
+  WorkflowStart,
+} from "../../../src/index.js";
 import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
 import { TestEnvironment } from "../../../src/testing/environment.js";
 import { REFUSED_FILENAME } from "../../../src/testing/fuzz/file-values.js";
 import { fuzzWorkflowPaths } from "../../../src/testing/fuzz/fuzz-workflow-paths.js";
 import { FuzzRng } from "../../../src/testing/fuzz/fuzz-rng.js";
 import { runPath } from "../../../src/testing/fuzz/path-run.js";
+import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 
 import { defined } from "../../../src/testing/defined.js";
-import { kilobytes } from "../../../src/units/index.js";
+import { days, hours, kilobytes, seconds } from "../../../src/units/index.js";
+import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { onStart } from "../../helpers/flow.js";
+import { Window5Memory } from "../../helpers/window-memory.js";
+import { BundleDto, readerApplication } from "../../files/reader.factory.js";
+import { ProfileApplication } from "../fixtures/profile-app/profile.application.js";
 import {
   optionalFiles,
   RecordAction,
   returnedFiles,
 } from "../chaos/fixtures/chaos-files.application.js";
-import { readerApplication } from "../../files/reader.factory.js";
 import {
   ChainedApplication,
   CrossedApplication,
@@ -208,7 +225,18 @@ describe("the files a path is given", () => {
       filename: "ok.csv",
     });
     const dtoExamples =
-      bundleDto === undefined ? new Map() : new Map([[bundleDto, [{ document: valid }]]]);
+      bundleDto === undefined
+        ? new Map()
+        : new Map([
+            [
+              bundleDto,
+              [
+                { document: valid, note: "a" },
+                { document: valid, note: "b" },
+                { document: valid, note: "c" },
+              ],
+            ],
+          ]);
     const report = await fuzzWorkflowPaths(Application, {
       seed: 1,
       dtoExamples,
@@ -275,5 +303,201 @@ describe("the files a path is given", () => {
       files: { agents: [], turn: 0 },
     });
     expect(clean.readRefused).toEqual([]);
+  });
+
+  it("forwards profile to TestEnvironment when assembling workflows to fuzz", async () => {
+    await expect(fuzzWorkflowPaths(ProfileApplication, { profile: "nope" })).rejects.toBeInstanceOf(
+      ProfileError,
+    );
+  });
+
+  it("scopes file readers to the workflow being fuzzed, not sibling workflows", async () => {
+    class PlainTextDto {
+      @Text() text!: string;
+    }
+    @Agent({
+      name: "sibling-reader-agent",
+      description: "Reads files",
+      prompt: inlinePrompt("Read."),
+      model: "local/reader",
+      input: { bundle: BundleDto },
+      files: ModelFiles.of({ views: [FileView.Original], allowedMediaTypes: ["text/csv"] }),
+    })
+    class SiblingReaderAgent {}
+    @WorkflowStart({
+      name: "sibling-reader-workflow-start",
+      description: "Start",
+      input: BundleDto,
+    })
+    class SiblingReaderStart {}
+    @WorkflowFinish({
+      name: "sibling-reader-workflow-finish",
+      description: "Finish",
+      output: WorkflowFinishTextDto,
+    })
+    class SiblingReaderFinish {}
+    @FilePolicy({ ttl: hours(24), name: "sibling-file-policy" })
+    class SiblingFilePolicy {}
+    @Workflow({
+      name: "sibling-reader-workflow",
+      modelProvider: TestModelProvider,
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      memory: Window5Memory,
+      filePolicy: SiblingFilePolicy,
+      flow: [onStart(SiblingReaderStart).toAgent(SiblingReaderAgent).toFinish(SiblingReaderFinish)],
+      defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 } },
+    })
+    class SiblingReaderWorkflow {}
+    @Agent({
+      name: "sibling-plain-agent",
+      description: "Reads plain text",
+      prompt: inlinePrompt("Read."),
+      model: "local/reader",
+      input: { body: PlainTextDto },
+    })
+    class SiblingPlainAgent {}
+    @WorkflowStart({
+      name: "sibling-plain-workflow-start",
+      description: "Start",
+      input: PlainTextDto,
+    })
+    class SiblingPlainStart {}
+    @WorkflowFinish({
+      name: "sibling-plain-workflow-finish",
+      description: "Finish",
+      output: WorkflowFinishTextDto,
+    })
+    class SiblingPlainFinish {}
+    @Workflow({
+      name: "sibling-plain-workflow",
+      modelProvider: TestModelProvider,
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      memory: Window5Memory,
+      flow: [onStart(SiblingPlainStart).toAgent(SiblingPlainAgent).toFinish(SiblingPlainFinish)],
+      defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 } },
+    })
+    class SiblingPlainWorkflow {}
+    @Application({
+      name: "sibling-readers-application",
+      modelProvider: TestModelProvider,
+      version: "1.0.0",
+      workflows: [SiblingReaderWorkflow, SiblingPlainWorkflow],
+      providers: [InMemoryFileRepository],
+      budgets: TEST_BUDGETS,
+    })
+    class SiblingReadersApplication {}
+
+    const report = await fuzzWorkflowPaths(SiblingReadersApplication, {
+      seed: 1,
+      workflows: [SiblingPlainWorkflow],
+      throwOnViolation: false,
+    });
+    expect(report.violations).toEqual([]);
+    expect(defined(report.workflows[0]).paths.every((path) => path.refusedFile === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("runPath records only matching reader agents when multiple model nodes see the refused filename", async () => {
+    class NoteOneDto {
+      @Text() note!: string;
+    }
+    class NoteTwoDto {
+      @Text() note!: string;
+    }
+    @Agent({
+      name: "non-reader-seen-agent",
+      description: "Ignores files",
+      prompt: inlinePrompt("Echo."),
+      model: "local/reader",
+      input: { bundle: BundleDto },
+      output: NoteOneDto,
+    })
+    class NonReaderAgent {}
+    @Agent({
+      name: "first-reader-agent",
+      description: "Reads first",
+      prompt: inlinePrompt("Read 1."),
+      model: "local/reader",
+      input: { bundle: BundleDto, noteOne: NoteOneDto },
+      output: NoteTwoDto,
+      files: ModelFiles.of({ views: [FileView.Original], allowedMediaTypes: ["text/csv"] }),
+    })
+    class FirstReaderAgent {}
+    @Agent({
+      name: "second-reader-agent",
+      description: "Reads second",
+      prompt: inlinePrompt("Read 2."),
+      model: "local/reader",
+      input: { bundle: BundleDto, noteTwo: NoteTwoDto },
+      files: ModelFiles.of({ views: [FileView.Original], allowedMediaTypes: ["text/csv"] }),
+    })
+    class SecondReaderAgent {}
+    @WorkflowStart({ name: "multi-reader-workflow-start", description: "Start", input: BundleDto })
+    class MultiReaderStart {}
+    @WorkflowFinish({
+      name: "multi-reader-workflow-finish",
+      description: "Finish",
+      output: WorkflowFinishTextDto,
+    })
+    class MultiReaderFinish {}
+    @FilePolicy({ ttl: hours(24), name: "multi-reader-file-policy" })
+    class MultiReaderFilePolicy {}
+    @Workflow({
+      name: "multi-reader-workflow",
+      modelProvider: TestModelProvider,
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      memory: Window5Memory,
+      filePolicy: MultiReaderFilePolicy,
+      flow: [
+        onStart(MultiReaderStart)
+          .toAgent(NonReaderAgent)
+          .toAgent(FirstReaderAgent)
+          .toAgent(SecondReaderAgent)
+          .toFinish(MultiReaderFinish),
+      ],
+      defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 } },
+    })
+    class MultiReaderWorkflow {}
+    @Application({
+      name: "multi-reader-application",
+      modelProvider: TestModelProvider,
+      version: "1.0.0",
+      workflows: [MultiReaderWorkflow],
+      providers: [InMemoryFileRepository],
+      budgets: TEST_BUDGETS,
+    })
+    class MultiReaderApplication {}
+
+    const { assembled } = await TestEnvironment.of(MultiReaderApplication);
+    const graph = defined(assembled.workflows[0]).graph;
+    const start = defined(graph.starts[0]);
+    const bundleDto = defined(graph.dtos.get("BundleDto"));
+    const namedRefused = FileDto.fromBytes(Buffer.from("a,b"), {
+      mediaType: "text/csv",
+      filename: REFUSED_FILENAME,
+    });
+    const outcome = await runPath({
+      application: MultiReaderApplication,
+      graph,
+      start,
+      rng: new FuzzRng(1),
+      dto: {
+        seed: 1,
+        cursor: 0,
+        dtoExamples: new Map([[bundleDto, [{ document: namedRefused }]]]),
+      },
+      orderFor: () => undefined,
+      real: new Set(),
+      files: { agents: [], turn: 0 },
+    });
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.readRefused).toEqual(["first-reader-agent", "second-reader-agent"]);
   });
 });

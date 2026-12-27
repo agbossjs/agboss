@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Application } from "../../src/application/application.js";
+import { ProfileError } from "../../src/config/profile-error.js";
 import { Workflow, WorkflowFinish, WorkflowStart } from "../../src/index.js";
 import { workflowProofs } from "../../src/internal-proofs.js";
 import {
@@ -16,7 +17,9 @@ import {
   ChaosShopApplication,
   OrderDto,
   OrderWorkflow,
+  PauseWorkflow,
 } from "./chaos/fixtures/chaos-shop.application.js";
+import { ProfileApplication } from "./fixtures/profile-app/profile.application.js";
 import { FuzzShopApplication, ShopWorkflow } from "./fuzz/fixtures/fuzz-shop.application.js";
 
 /** #1625 AC5: what `agboss test <workflow> --fuzz | --chaos` runs when the workflow has no test. */
@@ -97,5 +100,23 @@ describe("workflow proofs", () => {
         name: "alpha-same-workflow",
       }),
     ).toBe(first);
+  });
+
+  it("forwards profile to TestEnvironment in workflowClassOf and workflowsOf", async () => {
+    await expect(
+      workflowClassOf(
+        ProfileApplication,
+        { className: "ProfileKidWorkflow", name: "profile-kid-workflow" },
+        "nope",
+      ),
+    ).rejects.toBeInstanceOf(ProfileError);
+    await expect(workflowsOf(ProfileApplication, "nope")).rejects.toBeInstanceOf(ProfileError);
+  });
+
+  it("fuzzWorkflow returns violations instead of throwing when a workflow has uncovered edges", async () => {
+    const run = await fuzzWorkflow(ChaosShopApplication, PauseWorkflow, 1);
+
+    expect(run.workflow).toBe("chaos-pause-workflow");
+    expect(run.violations.map((one) => one.code)).toContain("fuzz.uncovered-edges");
   });
 });

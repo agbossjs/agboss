@@ -131,7 +131,10 @@ describe("filesFor", () => {
               "reader-agent",
               {
                 id: "reader-agent",
-                fields: [{ name: "holder", shape: FileHolderDto }],
+                fields: [
+                  { name: "holder", shape: FileHolderDto },
+                  { name: "plain", shape: PlainDto },
+                ],
               },
             ],
             ["non-reader", { id: "non-reader", fields: [] }],
@@ -169,7 +172,7 @@ describe("the refusal", () => {
     expect(refuserOf(new Error("another"))).toBeUndefined();
     expect(refuserOf(undefined)).toBeUndefined();
     let deep: Error = refusal;
-    for (let i = 0; i < 25; i += 1) deep = new Error(`wrap-${String(i)}`, { cause: deep });
+    for (let i = 0; i < 4100; i += 1) deep = new Error(`wrap-${String(i)}`, { cause: deep });
     expect(refuserOf(deep)).toBe("reader-agent");
   });
 
@@ -280,5 +283,19 @@ describe("answer-files", () => {
     }
     const file = FileDto.fromBytes(Buffer.from("x"), { mediaType: "text/csv", filename: "a.csv" });
     expect(pickedAnswerOf(FilesListDto, { files: [file] }, "none")).toEqual({ files: [] });
+  });
+
+  it("pickedAnswerOf keeps an outer list item whose nested DTO holds only a list of files", () => {
+    class NestedListDto {
+      @Text() label!: string;
+      @List(FileDto) innerFiles!: FileDto[];
+    }
+    class OuterListDto {
+      @List(NestedListDto) rows!: NestedListDto[];
+    }
+    const file = FileDto.fromBytes(Buffer.from("x"), { mediaType: "text/csv", filename: "a.csv" });
+    expect(
+      pickedAnswerOf(OuterListDto, { rows: [{ label: "kept", innerFiles: [file] }] }, "none"),
+    ).toEqual({ rows: [{ label: "kept", innerFiles: [] }] });
   });
 });
