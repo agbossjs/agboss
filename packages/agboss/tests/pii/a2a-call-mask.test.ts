@@ -187,9 +187,11 @@ describe("#1763: a kept A2A call", () => {
       big: { $summary: "text" },
     });
 
-    // empty error message stays empty; absent cause is omitted
+    // empty error message stays empty; absent cause is omitted (run with a remembered peer so hiddenErrorOf executes)
     const emptyErr = { name: "E", code: "e", lineage: ["e"], message: "" };
-    const keptEmpty = mask1({ agent: "stranger", input: {}, error: emptyErr });
+    const peerMask = maskedA2ACallOf(depsOf({ input: AskDto }), "default");
+    const keptEmpty = peerMask({ agent: "desk-agent", input: {}, error: emptyErr });
+    expect(keptEmpty.error).not.toBe(emptyErr);
     expect(keptEmpty.error.message).toBe("");
     expect(keptEmpty.error).not.toHaveProperty("cause");
 

@@ -286,6 +286,28 @@ describe("#633: recoverRootOf", () => {
     expect(moves.recovered).toHaveBeenCalledOnce();
     expect(moves.recovered.mock.calls[0]?.[3]).toBe(heldLease);
   });
+
+  it("leaves the root without taking its lease when answerFit reports a left answer", async () => {
+    const { moves, deps } = partsOf();
+    const isLeft = vi.fn(() => Promise.resolve(true));
+    const recover = recoverRootOf({
+      deps,
+      moves: moves as never,
+      answerFit: { isLeft } as never,
+      cancel: NO_ROW,
+      current: { workflowVersion: "1.0.0", configHash: "hash-1" },
+      policy: undefined,
+    });
+
+    await recover(recordOf(), signal);
+
+    expect(isLeft).toHaveBeenCalledExactlyOnceWith({ tenantId: "acme", runId: "root-1" });
+    expect(moves.recovered).not.toHaveBeenCalled();
+
+    isLeft.mockResolvedValueOnce(false);
+    await recover(recordOf(), signal);
+    expect(moves.recovered).toHaveBeenCalledOnce();
+  });
 });
 
 describe("endMarkedOf", () => {

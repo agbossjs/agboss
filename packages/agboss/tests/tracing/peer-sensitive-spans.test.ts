@@ -11,7 +11,7 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Action,
   Application,
@@ -478,8 +478,10 @@ describe("#1763: an A2A peer's sensitive fields in what leaves the run", () => {
     };
     app.live.set(spanId, open);
 
+    const track = vi.spyOn(app, "track");
     endSpan(app, open, { numbers: { "gen_ai.usage.input_tokens": 12 }, output: "done" });
     expect(app.live.has(spanId)).toBe(false);
+    expect(track).toHaveBeenLastCalledWith(open.ready);
 
     let left = false;
     const leaving = app.leave().then(() => {

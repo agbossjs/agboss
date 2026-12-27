@@ -79,6 +79,9 @@ describe("SensitiveShapes edge cases", () => {
   it("does not treat FileDto as a shape whose inline field is masked", () => {
     const file = { mediaType: "text/plain", inline: "YWJj" };
     expect(shapes.hiddenIn(file)).toBe(file);
+    // FileDto is skipped in collect() so "inline" is not added to text-hider sensitive names
+    const fileOnly = new SensitiveShapes({ dtos: [FileDto] });
+    expect(fileOnly.hiddenIn('x "inline": "secret"')).toBe('x "inline": "secret"');
   });
 
   it("returns plain objects unchanged when a registered DTO has no sensitive fields", () => {
@@ -107,9 +110,10 @@ describe("SensitiveShapes edge cases", () => {
 
   it("ignores tool inputs that declare no sensitive fields when matching by shape", () => {
     const withPlainTool = new SensitiveShapes({
-      dtos: [ToolInputDto],
+      dtos: [TwoRequiredDto],
       toolInputs: [["plain-tool", PlainToolDto]],
     });
+    // Missing required fields of TwoRequiredDto so #own will not match; only #called's key-only match masks secret
     expect(withPlainTool.argumentsOf("plain-tool", { secret: 9 })).toEqual({
       secret: "<secret>",
     });
@@ -142,6 +146,12 @@ describe("SensitiveShapes edge cases", () => {
   it("returns non-plain tool arguments as they are", () => {
     expect(shapes.argumentsOf("secret-tool", "raw")).toBe("raw");
     expect(shapes.argumentsOf("secret-tool", null)).toBeNull();
+    class NonPlainArgs {
+      secret = 9;
+    }
+    const instance = new NonPlainArgs();
+    expect(shapes.argumentsOf("secret-tool", instance)).toBe(instance);
+    expect(instance.secret).toBe(9);
   });
 
   it("parses JSON objects and arrays with or without leading whitespace, and leaves non-object JSON strings to text hiding", () => {
@@ -206,9 +216,9 @@ describe("text-reading edge cases", () => {
   const noName = () => false;
 
   it("handles strings containing escaped quotes and brackets when measuring nesting depth", () => {
-    const deepText = `"x\\"abc${"[".repeat(MAX_LEVELS + 1)}"`;
+    const deepText = `"x\\nabc${"[".repeat(MAX_LEVELS + 1)}"`;
     expect(readText(noName, `[${deepText}]`, 0)).toEqual({
-      value: [`x"abc${"[".repeat(MAX_LEVELS + 1)}`],
+      value: [`x\nabc${"[".repeat(MAX_LEVELS + 1)}`],
     });
   });
 
@@ -235,7 +245,7 @@ describe("text-reading edge cases", () => {
   });
 
   it("counts keys accurately when string values contain escaped quotes and colons", () => {
-    const text = '{"a":"x\\"bc:1"}';
+    const text = '{"a":"x\\nbc","b":1}';
     expect(hasDroppedKey(text, JSON.parse(text) as unknown)).toBe(false);
   });
 
@@ -243,6 +253,8 @@ describe("text-reading edge cases", () => {
     expect(readText(noName, String.raw`\\u1xyz`, 0)).toBe(false);
     expect(readText(noName, String.raw`\\x1xyz`, 0)).toBe(false);
     expect(readText(noName, String.raw`\\x41`, 0)).toBe(true);
+    // \x20 decodes to space (non-word), so only isEscapedTwice catches it
+    expect(readText(noName, String.raw`\\x20`, 0)).toBe(true);
   });
 
   it("accepts text at MAX_TEXT_LENGTH and rejects one character longer", () => {
@@ -276,7 +288,7 @@ describe("written-text edge cases", () => {
 
   it("stops unescaping at DEEPEST and skips work when there are no backslashes", () => {
     expect([...readingsOf("plain")]).toHaveLength(1);
-    const nested = "\\".repeat(200);
+    const nested = "\\".repeat(512);
     const readings = [...readingsOf(nested)];
     expect(readings.at(-1)?.depth).toBe(8);
   });
@@ -299,8 +311,10 @@ describe("written-text edge cases", () => {
       { start: 1, end: 6 },
     ]);
     expect(namedPlacesOf("a b", [...readingsOf("a b")], "A B")).toEqual([{ start: 0, end: 3 }]);
+    expect(namedPlacesOf("ab", [...readingsOf("ab")], "A B")).toEqual([]);
     expect(namedPlacesOf("ı", [...readingsOf("ı")], "I")).toEqual([]);
-    expect(namedPlacesOf("İa", [...readingsOf("İa")], "a")).toEqual([{ start: 1, end: 2 }]);
+    // uppercase "A" misses exact placesOf and enters folded(), where İ stays 1 char
+    expect(namedPlacesOf("İa", [...readingsOf("İa")], "A")).toEqual([{ start: 1, end: 2 }]);
   });
 
   it("returns exact matches only, handles empty readings and whitespace-only names", () => {

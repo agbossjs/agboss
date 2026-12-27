@@ -274,9 +274,17 @@ describe("a project's detector", () => {
       (t) => t,
     ) as HumanMessage;
     expect(outBlock.content).toEqual([{ type: "text" }]);
+    const outStrBlock = walkedNow(
+      new ObservedWalk(() => "abc", reading.texts, new Set()).value(nonObjBlock),
+      (t) => t,
+    ) as HumanMessage;
+    expect(outStrBlock.content).toEqual([{ type: "text" }]);
 
     // null-prototype object and prototype without constructor
-    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, { a: "x" });
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, {
+      a: "x",
+      "Stryker was here": "y",
+    });
     const noCtor = Object.assign(
       Object.create(Object.create(null) as object) as Record<string, unknown>,
       { b: "y" },
@@ -284,9 +292,9 @@ describe("a project's detector", () => {
     expect(
       walkedNow(
         new ObservedWalk((v) => v, reading.texts, new Set()).value([nullProto, noCtor]),
-        (t) => t,
+        (t) => (t === "Stryker was here" ? "<masked>" : t),
       ),
-    ).toEqual([{ a: "x" }, { b: "y" }]);
+    ).toEqual([{ a: "x", "<masked>": "y" }, { b: "y" }]);
 
     // default called passes args through; AIMessage without tool_calls works; HumanMessage ignores tool_calls
     const aiWithCalls = new AIMessage({
@@ -294,6 +302,7 @@ describe("a project's detector", () => {
       tool_calls: [{ id: "1", name: "t", args: { a: "v" } }],
     });
     const aiNoCalls = new AIMessage({ content: "hi" });
+    Reflect.deleteProperty(aiNoCalls, "tool_calls");
     const walkedAi = walkedNow(
       new ObservedWalk((v) => v, reading.texts, new Set()).value([aiWithCalls, aiNoCalls]),
       (t) => t,
@@ -303,12 +312,22 @@ describe("a project's detector", () => {
     const humanWithExtra = Object.assign(new HumanMessage({ content: "hi" }), {
       tool_calls: [{ id: "x", name: "t", args: { k: "v" } }],
     });
+    const calledTools: string[] = [];
     const walkedHuman = walkedNow(
-      new ObservedWalk((v) => v, reading.texts, new Set()).value(humanWithExtra),
+      new ObservedWalk(
+        (v) => v,
+        reading.texts,
+        new Set(),
+        (tool, args) => {
+          calledTools.push(tool);
+          return args;
+        },
+      ).value(humanWithExtra),
       (t) => t,
     ) as HumanMessage;
     expect(walkedHuman).toBeInstanceOf(HumanMessage);
     expect(asFixture<{ tool_calls?: unknown }>(walkedHuman).tool_calls).toBeUndefined();
+    expect(calledTools).toEqual([]);
 
     // clean-key cache boundary: stays intact at 4096, clears on 4097th key
     const askedKeys: string[] = [];
@@ -343,6 +362,15 @@ describe("a project's detector", () => {
     expect(walkedMap.has(3)).toBe(true);
     expect(walkedMap.get(3)).toBe(2);
 
+    // duplicate non-string members are not run through FreeKeys.free (would turn 99 into "99#2")
+    const dupNonString = walkedNow(
+      new ObservedWalk((v) => (typeof v === "number" ? 99 : v), reading.texts, new Set()).value(
+        new Set([1, 2]),
+      ),
+      (t) => t,
+    ) as Set<unknown>;
+    expect([...dupNonString]).toEqual([99]);
+
     // error fields carry no stray "undefined" property
     const walkedErr = walkedNow(
       new ObservedWalk((v) => v, reading.texts, new Set()).value(new Error("boom")),
@@ -368,6 +396,13 @@ describe("a project's detector", () => {
       expect.arrayContaining(["message", "stack"]),
     );
     expect(errorFieldsOf(new Error("x")).map(({ name }) => name)).not.toContain("Stryker was here");
+    // message and stack are included even when not own properties
+    const bareErr = new Error("x");
+    Reflect.deleteProperty(bareErr, "message");
+    Reflect.deleteProperty(bareErr, "stack");
+    const bareNames = errorFieldsOf(bareErr).map(({ name }) => name);
+    expect(bareNames).toEqual(expect.arrayContaining(["message", "stack"]));
+    expect(bareNames).not.toContain("");
 
     // subclass method is not treated as a getter; Error.prototype / Object.prototype getters ignored
     class SubError extends Error {
