@@ -355,11 +355,13 @@ describe("deploy.ts assembly, build refusal, and verdict units", () => {
   it("prints only errors as plain lines, unverified with prefix, warnings only in warnings, and marks verdict unverified", async () => {
     stubAppLoad();
     mockDeployFactsOf.mockReturnValue(baseFacts({ backend: "postgres" }));
-    mockCheckBuildAtStart.mockResolvedValueOnce(undefined);
+    mockCheckBuildAtStart.mockImplementationOnce(() =>
+      Promise.resolve(asFixture<Awaited<ReturnType<typeof coreInternal.checkBuildAtStart>>>({})),
+    );
     const dir = mkdtempSync(join(tmpdir(), "agboss-deploy-mixed-"));
     writeFileSync(join(dir, "app.yaml"), "kind: ConfigMap\n");
 
-    const problems: readonly DeployProblem[] = [
+    const problems: DeployProblem[] = [
       {
         code: "deploy.warning-sample",
         severity: DeploySeverity.Warning,
@@ -392,7 +394,9 @@ describe("deploy.ts assembly, build refusal, and verdict units", () => {
   it("sayProblems separates error, unverified, and warning lines, and handle checks missing path", async () => {
     stubAppLoad();
     mockDeployFactsOf.mockReturnValue(baseFacts({ backend: "postgres" }));
-    mockCheckBuildAtStart.mockResolvedValueOnce(undefined);
+    mockCheckBuildAtStart.mockImplementationOnce(() =>
+      Promise.resolve(asFixture<Awaited<ReturnType<typeof coreInternal.checkBuildAtStart>>>({})),
+    );
     const dir = mkdtempSync(join(tmpdir(), "agboss-deploy-err-"));
     writeFileSync(join(dir, "app.yaml"), "kind: ConfigMap\n");
     mockReadDeployment.mockReturnValueOnce({ units: [], problems: [] });
