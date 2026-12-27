@@ -1,7 +1,7 @@
 /** #1269, #1703 AC3/AC5: files in a decision model's state follow it as parts of their own wire shape; no media type is refused. */
 import { describe, expect, it } from "vitest";
 import { decisionStateWith, mediaPayloadsOf } from "../../src/files/decision-parts.js";
-import type { FilePiece } from "../../src/files/file-pieces.js";
+import { markRedacted, type FilePiece } from "../../src/files/file-pieces.js";
 
 const image = (mediaType: string): FilePiece => ({ kind: "image", mediaType, data: "QUJD" });
 
@@ -98,5 +98,18 @@ describe("#1269: decisionStateWith", () => {
     expect([...payloads].sort()).toEqual(
       ["AAAA", "data:image/png;base64,QUJD", "data:video/mp4;base64,BBBB"].sort(),
     );
+  });
+
+  it("unmaskedOnly leaves out redacted media pieces while keeping unmasked ones", () => {
+    const plain = image("image/png");
+    const [redacted] = markRedacted([image("image/jpeg")]);
+    if (redacted === undefined) throw new Error("expected redacted piece");
+    const pieces: readonly FilePiece[] = [{ kind: "text", text: "heading" }, plain, redacted];
+
+    expect([...mediaPayloadsOf(pieces)].sort()).toEqual([
+      "data:image/jpeg;base64,QUJD",
+      "data:image/png;base64,QUJD",
+    ]);
+    expect([...mediaPayloadsOf(pieces, true)]).toEqual(["data:image/png;base64,QUJD"]);
   });
 });

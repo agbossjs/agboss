@@ -217,6 +217,8 @@ describe("historySourcesOf: a stored file of an earlier turn", () => {
     const sources = await historySourcesOf(sourcesFor([url, inline]), runtime);
 
     expect(sources.map((one) => one.descriptor)).toEqual([url, inline]);
+    expect(sources[0]).toHaveProperty("fromTurn", "https://x.example/a");
+    expect(sources[1]).not.toHaveProperty("fromTurn");
     expect(sources.some((one) => one.isRemoved === true)).toBe(false);
     expect(store.saved).toEqual([]);
   });

@@ -66,7 +66,9 @@ function parseConnectionUrl(url: string): ParsedConnectionUrl | undefined {
   if (match === null) return undefined;
   return {
     protocol: `${(match[1] ?? "").toLowerCase()}:`,
+    // Stryker disable next-line StringLiteral: match[2] is ([^/?#]*), always a string when the regex matches
     hasPassword: hasAuthorityPassword(match[2] ?? ""),
+    // Stryker disable next-line StringLiteral: disablesTls only checks sslmode=disable, ssl=false/0, and tls=false/0
     params: new URLSearchParams(match[3] ?? ""),
   };
 }

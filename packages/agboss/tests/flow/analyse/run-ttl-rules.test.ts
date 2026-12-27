@@ -358,6 +358,13 @@ describe("#1661 AC2: the rules on a workflow as assembled", () => {
     expect(violations[2]?.message).toContain(
       "@Workflow({ runTtl: days(7) }) keeps a finished run for 7 days",
     );
+
+    const bothNone = runTtlViolations(
+      [assembled("own-none-workflow", { runTtl: Ttl.None }, { memories: [{}] })],
+      { runTtl: Ttl.None },
+    );
+    expect(bothNone[0]?.message).toContain("and runTtl: Ttl.None, which keeps no run");
+    expect(bothNone[0]?.message).not.toContain("inherits retention.runTtl");
   });
 
   it("AC2: a workflow with no memories and Ttl.Forever from the application warns; with a finite one it does not", () => {

@@ -7,7 +7,11 @@ import { ComponentOptions } from "../../src/components/component-options.js";
 import { FileDto } from "../../src/dto/standard/file.js";
 import { MAX_INLINE_FILE_BYTES } from "../../src/files/inline-cap.js";
 import { FileError } from "../../src/core/error-families/remote-errors.js";
-import { inlineFilesOf, toolInlineFilesOf } from "../../src/files/inline-offload.js";
+import {
+  containerInlineFilesOf,
+  inlineFilesOf,
+  toolInlineFilesOf,
+} from "../../src/files/inline-offload.js";
 import { StagedFiles } from "../../src/files/staged-files.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
 import { InlineFileRepository, type NewFile } from "../../src/infrastructure/file.repository.js";
@@ -203,6 +207,18 @@ describe("#1356: a tool's output under the frame it runs in", () => {
     const at = store.saved[0]?.createdAt.getTime() ?? 0;
     expect(at).toBeGreaterThanOrEqual(before);
     expect(at).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("containerInlineFilesOf reads FileRepository from the container", () => {
+    const store = new RecordingStore(new InMemoryDatabase());
+    const inline = new InlineFileRepository();
+
+    expect(() => {
+      containerInlineFilesOf(container(inline), new VirtualClock(NOW), undefined).check(big());
+    }).toThrow(FileError.Refused);
+    expect(() => {
+      containerInlineFilesOf(container(store), new VirtualClock(NOW), undefined).check(big());
+    }).not.toThrow();
   });
 });
 

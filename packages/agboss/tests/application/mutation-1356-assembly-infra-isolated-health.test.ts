@@ -108,9 +108,11 @@ describe("#1356: the shape of `storage` after the file replaces the in-memory da
     const first = await withIsolatedStorage(options, undefined, false);
     const second = await withIsolatedStorage(options, undefined, false);
     const shared = await withIsolatedStorage(options, undefined, true);
+    const sharedDefault = await withIsolatedStorage(options, undefined);
 
     expect(first.storage).not.toBe(second.storage);
     expect(shared.storage).not.toBe(first.storage);
+    expect(sharedDefault.storage).toBe(shared.storage);
     expect(isTemporaryStorage(first.storage as Class)).toBe(true);
     expect(isTemporaryStorage(InMemoryDatabaseStorage)).toBe(false);
   });
