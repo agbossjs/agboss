@@ -172,7 +172,6 @@ async function drained(
 /** The progress without the wait of an earlier look. */
 function withoutWait(progress: Progress): Progress {
   const { waiting, ...rest } = progress;
-  // Stryker disable next-line ConditionalExpression: equivalent: JSON.stringify drops waiting: undefined and no reader inspects object identity or keys
   return waiting === undefined ? progress : rest;
 }
 
@@ -219,7 +218,6 @@ export async function draining(
   const stuck = drain.left.length > 0 && !isGivenUp(options, waiting);
   const progress: Progress = {
     ...from,
-    // Stryker disable next-line ConditionalExpression: equivalent: JSON.stringify drops waiting: undefined and readers treat missing and undefined identically
     ...(stuck && waiting !== undefined ? { waiting } : {}),
     cancelled: drain.cancelled,
     unfinishedUndo: drain.left,

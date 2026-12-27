@@ -37,7 +37,6 @@ export async function residueOf(surface: EraseSurface): Promise<readonly Residue
     }
     pending = next;
   }
-  // Stryker disable next-line EqualityOperator: equivalent: unclean is a Map keyed by file so compared entries always have distinct file names
   return [...unclean.values()].sort((a, b) => (a.file < b.file ? -1 : 1));
 }
 

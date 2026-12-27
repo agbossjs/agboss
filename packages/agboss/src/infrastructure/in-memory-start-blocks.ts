@@ -47,7 +47,6 @@ export function assertStartable(
   const known = { tenantId, ownerId: fence?.ownerId, threadId: fence?.threadId };
   if (
     isStartBlockedInMemory(database, { tenantId, ownerId, threadId }) ||
-    // Stryker disable next-line ConditionalExpression: equivalent: when fence is undefined known only matches Tenant scope which the first disjunct already matched
     (fence !== undefined && isStartBlockedInMemory(database, known))
   )
     throw new ErasureInProgressError();
