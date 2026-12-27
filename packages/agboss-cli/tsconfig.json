@@ -33,7 +33,9 @@
     "vitest.mutation-day2.config.ts",
     "vitest.mutation-deploy.config.ts",
     "vitest.mutation-eval-triage.config.ts",
-    "vitest.mutation-trust-gate-run.config.ts",
+    "vitest.mutation-trust-gate-run-checks.config.ts",
+    "vitest.mutation-trust-gate-run-stages.config.ts",
+    "vitest.mutation-trust-gate-run-holdout.config.ts",
     "vitest.mutation-trust-policy.config.ts",
     "vitest.sabotage.config.ts"
   ]

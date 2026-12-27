@@ -183,7 +183,9 @@ export const SHARDS = {
     ],
   },
   // the gate's own run — scripts/stryker-ranges-cli-gate.mjs
-  "trust-gate-run": gateShards.trustGateRunShard(),
+  "trust-gate-run-checks": gateShards.trustGateRunChecksShard(),
+  "trust-gate-run-stages": gateShards.trustGateRunStagesShard(),
+  "trust-gate-run-holdout": gateShards.trustGateRunHoldoutShard(),
   // #1476: `agboss eval matrix` — the one cap every profile draws on and what it does to the profiles (a profile it cut short
   // or never started is a failure and is never compared), where a candidate stands against the base, the report and the
   // table, the profiles taken, the judge's family per profile: a mutant no test kills is a matrix that spends past its cap or
