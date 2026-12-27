@@ -131,6 +131,12 @@ describe("#1518: VertexGeminiDriver", () => {
     expect(Object.keys(driver.settings.parameters ?? {})).toEqual(["project", "location"]);
   });
 
+  it("omits apiKey from settings when using workload identity", () => {
+    const workload = VertexGeminiDriver({ project: "p", location: "global" });
+
+    expect(Object.hasOwn(workload.settings, "apiKey")).toBe(false);
+  });
+
   it("a key it does not take is recorded for [decorator.unknown-option]", () => {
     const stray = VertexGeminiDriver({
       project: "p",

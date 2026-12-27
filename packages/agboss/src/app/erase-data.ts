@@ -111,6 +111,7 @@ export interface ErasureLeft {
 
 /** Whether an actor's job is sealed, and under no key of this instance; one with no seal is read by nobody. */
 const isKeyMissing = ({ keyring }: EraseSurface, { jobId, sealedActorId }: ErasureJob): boolean =>
+  // Stryker disable next-line OptionalChaining: equivalent: sealedActorId is only set for Actor jobs and lookedAt returns early when keyring is undefined
   sealedActorId !== undefined && keyring?.unseal(sealedActorId, jobId) === undefined;
 
 /** One job taken and, when nothing blocks it, finished: how it stands. */

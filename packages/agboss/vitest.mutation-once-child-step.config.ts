@@ -16,6 +16,7 @@ export default defineConfig({
       "tests/app/queued-child-forgotten.test.ts",
       "tests/app/queued-child-stream-config-units.test.ts",
       "tests/app/remote-effects{,-lost,-callers}.test.ts",
+      "tests/app/{child-effects-kept,effects-under-way,owed-report}-units.test.ts",
       "tests/app/{child-end-once,child-failure-once,finished-child-claim,remote-child-wake,remote-child-yield,child-claim-room,child-lease-refused,child-queue-wake}.test.ts",
       "tests/app/{child-idle-units,child-returns-units,step-loss-units,fence-workers-claimed-units}.test.ts",
       "tests/app/{lost-child-api-parent,isolated-target-reclaim}.test.ts",

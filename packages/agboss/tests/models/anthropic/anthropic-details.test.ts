@@ -18,7 +18,8 @@ import { withBreakpoints } from "../../../src/models/anthropic/anthropic-cache-p
 import { messagesBodyOf, type WireInput } from "../../../src/models/anthropic/anthropic-wire.js";
 import { AnthropicDriver } from "../../../src/models/model-drivers.js";
 import { secret } from "../../../src/environments/index.js";
-import { PromptCaching, Reasoning } from "../../../src/models/index.js";
+import { PromptCaching, Reasoning, ReasoningEffort } from "../../../src/models/index.js";
+import { partialSpendOf } from "../../../src/models/transport/stream-partial.js";
 import { ModelFailure } from "../../../src/models/model-failure.js";
 import {
   MODEL,
@@ -28,6 +29,7 @@ import {
   message,
   stream,
   textEvents,
+  usageOf,
 } from "./anthropic.fixture.js";
 
 const input = (messages: WireInput["messages"], more: Partial<WireInput> = {}): WireInput => ({
@@ -399,6 +401,34 @@ describe("#1517: the chat model, call by call", () => {
       ls_model_name: MODEL,
       ls_temperature: 0.2,
       ls_max_tokens: 2000,
+    });
+    const reasoningModel = chatOn(fakeConnection([]).connection, {
+      reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+    });
+    expect(reasoningModel.getLsParams({}).ls_temperature).toBeUndefined();
+  });
+
+  it("carries the usage reported by a malformed 200 response as partial spend", async () => {
+    const { connection } = fakeConnection([
+      Response.json({
+        type: "error",
+        usage: usageOf({
+          input_tokens: 13,
+          output_tokens: 7,
+          cache_read_input_tokens: 4,
+          cache_creation_input_tokens: 10,
+          cache_creation: { ephemeral_5m_input_tokens: 4, ephemeral_1h_input_tokens: 6 },
+        }),
+      }),
+    ]);
+
+    const failure = await chatOn(connection)
+      ._generate([new HumanMessage("hi")], {})
+      .catch((error: unknown) => error);
+
+    expect(partialSpendOf(failure)).toEqual({
+      usage: { inputTokens: 27, outputTokens: 7, cacheReadTokens: 4, cacheWriteTokens: 10 },
+      cacheWrite1hTokens: 6,
     });
   });
 

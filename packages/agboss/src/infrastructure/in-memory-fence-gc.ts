@@ -162,6 +162,7 @@ async function answersOf(
   try {
     return await look.holdsData(page.map(({ tree }) => tree));
   } catch (error) {
+    // Stryker disable next-line ArrayDeclaration: equivalent — `settledPage` tests `answers[at] !== false`, which is true for `"Stryker was here"` just as for `undefined`
     settledPage(database, page, { cutoff: look.cutoff, answers: [] });
     throw error;
   }

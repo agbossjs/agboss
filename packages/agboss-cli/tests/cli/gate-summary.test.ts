@@ -260,7 +260,9 @@ describe("#1629: the cap and the escaping", () => {
     const evil = "a|b\nc`d`<script>x</script>";
 
     expect(cellOf(evil)).toBe("a\\|b c\\`d\\`&lt;script&gt;x&lt;/script&gt;");
+    expect(cellOf("a\\b\n\tc")).toBe("a\\\\b c");
     expect(codeOf(evil)).toBe("`` a\\|b c`d`<script>x</script> ``");
+    expect(codeOf("a``b\n\tc")).toBe("``` a``b c ```");
     expect(codeOf("plain")).toBe("` plain `");
     expect(tableOf(["h"], [[codeOf(evil)]]).split("\n")).toHaveLength(3);
     const text = renderGateSummary({
@@ -278,6 +280,46 @@ describe("#1629: the cap and the escaping", () => {
     const outcome = failedOutcome({}, `x ${PII}`);
 
     expect(summaryInputOf("release", outcome, false).code).toBe("unknown");
+  });
+
+  it("extracts regressed suites from modelSwitch matrix comparisons and defaults missing result to empty lists", () => {
+    const outcome = failedOutcome({
+      modelSwitch: {
+        matrix: {
+          comparisons: [
+            { suite: "clean", comparison: { regressed: [] } },
+            { suite: "moved", comparison: { regressed: ["c1", "c2"] } },
+          ],
+        },
+      },
+    });
+    expect(summaryInputOf("release", outcome, false).switched).toEqual([
+      { suite: "moved", cases: 2 },
+    ]);
+    expect(summaryInputOf("release", asFixture<CommandOutcome>({}), false)).toMatchObject({
+      exitCode: 0,
+      stages: [],
+      deferred: [],
+      problems: [],
+      verdicts: [],
+      switched: [],
+    });
+  });
+
+  it("renders a dash for failed checks when a failed case names none, and unattributed when attribution is absent", () => {
+    const bare = asFixture<EvalCaseReport>({
+      name: "bare-case",
+      passHatK: false,
+      cohorts: [],
+      runResults: [{ passed: false, checks: [] }],
+    });
+    const text = renderGateSummary({
+      ...base,
+      exitCode: 5,
+      code: "eval.regressed",
+      verdicts: caseVerdictsOf([reportOf("s", [bare])]),
+    });
+    expect(text).toContain("| ` s / bare-case ` | - | unattributed |");
   });
 });
 

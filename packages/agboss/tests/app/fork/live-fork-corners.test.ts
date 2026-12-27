@@ -38,6 +38,7 @@ import { ForkSourceGoneError } from "../../../src/core/erasure-errors.js";
 import { Bool, Text } from "../../../src/dto/index.js";
 import {
   ErasureKind,
+  ErasureStatus,
   type ErasureTarget,
   type StoreErasure,
 } from "../../../src/infrastructure/execution-erasure.js";
@@ -236,6 +237,96 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           forkedFrom: { rootExecutionId: "tenant-a-root" },
         }),
       ).rejects.toBeInstanceOf(ForkSourceGoneError);
+    });
+
+    it("parent waits from the latest of own and fork marks, handles keyless parent with erasing fork, and preserves earlier fork mark", async () => {
+      const { backend, control, surface } = worldOf(make);
+      await backend.leases.claimExecutionId({
+        executionId: "a",
+        tenantId: TENANT,
+        ownerId: "o-a",
+        threadId: "t-a",
+      });
+      await backend.leases.claimExecutionId({
+        executionId: "b",
+        tenantId: TENANT,
+        ownerId: "o-b",
+        threadId: "t-b",
+        forkedFrom: { rootExecutionId: "a" },
+      });
+      // fork marked at t=0; parent marked at t=65s; at t=66s parent must still wait
+      const origMark = backend.leases.markErased.bind(backend.leases);
+      surface.leases.markErased = async (tree) => {
+        if (tree.rootExecutionId === "b") await backend.clock.advance(seconds(10));
+        return origMark(tree);
+      };
+      const before = backend.clock.now().getTime();
+      const done = await eraseDataIn(surface, { threadId: "t-a" }, NO_WAIT);
+      expect(done.status).toBe(EraseStatus.Completed);
+      expect(backend.clock.now().getTime() - before).toBeGreaterThanOrEqual(seconds(40));
+
+      // parent with 0 own trees waiting for an erasing fork completes once fork's lease wait ends
+      const emptyWorld = worldOf(make);
+      await emptyWorld.backend.leases.claimExecutionId({
+        executionId: "b2",
+        tenantId: TENANT,
+        ownerId: "o-b2",
+        threadId: "t-b2",
+      });
+      await emptyWorld.backend.leases.openErasure({
+        jobId: "j-b2",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-b2" },
+        options: "{}",
+      });
+      const b2c = await emptyWorld.backend.leases.claimErasure("j-b2", minutes(1));
+      if (b2c === undefined) throw new Error("expected claim");
+      const markAt = emptyWorld.backend.clock.now().getTime() + seconds(65);
+      await emptyWorld.backend.leases.saveErasureState(
+        b2c,
+        {
+          status: ErasureStatus.Erasing,
+          state: JSON.stringify({
+            cancelled: 0,
+            stores: {},
+            unfinishedUndo: [],
+            markedAt: markAt,
+            isOwnErased: true,
+          }),
+        },
+        minutes(1),
+      );
+      await emptyWorld.backend.leases.openErasure({
+        jobId: "j-parent-empty",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-empty" },
+        options: "{}",
+      });
+      const pc = await emptyWorld.backend.leases.claimErasure("j-parent-empty", minutes(1));
+      if (pc === undefined) throw new Error("expected claim");
+      await emptyWorld.backend.leases.saveErasureState(
+        pc,
+        {
+          status: ErasureStatus.Erasing,
+          state: JSON.stringify({
+            cancelled: 0,
+            stores: {},
+            unfinishedUndo: [],
+            isOwnErased: true,
+            forks: [{ threadId: "t-b2", jobId: "j-b2", isErased: false }],
+          }),
+        },
+        minutes(1),
+      );
+      await emptyWorld.backend.clock.advance(seconds(66));
+      await swept(emptyWorld.surface, { onFailure: () => undefined });
+      expect((await erasureStatusIn(emptyWorld.surface, "j-parent-empty"))?.status).not.toBe(
+        EraseStatus.Completed,
+      );
+      await emptyWorld.backend.clock.advance(seconds(60));
+      await swept(emptyWorld.surface, { onFailure: () => undefined });
+      expect((await erasureStatusIn(emptyWorld.surface, "j-parent-empty"))?.status).toBe(
+        EraseStatus.Completed,
+      );
+      expect(control.running.size).toBe(0);
     });
   },
 );

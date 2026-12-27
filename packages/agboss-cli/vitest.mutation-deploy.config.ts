@@ -18,6 +18,7 @@ export default defineConfig({
   },
   test: {
     include: [
+      "tests/cli/deploy-units.test.ts",
       "tests/cli/deploy.test.ts",
       "tests/cli/deploy-codes.test.ts",
       "tests/cli/command-completeness.test.ts",

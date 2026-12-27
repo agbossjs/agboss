@@ -194,10 +194,15 @@ describe("#1629: the next command of a failed case", () => {
     expect(next(regression)).toBe(
       "npx agboss eval triage --report .agboss/eval/refunds-eval-suite.run.json",
     );
+    expect(next({ ...regression, suspectedDraftIds: [] })).toBe(
+      "npx agboss eval triage --report .agboss/eval/refunds-eval-suite.run.json",
+    );
     expect(next({ ...regression, suspectedDraftIds: ["intent-change:refunds/i1"] })).toBe(
       "npx agboss eval approve --key <your-key> --item intent-change:refunds/i1 # a draft nobody signed: fix the regression or sign the intent first",
     );
-    expect(next({ ...regression, isInvariant: true })).toContain("invariant");
+    expect(next({ ...regression, isInvariant: true })).toBe(
+      "fix the regression: an invariant case is never re-signed",
+    );
   });
 
   it("quotes a suite name that is not one shell word", () => {
@@ -264,15 +269,31 @@ describe("#1629: the problems of a stop", () => {
     expect(problemNextCommandsOf({ file: "l", code: "eval.approval-unsigned" })).toEqual([
       "npx agboss eval review --list",
     ]);
+    expect(problemNextCommandsOf({ file: "l", code: "eval.approval-forked" })).toEqual([
+      "npx agboss eval review --list",
+    ]);
     expect(
       problemNextCommandsOf({ file: "l", code: "eval.approval-orphaned", itemId: "case:s/c" }),
     ).toEqual([`npx agboss eval deprecate case:s/c --reason <why> --key ${k}`]);
+    expect(problemNextCommandsOf({ file: "l", code: "eval.approval-orphaned" })).toEqual([
+      "npx agboss explain eval.approval-orphaned",
+    ]);
     expect(
       problemNextCommandsOf({ file: "l", code: "eval.intent-required", itemId: "case:s/c" }),
     ).toEqual([
       "npx agboss eval triage --report <run.json>",
       `npx agboss eval approve --key ${k} --item case:s/c --intent <workflow>/<id>`,
     ]);
+    expect(problemNextCommandsOf({ file: "l", code: "eval.intent-required" })).toEqual([
+      "npx agboss explain eval.intent-required",
+    ]);
+    expect(
+      problemNextCommandsOf({
+        file: "l",
+        code: "eval.intent-not-approved",
+        intentId: "intent-change:w/i",
+      }),
+    ).toEqual([`npx agboss eval approve --key ${k} --item intent-change:w/i`]);
     expect(
       problemNextCommandsOf({
         file: "l",
@@ -281,6 +302,17 @@ describe("#1629: the problems of a stop", () => {
         intentId: "intent-change:w/i",
       }),
     ).toEqual([`npx agboss eval approve --key ${k} --item intent-change:w/i`]);
+    expect(
+      problemNextCommandsOf({
+        file: "l",
+        code: "eval.intent-after-record",
+        itemId: "case:s/c",
+        intentId: "intent-change:w/i",
+      }),
+    ).toEqual([
+      `npx agboss eval approve --key ${k} --item intent-change:w/i`,
+      `npx agboss eval approve --key ${k} --item case:s/c`,
+    ]);
     expect(
       problemNextCommandsOf({
         file: "l",

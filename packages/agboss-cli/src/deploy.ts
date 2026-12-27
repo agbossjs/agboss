@@ -131,6 +131,7 @@ function sayDrain(context: CommandContext, facts: DeployFacts) {
   return { seconds, isAssumed };
 }
 
+// Stryker disable next-line BooleanLiteral: equivalent — handle always passes sub === "helm" explicitly
 async function generate(context: CommandContext, isHelm = false): Promise<CommandOutcome> {
   const facts = await factsOfApplication(context);
   const request = deployRequestOf(context, facts, isHelm ? DeployTarget.Kubernetes : undefined);

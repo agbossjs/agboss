@@ -25,6 +25,7 @@ export default defineConfig({
       "tests/mcp-cli/mcp-cli-command.test.ts",
       "tests/mcp-cli/mcp-cli-calls.test.ts",
       "tests/refactor/units.test.ts",
+      "tests/refactor/day2-units.test.ts",
       "tests/refactor/transaction.test.ts",
       "tests/refactor/confirm.test.ts",
       "tests/refactor/refactor-parts.test.ts",

@@ -1,0 +1,400 @@
+/**
+ * In-process unit tests for the Day-2 shard (#1625): `ledger.ts`, `canonical-json.ts`, `safe-fs.ts`,
+ * `symbol-refs.ts`, and `workflow-scope.ts`. Runs in a single process without spawning the CLI.
+ */
+import { mkdirSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+import { afterAll, describe, expect, it } from "vitest";
+import { openProjectSource } from "../../src/cli/project-source.js";
+import { canonicalPrettyJson } from "../../src/refactor/canonical-json.js";
+import { ledgerItemsOf } from "../../src/refactor/ledger.js";
+import { refuseSymlink, safeCassetteFiles, safeWalk } from "../../src/refactor/safe-fs.js";
+import {
+  findAliasedImports,
+  findTargetReferences,
+  referencesOtherFiles,
+} from "../../src/refactor/symbol-refs.js";
+import { VirtualWorkspace } from "../../src/refactor/virtual-workspace.js";
+import { targetsOf, type ComponentTarget } from "../../src/targets/component-targets.js";
+import { targetsInWorkflow, workflowScopeOf } from "../../src/targets/workflow-scope.js";
+import { freshRoot, removeRoots, TSCONFIG, writeFiles } from "../day2-project.js";
+
+afterAll(() => {
+  removeRoots();
+});
+
+const projectOf = (prefix: string, files: Readonly<Record<string, string>>) => {
+  const root = freshRoot(prefix);
+  writeFiles(root, { "tsconfig.json": TSCONFIG, ...files });
+  const project = openProjectSource({ root, files: Object.keys(files) });
+  return { root, project };
+};
+
+describe("ledgerItemsOf", () => {
+  it("returns an empty set when no ledger exists", () => {
+    const root = freshRoot("ledger-missing");
+    expect([...ledgerItemsOf(root)]).toEqual([]);
+  });
+
+  it("collects string item ids and skips blank lines and non-string items", () => {
+    const root = freshRoot("ledger-valid");
+    writeFiles(root, {
+      "eval/approvals.jsonl": [
+        "",
+        "   ",
+        JSON.stringify({ item: "case:s/a" }),
+        JSON.stringify({ item: 42 }),
+        JSON.stringify({ other: "x" }),
+        JSON.stringify({ item: "case:s/b" }),
+        "",
+      ].join("\n"),
+    });
+    expect([...ledgerItemsOf(root)].sort()).toEqual(["case:s/a", "case:s/b"]);
+  });
+
+  it("fails closed with refactor.ledger-invalid on invalid JSON", () => {
+    const root = freshRoot("ledger-bad-json");
+    writeFiles(root, {
+      "eval/approvals.jsonl": '{"item":"ok"}\n{broken\n',
+    });
+    expect(() => ledgerItemsOf(root)).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "refactor.ledger-invalid",
+        message: "eval/approvals.jsonl line 2 is not valid JSON: nothing was written",
+      }),
+    );
+  });
+
+  it.each(["null", "[]", '"text"', "123"])(
+    "fails closed with refactor.ledger-invalid on non-object JSON line %s",
+    (line) => {
+      const root = freshRoot("ledger-non-object");
+      writeFiles(root, {
+        "eval/approvals.jsonl": `${line}\n`,
+      });
+      expect(() => ledgerItemsOf(root)).toThrowError(
+        expect.objectContaining({
+          kind: "usage",
+          code: "refactor.ledger-invalid",
+          message: "eval/approvals.jsonl line 1 is not a JSON object: nothing was written",
+        }),
+      );
+    },
+  );
+});
+
+describe("canonicalPrettyJson", () => {
+  it("formats primitives, empty collections, and arrays with undefined turned into null", () => {
+    expect(canonicalPrettyJson(null)).toBe("null\n");
+    expect(canonicalPrettyJson(true)).toBe("true\n");
+    expect(canonicalPrettyJson(7)).toBe("7\n");
+    expect(canonicalPrettyJson("hi")).toBe('"hi"\n');
+    expect(canonicalPrettyJson([])).toBe("[]\n");
+    expect(canonicalPrettyJson({})).toBe("{}\n");
+    expect(canonicalPrettyJson([1, undefined, { x: 2 }])).toBe(
+      '[\n  1,\n  null,\n  {\n    "x": 2\n  }\n]\n',
+    );
+  });
+
+  it("sorts object keys by UTF-16 code units and omits undefined properties", () => {
+    const value = { b: 1, "2": 2, "10": 10, a: 3, drop: undefined };
+    expect(canonicalPrettyJson(value)).toBe('{\n  "10": 10,\n  "2": 2,\n  "a": 3,\n  "b": 1\n}\n');
+  });
+});
+
+describe("safe-fs", () => {
+  it("refuseSymlink ignores root, outside paths, missing paths, and regular files", () => {
+    const root = freshRoot("safe-refuse-ok");
+    writeFiles(root, { "src/a.ts": "export const a = 1;\n" });
+    expect(() => {
+      refuseSymlink(root, root);
+      refuseSymlink(root, join(root, "."));
+      refuseSymlink(root, join(root, "..", "outside.ts"));
+      refuseSymlink(root, join(root, "missing/sub/file.ts"));
+      refuseSymlink(root, join(root, "src/a.ts"));
+    }).not.toThrow();
+  });
+
+  it("refuseSymlink throws refactor.path-outside for leaf and ancestor symlinks", () => {
+    const root = freshRoot("safe-refuse-link");
+    writeFiles(root, { "real/file.ts": "x\n" });
+    symlinkSync(join(root, "real/file.ts"), join(root, "leaf.ts"));
+    symlinkSync(join(root, "real"), join(root, "dir-link"));
+
+    expect(() => {
+      refuseSymlink(root, join(root, "leaf.ts"));
+    }).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "refactor.path-outside",
+        message: "refusing to follow or rewrite symbolic link leaf.ts: nothing was written",
+      }),
+    );
+    expect(() => {
+      refuseSymlink(root, join(root, "dir-link/file.ts"));
+    }).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "refactor.path-outside",
+        message: "refusing to follow or rewrite symbolic link dir-link: nothing was written",
+      }),
+    );
+  });
+
+  it("safeWalk returns sorted POSIX paths, honors skip, handles missing dirs, and refuses symlinks", () => {
+    const root = freshRoot("safe-walk");
+    expect(safeWalk(root, "absent")).toEqual([]);
+    writeFiles(root, {
+      "src/a.ts": "a",
+      "src/sub/b.ts": "b",
+      "src/skip/c.ts": "c",
+    });
+    expect(safeWalk(root, ".", new Set(["skip"])).sort()).toEqual(["src/a.ts", "src/sub/b.ts"]);
+    expect(safeWalk(root, "", new Set(["skip"])).sort()).toEqual(["src/a.ts", "src/sub/b.ts"]);
+    expect(safeWalk(root, "src", new Set(["skip"])).sort()).toEqual(["src/a.ts", "src/sub/b.ts"]);
+
+    symlinkSync(join(root, "src/a.ts"), join(root, "src/link.ts"));
+    expect(() => safeWalk(root, "src")).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "refactor.path-outside",
+        message: "refusing to follow or rewrite symbolic link src/link.ts: nothing was written",
+      }),
+    );
+  });
+
+  it("safeCassetteFiles finds root and subdir cassettes, skips node_modules and unrelated symlinks, and refuses symlinked cassettes", () => {
+    const missing = join(freshRoot("safe-cassette-none"), "nope");
+    expect(safeCassetteFiles(missing)).toEqual([]);
+
+    const root = freshRoot("safe-cassette");
+    writeFiles(root, {
+      "top.cassette.json": "{}",
+      "other.txt": "x",
+      "tests/sub/one.cassette.json": "{}",
+      "tests/node_modules/ignored.cassette.json": "{}",
+      "cassettes/two.cassette.json": "{}",
+    });
+    symlinkSync(join(root, "other.txt"), join(root, "tests/unrelated-link.txt"));
+    expect(safeCassetteFiles(root)).toEqual([
+      "cassettes/two.cassette.json",
+      "tests/sub/one.cassette.json",
+      "top.cassette.json",
+    ]);
+
+    const badRoot = freshRoot("safe-cassette-root-link");
+    writeFiles(badRoot, { "real.cassette.json": "{}" });
+    symlinkSync(join(badRoot, "real.cassette.json"), join(badRoot, "link.cassette.json"));
+    expect(() => safeCassetteFiles(badRoot)).toThrowError(
+      expect.objectContaining({ code: "refactor.path-outside" }),
+    );
+
+    const badSub = freshRoot("safe-cassette-sub-link");
+    mkdirSync(join(badSub, "tests"), { recursive: true });
+    writeFiles(badSub, { "real.cassette.json": "{}" });
+    symlinkSync(join(badSub, "real.cassette.json"), join(badSub, "tests/link.cassette.json"));
+    expect(() => safeCassetteFiles(badSub)).toThrowError(
+      expect.objectContaining({ code: "refactor.path-outside" }),
+    );
+  });
+});
+
+describe("symbol-refs", () => {
+  it("findTargetReferences resolves only the target class symbol and respects workspace edits", () => {
+    const { root, project } = projectOf("sym-refs", {
+      "src/a/shared.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "shared-agent", description: "a" })',
+        "export class SharedAgent {}",
+        "",
+      ].join("\n"),
+      "src/b/shared.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "shared-agent", description: "b" })',
+        "export class SharedAgent {}",
+        "",
+      ].join("\n"),
+      "src/a/use.ts": [
+        'import { SharedAgent } from "./shared.agent.js";',
+        "export const first = SharedAgent;",
+        "",
+      ].join("\n"),
+      "src/b/use.ts": [
+        'import { SharedAgent } from "./shared.agent.js";',
+        "export const second = SharedAgent;",
+        "",
+      ].join("\n"),
+    });
+    const target = targetsOf(project).find((one) => one.file === "src/a/shared.agent.ts");
+    expect(target).toBeDefined();
+    if (target === undefined) return;
+
+    const ws = new VirtualWorkspace(root);
+    ws.write(
+      "src/a/use.ts",
+      'import { SharedAgent } from "./shared.agent.js";\nexport const first = SharedAgent;\nexport const extra = SharedAgent;\n',
+    );
+    const refs = findTargetReferences(project, ws, target);
+    const files = [...new Set(refs.map((one) => one.file))].sort();
+    expect(files).toEqual(["src/a/shared.agent.ts", "src/a/use.ts"]);
+    expect(refs.filter((one) => one.file === "src/a/use.ts")).toHaveLength(3);
+    expect(refs.every((one) => one.end - one.start === "SharedAgent".length)).toBe(true);
+    expect(refs.every((one) => one.prefixText === "" && one.suffixText === "")).toBe(true);
+
+    const anonymousDecl = ts.factory.createClassDeclaration(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [],
+    );
+    const anonTarget: ComponentTarget = { ...target, declaration: anonymousDecl };
+    expect(findTargetReferences(project, ws, anonTarget)).toEqual([]);
+  });
+
+  it("findAliasedImports detects aliased named, default clause, and default-as imports only when applicable", () => {
+    const { project } = projectOf("sym-alias", {
+      "src/named.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "named-agent", description: "a" })',
+        "export class NamedAgent {}",
+        "",
+      ].join("\n"),
+      "src/plain-use.ts":
+        'import { NamedAgent } from "./named.agent.js";\nexport const x = NamedAgent;\n',
+      "src/alias-use.ts":
+        'import { NamedAgent as MyNamed } from "./named.agent.js";\nexport const x = MyNamed;\n',
+      "src/default-export.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "default-agent", description: "d" })',
+        "export default class DefaultAgent {}",
+        "",
+      ].join("\n"),
+      "src/default-use.ts": 'import D from "./default-export.agent.js";\nexport const x = D;\n',
+      "src/default-as.ts":
+        'import { default as DA } from "./default-export.agent.js";\nexport const x = DA;\n',
+      "src/reexport-assign.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "assign-agent", description: "r" })',
+        "export class AssignAgent {}",
+        "export default AssignAgent;",
+        "",
+      ].join("\n"),
+      "src/assign-use.ts": 'import A from "./reexport-assign.agent.js";\nexport const x = A;\n',
+      "src/unresolved.ts":
+        'import Missing from "./does-not-exist.js";\nexport const x = Missing;\n',
+    });
+    const targets = targetsOf(project);
+    const named = targets.find((one) => one.file === "src/named.agent.ts");
+    const def = targets.find((one) => one.file === "src/default-export.agent.ts");
+    const assign = targets.find((one) => one.file === "src/reexport-assign.agent.ts");
+    expect(named && findAliasedImports(project, named)).toEqual(["src/alias-use.ts"]);
+    expect(def && findAliasedImports(project, def)).toEqual([
+      "src/default-as.ts",
+      "src/default-use.ts",
+    ]);
+    expect(assign && findAliasedImports(project, assign)).toEqual(["src/assign-use.ts"]);
+  });
+
+  it("referencesOtherFiles ignores bare imports and detects direct and aliased references", () => {
+    const { project } = projectOf("sym-other-files", {
+      "src/shared.ts": "export const value = 1;\n",
+      "src/barrel.ts": 'export { value as aliased } from "./shared.js";\n',
+      "src/used-aliased.ts":
+        'import { aliased } from "./barrel.js";\nexport const out = aliased;\n',
+      "src/import-only.ts": 'import { value } from "./shared.js";\nexport const out = 2;\n',
+      "src/independent.ts": "export const local = 3;\n",
+    });
+    const other = new Set(["src/shared.ts"]);
+    expect(referencesOtherFiles(project, "src/used-aliased.ts", other)).toBe(true);
+    expect(referencesOtherFiles(project, "src/import-only.ts", other)).toBe(false);
+    expect(referencesOtherFiles(project, "src/independent.ts", other)).toBe(false);
+    expect(referencesOtherFiles(project, "src/missing.ts", other)).toBe(false);
+  });
+});
+
+describe("workflowScopeOf / targetsInWorkflow", () => {
+  it("follows referenced bindings through barrels and helpers, stops at other workflows, and matches name or className", () => {
+    const { project } = projectOf("wf-scope", {
+      "src/helper.ts": "export const helper = 1;\n",
+      "src/a.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "a-agent", description: "a" })',
+        "export class AAgent {}",
+        "",
+      ].join("\n"),
+      "src/b.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "b-agent", description: "b" })',
+        "export class BAgent {}",
+        "",
+      ].join("\n"),
+      "src/barrel.ts": [
+        'export { helper } from "./helper.js";',
+        'export { BAgent } from "./b.agent.js";',
+        "",
+      ].join("\n"),
+      "src/a-helper.ts": [
+        'import { AAgent } from "./a.agent.js";',
+        "export const useA = AAgent;",
+        "",
+      ].join("\n"),
+      "src/b.workflow.ts": [
+        'import { Workflow } from "@agboss/core";',
+        'import { BAgent } from "./b.agent.js";',
+        '@Workflow({ name: "beta-workflow", version: "1", flow: [] })',
+        "export class BetaWorkflow { ref = BAgent; }",
+        "",
+      ].join("\n"),
+      "src/a.workflow.ts": [
+        'import { Workflow } from "@agboss/core";',
+        'import { helper } from "./barrel.js";',
+        'import { useA } from "./a-helper.js";',
+        'import { BetaWorkflow } from "./b.workflow.js";',
+        '@Workflow({ name: "alpha-workflow", version: "1", flow: [] })',
+        "export class AlphaWorkflow { h = helper; a = useA; other = BetaWorkflow; }",
+        "",
+      ].join("\n"),
+    });
+    const all = targetsOf(project);
+    const byName = workflowScopeOf(project, all, "alpha-workflow", "workflow.missing");
+    expect(byName.targets.map((one) => one.file).sort()).toEqual([
+      "src/a.agent.ts",
+      "src/a.workflow.ts",
+    ]);
+    expect([...byName.files].sort()).toEqual([
+      "src/a-helper.ts",
+      "src/a.agent.ts",
+      "src/a.workflow.ts",
+      "src/helper.ts",
+    ]);
+
+    const byClass = targetsInWorkflow(project, all, "BetaWorkflow", "workflow.missing");
+    expect(byClass.map((one) => one.file).sort()).toEqual(["src/b.agent.ts", "src/b.workflow.ts"]);
+
+    expect(() => targetsInWorkflow(project, all, "alpha-workflw", "workflow.missing")).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "workflow.missing",
+        message: "no workflow of the project is named alpha-workflw",
+        advice: {
+          hint: 'Did you mean "alpha-workflow"?',
+          details: { closest: "alpha-workflow" },
+        },
+      }),
+    );
+
+    expect(() =>
+      targetsInWorkflow(project, all, "zzzzzzzzzzzzzzzzzzzz", "workflow.missing"),
+    ).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "workflow.missing",
+        message: "no workflow of the project is named zzzzzzzzzzzzzzzzzzzz",
+        advice: {},
+      }),
+    );
+  });
+});

@@ -10,9 +10,13 @@ import { InMemoryActors } from "../../src/infrastructure/in-memory-actors.js";
 import { erasedPauses } from "../../src/infrastructure/in-memory-pause-erase.js";
 import {
   anonymised,
+  dereferenced,
   guarded,
   mailboxesOf,
 } from "../../src/infrastructure/in-memory-pause-actors.js";
+import type { StoredMailbox } from "../../src/infrastructure/pause-mailboxes.js";
+import { PauseNoticeKind } from "../../src/infrastructure/pause-notices.js";
+import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 
 const ring = {
   lookupHashesOf: (_tenantId: string, id: string) => [`h:${id}`],
@@ -115,6 +119,51 @@ describe("#1471: the in-memory pauses and mailboxes of an actor", () => {
     expect(mailboxesOf(mailboxes as never, "t", "p1")).toEqual([box("t", "p1", [])]);
     expect(mailboxesOf(mailboxes as never, "t", "none")).toEqual([]);
     expect(mailboxesOf(mailboxes as never, "none", "p1")).toEqual([]);
+  });
+
+  it("dereferenced strips erased references only from matching tenant and pause mailboxes and leaves untouched rows intact", () => {
+    const atDate = new Date("2026-01-05T10:00:00.000Z");
+    const notice = (previousExternalRef: string) => ({
+      seq: 1,
+      kind: PauseNoticeKind.Reassigned,
+      writtenAt: atDate,
+      previousExternalRef,
+    });
+    const makeBox = (
+      tenantId: string,
+      pauseId: string,
+      notices: StoredMailbox["notices"],
+    ): StoredMailbox => ({
+      tenantId,
+      pauseId,
+      recipient: "r-1",
+      notices,
+      delivered: 0,
+      attempts: 0,
+      nextAttemptAt: atDate,
+      isDead: false,
+    });
+    const hit = makeBox("t", "p1", [notice("secret-ref"), notice("keep")]);
+    const sameTenantOtherPause = makeBox("t", "p2", [notice("secret-ref")]);
+    const otherTenantSamePause = makeBox("other", "p1", [notice("secret-ref")]);
+    const mailboxes = new Map<string, StoredMailbox>([
+      ["hit", hit],
+      ["sameTenantOtherPause", sameTenantOtherPause],
+      ["otherTenantSamePause", otherTenantSamePause],
+    ]);
+    const before = { ...pauseOf("p1"), tenantId: "t", externalRef: "secret-ref" };
+    const kept = { ...pauseOf("p1"), tenantId: "t" };
+
+    expect(dereferenced(mailboxes, before, before)).toBe(before);
+    expect(mailboxes.get("hit")).toBe(hit);
+
+    expect(dereferenced(mailboxes, before, kept)).toBe(kept);
+    expect(mailboxes.get("hit")).toStrictEqual({
+      ...hit,
+      notices: [{ seq: 1, kind: PauseNoticeKind.Reassigned, writtenAt: atDate }, notice("keep")],
+    });
+    expect(mailboxes.get("sameTenantOtherPause")).toBe(sameTenantOtherPause);
+    expect(mailboxes.get("otherTenantSamePause")).toBe(otherTenantSamePause);
   });
 
   it("keeps an anonymised actor out of a mailbox written afterwards", () => {

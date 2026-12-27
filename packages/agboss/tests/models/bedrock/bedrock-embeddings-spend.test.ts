@@ -145,6 +145,17 @@ describe("review 0.1.4 I-4: the spend of the requests answered before one failed
     expect(usage[0]?.costUsd).toBeCloseTo((11 * 0.135) / 1_000_000, 15);
   });
 
+  it("Nova: ignores Titan's inputTextTokenCount body field when no token header is sent", async () => {
+    const server = scripted([
+      () => json({ embeddings: [{ embedding: [0.5, 0.5] }], inputTextTokenCount: 99 }),
+      tooLong,
+    ]);
+
+    const { usage } = await failedEmbed(NOVA, ["abcdefgh", "b"], server.fetch);
+
+    expect(usage.map((record) => record.inputTokens)).toEqual([3]);
+  });
+
   it("an answered request whose vectors do not fit is billed all the same: its spend is reported with the failure", async () => {
     const server = scripted([
       titanAnswer(5),

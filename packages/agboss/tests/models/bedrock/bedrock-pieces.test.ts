@@ -11,7 +11,17 @@ import { wireBlockOfPart, partBlockOf } from "../../../src/models/bedrock/bedroc
 import { BedrockTransport } from "../../../src/models/bedrock/bedrock-transport.js";
 import { ModelProviderInputError } from "../../../src/models/transport/input-error.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
-import { BASE_URL, KEYS, REGION, apiError, converse, fakeConnection } from "./bedrock.fixture.js";
+import {
+  BASE_URL,
+  KEYS,
+  REGION,
+  apiError,
+  converse,
+  drain,
+  eventStream,
+  exceptionFrame,
+  fakeConnection,
+} from "./bedrock.fixture.js";
 import { AwsAuth } from "../../../src/cloud/auth-descriptors.js";
 import { secret } from "../../../src/environments/index.js";
 
@@ -129,12 +139,23 @@ describe("#1618 AC1: the parts Converse reads", () => {
 describe("#1618 AC1: the transport", () => {
   const transportOver = (
     replies: Parameters<typeof fakeConnection>[0],
-    extra: { baseUrl?: string; headers?: Record<string, string> } = {},
+    extra: {
+      baseUrl?: string;
+      headers?: Record<string, string>;
+      secretValues?: () => readonly string[];
+      sessionToken?: string;
+    } = {},
   ) => {
     const { connection, sent } = fakeConnection(replies);
     const clock = new VirtualClock();
     const source = new AwsCredentialSource({
-      auth: { kind: "credentials", keys: KEYS },
+      auth: {
+        kind: "credentials",
+        keys: {
+          ...KEYS,
+          ...(extra.sessionToken === undefined ? {} : { sessionToken: extra.sessionToken }),
+        },
+      },
       region: REGION,
       environment: {},
       fetch: connection.fetch,
@@ -146,11 +167,45 @@ describe("#1618 AC1: the transport", () => {
       fetch: connection.fetch,
       source,
       headers: extra.headers,
+      secretValues: extra.secretValues,
       clock,
     });
     return { transport, sent, source };
   };
   const call = { model: "m:1", operation: "converse" as const, body: "{}" };
+
+  it("scrubs echoed credentials, secret values and session tokens from stream exception frames, and leaves plain text when no secretValues are given", async () => {
+    const withSecrets = transportOver(
+      [
+        eventStream([
+          exceptionFrame(
+            "validationException",
+            `bad ${KEYS.accessKeyId} ${KEYS.secretAccessKey} extra-secret session-tok`,
+          ),
+        ]),
+      ],
+      {
+        secretValues: () => ["extra-secret"],
+        sessionToken: "session-tok",
+      },
+    );
+    const scrubbed = await drain(withSecrets.transport.events({ model: "m:1", body: "{}" })).catch(
+      (error: unknown) => error,
+    );
+    expect(scrubbed).toBeInstanceOf(BedrockError);
+    expect((scrubbed as Error).message).not.toContain(KEYS.accessKeyId);
+    expect((scrubbed as Error).message).not.toContain(KEYS.secretAccessKey);
+    expect((scrubbed as Error).message).not.toContain("extra-secret");
+    expect((scrubbed as Error).message).not.toContain("session-tok");
+
+    const plain = transportOver([
+      eventStream([exceptionFrame("validationException", "Stryker was here")]),
+    ]);
+    const untouched = await drain(plain.transport.events({ model: "m:1", body: "{}" })).catch(
+      (error: unknown) => error,
+    );
+    expect((untouched as Error).message).toBe("Stryker was here");
+  });
 
   it("keys the service says are expired are dropped and the call is made again once; a second refusal is the call's", async () => {
     const { transport, sent } = transportOver([

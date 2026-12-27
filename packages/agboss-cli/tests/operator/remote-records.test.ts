@@ -279,6 +279,9 @@ describe("#1626 AC5: agboss executions watch --remote", () => {
       ...["executions", "watch", "e1", "--no-follow", "--tenant", "acme"],
     ]);
     expect([exit, body.error?.code]).toEqual([2, "remote.option-unsupported"]);
+    expect(body.error?.message).toContain(
+      "--no-follow is not taken remotely: the control plane streams until the execution ends",
+    );
     // what to use instead, ready to run
     expect(body.error?.hint).toContain("agboss executions get <executionId>");
     expect(body.error?.nextCommand).toBe(

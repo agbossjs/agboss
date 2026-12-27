@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
-import { historyNotKeptWarnings } from "../../src/application/history-ttl.js";
+import { historyNotKeptWarnings, previewRetentionOf } from "../../src/application/history-ttl.js";
 import { assemblyWarningsOf } from "../../src/application/start-log.js";
 import type { Class } from "../../src/components/injection.js";
 import { ExecutionHistoryRepository, Ttl, type AnyTenantApp } from "../../src/index.js";
@@ -226,5 +226,26 @@ describe("#1318: [retention.history-not-kept]", () => {
         executionRecordRetention: hours(24),
       }),
     ).toEqual([]);
+  });
+});
+
+describe("#1318: previewRetentionOf", () => {
+  it("returns the shorter of historyTtl and executionRecords, omits Ttl.None, and returns empty when retention is unset", async () => {
+    const assembled = await applicationOf(HistoryTtlApplication);
+    const sources = {
+      workflows: assembled.workflows,
+      componentOptions: assembled.componentOptions,
+      executionRecordRetention: hours(24),
+    };
+
+    const preview = previewRetentionOf(sources);
+    expect(preview.get("short-history-workflow")).toBe(hours(1));
+    expect(preview.get("longer-history-workflow")).toBe(hours(24));
+    expect(preview.get("forever-history-workflow")).toBe(hours(24));
+    expect(preview.has("no-history-workflow")).toBe(false);
+
+    expect(previewRetentionOf({ ...sources, executionRecordRetention: undefined })).toEqual(
+      new Map(),
+    );
   });
 });

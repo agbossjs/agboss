@@ -127,6 +127,26 @@ describe("#1612 AC3: the artifacts of the inputs", () => {
     for (const rule of rules) expect(sumsClusterGauge(rule.expr), rule.expr).toBe(false);
   });
 
+  it("derives agboss:cluster:idle from demand slots when root demand metrics are absent", () => {
+    const withoutRoots: ObservabilityArtifactInputs = {
+      ...INPUT,
+      metrics: Object.fromEntries(
+        Object.entries(METRICS).filter(
+          ([, spec]) =>
+            spec.name !== "agboss.cluster.roots.unleased" &&
+            spec.name !== "agboss.cluster.wake_demand",
+        ),
+      ),
+    };
+    const byName = Object.fromEntries(
+      rulesOf(buildPrometheusRules(withoutRoots)).map((rule) => [
+        rule.record ?? rule.alert,
+        rule.expr,
+      ]),
+    );
+    expect(byName["agboss:cluster:idle"]).toBe("agboss:demand:slots == bool 0");
+  });
+
   it("every instance metric the rules read is `sum`med, every cluster one `max`ed, and each is a series the catalog has", () => {
     const series = new Set(
       Object.values(METRICS).flatMap((spec) => {

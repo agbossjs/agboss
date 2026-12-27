@@ -119,6 +119,54 @@ describe("the references of an erased actor's pauses", () => {
     });
   });
 
+  it("handles null, non-array, and non-string entries without throwing or probing isErased unnecessarily", () => {
+    const seen: string[] = [];
+    const spyMap = {
+      id: (id: string) => id,
+      org: (org: string) => org,
+      isErased: (id: string) => {
+        seen.push(id);
+        return true;
+      },
+    };
+    expect(rewritten(ActorShape.Pause, null)).toBeNull();
+    expect(rewritten(ActorShape.Pause, undefined)).toBeUndefined();
+    expect(rewritten(ActorShape.AnswerRecord, null)).toBeNull();
+    expect(rewritten(ActorShape.Notices, [null])).toStrictEqual([null]);
+    expect(
+      rewritten(ActorShape.Pause, {
+        status: "pending",
+        assignees: ["emp-8"],
+        trail: [null, opened(["emp-7"], "old")],
+      }),
+    ).toStrictEqual({
+      status: "pending",
+      assignees: ["emp-8"],
+      trail: [null, { action: "opened", assignees: [PSEUDONYM] }],
+    });
+    expect(rewrittenActors(ActorShape.AnswerRecord, { externalRef: "r-1" }, spyMap)).toStrictEqual({
+      externalRef: "r-1",
+    });
+    expect(
+      rewrittenActors(
+        ActorShape.AnswerRecord,
+        { actor: { id: 123 }, assignees: [123], externalRef: "keep" },
+        spyMap,
+      ),
+    ).toStrictEqual({ actor: { id: 123 }, assignees: [123], externalRef: "keep" });
+    expect(
+      rewrittenActors(ActorShape.Notices, [{ previousAssignees: ["emp-7"] }], spyMap),
+    ).toStrictEqual([{ previousAssignees: ["emp-7"] }]);
+    expect(seen).toStrictEqual([]);
+    expect([
+      ...erasedReferencesOf({ trail: [{ action: "opened" }, "text"] }, { trail: [] }),
+    ]).toStrictEqual([]);
+    const bare = [{}];
+    const hasUndefined = new Set<string>();
+    hasUndefined.has = (value: string) => Object.is(value, undefined);
+    expect(withoutReferences(bare, hasUndefined)).toBe(bare);
+  });
+
   it("a pseudonym is the whole id, in the form the keyring gives", () => {
     expect(isActorPseudonym(PSEUDONYM)).toBe(true);
     for (const id of [`x${PSEUDONYM}`, `${PSEUDONYM}0`, "anon:7", "emp-7"])

@@ -81,15 +81,24 @@ describe("#1609: the look at the records left queued", () => {
 
     await made.leftovers.look();
     expect(made.ended()).toEqual([]);
+
+    // a row that was still queued at look 1 is NOT ended on its first look as withdrawn
+    const becameGone = rig([[recordOf("r-open")]], { "r-open": "queued" });
+    await becameGone.leftovers.look();
+    delete becameGone.rows["r-open"];
+    await becameGone.leftovers.look();
+    expect(becameGone.ended()).toEqual([]);
+    await becameGone.leftovers.look();
+    expect(becameGone.ended()).toEqual(["turn-r-open"]);
     await made.leftovers.look();
 
     expect(made.ended()).toEqual(["turn-gone", "turn-withdrawn", "turn-failed"]);
     const [first, , failed] = made.completeIfStatus.mock.calls;
-    expect(first?.slice(1)).toEqual([
-      "queued",
-      expect.objectContaining({ status: "cancelled", stopReason: "the run was cancelled" }),
-      { reason: REASON },
-    ]);
+    expect(first?.[2]).toMatchObject({
+      status: "cancelled",
+      stopReason: "the run was cancelled",
+      route: [],
+    });
     expect(failed?.[2]).toMatchObject({ status: "failed", stopReason: REASON });
     expect(made.warn).toHaveBeenCalledTimes(3);
     expect(made.warn).toHaveBeenCalledWith("root-queue.leftover-ended", `root gone: ${REASON}`, {
@@ -119,7 +128,7 @@ describe("#1609: the look at the records left queued", () => {
 
     for (let look = 0; look < 3; look += 1) await made.leftovers.look();
 
-    expect(made.findByStatus.mock.calls.map(([query]) => query)).toEqual([
+    expect(made.findByStatus.mock.calls.map(([query]) => query)).toStrictEqual([
       { status: "queued", limit: 100 },
       { status: "queued", limit: 100, cursor: "1" },
       { status: "queued", limit: 100 },

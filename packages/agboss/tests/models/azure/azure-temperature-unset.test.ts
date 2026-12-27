@@ -14,9 +14,13 @@ import { PromptCaching, Reasoning, ReasoningEffort } from "../../../src/models/i
 import { driverHandlerOf } from "../../../src/models/model-driver.js";
 import {
   DEFAULT_TEMPERATURE,
+  sentTemperatureOf,
   temperatureOf,
   wireTemperatureOf,
 } from "../../../src/models/sampling.js";
+import { AzureOpenAIDriver } from "../../../src/models/azure/azure-drivers.js";
+import { ModelCost, ModelProvider } from "../../../src/models/index.js";
+import { minutes, seconds } from "../../../src/units/index.js";
 import { completion, fakeConnection as azureConnection } from "./azure.fixture.js";
 import {
   KEYS,
@@ -117,5 +121,67 @@ describe("review 0.1.4 M3: the temperature a driver sends for a use", () => {
       wireTemperatureOf(dialect, {}, undefined),
       wireTemperatureOf(dialect, {}, on),
     ]).toEqual([setOff, setOn, unsetOff, unsetOn]);
+  });
+});
+
+describe("sentTemperatureOf", () => {
+  @ModelProvider({
+    name: "azure-sampling-provider",
+    description: "Azure provider for sampling tests",
+    driver: AzureOpenAIDriver({
+      endpoint: "https://res.openai.azure.com",
+      auth: AzureAuth.apiKey(secret("AZURE_OPENAI_API_KEY")),
+    }),
+    timeout: seconds(10),
+    maxStreamDuration: minutes(1),
+    cost: ModelCost.fromResponse(),
+    reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+  })
+  class AzureSamplingProvider {}
+
+  @ModelProvider({
+    name: "transport-sampling-provider",
+    description: "Transport provider for sampling tests",
+    timeout: seconds(10),
+    maxStreamDuration: minutes(1),
+    cost: ModelCost.fromResponse(),
+  })
+  class TransportSamplingProvider {
+    complete(): Promise<never> {
+      return Promise.reject(new Error("unused"));
+    }
+  }
+
+  it("uses the matched provider's dialect and reasoning fallback, or defaults for non-driver/unknown providers", () => {
+    const providers = [AzureSamplingProvider, TransportSamplingProvider];
+
+    expect(
+      sentTemperatureOf({ modelProvider: "azure-sampling-provider", temperature: 0.4 }, providers),
+    ).toBeUndefined();
+    expect(
+      sentTemperatureOf(
+        {
+          modelProvider: "azure-sampling-provider",
+          temperature: 0.4,
+          reasoning: Reasoning.off(),
+        },
+        providers,
+      ),
+    ).toBe(0.4);
+    expect(
+      sentTemperatureOf({ modelProvider: "azure-sampling-provider" }, providers),
+    ).toBeUndefined();
+    expect(sentTemperatureOf({ modelProvider: "transport-sampling-provider" }, providers)).toBe(
+      DEFAULT_TEMPERATURE,
+    );
+    expect(
+      sentTemperatureOf(
+        { modelProvider: "transport-sampling-provider", temperature: 0.5 },
+        providers,
+      ),
+    ).toBe(0.5);
+    expect(sentTemperatureOf({ modelProvider: "missing-provider" }, providers)).toBe(
+      DEFAULT_TEMPERATURE,
+    );
   });
 });

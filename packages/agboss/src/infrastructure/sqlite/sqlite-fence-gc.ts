@@ -91,6 +91,7 @@ export async function deleteCollectableFences(
     if (last === undefined) return gone;
     const settled = (answers: readonly boolean[]) =>
       connection.serve(() => settledPage(connection, page, { cutoff, answers }));
+    // Stryker disable next-line ArrayDeclaration: equivalent — `settledPage` tests `answers[at] !== false`, which is true for `"Stryker was here"` just as for `undefined`
     const answers = await answersOf(page, holdsData, () => settled([]));
     const went = await settled(answers);
     gone.push(...went);

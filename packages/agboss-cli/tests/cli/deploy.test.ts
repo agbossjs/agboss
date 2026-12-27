@@ -35,8 +35,16 @@ const dirOf = (): string => mkdtempSync(join(tmpdir(), "agboss-deploy-"));
 interface Body extends Record<string, unknown> {
   readonly ok: boolean;
   readonly warnings?: readonly string[];
-  readonly error?: { code: string; exitCode: number; message: string };
-  readonly result?: { files?: string[]; written?: string[]; drainTimeout?: unknown };
+  readonly created?: readonly string[];
+  readonly error?: { code: string; exitCode: number; message: string; hint?: string };
+  readonly result?: {
+    target?: string;
+    connectionBudget?: string;
+    files?: string[];
+    written?: string[];
+    drainTimeout?: unknown;
+    problems?: readonly { readonly code: string; readonly file: string }[];
+  };
 }
 const run = async (argv: readonly string[], application = DESK) => {
   const call = await agboss([...argv, "--application", application, "--json"], FLOW_PATTERNS);
@@ -140,6 +148,11 @@ describe("#1617 AC2: agboss deploy generate", () => {
     expect(stdout).toContain("# database-volume-claim.yaml\n");
     expect(stdout).toContain("# all-deployment.yaml\n");
     expect(stdout).toContain("kind: Deployment");
+
+    const json = await run(["deploy", "generate", "--target", "kubernetes"]);
+    expect(json.code).toBe(0);
+    expect(json.body.result?.written).toEqual([]);
+    expect(json.body.created).toBeUndefined();
   }, 60_000);
 
   it("does not write a split topology of SQLite, a file of one instance (exit 3)", async () => {
@@ -152,16 +165,40 @@ describe("#1617 AC2: agboss deploy generate", () => {
 
   it("keeps a file that differs unless --force (exit 4), and says so on a rerun that changes nothing", async () => {
     const dir = dirOf();
-    await generate("kubernetes", dir);
+    const firstText = await agboss(
+      ["deploy", "generate", "--target", "kubernetes", "--output", dir, "--application", DESK],
+      FLOW_PATTERNS,
+    );
+    expect(firstText.code).toBe(0);
+    expect(firstText.stdout).toContain(`wrote ${join(dir, "all-deployment.yaml")}`);
+    const againText = await agboss(
+      ["deploy", "generate", "--target", "kubernetes", "--output", dir, "--application", DESK],
+      FLOW_PATTERNS,
+    );
+    expect(againText.code).toBe(0);
+    expect(againText.stdout).toContain(`unchanged ${join(dir, "all-deployment.yaml")}`);
     const again = await generate("kubernetes", dir);
     expect(again.code).toBe(0);
     expect(again.body.result?.written).toEqual([]);
+    expect(again.body.created).toBeUndefined();
     edit(join(dir, "all-deployment.yaml"), (text) => `${text}# edited\n`);
+    edit(join(dir, "database-volume-claim.yaml"), (text) => `${text}# edited\n`);
     const refused = await generate("kubernetes", dir);
     expect(refused.code).toBe(4);
     expect(refused.body.error?.code).toBe("deploy.output-exists");
+    expect(refused.body.error?.message).toBe(
+      `database-volume-claim.yaml, all-deployment.yaml exist in ${dir} and differ from what is generated`,
+    );
+    expect(refused.body.error?.hint).toBe("--force overwrites them");
     const forced = await generate("kubernetes", dir, "--force");
-    expect(forced.body.result?.written).toEqual(["all-deployment.yaml"]);
+    expect(forced.body.result?.written).toEqual([
+      "database-volume-claim.yaml",
+      "all-deployment.yaml",
+    ]);
+    expect(forced.body.created).toEqual([
+      join(dir, "database-volume-claim.yaml"),
+      join(dir, "all-deployment.yaml"),
+    ]);
   }, 120_000);
 
   it("rejects what is not a platform or a replica count (exit 2)", async () => {
@@ -174,9 +211,17 @@ describe("#1617 AC2: agboss deploy generate", () => {
       "--max-replicas",
       "2",
     );
-    expect([reversed.code, reversed.body.error?.code]).toEqual([2, "usage.option-value"]);
+    expect([reversed.code, reversed.body.error?.code, reversed.body.error?.message]).toEqual([
+      2,
+      "usage.option-value",
+      "--min-replicas 3 is above --max-replicas 2 — see agboss help deploy",
+    ]);
     const text = await generate("kubernetes", dirOf(), "--max-replicas", "many");
-    expect([text.code, text.body.error?.code]).toEqual([2, "usage.option-value"]);
+    expect([text.code, text.body.error?.code, text.body.error?.message]).toEqual([
+      2,
+      "usage.option-value",
+      'option --max-replicas needs a whole number of at least 1, not "many" — see agboss help deploy',
+    ]);
   }, 60_000);
 
   it("a worker at zero is not written: no deployment.scaleToZero, and nothing that wakes it from the store", async () => {
@@ -225,6 +270,12 @@ describe("#1617 AC2: agboss deploy generate", () => {
       const { code, body } = await run(argv, application);
       expect([code, body.error?.code]).toEqual([3, "deploy.wake-query-missing"]);
       expect(readdirSync(dir)).toEqual([]);
+      const plain = await agboss(
+        ["deploy", "generate", ...target, "--output", dir, "--keda", "--application", application],
+        FLOW_PATTERNS,
+      );
+      expect(plain.code).toBe(3);
+      expect(plain.stdout).toContain("[deploy.wake-query-missing]");
     },
     60_000,
   );
@@ -279,11 +330,25 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
       "deploy.manifest-unreadable",
     ]);
     const missing = await run(["deploy", "check", join(dir, "nowhere")]);
-    expect([missing.code, missing.body.error?.code]).toEqual([2, "deploy.path-not-found"]);
+    expect([missing.code, missing.body.error?.code, missing.body.error?.message]).toEqual([
+      2,
+      "deploy.path-not-found",
+      `${join(dir, "nowhere")} does not exist — see agboss help deploy`,
+    ]);
     const none = await run(["deploy", "check"]);
-    expect(none.code).toBe(2);
+    expect([none.code, none.body.error?.code, none.body.error?.message]).toEqual([
+      2,
+      "usage.missing-argument",
+      "pass the manifests: a file or a folder — see agboss help deploy",
+    ]);
     writeFileSync(join(dir, "x.yaml"), "kind: ConfigMap\n");
     expect((await run(["deploy", "check", dir])).body.error?.code).toBe("deploy.no-workload");
+    writeFileSync(join(dir, "broken.yaml.bak"), "run: [\n");
+    expect((await run(["deploy", "check", dir])).body.error?.code).toBe("deploy.no-workload");
+    writeFileSync(join(dir, "bad.yml"), "run: [\n");
+    expect((await run(["deploy", "check", dir])).body.error?.code).toBe(
+      "deploy.manifest-unreadable",
+    );
   }, 120_000);
 
   it("says which drain it counted with when --drain-timeout is not given, in both commands, passing or failing", async () => {
@@ -342,6 +407,9 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
       "z.yaml: [deploy.workload-not-checked] CronJob CronJob runs containers",
     );
     expect(text.stdout).toContain("more.yaml is a folder of its own");
+    expect(text.stdout).toContain(
+      `not verified: ${join(dir, "more.yaml")}: [deploy.workload-not-checked]`,
+    );
     expect(text.stdout).not.toContain("agree with the application");
     // a broken rule comes before what is not verified
     edit(join(dir, "all-deployment.yaml"), (one) =>
@@ -380,6 +448,66 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
       workloads: [{ name }],
     });
     expect(named.body.warnings?.join()).toContain("Deployment/redis");
+
+    const plainWarned = await agboss(
+      ["deploy", "check", dir, "--workload", name, "--application", DESK],
+      FLOW_PATTERNS,
+    );
+    expect(plainWarned.code).toBe(0);
+    expect(plainWarned.stdout).toContain(
+      `the manifests in ${dir} agree with the application; 1 warning(s)`,
+    );
+    expect(plainWarned.stdout).not.toContain("not checked");
+
+    const sharedDir = dirOf();
+    await shared(
+      "generate",
+      "--target",
+      "kubernetes",
+      "--output",
+      sharedDir,
+      "--drain-timeout",
+      "3",
+    );
+    const uncheckedBudget = await agboss(
+      ["deploy", "check", sharedDir, "--drain-timeout", "3", "--application", SHARED],
+      FLOW_PATTERNS,
+    );
+    expect(uncheckedBudget.code).toBe(0);
+    expect(uncheckedBudget.stdout).toContain(
+      `the manifests in ${sharedDir} agree with the application; the connection budget was not checked: give --max-db-connections`,
+    );
+    const checkedBudgetJson = await shared(
+      "check",
+      sharedDir,
+      "--drain-timeout",
+      "3",
+      "--max-db-connections",
+      "100",
+    );
+    expect(checkedBudgetJson.code).toBe(0);
+    expect(checkedBudgetJson.body.result?.connectionBudget).toBe("checked");
+    const uncheckedBudgetJson = await shared("check", sharedDir, "--drain-timeout", "3");
+    expect(uncheckedBudgetJson.body.result?.connectionBudget).toBe("not-checked");
+    const checkedBudgetText = await agboss(
+      [
+        "deploy",
+        "check",
+        sharedDir,
+        "--drain-timeout",
+        "3",
+        "--max-db-connections",
+        "100",
+        "--application",
+        SHARED,
+      ],
+      FLOW_PATTERNS,
+    );
+    expect(checkedBudgetText.code).toBe(0);
+    expect(checkedBudgetText.stdout).toContain(
+      `the manifests in ${sharedDir} agree with the application`,
+    );
+    expect(checkedBudgetText.stdout).not.toContain("not checked");
   }, 120_000);
 });
 
@@ -389,6 +517,7 @@ describe("#1662: agboss deploy helm", () => {
     const made = await shared("helm", "--topology", "split", "--output", dir);
 
     expect(made.code).toBe(0);
+    expect(made.body.result?.target).toBe("helm");
     expect(made.body.result?.files).toEqual([
       "Chart.yaml",
       "values.yaml",

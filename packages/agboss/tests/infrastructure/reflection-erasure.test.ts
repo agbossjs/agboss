@@ -89,6 +89,11 @@ describe.each([
     expect(await samplesOf(stack, "globex")).toEqual(["e"]);
     expect(await bucketsOf(stack)).toBe(5);
     expect(done.erased).toMatchObject({ agboss_reflection_anomalies: 2 });
+    expect(done.notSelected).toStrictEqual(
+      _name === "in-memory"
+        ? []
+        : ["agboss_reflection_rollups", "agboss_reflection_score_requests"],
+    );
   });
 
   it("a thread's erasure deletes the samples of that thread only", async () => {

@@ -8,6 +8,7 @@ import { freezeBoundaries } from "../../../src/eval/shadow/shadow-boundaries.js"
 import { shadowCallsOf } from "../../../src/eval/shadow/shadow-calls.js";
 import { ShadowBoundary } from "../../../src/eval/shadow/shadow-kinds.js";
 import { ShadowCassette } from "../../../src/eval/shadow/shadow-cassette.js";
+import { inShadowScope } from "../../../src/eval/shadow/shadow-scope.js";
 import { ShadowTripwire } from "../../../src/eval/shadow/shadow-tripwire.js";
 import { A2ACallOperation, A2ACallStatus } from "../../../src/flow/runtime/a2a-calls.js";
 import { historyRecordOf } from "../fixtures/history-records.js";
@@ -15,7 +16,7 @@ import { historyRecordOf } from "../fixtures/history-records.js";
 describe("shadow boundary guards and A2A contextId", () => {
   it("refuses rag.retrieve outside a search and leaves classes without retrieveArms unpatched", async () => {
     class PlainRag {
-      retrieve() {
+      retrieve(_query?: unknown) {
         return Promise.resolve([]);
       }
     }
@@ -23,7 +24,23 @@ describe("shadow boundary guards and A2A contextId", () => {
     const instance = new PlainRag();
     freezeBoundaries(instance);
 
-    await expect(instance.retrieve()).rejects.toThrow();
+    const tripwire = new ShadowTripwire();
+    const cassette = new ShadowCassette(
+      [
+        {
+          boundary: ShadowBoundary.Rag,
+          name: "plain-rag",
+          input: "q",
+          hasInput: true,
+          answer: { kind: "returns", value: ["should-not-answer"] },
+        },
+      ],
+      tripwire,
+    );
+    await expect(
+      inShadowScope({ cassette, tripwire }, () => instance.retrieve("q")),
+    ).rejects.toThrow();
+    expect(tripwire.first).toEqual({ boundary: ShadowBoundary.Rag, name: "plain-rag" });
     expect("retrieveArms" in instance).toBe(false);
     expect(Reflect.get(instance, "retrieveArms")).toBeUndefined();
   });

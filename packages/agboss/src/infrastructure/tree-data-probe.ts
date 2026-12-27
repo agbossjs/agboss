@@ -90,6 +90,7 @@ const isPagedProbe = (store: object): store is Required<TreeDataProbe> =>
 export async function heldTreesOf(
   stores: Readonly<Record<string, object>>,
   trees: readonly ProbedTree[],
+  // Stryker disable next-line ArrowFunction: equivalent — the sole call site tests `answers.length > 0 && isOver()`, where `undefined` and `false` are both falsy
   isOver: IsSweepOver = () => false,
 ): Promise<readonly boolean[]> {
   const targets = Object.values(stores).map((store) => targetOf(store));

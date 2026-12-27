@@ -3,7 +3,13 @@
  * instance is told once until what is unhealthy changes, and a `503` that only says "busy" is told to nobody.
  */
 import { describe, expect, it } from "vitest";
-import { HealthStatus, type HealthReport } from "../../src/health/health-check.js";
+import { ms } from "../../src/units/index.js";
+import {
+  HealthComponentKind,
+  HealthStatus,
+  type HealthReport,
+} from "../../src/health/health-check.js";
+import { logLineOf, reportLineOf } from "../../src/http/app-http-probes.js";
 import { createAppHttpHandler } from "../../src/http/app-http-handler.js";
 import { fakeApp, reportOf } from "./fixtures/fake-app.js";
 
@@ -77,5 +83,29 @@ describe("#1617 AC1: the probes and the log", () => {
 
     expect((await handler.fetch(new Request("http://adapter.test/readyz"))).status).toBe(503);
     expect(fake.logged).toEqual([]);
+  });
+
+  it("logLineOf and reportLineOf join multiple unhealthy components with '; ' and omit missing reasons", () => {
+    const report: HealthReport = {
+      ...reportOf(HealthStatus.Unhealthy),
+      components: [
+        {
+          name: "db",
+          kind: HealthComponentKind.Storage,
+          status: HealthStatus.Unhealthy,
+          reason: "refused",
+          duration: ms(1),
+        },
+        {
+          name: "cache",
+          kind: HealthComponentKind.Storage,
+          status: HealthStatus.Degraded,
+          duration: ms(1),
+        },
+      ],
+    };
+
+    expect(logLineOf(report)).toBe("db (storage, unhealthy); cache (storage, degraded)");
+    expect(reportLineOf(report)).toBe("db (unhealthy): refused; cache (degraded)");
   });
 });

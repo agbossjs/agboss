@@ -48,6 +48,7 @@ const isAssignment = (word: string | undefined): boolean =>
 
 /** The words a program runs, when it is one that runs others: what follows its options; `undefined` for any other. */
 function wrappedBy(words: readonly string[]): readonly string[] | undefined {
+  // Stryker disable next-line StringLiteral: "" is not in RUNS_WORDS, same as undefined
   const runs = MANAGERS.has(programOf(words)) && RUNS_WORDS.has(words[1] ?? "") ? 2 : 1;
   if (runs === 1 && !WRAPPERS.has(programOf(words))) return undefined;
   const next = words.findIndex(
@@ -80,6 +81,7 @@ function isMigrationScript(words: readonly string[]): boolean {
 function isMigration(words: readonly string[]): boolean {
   const own = unwrapped(words);
   if (isMigrationScript(own)) return true;
+  // Stryker disable next-line StringLiteral: "" does not match CLI_PACKAGE, same as undefined
   const program = CLI_PACKAGE.test(own[0] ?? "")
     ? "agboss"
     : programOf(own).replace(/\.[cm]?js$/, "");
@@ -104,6 +106,7 @@ function commandsOf(script: string): readonly (readonly string[])[] | undefined 
   while (TOKEN.lastIndex < text.length) {
     const found = TOKEN.exec(text);
     if (found === null) return undefined;
+    // Stryker disable next-line StringLiteral: group 4 matches whenever the three earlier groups are undefined (TS narrowing)
     const [, redirected, operator, variable, word = ""] = found;
     if (operator !== undefined) commands.push([]);
     else if (redirected === undefined)

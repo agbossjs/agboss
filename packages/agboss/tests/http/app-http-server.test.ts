@@ -201,7 +201,11 @@ describe("#1617 AC1: serveAppHttp", () => {
     ).rejects.toThrow();
 
     expect(fake.logged).toEqual([
-      expect.objectContaining({ level: "warn", code: "http.public-url-defaulted" }),
+      expect.objectContaining({
+        level: "warn",
+        code: "http.public-url-defaulted",
+        message: expect.stringContaining("http://localhost"),
+      }),
     ]);
     expect(named.logged).toEqual([]);
     expect((await serve()).fake.logged).toEqual([]);

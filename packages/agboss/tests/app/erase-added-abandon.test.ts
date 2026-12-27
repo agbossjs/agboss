@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { eraseDataIn } from "../../src/app/erase-data.js";
+import { calledOptionsOf } from "../../src/app/erase-options.js";
+import { ErasureStatus } from "../../src/infrastructure/execution-erasure.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
 import { seconds } from "../../src/units/index.js";
 import { BACKENDS } from "./erase-actor.fixture.js";
@@ -79,11 +81,53 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       for (const runsJobs of [false, true])
         await expect(
           eraseDataIn(surfaceOf({ runsJobs }), ANN, { abandonUndo: true }),
-        ).rejects.toMatchObject({ code: "erasure.abandon-not-kept", jobId });
+        ).rejects.toMatchObject({
+          code: "erasure.abandon-not-kept",
+          jobId,
+          message: `request ${jobId} is open without abandonUndo and another instance runs it now: the option was not kept — ask again`,
+        });
 
       expect(await backend.leases.erasureJobOf(jobId)).toEqual(before);
       // a call that adds nothing is answered as before
       expect((await eraseDataIn(surfaceOf(), ANN)).status).toBe(EraseStatus.Running);
+      expect(
+        (await eraseDataIn(surfaceOf({ runsJobs: false }), ANN, { abandonUndo: false })).status,
+      ).toBe(EraseStatus.Running);
+    });
+
+    it("keeps running without throwing when abandonUndo is requested on an erasing fork-less job or one that already has abandonUndo", async () => {
+      const { backend, surfaceOf, opened } = await erasureWorld(make, { ids: ["live"] });
+      const jobId = await opened({});
+      const claimed = await backend.leases.claimErasure(jobId, seconds(60));
+      if (claimed === undefined) throw new Error("expected claim");
+      await backend.leases.saveErasureState(
+        claimed,
+        {
+          status: ErasureStatus.Erasing,
+          state: JSON.stringify({ cancelled: 0, stores: {}, unfinishedUndo: [] }),
+        },
+        seconds(60),
+      );
+      expect((await eraseDataIn(surfaceOf(), ANN, { abandonUndo: true })).status).toBe(
+        EraseStatus.Running,
+      );
+      expect(calledOptionsOf(claimed, { abandonUndo: true }).abandonUndo).toBe(true);
+
+      const withAbandon = await erasureWorld(make, { ids: ["live"] });
+      const j2 = await withAbandon.opened({ abandonUndo: true });
+      await withAbandon.backend.leases.claimErasure(j2, seconds(60));
+      expect((await eraseDataIn(withAbandon.surfaceOf(), ANN, { abandonUndo: true })).status).toBe(
+        EraseStatus.Running,
+      );
+    });
+
+    it("preserves the opened drain timeout when abandonUndo is added without specifying one", async () => {
+      const { clock, surfaceOf, opened, look } = await erasureWorld(make, { ids: ["live"] });
+      const jobId = await opened({ undoDrainTimeout: seconds(90) });
+      await eraseDataIn(surfaceOf({ runsJobs: false }), ANN, { abandonUndo: true });
+      expect(await look(jobId)).toEqual(BLOCKED);
+      await clock.advance(seconds(45));
+      expect(await look(jobId)).toEqual(BLOCKED);
     });
 
     it("is not taken back by a later call without it", async () => {

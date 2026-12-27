@@ -32,13 +32,16 @@ import { toolChoiceOf, wireToolsOf } from "../../../src/models/bedrock/bedrock-t
 import { callUsageOf } from "../../../src/models/bedrock/bedrock-usage.js";
 import { eventsOf } from "../../../src/models/bedrock/bedrock-frames.js";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
+import { asFixture } from "../../helpers/as-fixture.js";
+import { converseBodyOf } from "../../../src/models/bedrock/bedrock-wire.js";
 import {
   CachedPart,
   CacheRetention,
+  PromptCaching,
   Reasoning,
   ReasoningEffort,
 } from "../../../src/models/index.js";
-import { aiOf, drain, eventStream, exceptionFrame, frame } from "./bedrock.fixture.js";
+import { aiOf, drain, eventStream, exceptionFrame, frame, MODEL } from "./bedrock.fixture.js";
 import { encodeAwsFrame } from "../../cloud/aws-event-stream-encoder.js";
 
 const CLAUDE = "anthropic.claude-sonnet-4-20250514-v1:0";
@@ -135,6 +138,45 @@ describe("#1618 AC1, review 0.1.4 M-4: reasoning on the wire, as the use chose i
       maxTokens: 1000,
       sampled: true,
     });
+    const offWithExtras = asFixture<Reasoning>({
+      kind: "off",
+      budget: { tokens: 2048 },
+      effort: ReasoningEffort.High,
+    });
+    expect(thinkingFieldsOf(offWithExtras, 1000, true)).toEqual({
+      maxTokens: 1000,
+      sampled: true,
+    });
+  });
+
+  it("converseBodyOf omits an unset temperature and sends outputConfig for effort reasoning", () => {
+    const unsampled = converseBodyOf({
+      provider: "bedrock-test",
+      model: MODEL,
+      maxTokens: 100,
+      temperature: undefined,
+      reasoning: Reasoning.off(),
+      promptCaching: PromptCaching.off(),
+      messages: [new HumanMessage("hi")],
+      tools: [],
+      binding: {},
+    });
+    expect(unsampled.inferenceConfig).toEqual({ maxTokens: 100 });
+    expect(unsampled).not.toHaveProperty("outputConfig");
+
+    const withEffort = converseBodyOf({
+      provider: "bedrock-test",
+      model: MODEL,
+      maxTokens: 100,
+      temperature: 0.4,
+      reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+      promptCaching: PromptCaching.off(),
+      messages: [new HumanMessage("hi")],
+      tools: [],
+      binding: {},
+    });
+    expect(withEffort.inferenceConfig).toEqual({ maxTokens: 100 });
+    expect(withEffort.outputConfig).toEqual({ effort: "low" });
   });
 
   it("a tool turn lacks its thinking to continue only when its assistant message does not begin with reasoning", () => {
@@ -449,6 +491,8 @@ describe("#1618 AC1 and AC5: errors and frames", () => {
     // a secret the cut goes through is gone whole
     const cut = { message: `${"x".repeat(495)}team-CANARY` };
     expect(errorOfException("x", cut, ["team-CANARY"]).message).toBe(`${"x".repeat(495)}[key]`);
+    // without secrets passed, plain text stays verbatim
+    expect(errorOfException("x", { message: "Stryker was here" }).message).toBe("Stryker was here");
   });
 
   it("an HTTP error is typed by its header, else by the body's __type, else unknown; its message by the body", async () => {
@@ -536,6 +580,9 @@ describe("#1618 AC1 and AC5: errors and frames", () => {
     await expect(
       eventsOfFrames(exceptionFrame("throttlingException", "slow")),
     ).rejects.toMatchObject({ status: 429, message: "slow" });
+    await expect(
+      eventsOfFrames(exceptionFrame("throttlingException", "Stryker was here")),
+    ).rejects.toMatchObject({ status: 429, message: "Stryker was here" });
     await expect(
       eventsOfFrames(encodeAwsFrame({ eventType: "x", payload: "not json" })),
     ).rejects.toThrow(EventStreamError);

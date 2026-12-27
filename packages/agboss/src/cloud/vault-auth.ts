@@ -182,6 +182,7 @@ export class VaultClient {
       ...(signed["x-amz-security-token"] === undefined
         ? {}
         : { "X-Amz-Security-Token": signed["x-amz-security-token"] }),
+      // Stryker disable next-line StringLiteral: signAwsRequest always sets authorization (Record<string, string> narrowing)
       Authorization: signed.authorization ?? "",
     };
     const base64 = (text: string): string => Buffer.from(text).toString("base64");

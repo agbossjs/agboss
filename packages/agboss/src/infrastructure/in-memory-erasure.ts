@@ -163,6 +163,7 @@ export function scopedInMemoryTrees(
     return blocksStart(scope, { tenantId, ownerId: row.ownerId, threadId: row.threadId });
   });
   const unkeyed =
+    // Stryker disable next-line ArrayDeclaration: equivalent: pageOfInMemoryTrees filters rootExecutionId > (page.after ?? "") which drops string elements
     scope.kind === ErasureKind.Tenant ? unkeyedTrees(database, scope.tenantId, page.after) : [];
   return pageOfInMemoryTrees(found, page, unkeyed);
 }
@@ -171,6 +172,7 @@ export function scopedInMemoryTrees(
 export function pageOfInMemoryTrees(
   rows: readonly (readonly [string, TreeFenceRow])[],
   page: { readonly after?: string | undefined; readonly limit: number },
+  // Stryker disable next-line ArrayDeclaration: equivalent: pageOfInMemoryTrees filters rootExecutionId > (page.after ?? "") which drops string elements
   more: readonly ScopedTree[] = [],
 ): ScopedTreePage {
   const found = rows

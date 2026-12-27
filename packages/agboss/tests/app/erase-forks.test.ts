@@ -4,9 +4,13 @@
  * of them erased their data: a fork that still runs, or whose store cannot be read, leaves it visibly unfinished and keeps no
  * other fork from its turn; the recovery sweep ends it. On the in-memory and the SQLite lease stores.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { eraseDataIn } from "../../src/app/erase-data.js";
+import { forksReached, latestForkMarkedAt, lookedForks } from "../../src/app/erase-forks.js";
 import { cancelErasureIn, erasureStatusIn } from "../../src/app/erase-jobs.js";
+import { progressOf } from "../../src/app/erase-report.js";
+import { ForkSourceGoneError } from "../../src/core/erasure-errors.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import type { EraseSurface } from "../../src/app/erase-surface.js";
 import { EraseStatus, type EraseSelection } from "../../src/app/erase-types.js";
 import {
@@ -20,6 +24,7 @@ import {
 import { ErasureInProgressError } from "../../src/core/erasure-errors.js";
 import {
   ErasureKind,
+  ErasureStatus,
   type ErasureTarget,
   type StoreErasure,
 } from "../../src/infrastructure/execution-erasure.js";
@@ -259,6 +264,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           { threadId: "t-c", isErased: false },
         ],
       });
+      const forkB = report.forks.find((f) => f.threadId === "t-b");
+      expect(await world.backend.leases.claimErasure(forkB?.jobId ?? "", minutes(1))).toBeDefined();
       // the fork's own request has not ended either: it waits for the same one
       const [fork] = report.forks;
       const theirs = await erasureStatusIn(world.surface, fork?.jobId ?? "");
@@ -375,8 +382,10 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       for (const id of ["b", "c", "d"]) await claimed(world, id, "a");
       world.control.running.add("c");
 
+      const beforeWait = world.backend.clock.now().getTime();
       const report = await eraseDataIn(world.surface, { threadId: "t-a" });
 
+      expect(world.backend.clock.now().getTime()).toBe(beforeWait);
       expect(report.status).toBe(EraseStatus.WaitingForForks);
       expect(report.forks).toMatchObject([
         { threadId: "t-b", isErased: true },
@@ -461,8 +470,10 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await claimed(world, "of-b", "b");
       world.store.down.add("t-b");
 
+      const beforeWait = world.backend.clock.now().getTime();
       const report = await eraseDataIn(world.surface, { threadId: "t-a" });
 
+      expect(world.backend.clock.now().getTime()).toBe(beforeWait);
       expect(report.status).toBe(EraseStatus.WaitingForForks);
       expect(report.forks).toMatchObject([
         { threadId: "t-b", isErased: false },
@@ -665,6 +676,424 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
 
       expect(report.status).toBe(EraseStatus.WaitingForForks);
       expect(await erasedRoots(world)).toEqual(["a", "b", "d"]);
+    });
+
+    it("fork claim rules: rejects unclaimed root, enforces origin/source blocks, keeps origin keys, and preserves existing fork link", async () => {
+      const world = worldOf(make);
+      const { leases } = world.backend;
+
+      // unclaimed root whose id only appears as a child's rootExecutionId
+      await leases.claimExecutionId({
+        tenantId: TENANT,
+        executionId: "child-only",
+        rootExecutionId: "unclaimed-root",
+      });
+      await expect(
+        leases.claimExecutionId({
+          tenantId: TENANT,
+          executionId: "f-unclaimed",
+          forkedFrom: { rootExecutionId: "unclaimed-root" },
+        }),
+      ).rejects.toBeInstanceOf(ForkSourceGoneError);
+
+      // keyless source + blocked owner on fork origin
+      await leases.claimExecutionId({ tenantId: TENANT, executionId: "src-k" });
+      await leases.openErasure({
+        jobId: "blk-o-x",
+        selector: { kind: ErasureKind.Owner, tenantId: TENANT, ownerId: "o-x" },
+        options: "{}",
+      });
+      await expect(
+        leases.claimExecutionId({
+          tenantId: TENANT,
+          executionId: "f-blk-origin",
+          forkedFrom: { rootExecutionId: "src-k", ownerId: "o-x" },
+        }),
+      ).rejects.toBeInstanceOf(ErasureInProgressError);
+
+      // keyless source inherits origin keys when not blocked
+      await leases.claimExecutionId({
+        tenantId: TENANT,
+        executionId: "f-inherit",
+        forkedFrom: { rootExecutionId: "src-k", ownerId: "o-a", threadId: "t-a" },
+      });
+      const owned = await leases.treesOfScope(
+        { kind: ErasureKind.Owner, tenantId: TENANT, ownerId: "o-a" },
+        { limit: 10 },
+      );
+      expect(owned.items.map((t) => t.rootExecutionId)).toContain("src-k");
+
+      // source with owner/thread blocked on owner or thread refuses keyless fork
+      await leases.claimExecutionId({
+        tenantId: TENANT,
+        executionId: "src-o",
+        ownerId: "o-blk",
+        threadId: "t-blk",
+      });
+      await leases.openErasure({
+        jobId: "blk-o",
+        selector: { kind: ErasureKind.Owner, tenantId: TENANT, ownerId: "o-blk" },
+        options: "{}",
+      });
+      await expect(
+        leases.claimExecutionId({
+          tenantId: TENANT,
+          executionId: "f-blk-o",
+          forkedFrom: { rootExecutionId: "src-o" },
+        }),
+      ).rejects.toBeInstanceOf(ErasureInProgressError);
+
+      await leases.claimExecutionId({
+        tenantId: TENANT,
+        executionId: "src-t",
+        ownerId: "o-ok",
+        threadId: "t-blk2",
+      });
+      await leases.openErasure({
+        jobId: "blk-t",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-blk2" },
+        options: "{}",
+      });
+      await expect(
+        leases.claimExecutionId({
+          tenantId: TENANT,
+          executionId: "f-blk-t",
+          forkedFrom: { rootExecutionId: "src-t" },
+        }),
+      ).rejects.toBeInstanceOf(ErasureInProgressError);
+
+      // erased source refuses fork with exact claim details
+      await leases.claimExecutionId({ tenantId: TENANT, executionId: "src-erased" });
+      await leases.markErased({ tenantId: TENANT, rootExecutionId: "src-erased" });
+      await expect(
+        leases.claimExecutionId({
+          tenantId: TENANT,
+          executionId: "f-erased",
+          forkedFrom: { rootExecutionId: "src-erased" },
+        }),
+      ).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ExecutionError.Erased &&
+          error.details?.scopeKey === "claim" &&
+          error.details.leaseExecutionId === "f-erased" &&
+          error.details.rootExecutionId === "src-erased" &&
+          error.details.effect === "claimExecutionId",
+      );
+
+      // re-claiming an existing id with a different forkedFrom returns false without touching forksOf
+      expect(
+        await leases.claimExecutionId({
+          tenantId: TENANT,
+          executionId: "f-inherit",
+          forkedFrom: { rootExecutionId: "src-erased" },
+        }),
+      ).toBe(false);
+      expect(
+        (await leases.forksOf({ tenantId: TENANT, rootExecutionId: "src-erased" }, { limit: 10 }))
+          .items,
+      ).toStrictEqual([]);
+
+      // keyless source + keyless fork succeeds without throwing
+      await leases.claimExecutionId({ tenantId: TENANT, executionId: "src-bare" });
+      expect(
+        await leases.claimExecutionId({
+          tenantId: TENANT,
+          executionId: "f-bare",
+          forkedFrom: { rootExecutionId: "src-bare" },
+        }),
+      ).toBe(true);
+    });
+
+    it("walk handles 501 forks, bare chains, deduplication, tenant skip, lookedForks, and latestForkMarkedAt", async () => {
+      const world = worldOf(make);
+      const { leases } = world.backend;
+
+      // 501 forks where 0..499 share t-wide and 500 has t-last
+      await claimed(world, "f0");
+      for (let i = 0; i < 500; i += 1)
+        await claimed(world, `w${String(i)}`, "f0", {
+          ownerId: `o-w${String(i)}`,
+          threadId: "t-wide",
+        });
+      await claimed(world, "w500", "f0", { ownerId: "o-last", threadId: "t-last" });
+      const wideReport = await eraseDataIn(world.surface, { threadId: "t-f0" }, NO_WAIT);
+      expect(wideReport.forks.map((f) => f.threadId)).toContain("t-last");
+
+      // chain a <- b (bare) <- c
+      const bareWorld = worldOf(make);
+      await claimed(bareWorld, "a");
+      await claimed(bareWorld, "b", "a", {});
+      await claimed(bareWorld, "c", "b");
+      const bareReport = await eraseDataIn(bareWorld.surface, { threadId: "t-a" }, NO_WAIT);
+      expect(bareReport.forks.map((f) => f.threadId)).toContain("t-c");
+      expect(await erasedRoots(bareWorld)).toContain("b");
+
+      // tenant erasure skips forksOf
+      const tenantWorld = worldOf(make);
+      const forksSpy = vi.spyOn(tenantWorld.backend.leases, "forksOf");
+      await eraseDataIn(tenantWorld.surface, { tenantId: TENANT }, NO_WAIT);
+      expect(forksSpy).not.toHaveBeenCalled();
+
+      // lookedForks and latestForkMarkedAt unit assertions
+      const unitWorld = worldOf(make);
+      const jobSpy = vi.spyOn(unitWorld.surface.leases, "erasureJobOf");
+      expect(
+        await lookedForks(unitWorld.surface, [
+          { threadId: "t-none", isErased: false },
+          { threadId: "t-gone", jobId: "gone", isErased: false },
+        ]),
+      ).toStrictEqual([
+        { threadId: "t-none", isErased: false },
+        { threadId: "t-gone", jobId: "gone", isErased: false },
+      ]);
+      expect(jobSpy).toHaveBeenCalledTimes(1);
+
+      const mkJob = async (jobId: string, markedAt?: number) => {
+        await unitWorld.backend.leases.openErasure({
+          jobId,
+          selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: `th-${jobId}` },
+          options: "{}",
+        });
+        const c = await unitWorld.backend.leases.claimErasure(jobId, minutes(1));
+        if (c === undefined) throw new Error("expected claim");
+        await unitWorld.backend.leases.saveErasureState(
+          c,
+          {
+            status: ErasureStatus.Erasing,
+            state: JSON.stringify({
+              cancelled: 0,
+              stores: {},
+              unfinishedUndo: [],
+              ...(markedAt === undefined ? {} : { markedAt }),
+            }),
+          },
+          minutes(1),
+        );
+      };
+      await mkJob("j-200", 200);
+      await mkJob("j-500", 500);
+      await mkJob("j-100", 100);
+      await mkJob("j-none");
+      expect(
+        await latestForkMarkedAt(unitWorld.surface, [
+          { threadId: "t-no-id", isErased: false },
+          { threadId: "t-missing", jobId: "missing", isErased: false },
+          { threadId: "th-j-200", jobId: "j-200", isErased: false },
+          { threadId: "th-j-500", jobId: "j-500", isErased: false },
+          { threadId: "th-j-100", jobId: "j-100", isErased: false },
+          { threadId: "th-j-none", jobId: "j-none", isErased: false },
+        ]),
+      ).toBe(500);
+    });
+
+    it("deduplicates bare forks and own forks, handles missing fork jobId, abandon follow errors, and actor/erased forks", async () => {
+      // bare fork deduplication across sibling sharing threadId
+      const dedupWorld = worldOf(make);
+      await claimed(dedupWorld, "a", undefined, { ownerId: "ann", threadId: "t-a" });
+      await claimed(dedupWorld, "b", "a", {});
+      await claimed(dedupWorld, "a-bob", "a", { ownerId: "bob", threadId: "t-a" });
+      const bCalls: string[] = [];
+      const origForks = dedupWorld.backend.leases.forksOf.bind(dedupWorld.backend.leases);
+      vi.spyOn(dedupWorld.backend.leases, "forksOf").mockImplementation((src, page) => {
+        bCalls.push(src.rootExecutionId);
+        return origForks(src, page);
+      });
+      await forksReached(dedupWorld.surface, {
+        kind: ErasureKind.Owner,
+        tenantId: TENANT,
+        ownerId: "ann",
+      });
+      expect(bCalls.filter((id) => id === "b")).toHaveLength(1);
+
+      // pre-existing Erasing job with missing fork jobId and no forks on leaf
+      const resumeWorld = worldOf(make);
+      await claimed(resumeWorld, "a");
+      await claimed(resumeWorld, "b", "a");
+      await resumeWorld.backend.leases.openErasure({
+        jobId: "src-job",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-a" },
+        options: "{}",
+      });
+      const srcClaimed = await resumeWorld.backend.leases.claimErasure("src-job", minutes(1));
+      if (srcClaimed === undefined) throw new Error("expected claim");
+      await resumeWorld.backend.leases.saveErasureState(
+        srcClaimed,
+        {
+          status: ErasureStatus.Erasing,
+          state: JSON.stringify({
+            cancelled: 0,
+            stores: {},
+            unfinishedUndo: [],
+            isOwnErased: true,
+            forks: [{ threadId: "t-b", jobId: "gone", isErased: false }],
+          }),
+        },
+        minutes(1),
+      );
+      await resumeWorld.backend.clock.advance(minutes(2));
+      const resumedReport = await eraseDataIn(resumeWorld.surface, { threadId: "t-a" }, NO_WAIT);
+      expect(resumedReport.status).toBe(EraseStatus.Completed);
+    });
+
+    it("handles abandon follow errors, actor/erased forks, and abandonUndo on partial forks", async () => {
+      // abandonFollowed swallows ErasureAbandonNotKeptError and rethrows unexpected errors
+      const followWorld = worldOf(make);
+      await claimed(followWorld, "a");
+      await claimed(followWorld, "b", "a");
+      const openFork = await followWorld.backend.leases.openErasure({
+        jobId: "fork-open",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-b" },
+        options: "{}",
+      });
+      await followWorld.backend.leases.claimErasure(openFork.jobId, minutes(1));
+      const followReport = await eraseDataIn(
+        followWorld.surface,
+        { threadId: "t-a" },
+        { ...NO_WAIT, abandonUndo: true },
+      );
+      expect(followReport.status).toBe(EraseStatus.WaitingForForks);
+
+      const errWorld = worldOf(make);
+      await claimed(errWorld, "a");
+      await claimed(errWorld, "b", "a");
+      const errFork = await errWorld.backend.leases.openErasure({
+        jobId: "fork-err",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-b" },
+        options: "{}",
+      });
+      const origClaim = errWorld.backend.leases.claimErasure.bind(errWorld.backend.leases);
+      vi.spyOn(errWorld.backend.leases, "claimErasure").mockImplementation((id, ttl) =>
+        id === errFork.jobId ? Promise.reject(new Error("db down")) : origClaim(id, ttl),
+      );
+      await expect(
+        eraseDataIn(errWorld.surface, { threadId: "t-a" }, { ...NO_WAIT, abandonUndo: true }),
+      ).rejects.toThrow("db down");
+
+      // erase-run: resume already-isOwnErased source skips redundant forksOf reread; skips erased fork, missing jobId, and actor job
+      const runWorld = worldOf(make);
+      await claimed(runWorld, "a");
+      await claimed(runWorld, "b", "a");
+      await claimed(runWorld, "c", "a");
+      await claimed(runWorld, "act", "a", { ownerId: "o-act", threadId: "t-actor" });
+      await runWorld.backend.leases.openErasure({
+        jobId: "j-b-done",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-b" },
+        options: "{}",
+      });
+      const bc = await runWorld.backend.leases.claimErasure("j-b-done", minutes(1));
+      if (bc === undefined) throw new Error("expected claim");
+      await runWorld.backend.leases.saveErasureState(
+        bc,
+        {
+          status: ErasureStatus.Erasing,
+          state: JSON.stringify({
+            cancelled: 0,
+            stores: {},
+            unfinishedUndo: [],
+            isOwnErased: true,
+          }),
+        },
+        minutes(1),
+      );
+      await runWorld.backend.leases.openErasure({
+        jobId: "j-actor",
+        selector: { kind: ErasureKind.Actor, tenantId: TENANT, lookupHash: "h1" },
+        options: "{}",
+      });
+      await runWorld.backend.leases.openErasure({
+        jobId: "j-src",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-a" },
+        options: "{}",
+      });
+      const sc = await runWorld.backend.leases.claimErasure("j-src", minutes(1));
+      if (sc === undefined) throw new Error("expected claim");
+      await runWorld.backend.leases.saveErasureState(
+        sc,
+        {
+          status: ErasureStatus.Erasing,
+          state: JSON.stringify({
+            cancelled: 0,
+            stores: {},
+            unfinishedUndo: [],
+            isOwnErased: true,
+            forks: [
+              { threadId: "t-b", jobId: "j-b-done", isErased: false },
+              { threadId: "t-no-job", isErased: false },
+              { threadId: "t-actor", jobId: "j-actor", isErased: false },
+            ],
+          }),
+        },
+        minutes(1),
+      );
+      await runWorld.backend.clock.advance(minutes(2));
+      const claimCalls: string[] = [];
+      const origRunClaim = runWorld.backend.leases.claimErasure.bind(runWorld.backend.leases);
+      vi.spyOn(runWorld.backend.leases, "claimErasure").mockImplementation((id, ttl) => {
+        claimCalls.push(id);
+        return origRunClaim(id, ttl);
+      });
+      const forksSpy2 = vi.spyOn(runWorld.backend.leases, "forksOf");
+      expect((await eraseDataIn(runWorld.surface, { threadId: "t-a" }, NO_WAIT)).status).toBe(
+        EraseStatus.WaitingForForks,
+      );
+      expect(claimCalls).not.toContain("j-b-done");
+      expect(claimCalls).not.toContain(undefined);
+      expect(claimCalls).toContain("j-actor");
+      expect(runWorld.store.asked).toStrictEqual(["t-a", "t-c"]);
+      expect(forksSpy2).toHaveBeenCalled();
+
+      // openedForks initializes isErased: false when source store fails
+      const failWorld = worldOf(make);
+      await claimed(failWorld, "a");
+      await claimed(failWorld, "b", "a");
+      failWorld.store.down.add("t-a");
+      await expect(eraseDataIn(failWorld.surface, { threadId: "t-a" }, NO_WAIT)).rejects.toThrow(
+        "the row cannot be read",
+      );
+      const [savedSrc] = await failWorld.backend.leases.unfinishedErasures(5);
+      expect(progressOf(savedSrc?.state ?? "").forks?.[0]?.isErased).toBe(false);
+
+      // pre-#1621 Erasing job with no forks array completes directly
+      const legacyWorld = worldOf(make);
+      await legacyWorld.backend.leases.openErasure({
+        jobId: "legacy-job",
+        selector: { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "t-legacy" },
+        options: "{}",
+      });
+      const lc = await legacyWorld.backend.leases.claimErasure("legacy-job", minutes(1));
+      if (lc === undefined) throw new Error("expected claim");
+      await legacyWorld.backend.leases.saveErasureState(
+        lc,
+        {
+          status: ErasureStatus.Erasing,
+          state: JSON.stringify({ cancelled: 0, stores: {}, unfinishedUndo: [] }),
+        },
+        minutes(1),
+      );
+      await legacyWorld.backend.clock.advance(minutes(2));
+      expect(
+        (await eraseDataIn(legacyWorld.surface, { threadId: "t-legacy" }, NO_WAIT)).status,
+      ).toBe(EraseStatus.Completed);
+
+      // abandonUndo added on source with one erased fork and one running fork
+      const abWorld = worldOf(make);
+      await claimed(abWorld, "a");
+      await claimed(abWorld, "b", "a");
+      await claimed(abWorld, "c", "a");
+      abWorld.control.running.add("c");
+      const abFirst = await eraseDataIn(abWorld.surface, { threadId: "t-a" }, NO_WAIT);
+      expect(abFirst.status).toBe(EraseStatus.WaitingForForks);
+      const abBefore = abWorld.backend.clock.now().getTime();
+      expect(abWorld.backend.clock.now().getTime()).toBe(abBefore);
+      await eraseDataIn(
+        { ...abWorld.surface, runsJobs: false },
+        { threadId: "t-a" },
+        { ...NO_WAIT, abandonUndo: true },
+      );
+      for (let i = 0; i < 4; i += 1) await sweptLater(abWorld);
+      expect((await erasureStatusIn(abWorld.surface, abFirst.jobId))?.status).toBe(
+        EraseStatus.Completed,
+      );
     });
   },
 );

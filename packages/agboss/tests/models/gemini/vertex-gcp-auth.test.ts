@@ -388,4 +388,103 @@ describe("#1618 I-5: the token requests are not the model's", () => {
     expect(api.sent).toHaveLength(1);
     expect(api.sent[0]).toContain(":generateContent");
   });
+
+  it("rotates the token source when a service-account key changes, and reports invalid_grant via credentialRefused", async () => {
+    const clock = new VirtualClock();
+    const key1 = serviceAccountJson({ client_email: "one@p.iam.gserviceaccount.com" });
+    const key2 = serviceAccountJson({ client_email: "two@p.iam.gserviceaccount.com" });
+    const assertions: string[] = [];
+    const refused: string[] = [];
+    let currentKey = key1;
+    let tokenCalls = 0;
+    const identity: typeof fetch = (_input, init) => {
+      tokenCalls += 1;
+      const assertion =
+        new URLSearchParams(typeof init?.body === "string" ? init.body : "").get("assertion") ?? "";
+      const claims = JSON.parse(
+        Buffer.from(assertion.split(".")[1] ?? "", "base64url").toString(),
+      ) as { iss?: string };
+      if (claims.iss !== undefined) assertions.push(claims.iss);
+      if (tokenCalls >= 2)
+        return Promise.resolve(json({ error: "invalid_grant", error_description: "revoked" }, 400));
+      return Promise.resolve(token(`bearer-${String(tokenCalls)}`));
+    };
+    const api: typeof fetch = () => Promise.resolve(json(answer([{ text: "ok" }])));
+    const handler = new GeminiHandler(
+      vertexFlavourOf(GcpAuth.serviceAccount(secret("K"), { tokenUrl: TOKEN_URL })),
+    );
+    const connection: ProviderConnection = {
+      provider: "vertex-test",
+      baseUrl:
+        "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/l/publishers/google",
+      get apiKey() {
+        return currentKey;
+      },
+      parameters: { tokenUrl: TOKEN_URL },
+      clock,
+      send: identity,
+      fetch: api,
+      credentialRefused: (credential) => {
+        refused.push(credential);
+      },
+    };
+    const chat = handler.chat({
+      settings: settingsOf("p"),
+      reasoning: Reasoning.off(),
+      promptCaching: PromptCaching.off(),
+      connection,
+    });
+
+    await chat.invoke([new HumanMessage("first")]);
+    currentKey = key2;
+    await expect(chat.invoke([new HumanMessage("second")])).rejects.toThrow(/invalid_grant/);
+
+    expect(assertions).toEqual(["one@p.iam.gserviceaccount.com", "two@p.iam.gserviceaccount.com"]);
+    expect(refused).toEqual([key2]);
+
+    // without credentialRefused, invalid_grant still rejects without throwing a TypeError
+    const noCallbackConnection: ProviderConnection = {
+      ...connection,
+      credentialRefused: undefined,
+    };
+    await expect(
+      handler
+        .chat({
+          settings: settingsOf("p"),
+          reasoning: Reasoning.off(),
+          promptCaching: PromptCaching.off(),
+          connection: noCallbackConnection,
+        })
+        .invoke([new HumanMessage("third")]),
+    ).rejects.toThrow(/invalid_grant/);
+  });
+
+  it("workload-identity ignores connection.apiKey in both check and token caching", async () => {
+    const clock = new VirtualClock();
+    const metadata = { down: false, asked: [] as string[] };
+    const api = { sent: [] as string[] };
+    let currentKey = "not-even-json-1";
+    const handler = new GeminiHandler(vertexFlavourOf(GcpAuth.workloadIdentity()));
+    const connection: ProviderConnection = {
+      ...connectionOf(clock, metadata, api),
+      get apiKey() {
+        return currentKey;
+      },
+    };
+
+    expect(await handler.capabilities("gemini-2.5-flash", connection)).toBeDefined();
+
+    const chat = handler.chat({
+      settings: settingsOf("p"),
+      reasoning: Reasoning.off(),
+      promptCaching: PromptCaching.off(),
+      connection,
+    });
+    await chat.invoke([new HumanMessage("first")]);
+    currentKey = "not-even-json-2";
+    await chat.invoke([new HumanMessage("second")]);
+
+    expect(metadata.asked).toHaveLength(1);
+    expect(api.sent).toHaveLength(2);
+  });
 });

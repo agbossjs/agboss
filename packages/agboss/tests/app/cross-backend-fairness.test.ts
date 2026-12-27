@@ -10,7 +10,11 @@ import {
   splitClaimFor,
   splitFairnessPartsOf,
 } from "../../src/app/remote/cross-backend-fairness.js";
-import { QueueFairnessWiring, childrenWait } from "../../src/app/remote/queue-fairness-wiring.js";
+import {
+  QueueFairnessWiring,
+  childrenWait,
+  fairnessWiringOf,
+} from "../../src/app/remote/queue-fairness-wiring.js";
 import { WaitingMark } from "../../src/app/waiting-mark.js";
 import { StoreError, StoreErrorKind } from "../../src/core/error-families/store-errors.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
@@ -72,10 +76,11 @@ const leaseOf = (): ExecutionLease => ({
 });
 
 describe("#1616: lease-place backend checks", () => {
-  it("reads declared backend, treating undeclared and empty string as undefined", () => {
+  it("reads declared backend, treating undeclared, null-proto, and empty string as undefined", () => {
     expect(backendOfStore(of(BackendA))).toBe("backend-a");
     expect(backendOfStore(of(EmptyBackend))).toBeUndefined();
     expect(backendOfStore(of(NoBackend))).toBeUndefined();
+    expect(backendOfStore(Object.create(null) as object)).toBeUndefined();
   });
 
   it("areBackendsDifferent fails closed when either store lacks a backend or differs", () => {
@@ -83,6 +88,7 @@ describe("#1616: lease-place backend checks", () => {
     expect(areBackendsDifferent(of(BackendA), of(BackendB))).toBe(true);
     expect(areBackendsDifferent(of(NoBackend), of(BackendA))).toBe(true);
     expect(areBackendsDifferent(of(BackendA), of(NoBackend))).toBe(true);
+    expect(areBackendsDifferent(of(NoBackend), of(NoBackend))).toBe(true);
   });
 });
 
@@ -189,23 +195,41 @@ describe("#1616: cross-backend-fairness helpers", () => {
         { strategy: TenantRoundRobin, excludeTenantIds: ["t1"] },
       ),
     ).toBe("instance");
+    expect(
+      await holdingScopeOf(
+        { hasQueuedUnderCap: () => Promise.resolve(false) },
+        { strategy: TenantRoundRobin },
+      ),
+    ).toBeUndefined();
+    expect(
+      await holdingScopeOf({}, { strategy: TenantRoundRobin, maxConcurrentPerTenant: 1 }),
+    ).toBeUndefined();
+    expect(
+      await holdingScopeOf({}, { strategy: TenantRoundRobin, excludeTenantIds: ["t1"] }),
+    ).toBeUndefined();
   });
 
   it("externalActiveCountsOf queries opposite queue, passes elsewhere flag, and hides empty maps", async () => {
     const rootCounts = new Map([["t1", 2]]);
+    const childCounts = new Map([["t2", 1]]);
     const root = withCounts(BackendA, rootCounts);
     const child = withCounts(BackendB, new Map());
-    expect(await externalActiveCountsOf("root", undefined, child.store)).toBeUndefined();
+    const nonEmptyChild = withCounts(BackendB, childCounts);
+    expect(await externalActiveCountsOf("root", undefined, nonEmptyChild.store)).toBeUndefined();
     expect(await externalActiveCountsOf("child", root.store, undefined)).toBeUndefined();
     expect(await externalActiveCountsOf("root", root.store, child.store, true)).toBeUndefined();
     expect(child.spy).toHaveBeenCalledWith({ areLeasesElsewhere: true });
     expect(await externalActiveCountsOf("child", root.store, child.store, false)).toBe(rootCounts);
     expect(root.spy).toHaveBeenCalledWith(undefined);
+    expect(
+      await externalActiveCountsOf("root", root.store, rootQueueOf(BackendB) as never),
+    ).toBeUndefined();
   });
 
   it("splitClaimFor keeps only defined optional fields and reads opposite backend counts", async () => {
     const root = withCounts(BackendA, new Map([["r", 1]]));
     const child = withCounts(BackendB, new Map([["c", 3]]));
+    const emptyChild = withCounts(BackendB, new Map());
     const parts = {
       rootQueue: root.store,
       childQueue: child.store,
@@ -226,6 +250,17 @@ describe("#1616: cross-backend-fairness helpers", () => {
       externalActiveByTenant: new Map([["c", 3]]),
     });
     expect(child.spy).toHaveBeenCalledWith(undefined);
+
+    const noExt = await splitClaimFor(
+      "root",
+      { strategy: TenantRoundRobin },
+      { ...parts, childQueue: emptyChild.store },
+    );
+    expect(noExt).toStrictEqual({
+      strategy: TenantRoundRobin,
+      areLeasesElsewhere: true,
+    });
+    expect("externalActiveByTenant" in noExt).toBe(false);
 
     const forChild = await splitClaimFor("child", { strategy: TenantLeastInFlight }, parts);
     expect(forChild).toStrictEqual({
@@ -274,6 +309,15 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
     });
     expect(fifoSeen).toStrictEqual([{ strategy: Fifo, maxConcurrentPerTenant: 1 }]);
 
+    const fifoNoCap = new QueueFairnessWiring({ balancing: Fifo });
+    fifoNoCap.putBack("root", { tenantId: "t1", executionId: "e1" });
+    const fifoNoCapSeen: unknown[] = [];
+    await fifoNoCap.claimed("root", (f) => {
+      fifoNoCapSeen.push(f);
+      return Promise.resolve(undefined);
+    });
+    expect(fifoNoCapSeen).toStrictEqual([undefined]);
+
     wiring.putBack("root", { tenantId: "s", executionId: "s1", isShadowDryRun: true });
     const shadowSeen: unknown[] = [];
     await wiring.claimed("root", (f) => {
@@ -289,21 +333,36 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
     const stopNoCap = noCap.whenPlaceFreed(() => {
       woken += 1;
     });
+    const globalFreed = vi.fn();
+    const unsubGlobal = remoteChildSignals.onPlaceFreed(globalFreed);
     noCap.placeFreed();
+    remoteChildSignals.placeFreed();
     expect(woken).toBe(0);
+    expect(globalFreed).toHaveBeenCalledTimes(1);
+    unsubGlobal();
     stopNoCap();
     expect(noCap.claim()).toBeUndefined();
-    expect(
-      await noCap.skippedWhileWaiting("root", {
-        countByStatus: () => Promise.resolve({ queued: 5 }),
-      }),
-    ).toBe(false);
+    const noCapCount = vi.fn(() => Promise.resolve({ queued: 5 }));
+    expect(await noCap.skippedWhileWaiting("root", { countByStatus: noCapCount })).toBe(false);
+    expect(noCapCount).not.toHaveBeenCalled();
 
     const clock = new VirtualClock();
     const capped = new QueueFairnessWiring(
       { balancing: Fifo, maxConcurrentPerTenant: 2 },
       { clock },
     );
+    expect(
+      await capped.skippedWhileWaiting("root", {
+        countByStatus: () => Promise.resolve({ queued: 2 }),
+        hasQueuedUnderCap: () => Promise.resolve(false),
+      }),
+    ).toBe(true);
+    expect(
+      await capped.skippedWhileWaiting("root", {
+        countByStatus: () => Promise.resolve({ queued: 2 }),
+        hasQueuedUnderCap: () => Promise.resolve(true),
+      }),
+    ).toBe(false);
     const stopCap = capped.whenPlaceFreed(() => {
       woken += 1;
     });
@@ -320,6 +379,30 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
     ).resolves.toBeUndefined();
     expect(capped.claim()).toStrictEqual({ strategy: Fifo, maxConcurrentPerTenant: 2 });
 
+    // fairnessWiringOf refuses cross-backend without activeCountsByTenant
+    expect(() =>
+      fairnessWiringOf(
+        { balancing: TenantRoundRobin, maxConcurrentPerTenant: 1 },
+        {
+          executionLeases: leasesOf(BackendA),
+          rootQueue: rootQueueOf(BackendA),
+          childQueue: childQueueOf(BackendB),
+          clock,
+        },
+      ),
+    ).toThrow(/activeCountsByTenant/);
+
+    // isSplitCounted false when root/child missing
+    const splitMissingRoot = new QueueFairnessWiring({
+      balancing: TenantRoundRobin,
+      maxConcurrentPerTenant: 1,
+    });
+    expect(splitMissingRoot.isSplitCounted).toBe(false);
+    expect(await splitMissingRoot.claimFor("root")).toStrictEqual({
+      strategy: TenantRoundRobin,
+      maxConcurrentPerTenant: 1,
+    });
+
     const withClocklessCap = new QueueFairnessWiring({
       balancing: TenantRoundRobin,
       maxConcurrentPerTenant: 2,
@@ -329,6 +412,27 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
       strategy: TenantRoundRobin,
       maxConcurrentPerTenant: 2,
     });
+    // lookAgainWhileWaiting is a no-op without clock
+    const countSpy = vi.fn(() => Promise.resolve({ queued: 1 }));
+    await withClocklessCap.lookAgainWhileWaiting({ countByStatus: countSpy });
+    expect(countSpy).not.toHaveBeenCalled();
+
+    // split wiring with missing childQueue or isWaitMarked=false
+    const unMarkedSplit = new QueueFairnessWiring(
+      { balancing: TenantRoundRobin },
+      { rootQueue: rootQueueOf(BackendA), childQueue: childQueueOf(BackendB) },
+    );
+    expect(unMarkedSplit.isSplitCounted).toBe(false);
+    const partialSplit = new QueueFairnessWiring(
+      { balancing: TenantRoundRobin, maxConcurrentPerTenant: 1 },
+      { rootQueue: rootQueueOf(BackendA) },
+    );
+    expect(partialSplit.isSplitCounted).toBe(false);
+    const partialChildOnly = new QueueFairnessWiring(
+      { balancing: TenantRoundRobin, maxConcurrentPerTenant: 1 },
+      { childQueue: childQueueOf(BackendB) },
+    );
+    expect(partialChildOnly.isSplitCounted).toBe(false);
   });
 
   it("childrenWait checks hasQueuedUnderCap only when capped and returns true otherwise when queued > 0", async () => {
@@ -340,11 +444,16 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
       balancing: TenantRoundRobin,
       maxConcurrentPerTenant: 1,
     });
+    const askedSpy = vi.spyOn(capped, "askedFor");
     expect(await childrenWait(queue, capped)).toBe(true);
+    expect(askedSpy).toHaveBeenCalledWith("child");
     expect(queue.hasQueuedUnderCap).toHaveBeenCalledWith({
       strategy: TenantRoundRobin,
       maxConcurrentPerTenant: 1,
     });
+    askedSpy.mockResolvedValueOnce(undefined);
+    expect(await childrenWait(queue, capped)).toBe(true);
+    expect(queue.hasQueuedUnderCap).toHaveBeenCalledTimes(1);
     expect(await childrenWait(queue, undefined)).toBe(true);
     expect(
       await childrenWait({ countByStatus: () => Promise.resolve({ queued: 1 }) }, capped),

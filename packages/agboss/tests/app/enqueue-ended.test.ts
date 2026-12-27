@@ -41,7 +41,12 @@ describe("#1689 the refusal of an accepted root", () => {
     const refusal = await told(look);
 
     expect(refusal).toBeInstanceOf(StoreError.OutcomeUnknown);
-    expect(refusal).toMatchObject({ details: { wasAccepted: true }, cause });
+    expect(refusal).toMatchObject({
+      store: "ExecutionLeaseRepository",
+      operation: "treeGoneOf",
+      details: { wasAccepted: true },
+      cause,
+    });
     expect((refusal as Error).message).toContain("what became of it is unknown");
   });
 
@@ -78,7 +83,7 @@ describe("#1689 the log beside a refused thread of an accepted root", () => {
     const refusal = await threadAfterRow(parts, asFixture<Args[1]>({ ...root, row: root })).catch(
       (error: unknown) => error,
     );
-    return { refusal, codes: warn.mock.calls.map(([code]) => code as string) };
+    return { refusal, warn, codes: warn.mock.calls.map(([code]) => code as string) };
   };
 
   it("says that the root will run after a write that failed, a lost answer of the store included", async () => {
@@ -86,11 +91,15 @@ describe("#1689 the log beside a refused thread of an accepted root", () => {
       ...{ message: "no answer", store: "ExecutionRecordRepository", operation: "createThread" },
       source: StoreOutcomeSource.Framework,
     });
-    for (const failure of [new Error("the store blinked"), lost])
-      expect(await refusedWith(failure)).toEqual({
-        refusal: failure,
-        codes: ["root-queue.enqueue-refused-queued"],
-      });
+    for (const failure of [new Error("the store blinked"), lost]) {
+      const result = await refusedWith(failure);
+      expect(result.refusal).toBe(failure);
+      expect(result.warn).toHaveBeenCalledWith(
+        "root-queue.enqueue-refused-queued",
+        `root root-1 is queued and will run, its enqueue is refused: ${String(failure)} — a retry under its key is answered it`,
+        { executionId: "root-1", tenantId: "acme" },
+      );
+    }
   });
 
   it("does not say that the root will run when its end is known, or known by nobody", async () => {

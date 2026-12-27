@@ -156,6 +156,7 @@ export function detachedPartsOf(
     const found = unreplaceableOf(cls, behind, classFor);
     if (found !== undefined) throw new TestSetupError({ message: found.why });
   }
+  // Stryker disable next-line MethodExpression: equivalent — depsOf returns [] for non-class provider objects and detachment.shared holds only classes
   const listed = modules.flatMap((module) => module.providers).filter(isClass);
   const absent = [...new Set(listed)].filter(
     (cls) =>

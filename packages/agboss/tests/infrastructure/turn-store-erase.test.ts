@@ -11,8 +11,10 @@ import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-
 import { anonymisedTurns, boundTurnKeyring } from "../../src/infrastructure/turn-store-actors.js";
 import {
   erasedTurns,
+  heldInTurns,
   ownedThreadsOf,
   reachedRuns,
+  recordsHoldDataOf,
   withErasedHistory,
 } from "../../src/infrastructure/turn-store-erase.js";
 import { createSqliteTurnStore, type TurnStore } from "../../src/turns/index.js";
@@ -239,5 +241,24 @@ describe("#1471: the anonymisation of a Turn store", () => {
     await expect(anonymisedTurns(none, request())).rejects.toThrow(
       "this Turn store cannot anonymise an actor",
     );
+  });
+
+  it("does not count agboss_execution_builds as personal data held by a turn store", async () => {
+    const store = createSqliteTurnStore(":memory:", () => new Date(0));
+    store.onDatabase?.((db) => {
+      db.exec(`
+        INSERT INTO agboss_execution_builds (
+          tenant_id, root_execution_id, application_name, started_build_id,
+          started_snapshot_hash, started_build_sequence, latest_build_id,
+          latest_snapshot_hash, latest_build_sequence
+        ) VALUES ('t', 'r1', 'app', 'b1', 'h1', 1, 'b1', 'h1', 1);
+      `);
+      expect(
+        recordsHoldDataOf(db, { tenantId: "t", rootExecutionId: "r1", executionIds: [] }),
+      ).toBe(false);
+    });
+    expect(
+      await heldInTurns(store, { tenantId: "t", rootExecutionId: "r1", executionIds: [] }),
+    ).toBe(false);
   });
 });
