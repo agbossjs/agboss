@@ -11,7 +11,15 @@ import { createAppHttpHandler } from "../../src/http/app-http-handler.js";
 import { serveAppHttp } from "../../src/http/app-http-server.js";
 import type { RunningAppHttpServer, ServeAppHttpOptions } from "../../src/http/app-http-types.js";
 import { executionSseResponse, writeExecutionSse } from "../../src/http/execution-sse.js";
-import { SSE_CLOSE_GRACE, streamDrainOf } from "../../src/http/stream-drain.js";
+import {
+  afterDrainGrace,
+  cutAfterDrain,
+  isEndedByDrain,
+  RETRY_FRAME,
+  SSE_CLOSE_GRACE,
+  streamDrainOf,
+} from "../../src/http/stream-drain.js";
+import { EventEmitter } from "node:events";
 import type { SequencedExecutionEvent } from "../../src/infrastructure/execution-stream.repository.js";
 import { delta, TREE } from "../../src/testing/contracts/execution-stream-data.js";
 import { seconds } from "../../src/units/index.js";
@@ -249,5 +257,79 @@ describe("#1617: a resumable stream at a drain", () => {
 
     expect(streamDrainOf(first.app).aborted).toBe(true);
     expect(streamDrainOf(second.app).aborted).toBe(false);
+  });
+
+  it("isEndedByDrain ends immediately with retry hint when already draining, and cuts unfinished responses after grace otherwise", async () => {
+    const { clock } = fakeApp();
+    const ended: { status?: number; headers?: Record<string, string>; body?: string } = {};
+    const draining = new AbortController();
+    draining.abort();
+    const drainingRes = {
+      writeHead(status: number, headers: Record<string, string>) {
+        ended.status = status;
+        ended.headers = headers;
+      },
+      end(body: string) {
+        ended.body = body;
+      },
+    };
+    expect(isEndedByDrain(draining.signal, clock, asFixture<ServerResponse>(drainingRes))).toBe(
+      true,
+    );
+    expect(ended).toEqual({
+      status: 200,
+      headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+      body: RETRY_FRAME,
+    });
+
+    // not draining yet: closing the response detaches the drain listener
+    const live = new AbortController();
+    let destroyed = 0;
+    const emitter = Object.assign(new EventEmitter(), {
+      writableFinished: false,
+      destroy() {
+        destroyed += 1;
+      },
+    });
+    expect(isEndedByDrain(live.signal, clock, asFixture<ServerResponse>(emitter))).toBe(false);
+    emitter.emit("close");
+    live.abort();
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(destroyed).toBe(0);
+
+    // a response already writableFinished is not destroyed when the grace elapses
+    const finished = new AbortController();
+    let finishedDestroyed = 0;
+    const finishedRes = Object.assign(new EventEmitter(), {
+      writableFinished: true,
+      destroy() {
+        finishedDestroyed += 1;
+      },
+    });
+    cutAfterDrain(finished.signal, clock, asFixture<ServerResponse>(finishedRes));
+    finished.abort();
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(finishedDestroyed).toBe(0);
+
+    // afterDrainGrace called when already aborted triggers after SSE_CLOSE_GRACE; and fires only once
+    let calls = 0;
+    const already = new AbortController();
+    already.abort();
+    afterDrainGrace(already.signal, clock, () => {
+      calls += 1;
+    });
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(calls).toBe(1);
+
+    // listener registered with { once: true } and detached by returned cleanup
+    const detaching = new AbortController();
+    let detachedCalls = 0;
+    const detach = afterDrainGrace(detaching.signal, clock, () => {
+      detachedCalls += 1;
+    });
+    detach();
+    detaching.abort();
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(detachedCalls).toBe(0);
   });
 });

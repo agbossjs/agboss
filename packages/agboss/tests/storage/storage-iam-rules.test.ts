@@ -25,7 +25,12 @@ import {
   SqliteDriver,
 } from "../../src/index.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
-import { iamStorageOverrideViolations } from "../../src/storage/storage-iam-rules.js";
+import {
+  assertIamSettings,
+  iamStorageOverrideViolations,
+  iamStorageViolations,
+  storageIamAuthOf,
+} from "../../src/storage/storage-iam-rules.js";
 import { resolvedStorageOf } from "../../src/storage/storage-assembly.js";
 import {
   defineStorageDriver,
@@ -233,6 +238,144 @@ describe("#1619 AC5: [storage.iam-url-has-password] at assembly", () => {
     );
 
     expect(await violationsOf(app)).toEqual([]);
+
+    expect(storageIamAuthOf({ auth: null })).toBeUndefined();
+    expect(
+      storageIamAuthOf({
+        auth: { kind: 123, describes: "x", requiresTls: true, createSource: () => undefined },
+      }),
+    ).toBeUndefined();
+    expect(
+      storageIamAuthOf({
+        auth: { kind: "x", describes: 123, requiresTls: true, createSource: () => undefined },
+      }),
+    ).toBeUndefined();
+    expect(
+      storageIamAuthOf({
+        auth: { kind: "x", describes: "x", requiresTls: "yes", createSource: () => undefined },
+      }),
+    ).toBeUndefined();
+    expect(
+      storageIamAuthOf({
+        auth: { kind: "x", describes: "x", requiresTls: true, createSource: "no" },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("handles multi-host MongoDB URLs without query strings, with fragments, without userinfo, and with non-empty/empty passwords", async () => {
+    const mongoAuth = MongoIamAuth({ kind: "aws-iam", region: "eu-west-1" });
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://iam_user:mongo-pw@h1:27017,h2:27017/app",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual(["storage.iam-url-has-password"]);
+
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://iam_user:mongo-pw@h1:27017,h2:27017/app?tls=true#fragment",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual(["storage.iam-url-has-password"]);
+
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://h1:27017,h2:27017/app",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual([]);
+
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://iam_user@h1:27017,h2:27017/app",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual([]);
+
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://iam_user:@h1:27017,h2:27017/app",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual([]);
+
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://:pw@h1:27017,h2:27017/app",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual(["storage.iam-url-has-password"]);
+
+    // unparseable URL is ignored without throwing
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "not a url",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("ignores non-string url objects and reports application node on violations", async () => {
+    const app = appWith(
+      dbDriver({
+        url: { toString: () => "postgres://u:pw@db.internal:5432/app?sslmode=disable" },
+        auth: RdsIamAuth({ region: "eu-west-1" }),
+      }),
+    );
+    expect(await violationsOf(app)).toEqual([]);
+
+    const bad = appWith(
+      dbDriver({
+        url: "postgres://u:pw@db.internal:5432/app?sslmode=require",
+        auth: RdsIamAuth({ region: "eu-west-1" }),
+      }),
+    );
+    const assembled = await applicationOf(app, { withoutIdempotencyKeys: true });
+    if (assembled.storage === undefined) throw new Error("expected storage");
+    expect(iamStorageViolations(assembled.name, assembled.storage)).toEqual([]);
+    try {
+      await applicationOf(bad, { withoutIdempotencyKeys: true });
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError.GraphRules);
+      if (error instanceof ConfigError.GraphRules)
+        expect(error.violations[0]?.nodes).toEqual(["iam-storage-application"]);
+    }
   });
 
   it("does not fail when url is an empty-password userinfo (postgres://u:@host/db)", async () => {
@@ -261,8 +404,20 @@ describe("#1619 AC5: [storage.iam-tls-required] at assembly", () => {
 
     const messages = await violationMessagesOf(app);
     expect(messages).toContain("[storage.iam-tls-required]");
+    expect(messages).toContain("requires TLS");
     expect(messages).not.toContain("db.internal");
     expect(messages).not.toContain("h1:27017");
+  });
+
+  it("allows non-TLS-disabling query parameters named other than sslmode/ssl/tls", async () => {
+    const app = appWith(
+      dbDriver({
+        url: "postgres://iam_user@db.internal:5432/app?other=disable&flag=false&num=0",
+        auth: RdsIamAuth({ region: "eu-west-1" }),
+      }),
+    );
+
+    expect(await violationsOf(app)).toEqual([]);
   });
 
   it("refuses plain redis:// on Redis IAM auth", async () => {
@@ -466,6 +621,97 @@ describe("#1619 AC5: IAM URL rules on resolved env/secret URLs at startup", () =
         }),
       ]),
     ).toEqual([]);
+
+    expect(violations[0]?.nodes).toEqual([assembled.name]);
+
+    // edge cases: missing storage, empty overrides, non-auth driver, literal url, unmatched ref, non-string override
+    expect(
+      iamStorageOverrideViolations(assembled.name, undefined, [
+        configureEnv(appEnv, { dbUrl: "postgres://u:p@h/db?sslmode=disable" }),
+      ]),
+    ).toEqual([]);
+    expect(iamStorageOverrideViolations(assembled.name, assembled.storage, [])).toEqual([]);
+
+    const otherEnv = defineEnv({ other: env("OTHER_PG_URL") });
+    expect(
+      iamStorageOverrideViolations(assembled.name, assembled.storage, [
+        configureEnv(otherEnv, { other: "postgres://u:p@h/db?sslmode=disable" }),
+      ]),
+    ).toEqual([]);
+
+    const noAuthApp = await applicationOf(appWith(dbDriver({ url: appEnv.dbUrl })), {
+      withoutIdempotencyKeys: true,
+    });
+    expect(
+      iamStorageOverrideViolations(noAuthApp.name, noAuthApp.storage, [
+        configureEnv(appEnv, { dbUrl: "postgres://u:p@h/db?sslmode=disable" }),
+      ]),
+    ).toEqual([]);
+
+    const literalUrlApp = await applicationOf(
+      appWith(
+        dbDriver({
+          url: "postgres://iam_user@db.internal:5432/app?sslmode=require",
+          auth: RdsIamAuth({ region: "eu-west-1" }),
+        }),
+      ),
+      { withoutIdempotencyKeys: true },
+    );
+    expect(
+      iamStorageOverrideViolations(literalUrlApp.name, literalUrlApp.storage, [
+        configureEnv(appEnv, { dbUrl: "postgres://u:p@h/db?sslmode=disable" }),
+      ]),
+    ).toEqual([]);
+
+    const nonStringOverrides = [
+      configureEnv(appEnv, { dbUrl: "postgres://u:p@h/db?sslmode=disable" }),
+    ];
+    // replace override value with a non-string by passing undefined directly via a separate contract
+    const nonStringEnv = defineEnv({ dbUrl: appEnv.dbUrl });
+    const nonStringLayer = configureEnv(nonStringEnv, { dbUrl: undefined });
+    expect(
+      iamStorageOverrideViolations(assembled.name, assembled.storage, [nonStringLayer]),
+    ).toEqual([]);
+    expect(nonStringOverrides).toHaveLength(1);
+  });
+
+  it("assertIamSettings ignores unresolved secrets, non-Secret objects, and undefined url, and joins multiple violations with '; '", () => {
+    const auth = RdsIamAuth({ region: "eu-west-1" });
+    expect(() => {
+      assertIamSettings({ kind: "postgres", auth }, "db");
+    }).not.toThrow();
+    expect(() => {
+      assertIamSettings({ kind: "postgres", auth, url: secret("UNRESOLVED_IAM_URL") }, "db");
+    }).not.toThrow();
+    expect(() => {
+      assertIamSettings(
+        {
+          kind: "postgres",
+          auth,
+          url: { reveal: () => "postgres://iam_user:pw@db.internal:5432/app?sslmode=disable" },
+        },
+        "db",
+      );
+    }).not.toThrow();
+
+    let caught: unknown;
+    try {
+      assertIamSettings(
+        {
+          kind: "postgres",
+          auth,
+          url: "postgres://iam_user:pw@db.internal:5432/app?sslmode=disable",
+        },
+        "db",
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(StoreError.SettingsInvalid);
+    if (caught instanceof Error) {
+      expect(caught.message).toContain("[storage.iam-url-has-password] db's driver uses IAM auth");
+      expect(caught.message).toContain("; [storage.iam-tls-required] db's driver uses IAM auth");
+    }
   });
 });
 
