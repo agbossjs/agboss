@@ -157,6 +157,8 @@ describe("#1763: a name in a text", () => {
     expect(namedIn(["v2beta"])("v2 beta")).toBe(true);
     expect(namedIn(["v2beta"])("v2")).toBe(false);
     expect(namedIn(["e\u03012"])("e\u0301 2")).toBe(true);
+    // x + combining acute has no precomposed NFC form, so \p{M} (not \P{M}) splits before the digit
+    expect(namedIn(["x\u03012"])("x\u0301 2")).toBe(true);
     // %2f has a digit then a hex letter: kills %[^\da-f]{2}, %[\da-f], and %[\Da-f]{2}
     expect(namedIn(["pin"])("x%2fpin")).toBe(true);
     expect(namedIn(["pin"])("x%zzpin")).toBe(false);

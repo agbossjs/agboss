@@ -91,6 +91,7 @@ describe("#1763: a known value", () => {
     }
     const zeroNames = sensitiveNamesOf([ZeroDto]);
     expect(knownValuesOf(zeroNames, [CARD])(displayMask, CARD)).toBe(CARD);
+    expect(knownValuesOf(sensitiveNamesOf([]), {})(displayMask, "S")).toBe("S");
     // LONG = 8 is found inside a longer word
     expect(hidden({ cardNumber: "secret12" }, "xsecret12y")).toBe("x<card-number>y");
     // global flag hides every occurrence
@@ -281,6 +282,13 @@ describe("#1763: the errors and the entries of a record", () => {
     strSpy.mockClear();
     expect(quotedValuesHidden(strCause)("hello")).toBe("hello");
     expect(strSpy).not.toHaveBeenCalled();
+    // own non-null object field IS remembered even when hide is identity
+    const objErr = Object.assign(new Error("clean"), { extra: { a: 1 } });
+    const objSpy = vi.fn((v: unknown) => v);
+    rememberQuoted(objErr, objSpy);
+    objSpy.mockClear();
+    quotedValuesHidden(objErr)("hello");
+    expect(objSpy).toHaveBeenCalledTimes(1);
     // own function field IS remembered
     const fnErr = Object.assign(new Error("clean"), { fn: () => CARD });
     const fnSpy = vi.fn((v: unknown) => v);
@@ -352,10 +360,10 @@ describe("#1763: the errors and the entries of a record", () => {
     expect(quotedValuesHidden(deep)("secret")).toBe(NOT_HIDDEN);
     // MOST_PLACES = 64 keeps only the last 64 hides
     const capped = new Error(CARD);
-    const first = vi.fn((v: unknown) => v);
+    const first = vi.fn((v: unknown) => (v === CARD ? "X" : v));
     rememberQuoted(capped, first);
     first.mockClear();
-    for (let i = 0; i < 64; i += 1) rememberQuoted(capped, (v) => v);
+    for (let i = 0; i < 64; i += 1) rememberQuoted(capped, (v) => (v === CARD ? "Y" : v));
     quotedValuesHidden(capped)("x");
     expect(first).not.toHaveBeenCalled();
   });

@@ -18,6 +18,7 @@ import type { TreeDeps } from "../../src/app/record-masks.js";
 import { UnsealReason } from "../../src/core/unseal-error.js";
 import { Text } from "../../src/dto/index.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
+import { Reliance } from "../../src/infrastructure/effect-undo.js";
 import { PiiAction, OutboundCallStatus } from "../../src/index.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history.repository.js";
@@ -215,7 +216,7 @@ describe("outbound-call-masks edge cases", () => {
       callRecord({
         name: "a2a.desk-agent.op",
         target: "desk-agent",
-        request: JSON.stringify({ parts: 123 }),
+        request: JSON.stringify({ parts: ["[]"] }),
       }),
     );
     expect(JSON.parse(nonStringParts.request)).toEqual({
@@ -272,6 +273,14 @@ describe("SealingOutboundCallsRepository edge cases", () => {
     const sealed = new SealingOutboundCallsRepository(inner, { key: "k-a" });
     const settleSpy = vi.spyOn(inner, "settle");
     const pendingSpy = vi.spyOn(inner, "markPending");
+    const completedSpy = vi.spyOn(inner, "markCompleted");
+    const failedSpy = vi.spyOn(inner, "markFailed");
+    const pingSpy = vi.spyOn(inner, "ping");
+
+    await sealed.ping();
+    expect(pingSpy).toHaveBeenCalledTimes(1);
+    pingSpy.mockRejectedValueOnce(new Error("ping-down"));
+    await expect(sealed.ping()).rejects.toThrow("ping-down");
 
     expect(await sealed.findByKey(key)).toBeUndefined();
     expect(await sealed.findByTenantIdAndIdempotencyKey("t1", "missing")).toBeUndefined();
@@ -284,9 +293,11 @@ describe("SealingOutboundCallsRepository edge cases", () => {
     ).toBe(false);
     expect(pendingSpy).not.toHaveBeenCalled();
     expect(await sealed.markCompleted(key, "ghost", "res", null)).toBe(false);
+    expect(completedSpy).not.toHaveBeenCalled();
     expect(
       await sealed.markFailed(key, "ghost", { name: "E", code: "c", message: "m" }, null),
     ).toBe(false);
+    expect(failedSpy).not.toHaveBeenCalled();
     expect(
       await sealed.settle({
         tenantId: "t1",
@@ -302,13 +313,42 @@ describe("SealingOutboundCallsRepository edge cases", () => {
     const lookupSpy = vi.spyOn(inner, "findByKeyAndAttemptOwner");
     await unkeyed.markCompleted(key, "none", JSON.stringify({ "$agboss-sealed": 1, d: "x" }), null);
     expect(lookupSpy).not.toHaveBeenCalled();
+
+    const saved = await sealed.saveIfAbsent(key, {
+      rootExecutionId: "r1",
+      executionId: "e1",
+      workflow: "wf",
+      target: "gateway",
+      operation: "charge",
+      idempotencyKey: "k-rely",
+      request: '{"amount":42}',
+      attempt: 1,
+      attemptOwner: "owner-1",
+      step: { nodeId: "s1", visitNumber: 1 },
+    });
+    expect(saved).toBe(true);
+    const stored = await inner.findByKey(key);
+    if (stored === undefined) throw new Error("expected stored row");
+    vi.spyOn(inner, "relyOn").mockResolvedValueOnce({
+      reliance: Reliance.Relied,
+      record: stored,
+    });
+    const reliance = await sealed.relyOn(key, {});
+    expect(reliance.reliance).toBe(Reliance.Relied);
+    if (reliance.reliance === Reliance.Relied)
+      expect(reliance.record.request).toBe('{"amount":42}');
   });
 
   it("rethrows non-CheckpointUnsealError from listing", async () => {
+    let firstRead = true;
     const badRecord = {
       ...callRecord(),
       get request(): string {
-        throw new TypeError("unexpected getter failure");
+        if (firstRead) {
+          firstRead = false;
+          throw new TypeError("unexpected getter failure");
+        }
+        return "recovered";
       },
     };
     const inner = asFixture<InMemoryOutboundCallRepository>({

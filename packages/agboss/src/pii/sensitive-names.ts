@@ -27,6 +27,7 @@ export interface SensitiveNames {
 export const toolDtosOf = (graph: Pick<RuntimeGraph, "nodes">): readonly DtoClass[] =>
   [...graph.nodes.values()].flatMap(({ declaration }) => {
     if (declaration.kind !== ComponentKind.Agent) return [];
+    // Stryker disable next-line ArrayDeclaration: equivalent — WeakMap.get returns undefined for any string primitive, so componentOf is undefined and flatMap emits []
     return (declaration.options.tools ?? []).flatMap((cls): readonly DtoClass[] => {
       const component = componentOf(cls);
       return component?.kind === "tool" ? [component.meta.input, component.meta.output] : [];
