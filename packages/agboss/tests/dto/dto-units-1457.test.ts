@@ -798,6 +798,16 @@ describe("the redaction of a value", () => {
     });
     expect(maskDto(Contact, "text" as never)).toEqual({});
   });
+
+  it("masks a bigint by its digits and an object by its JSON when keeping part of a sensitive field", () => {
+    class Account {
+      @Text({ sensitive: PiiAction.mask({ keepLast: 4 }) })
+      number!: string;
+    }
+
+    expect(redactedDto(Account, { number: 123456789n })).toEqual({ number: "•••• 6789" });
+    expect(redactedDto(Account, { number: { code: 1234 } })).toEqual({ number: "•••• 234}" });
+  });
 });
 
 describe("a DTO that names a time zone, a key and a date-time reads as the model is told", () => {

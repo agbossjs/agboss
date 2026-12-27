@@ -197,6 +197,22 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
       actionCalls: [{ input: 3, output: 4 }],
       a2aCalls: [{ input: 5 }],
     });
+
+    const hidden = maskedOwnRecords(
+      deps,
+      {
+        toolCalls: [{ input: "tok-1", output: "tok-2" }] as never,
+        retrievals: [{ query: "tok-3" }] as never,
+        steps: [{ error: { name: "Error", message: "tok-4" } }] as never,
+      },
+      "default",
+      (value) => (typeof value === "string" ? value.replace(/tok-\d/g, "<hidden>") : value),
+    );
+    expect(hidden).toStrictEqual({
+      toolCalls: [{ input: "<hidden>", output: "<hidden>" }],
+      retrievals: [{ query: "<hidden>" }],
+      steps: [{ error: { name: "Error", message: "<hidden>" } }],
+    });
   });
 
   it("#1519: a spend is checked before it is made against the execution's budgets, as they answer", () => {
