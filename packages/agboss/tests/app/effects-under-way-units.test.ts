@@ -134,7 +134,7 @@ describe("#1850: effects-under-way", () => {
     // __resume__ is not an end; non-error channel is an end; real error / null / string / nameless object are ends
     const writes: NonNullable<CheckpointTuple["pendingWrites"]> = [
       ["t-resume", "__resume__", "answer"],
-      ["t-out", "output", "done"],
+      ["t-out", "output", { name: "AbortError" }],
       ["t-err", "__error__", { name: "RealError" }],
       ["t-null", "__error__", null],
       ["t-str", "__error__", "boom"],
@@ -257,7 +257,7 @@ describe("#1850: effects-under-way", () => {
             branches: [{ node: "pay", index: 3, nodeId: "pay-item", visitNumber: 2 }],
           },
         },
-        ["__pregel_push", "not-num"],
+        ["__pregel_push", "0"],
       ],
       [{ launch: undefined }, undefined],
     ] as const) {
@@ -356,11 +356,13 @@ describe("#1850: effects-under-way", () => {
       serde: asFixture<Parameters<typeof childEffectsOf>[0]["serde"]>({}),
     });
 
+    DECODED.fn.mockClear();
     expect(await childEffectsOf(parts(undefined), row, new Set())).toBeUndefined();
     expect(await childEffectsOf(parts({ pause: undefined }), row, new Set())).toBeUndefined();
     expect(
       await childEffectsOf(parts({ pause: { checkpointer: undefined } }), row, new Set()),
     ).toBeUndefined();
+    expect(DECODED.fn).not.toHaveBeenCalled();
 
     DECODED.fn.mockRejectedValueOnce(new Error("corrupt"));
     expect(

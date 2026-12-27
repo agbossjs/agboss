@@ -62,9 +62,11 @@ describe("#1850: the losses of a queued child", () => {
   });
 
   it("nothing undoable was under way: no loss is kept", async () => {
-    const { names, parts } = setup();
+    const { names, parts, trees } = setup();
+    const saveSpy = vi.spyOn(trees, "saveIfAbsentInTree");
     childEffectsOf.mockResolvedValue(at([]));
     await lossKept(parts, ROW, false);
+    expect(saveSpy).not.toHaveBeenCalled();
     childEffectsOf.mockResolvedValue(at(["pay"]));
     expect(await names()).toEqual([]);
   });

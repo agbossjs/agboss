@@ -35,7 +35,7 @@ import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js
 import { VirtualClock } from "../../src/testing/clock.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { CostSource } from "../../src/finops/usage.js";
-import { minutes, seconds } from "../../src/units/index.js";
+import { minutes, ms, seconds } from "../../src/units/index.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 
 const TREE = { tenantId: "acme", rootExecutionId: "root-1" };
@@ -241,10 +241,13 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
     const { parts, clock, claimAndHold, log } = await nonUndoableParts();
     await claimAndHold();
     const unknownSpend: unknown[] = [];
-    const deadline = clock.now().getTime() + seconds(5);
+    const deadline = clock.now().getTime() + 500;
+    const sleepSpy = vi.spyOn(clock, "sleep");
+    const recordOwedEffects = vi.fn(() => Promise.resolve());
 
-    const waiting = settledChildren(parts as never, {
+    const waiting = settledChildren({ ...parts, history: { recordOwedEffects } } as never, {
       tree: TREE,
+      lease: { leaseExecutionId: "root-1", token: 1 },
       signal: new AbortController().signal,
       isEvery: true,
       spendDeadlineAt: deadline,
@@ -252,9 +255,15 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
         unknownSpend.push(...records);
       },
     });
-    await clock.advance(seconds(5));
+    await clock.advance(ms(500));
     const held = await waiting;
 
+    expect(sleepSpy.mock.calls[0]?.[0]).toBe(500);
+    expect(recordOwedEffects).toHaveBeenCalledExactlyOnceWith(
+      "acme",
+      "root-1",
+      expect.objectContaining({ effects: [] }),
+    );
     expect(held).toEqual([]);
     expect(unknownSpend).toMatchObject([
       {
@@ -287,6 +296,17 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
       },
     });
 
+    // also works when onStillRunning is omitted
+    await expect(
+      settledChildren(parts as never, {
+        tree: TREE,
+        signal: new AbortController().signal,
+        isEvery: true,
+        isLook: true,
+        spendDeadlineAt: before + seconds(30),
+      }),
+    ).resolves.toEqual([]);
+
     expect(clock.now().getTime()).toBe(before);
     expect(held).toEqual([]);
     expect(unknownSpend).toMatchObject([{ caller: "child-still-running:plain-workflow" }]);
@@ -313,7 +333,7 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
   });
 
   it("closedKeyOf separates children, and isUnder includes matching self, descendants, and unreadable runs while excluding unrelated rows", async () => {
-    const { parts, queue, trees } = await nonUndoableParts();
+    const { parts, queue, clock } = await nonUndoableParts();
     const encoded = (parent: Record<string, unknown>) =>
       JSON.stringify({
         type: "json",
@@ -332,31 +352,57 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
       loadsTyped: (_type: string, data: Uint8Array) =>
         Promise.resolve(JSON.parse(Buffer.from(data).toString("utf8"))),
     };
-    await queue.saveIfAbsent({
+    // give child-1 a valid encoded run with an unrelated parent so row.executionId === executionId is necessary
+    await queue.completeByTenantIdAndExecutionId("acme", "child-1", {
+      status: ExecutionRecordStatus.Failed,
+      failure: "{}",
+    });
+    const dbFresh = new InMemoryDatabase();
+    const queueFresh = new InMemoryChildExecutionQueueRepository(clock, APPLICATION, dbFresh);
+    const repoFresh = new InMemoryExecutionLeaseRepository(
+      storeClockOf(clock),
+      APPLICATION,
+      dbFresh,
+    );
+    const treesFresh = new InMemoryExecutionTreeRepository(dbFresh);
+    const partsFresh = {
+      ...parts,
+      queue: queueFresh,
+      leases: executionLeasesOf(repoFresh, clock, NO_LOSS),
+      trees: treesFresh,
+      serde,
+    };
+    await queueFresh.saveIfAbsent({
+      ...ROW,
+      executionId: "child-1",
+      workflow: "plain-workflow",
+      run: encoded({ executionId: "unrelated-parent" }),
+    });
+    await queueFresh.saveIfAbsent({
       ...ROW,
       executionId: "child-2",
       workflow: "plain-workflow",
       run: encoded({ executionId: "child-other" }),
     });
-    await queue.saveIfAbsent({
+    await queueFresh.saveIfAbsent({
       ...ROW,
       executionId: "child-grand",
       workflow: "plain-workflow",
       run: encoded({ executionId: "mid", parent: { executionId: "child-1" } }),
     });
-    await queue.saveIfAbsent({
+    await queueFresh.saveIfAbsent({
       ...ROW,
       executionId: "child-bad",
       workflow: "plain-workflow",
       run: "{not-json",
     });
-    await trees.saveIfAbsentInTree(TREE, closedKeyOf("child-1"), true);
-    expect(await trees.findByIdInTree(TREE, "@agboss/child-closed:child-1")).toBe(true);
-    expect(await trees.findByIdInTree(TREE, "@agboss/child-closed:child-2")).toBeUndefined();
+    await treesFresh.saveIfAbsentInTree(TREE, closedKeyOf("child-1"), true);
+    expect(await treesFresh.findByIdInTree(TREE, "@agboss/child-closed:child-1")).toBe(true);
+    expect(await treesFresh.findByIdInTree(TREE, "@agboss/child-closed:child-2")).toBeUndefined();
 
     // Settling child-1 withdraws child-1 (queued even though closed key exists!), child-grand, and child-bad, leaving child-2
     const takeSpy = vi.spyOn(childTake, "takeChildLease");
-    await settledChildren({ ...parts, serde } as never, {
+    await settledChildren(partsFresh as never, {
       tree: TREE,
       childExecutionId: "child-1",
       isEvery: true,
@@ -365,13 +411,13 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
     // child-1 was already closed & queued, so it was withdrawn without taking its lease
     expect(takeSpy.mock.calls.some(([, row]) => row.executionId === "child-1")).toBe(false);
     // unwinding marks were written for child-grand and child-bad, NOT for child-1 itself
-    expect(await trees.findByIdInTree(TREE, childUnwindingKeyOf("child-1"))).toBeUndefined();
-    expect(await trees.findByIdInTree(TREE, childUnwindingKeyOf("child-grand"))).toBeDefined();
-    expect(await trees.findByIdInTree(TREE, childUnwindingKeyOf("child-bad"))).toBeDefined();
-    expect(await queue.findByTenantIdAndExecutionId("acme", "child-1")).toBeUndefined();
-    expect(await queue.findByTenantIdAndExecutionId("acme", "child-grand")).toBeUndefined();
-    expect(await queue.findByTenantIdAndExecutionId("acme", "child-bad")).toBeUndefined();
-    expect(await queue.findByTenantIdAndExecutionId("acme", "child-2")).toBeDefined();
+    expect(await treesFresh.findByIdInTree(TREE, childUnwindingKeyOf("child-1"))).toBeUndefined();
+    expect(await treesFresh.findByIdInTree(TREE, childUnwindingKeyOf("child-grand"))).toBeDefined();
+    expect(await treesFresh.findByIdInTree(TREE, childUnwindingKeyOf("child-bad"))).toBeDefined();
+    expect(await queueFresh.findByTenantIdAndExecutionId("acme", "child-1")).toBeUndefined();
+    expect(await queueFresh.findByTenantIdAndExecutionId("acme", "child-grand")).toBeUndefined();
+    expect(await queueFresh.findByTenantIdAndExecutionId("acme", "child-bad")).toBeUndefined();
+    expect(await queueFresh.findByTenantIdAndExecutionId("acme", "child-2")).toBeDefined();
     takeSpy.mockRestore();
   });
 
@@ -511,6 +557,7 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
     });
     await saveLoss("child-1");
     const keepSpy = vi.spyOn(trees, "saveIfAbsentInTree");
+    const findTreeSpy = vi.spyOn(trees, "findByIdInTree");
     outboundCalls.findAllByTenantIdAndRootExecutionId.mockResolvedValueOnce([
       callRecord(OutboundCallStatus.Pending),
     ]);
@@ -522,6 +569,12 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
       }),
     ).toEqual([]);
     expect(keepSpy).not.toHaveBeenCalled();
+    // unacknowledgedEffects reads "@agboss/effects-unknown/0" once; keepUnknownEffects must not run when kept is empty
+    const unknownReads = findTreeSpy.mock.calls.filter(
+      ([, key]) => key === "@agboss/effects-unknown/0",
+    );
+    expect(unknownReads).toHaveLength(1);
+    findTreeSpy.mockRestore();
 
     outboundCalls.findAllByTenantIdAndRootExecutionId.mockResolvedValueOnce([
       callRecord(OutboundCallStatus.Completed),
@@ -547,13 +600,34 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
       }),
     ).toEqual([{ name: "pay", executionId: "child-1", step: "pay:1" }]);
 
-    // isCancelled=false, missing step, and missing outboundCalls all keep the unknown effect
+    // isCancelled=false, missing step, missing outboundCalls, and missing deps all keep the unknown effect without reading outboundCalls unnecessarily
     const dbIso = new InMemoryDatabase();
     const queueIso = new InMemoryChildExecutionQueueRepository(clock, APPLICATION, dbIso);
     const treesIso = new InMemoryExecutionTreeRepository(dbIso);
     const callsIso = {
       findAllByTenantIdAndRootExecutionId: vi.fn(() =>
-        Promise.resolve([callRecord(OutboundCallStatus.Pending)]),
+        Promise.resolve([
+          {
+            executionId: "c-no-cancel",
+            step: { nodeId: "pay", visitNumber: 1 },
+            status: OutboundCallStatus.Pending,
+          },
+          {
+            executionId: "c-no-step",
+            step: { nodeId: "pay", visitNumber: 1 },
+            status: OutboundCallStatus.Pending,
+          },
+          {
+            executionId: "c-no-calls",
+            step: { nodeId: "pay", visitNumber: 1 },
+            status: OutboundCallStatus.Pending,
+          },
+          {
+            executionId: "c-no-deps",
+            step: { nodeId: "pay", visitNumber: 1 },
+            status: OutboundCallStatus.Pending,
+          },
+        ]),
       ),
     };
     const partsIso = {
@@ -562,7 +636,12 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
       trees: treesIso,
       leases: { tryHold: vi.fn(), pauseOf: () => Promise.resolve({}) },
       registry: {
-        depsOf: (wf: string) => (wf === "no-calls" ? undoableDeps() : undoableDeps(callsIso)),
+        depsOf: (wf: string) =>
+          wf === "no-calls"
+            ? undoableDeps()
+            : wf === "no-deps"
+              ? undefined
+              : undoableDeps(callsIso),
       },
     };
     await queueIso.saveIfAbsent({ ...ROW, executionId: "c-no-cancel", workflow: "undo" });
@@ -581,6 +660,7 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
         isCancelled: false,
       }),
     ).toEqual([{ name: "pay", executionId: "c-no-cancel", step: "pay:1" }]);
+    expect(callsIso.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
 
     await queueIso.saveIfAbsent({ ...ROW, executionId: "c-no-step", workflow: "undo" });
     await queueIso.claimFirstByStatusQueuedOrderByDepthDesc();
@@ -600,6 +680,15 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
     await treesIso.saveIfAbsentInTree(TREE, "@agboss/child-lost:c-no-calls/0", [
       { place: "p-ncs", name: "pay-no-calls", executionId: "c-no-calls", step: "pay:1" },
     ]);
+    await queueIso.saveIfAbsent({ ...ROW, executionId: "c-no-deps", workflow: "no-deps" });
+    await queueIso.claimFirstByStatusQueuedOrderByDepthDesc();
+    await queueIso.completeByTenantIdAndExecutionId("acme", "c-no-deps", {
+      status: ExecutionRecordStatus.Failed,
+      failure: "{}",
+    });
+    await treesIso.saveIfAbsentInTree(TREE, "@agboss/child-lost:c-no-deps/0", [
+      { place: "p-nd", name: "pay-no-deps", executionId: "c-no-deps", step: "pay:1" },
+    ]);
     expect(
       await settledChildren(partsIso as never, {
         tree: TREE,
@@ -610,8 +699,10 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
       expect.arrayContaining([
         { name: "pay-no-step", executionId: "c-no-step" },
         { name: "pay-no-calls", executionId: "c-no-calls", step: "pay:1" },
+        { name: "pay-no-deps", executionId: "c-no-deps", step: "pay:1" },
       ]),
     );
+    expect(callsIso.findAllByTenantIdAndRootExecutionId).toHaveBeenCalledTimes(1);
 
     // Once marked told, hold=true still reports effects while hold=undefined acknowledges them
     await markEffectsTold({ trees: treesIso, tree: TREE });
@@ -630,7 +721,7 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
         tree: TREE,
         signal: new AbortController().signal,
       }),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
 
     // Running undoable child with isLook=true throws ExecutionLeaseLostError carrying rootExecutionId
     const db2 = new InMemoryDatabase();
@@ -805,7 +896,9 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
       status: ExecutionRecordStatus.Failed,
       failure: "{}",
     });
-    await saveLoss("nu-1");
+    await trees4.saveIfAbsentInTree(TREE, "@agboss/child-lost:nu-1/0", [
+      { place: "p-nu", name: "pay-nu", executionId: "nu-1", step: "pay:1" },
+    ]);
     expect(
       await settledChildren(parts4 as never, {
         tree: TREE,
@@ -813,5 +906,75 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
         signal: new AbortController().signal,
       }),
     ).toEqual([{ name: "pay", executionId: "child-1" }]);
+
+    // Non-undoable queued row is ignored when isEvery is omitted; Running row with closedKey still takes lease
+    const db5 = new InMemoryDatabase();
+    const queue5 = new InMemoryChildExecutionQueueRepository(clock, APPLICATION, db5);
+    const repo5 = new InMemoryExecutionLeaseRepository(storeClockOf(clock), APPLICATION, db5);
+    const trees5 = new InMemoryExecutionTreeRepository(db5);
+    const parts5 = {
+      queue: queue5,
+      leases: executionLeasesOf(repo5, clock, NO_LOSS),
+      clock,
+      timeout: seconds(10),
+      serde: {},
+      trees: trees5,
+      log: { warn: vi.fn() },
+      registry: {
+        depsOf: (wf: string) => (wf === "undo" ? undoableDeps() : { graph: { nodes: new Map() } }),
+      },
+    };
+    await queue5.saveIfAbsent({ ...ROW, executionId: "skip-plain", workflow: "plain" });
+    await settledChildren(parts5 as never, { tree: TREE, signal: new AbortController().signal });
+    expect(await queue5.findByTenantIdAndExecutionId("acme", "skip-plain")).toBeDefined();
+
+    // Unrelated finished undoable sibling does not have its loss kept when settling childExecutionId
+    const sibSerde = {
+      loadsTyped: (_type: string, data: Uint8Array) =>
+        Promise.resolve(JSON.parse(Buffer.from(data).toString("utf8"))),
+    };
+    const sibRun = JSON.stringify({
+      type: "json",
+      data: Buffer.from(
+        JSON.stringify({
+          thread: "t",
+          threadId: "t",
+          input: {},
+          initial: {},
+          parent: { executionId: "other-root" },
+          piiPolicies: [],
+        }),
+      ).toString("base64"),
+    });
+    await queue5.saveIfAbsent({ ...ROW, executionId: "sib-undo", workflow: "undo", run: sibRun });
+    await queue5.claimFirstByStatusQueuedOrderByDepthDesc();
+    await queue5.completeByTenantIdAndExecutionId("acme", "sib-undo", {
+      status: ExecutionRecordStatus.Failed,
+      failure: "{}",
+    });
+    await trees5.saveIfAbsentInTree(TREE, "@agboss/child-lost:sib-undo/0", [
+      { place: "p-sib", name: "pay-sib", executionId: "sib-undo", step: "pay:1" },
+    ]);
+    expect(
+      await settledChildren({ ...parts5, serde: sibSerde } as never, {
+        tree: TREE,
+        childExecutionId: "target-child",
+        signal: new AbortController().signal,
+      }),
+    ).toEqual([]);
+
+    // Running row checks closedKey only once (in aheadOf), not a second time in settledNow
+    await queue5.saveIfAbsent({ ...ROW, executionId: "run-open", workflow: "plain" });
+    await queue5.claimFirstByStatusQueuedOrderByDepthDesc();
+    const findClosedSpy = vi.spyOn(trees5, "findByIdInTree");
+    await settledChildren(parts5 as never, {
+      tree: TREE,
+      isEvery: true,
+      signal: new AbortController().signal,
+    });
+    expect(
+      findClosedSpy.mock.calls.filter(([, key]) => key === closedKeyOf("run-open")),
+    ).toHaveLength(1);
+    findClosedSpy.mockRestore();
   });
 });

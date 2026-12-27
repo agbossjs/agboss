@@ -21,6 +21,11 @@ import { erasureStoresOf } from "../../src/application/erasure-stores.js";
 import { retentionSourcesOf } from "../../src/application/retention-sources.js";
 import type { AssembledApplication } from "../../src/application/assemble.js";
 import { ComponentOptions } from "../../src/components/component-options.js";
+import {
+  recordDeclaration,
+  type ComponentDeclaration,
+} from "../../src/flow/decorators/declaration.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import type { Infrastructure } from "../../src/infrastructure/contracts.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";
@@ -31,6 +36,7 @@ import {
 } from "../../src/infrastructure/ended-tree-gc.js";
 import { forgottenCollected, ownHeld } from "../../src/infrastructure/ended-tree-own.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
+import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { inMemoryTurnStoreOf } from "../../src/infrastructure/in-memory-answer-guard.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { deleteInMemoryEndedTrees } from "../../src/infrastructure/in-memory-ended-tree-gc.js";
@@ -38,6 +44,7 @@ import { deleteInMemoryCollectableFences } from "../../src/infrastructure/in-mem
 import { outboundCallRows } from "../../src/infrastructure/in-memory-tree-probe.js";
 import {
   isRealDirectory,
+  localDiskErasing,
   markOwnerFile,
   OWNERS_DIR,
   readRegularFile,
@@ -121,6 +128,92 @@ describe("erasureStoresOf", () => {
   });
 });
 
+function buildRetentionSourcesFixture(options: {
+  findByTenantIdAndRunId: ReturnType<typeof vi.fn>;
+  findTask: ReturnType<typeof vi.fn>;
+  findRoot: ReturnType<typeof vi.fn>;
+  markOwnerCompleted: ReturnType<typeof vi.fn>;
+  deleteExpiredFiles: ReturnType<typeof vi.fn>;
+  treeGoneOf: ReturnType<typeof vi.fn>;
+  onCallbacks: (
+    isLive: ((owner: { tenantId: string; ownerId: string }) => Promise<boolean>) | undefined,
+    isGone: ((owner: { tenantId: string; ownerId: string }) => Promise<boolean>) | undefined,
+  ) => void;
+}) {
+  class WfForever {
+    readonly kind = "wf";
+  }
+  recordDeclaration(
+    WfForever,
+    asFixture<ComponentDeclaration>({
+      kind: ComponentKind.Workflow,
+      options: { name: "wf-forever", description: "wf", flow: [] },
+    }),
+  );
+  const executionBuild = vi.fn((_tenantId: string, rootExecutionId: string) =>
+    Promise.resolve({ application: rootExecutionId === "r-other" ? "other-app" : "shop" }),
+  );
+  return retentionSourcesOf(
+    asFixture<Infrastructure>({
+      clock: new VirtualClock(NINE),
+      records: {
+        findByTenantIdAndRunId: options.findByTenantIdAndRunId,
+        builds: { executionBuild },
+      },
+      pausedExecutions: { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]) },
+      executionLeases: { treeGoneOf: options.treeGoneOf },
+      rootQueue: {
+        findByTenantIdAndExecutionId: options.findRoot,
+        deleteExpiredBefore: () => Promise.resolve(0),
+      },
+      schedules: {
+        findReservedRoots: () => Promise.resolve([]),
+        deleteFiresBefore: () => Promise.resolve(0),
+      },
+      experiments: { deleteExpiredBefore: () => Promise.resolve(0) },
+      reflectionRollups: { deleteExpiredBefore: () => Promise.resolve(0) },
+      a2aFiles: {
+        markOwnerCompleted: options.markOwnerCompleted,
+        deleteOrphans: ({
+          isLive,
+          isGone,
+        }: {
+          isLive: (owner: { tenantId: string; ownerId: string }) => Promise<boolean>;
+          isGone: (owner: { tenantId: string; ownerId: string }) => Promise<boolean>;
+        }) => {
+          options.onCallbacks(isLive, isGone);
+          return Promise.resolve(0);
+        },
+        deleteExpired: options.deleteExpiredFiles,
+      },
+      a2aTasks: { findById: options.findTask },
+      checkpointer: {},
+    }),
+    asFixture<AssembledApplication>({
+      name: "shop",
+      workflows: [
+        {
+          config: { name: "wf-forever" },
+          memories: { threadTtl: Ttl.Forever },
+          graph: { type: WfForever },
+        },
+        {
+          config: { name: "wf-none" },
+          memories: { threadTtl: Ttl.None },
+          graph: { type: "wf-none" },
+        },
+      ],
+      schedules: [],
+      endpoints: [],
+      componentOptions: ComponentOptions.none,
+      pauseRecordRetention: seconds(10),
+      auditLogRetention: hours(1),
+      ledgerEntryRetention: hours(1),
+      executionRecordRetention: hours(1),
+    }),
+  );
+}
+
 describe("retention-sources edge cases", () => {
   it("handles forever TTL, rootQueue lookup errors, undefined notOurs, fileOwnerIsLive false path, and fileOwnerIsGone", async () => {
     const treeGoneOf = vi.fn(() => Promise.resolve(TreeGone.Erased));
@@ -128,71 +221,26 @@ describe("retention-sources edge cases", () => {
     const findTask = vi.fn();
     const findRoot = vi.fn();
     const markOwnerCompleted = vi.fn(() => Promise.resolve());
+    const deleteExpiredFiles = vi.fn((_arg: { cutoffsByWorkflow: ReadonlyMap<string, Date> }) =>
+      Promise.resolve(0),
+    );
     let capturedIsLive:
       ((owner: { tenantId: string; ownerId: string }) => Promise<boolean>) | undefined;
     let capturedIsGone:
       ((owner: { tenantId: string; ownerId: string }) => Promise<boolean>) | undefined;
 
-    const sources = retentionSourcesOf(
-      asFixture<Infrastructure>({
-        clock: new VirtualClock(NINE),
-        records: {
-          findByTenantIdAndRunId,
-          builds: { executionBuild: () => Promise.resolve({ application: "other-app" }) },
-        },
-        pausedExecutions: { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]) },
-        executionLeases: { treeGoneOf },
-        rootQueue: {
-          findByTenantIdAndExecutionId: findRoot,
-          deleteExpiredBefore: () => Promise.resolve(0),
-        },
-        schedules: {
-          findReservedRoots: () => Promise.resolve([]),
-          deleteFiresBefore: () => Promise.resolve(0),
-        },
-        experiments: { deleteExpiredBefore: () => Promise.resolve(0) },
-        reflectionRollups: { deleteExpiredBefore: () => Promise.resolve(0) },
-        a2aFiles: {
-          markOwnerCompleted,
-          deleteOrphans: ({
-            isLive,
-            isGone,
-          }: {
-            isLive: typeof capturedIsLive;
-            isGone: typeof capturedIsGone;
-          }) => {
-            capturedIsLive = isLive;
-            capturedIsGone = isGone;
-            return Promise.resolve(0);
-          },
-          deleteExpired: () => Promise.resolve(0),
-        },
-        a2aTasks: { findById: findTask },
-        checkpointer: {},
-      }),
-      asFixture<AssembledApplication>({
-        name: "shop",
-        workflows: [
-          {
-            config: { name: "wf-forever" },
-            memories: { threadTtl: Ttl.Forever },
-            graph: { type: "wf-forever" },
-          },
-          {
-            config: { name: "wf-none" },
-            memories: { threadTtl: Ttl.None },
-            graph: { type: "wf-none" },
-          },
-        ],
-        schedules: [],
-        endpoints: [],
-        componentOptions: ComponentOptions.none,
-        pauseRecordRetention: seconds(10),
-        auditLogRetention: hours(1),
-        ledgerEntryRetention: hours(1),
-        executionRecordRetention: hours(1),
-      }),
-    );
+    const sources = buildRetentionSourcesFixture({
+      findByTenantIdAndRunId,
+      findTask,
+      findRoot,
+      markOwnerCompleted,
+      deleteExpiredFiles,
+      treeGoneOf,
+      onCallbacks: (isLive, isGone) => {
+        capturedIsLive = isLive;
+        capturedIsGone = isGone;
+      },
+    });
 
     // wf-none is ended (records.findByTenantIdAndRunId is read by both isEnded and finishedTreeOf), wf-forever is not
     findByTenantIdAndRunId
@@ -201,15 +249,16 @@ describe("retention-sources edge cases", () => {
     expect(await sources.endedTrees?.isEnded({ tenantId: "t", rootExecutionId: "r-none" })).toBe(
       true,
     );
-    findByTenantIdAndRunId.mockResolvedValueOnce({
-      workflow: "wf-forever",
-      status: ExecutionRecordStatus.Answered,
-    });
+    findByTenantIdAndRunId
+      .mockResolvedValueOnce({ workflow: "wf-forever", status: ExecutionRecordStatus.Answered })
+      .mockResolvedValueOnce({ workflow: "wf-forever", status: ExecutionRecordStatus.Answered });
     expect(await sources.endedTrees?.isEnded({ tenantId: "t", rootExecutionId: "r-forever" })).toBe(
       false,
     );
+    // ended(tree) must not have been short-circuited by missing second mock: clear any leftover mock
+    findByTenantIdAndRunId.mockReset();
 
-    // missing record + rootQueue throws -> considered live (isEnded = false)
+    // missing record + rootQueue throws -> considered live (isEnded = false, even when the tree is ours)
     findByTenantIdAndRunId.mockResolvedValueOnce(undefined);
     findRoot.mockRejectedValueOnce(new Error("queue down"));
     expect(await sources.endedTrees?.isEnded({ tenantId: "t", rootExecutionId: "r-err" })).toBe(
@@ -252,6 +301,24 @@ describe("retention-sources edge cases", () => {
     expect(await isGone({ tenantId: "t3", ownerId: "o3" })).toBe(true);
     expect(treeGoneOf).toHaveBeenCalledWith({ tenantId: "t3", executionId: "o3" });
   });
+
+  it("retention-sources file expiry forwards WfForever cutoff to a2aFiles.deleteExpired", async () => {
+    const deleteExpiredFiles = vi.fn((_arg: { cutoffsByWorkflow: ReadonlyMap<string, Date> }) =>
+      Promise.resolve(0),
+    );
+    const sources = buildRetentionSourcesFixture({
+      findByTenantIdAndRunId: vi.fn(),
+      findTask: vi.fn(),
+      findRoot: vi.fn(),
+      markOwnerCompleted: vi.fn(() => Promise.resolve()),
+      deleteExpiredFiles,
+      treeGoneOf: vi.fn(() => Promise.resolve(TreeGone.Erased)),
+      onCallbacks: () => undefined,
+    });
+    await (sources.expiries ?? []).at(-1)?.remove?.(NINE);
+    expect(deleteExpiredFiles).toHaveBeenCalledOnce();
+    expect(deleteExpiredFiles.mock.calls[0]?.[0].cutoffsByWorkflow.has("wf-forever")).toBe(true);
+  });
 });
 
 describe("ended-tree-gc and ended-tree-own edge cases", () => {
@@ -292,6 +359,9 @@ describe("ended-tree-gc and ended-tree-own edge cases", () => {
     const forgetExecutionBuilds = vi.fn(() => Promise.resolve(0));
     let singleCalls = 0;
     let stopAfterFirst = false;
+    const holdsDataOfEach = vi.fn((trees: readonly unknown[]) =>
+      Promise.resolve(trees.map(() => true)),
+    );
     const sources = mkSources({
       builds: { forgetExecutionBuilds },
       leases: {
@@ -302,11 +372,13 @@ describe("ended-tree-gc and ended-tree-own edge cases", () => {
             await holdsData([{ tenantId: "t", rootExecutionId: "r-0", executionIds: [] }]),
           ).toEqual([true]);
           expect(singleCalls).toBe(1);
+          holdsDataOfEach.mockClear();
           // second call asks only cached r-0 -> open.length === 0 -> returns [true] without asking stores
           expect(
             await holdsData([{ tenantId: "t", rootExecutionId: "r-0", executionIds: [] }]),
           ).toEqual([true]);
           expect(singleCalls).toBe(1);
+          expect(holdsDataOfEach).not.toHaveBeenCalled();
           // third call asks two new trees with isOver turning true after the first -> short answer [true]
           stopAfterFirst = true;
           expect(
@@ -326,12 +398,31 @@ describe("ended-tree-gc and ended-tree-own edge cases", () => {
             return Promise.resolve(true);
           },
         },
+        p: {
+          holdsDataOf: () => Promise.resolve(false),
+          holdsDataOfEach,
+        },
       },
     });
     const expiry = fenceRowsExpiry({ endedTrees: sources });
     expect(expiry.batch).toBe(901);
     await expiry.remove?.(NINE, () => stopAfterFirst && singleCalls >= 2);
     expect(forgetExecutionBuilds).not.toHaveBeenCalled();
+
+    // when gone is non-empty, forgetExecutionBuilds is called with gone
+    const gone = [{ tenantId: "t", rootExecutionId: "r-gone" }];
+    const forgetGone = vi.fn(() => Promise.resolve(1));
+    await fenceRowsExpiry({
+      endedTrees: mkSources({
+        builds: { forgetExecutionBuilds: forgetGone },
+        leases: {
+          deleteEndedTreeMetadataBefore: () => Promise.resolve([]),
+          deleteCollectableFencesBefore: () => Promise.resolve(gone),
+        },
+        stores: { s: { holdsDataOf: () => Promise.resolve(false) } },
+      }),
+    }).remove?.(NINE);
+    expect(forgetGone).toHaveBeenCalledExactlyOnceWith(gone);
   });
 
   it("ownHeld returns exact length when all trees are not ours, and forgottenCollected guards missing application/builds/treeGoneOf", async () => {
@@ -379,7 +470,7 @@ describe("ended-tree-gc and ended-tree-own edge cases", () => {
 });
 
 describe("in-memory-answer-guard, in-memory-tree-probe, tree-data-probe, and retention-sweep", () => {
-  it("inMemoryTurnStoreOf reads queued snapshots from database.rootQueue", async () => {
+  it("inMemoryTurnStoreOf reads queued snapshots from database.rootQueue and uses ':memory:'", async () => {
     const db = new InMemoryDatabase();
     type QueuedRow = (typeof db)["rootQueue"] extends Map<string, infer V> ? V : never;
     db.rootQueue.set(
@@ -388,11 +479,54 @@ describe("in-memory-answer-guard, in-memory-tree-probe, tree-data-probe, and ret
         tenantId: "t",
         executionId: "r1",
         status: ExecutionRecordStatus.Queued,
-        snapshot: { workflow: "wf", threadId: "th" },
+        snapshotHash: "snap-queued",
       }),
     );
     const store = inMemoryTurnStoreOf(db, new VirtualClock(NINE), new RandomIdGenerator());
-    expect(store).toBeDefined();
+    await store.ensureSnapshot({
+      application: "app",
+      snapshotHash: "snap-queued",
+      snapshotFormatVersion: 1,
+      payload: "{}",
+    });
+    await store.ensureSnapshot({
+      application: "app",
+      snapshotHash: "snap-orphan",
+      snapshotFormatVersion: 1,
+      payload: "{}",
+    });
+    expect(await store.sweepSnapshots("app", NINE.getTime())).toBe(1);
+    expect((await store.listSnapshots("app")).map((s) => s.snapshotHash)).toEqual(["snap-queued"]);
+
+    // Verify ':memory:' is passed to createSqliteTurnStore (not '')
+    vi.resetModules();
+    const seenPaths: string[] = [];
+    vi.doMock("../../src/turns/index.js", async () => {
+      const actual = await vi.importActual<typeof import("../../src/turns/index.js")>(
+        "../../src/turns/index.js",
+      );
+      return {
+        ...actual,
+        createSqliteTurnStore: (
+          path: string,
+          ...rest: Parameters<typeof actual.createSqliteTurnStore> extends [string, ...infer R]
+            ? R
+            : never
+        ) => {
+          seenPaths.push(path);
+          return actual.createSqliteTurnStore(path, ...rest);
+        },
+      };
+    });
+    try {
+      const { inMemoryTurnStoreOf: fresh } =
+        await import("../../src/infrastructure/in-memory-answer-guard.js");
+      fresh(new InMemoryDatabase(), new VirtualClock(NINE), new RandomIdGenerator());
+      expect(seenPaths).toEqual([":memory:"]);
+    } finally {
+      vi.doUnmock("../../src/turns/index.js");
+      vi.resetModules();
+    }
   });
 
   it("outboundCallRows keeps exact matching rows (erased, expiring, no-undo) and skips only emptied active undo call", () => {
@@ -569,14 +703,22 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
       released,
       ...(isRetired === undefined ? {} : { isRetired }),
     });
-    db.executionLeases.set("t\u0000unrel", leaseOf("unrel", 10, false));
-    db.executionLeases.set("t\u0000ret", leaseOf("ret", 10, true, true));
+    db.executionLeases.set("t\u0000unrel", leaseOf("unrel", 30, false));
+    db.executionLeases.set("t\u0000ret", leaseOf("ret", 30, true, true));
+    db.executionLeases.set("t\u0000early-z", leaseOf("early-z", 10));
     db.executionLeases.set("t\u0000a", leaseOf("a", 20));
     db.executionLeases.set("t\u0000b", leaseOf("b", 20));
+    db.executionIds.set("early-z", "early-z");
+    db.executionIds.set("unrel", "unrel");
+    db.executionIds.set("ret", "ret");
     db.executionIds.set("a", "a");
     db.executionIds.set("b", "b");
+    db.rootTenants.set("early-z", "t");
+    db.rootTenants.set("unrel", "t");
+    db.rootTenants.set("ret", "t");
     db.rootTenants.set("a", "t");
     db.rootTenants.set("b", "t");
+    db.treeFences.set("t\u0000early-z", { leaseEndedAt: 10 });
     db.treeFences.set("t\u0000a", { leaseEndedAt: 20 });
     db.treeFences.set("t\u0000b", { leaseEndedAt: 20 });
     type WakeMark = (typeof db)["wakeRefusals"] extends Map<string, infer V> ? V : never;
@@ -592,6 +734,7 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
       cursor,
     });
     expect(gone).toEqual([{ tenantId: "t", rootExecutionId: "b" }]);
+    expect(db.executionLeases.has("t\u0000early-z")).toBe(true);
     expect(db.executionLeases.has("t\u0000unrel")).toBe(true);
     expect(db.executionLeases.has("t\u0000ret")).toBe(true);
     expect(db.executionLeases.has("t\u0000a")).toBe(true);
@@ -692,6 +835,38 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
       cursor: {},
     });
     expect(capped).toHaveLength(100);
+
+    // empty page does not call holdsData
+    const emptyHold = vi.fn(() => Promise.resolve([]));
+    await deleteInMemoryCollectableFences(new InMemoryDatabase(), {
+      cutoff: new Date(1000),
+      now: () => new Date(2000),
+      limit: 10,
+      holdsData: emptyHold,
+      cursor: {},
+    });
+    expect(emptyHold).not.toHaveBeenCalled();
+
+    // partial answer on a full page stops immediately instead of looping to the next page
+    const dbPart = new InMemoryDatabase();
+    for (let i = 0; i < 150; i += 1) {
+      const id = `pf-${String(i)}`;
+      dbPart.executionIds.set(id, id);
+      dbPart.treeFences.set(`t\u0000${id}`, { leaseEndedAt: 10 + i });
+    }
+    const partHold = vi.fn((trees: readonly unknown[]) =>
+      Promise.resolve(trees.slice(0, 50).map(() => false)),
+    );
+    const partGone = await deleteInMemoryCollectableFences(dbPart, {
+      cutoff: new Date(1000),
+      now: () => new Date(2000),
+      limit: 200,
+      holdsData: partHold,
+      isOver: () => false,
+      cursor: {},
+    });
+    expect(partGone).toHaveLength(50);
+    expect(partHold).toHaveBeenCalledTimes(1);
   });
 
   it("SQLite ended-tree GC forgets wake refusals and keeps row when mark fails; fence GC handles short answers and cursor", async () => {
@@ -745,6 +920,16 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
           "INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, lease_ended_at) VALUES (?, ?, ?)",
         )
         .run("t", "r2", 20);
+      database
+        .prepare(
+          "INSERT INTO execution_ids (tenant_id, execution_id, root_execution_id) VALUES (?, ?, ?)",
+        )
+        .run("t", "r3", "r3");
+      database
+        .prepare(
+          "INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, lease_ended_at) VALUES (?, ?, ?)",
+        )
+        .run("t", "r3", 30);
       const cursor: Parameters<typeof deleteCollectableFences>[1]["cursor"] = {};
       await deleteCollectableFences(connection, {
         cutoff: new Date(100),
@@ -753,7 +938,7 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
         holdsData: () => Promise.resolve([true]),
         cursor,
       });
-      expect(cursor.position).toBeDefined();
+      expect(cursor.position).toEqual({ endedAt: 10, tenantId: "t", rootExecutionId: "r1" });
       await deleteCollectableFences(connection, {
         cutoff: new Date(100),
         now: () => new Date(1000),
@@ -761,6 +946,17 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
         holdsData: () => Promise.resolve([]),
         cursor,
       });
+      expect(cursor.position).toEqual({ endedAt: 10, tenantId: "t", rootExecutionId: "r1" });
+      // empty page does not invoke holdsData
+      const sqlEmptyHold = vi.fn(() => Promise.resolve([]));
+      await deleteCollectableFences(connection, {
+        cutoff: new Date(0),
+        now: () => new Date(1000),
+        limit: 2,
+        holdsData: sqlEmptyHold,
+        cursor: {},
+      });
+      expect(sqlEmptyHold).not.toHaveBeenCalled();
       // markFenceCollected advances monotonically past the previous mark (1000)
       expect(markFenceCollected(database, { tenantId: "t", rootExecutionId: "r1" }, 500)).toBe(
         1001,
@@ -800,6 +996,26 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
         cursor: {},
       });
       expect(withIsOver).toHaveLength(200);
+
+      // partial answer on a full page stops immediately instead of fetching next page
+      for (let i = 0; i < 150; i += 1) {
+        const id = `spart-${String(i)}`;
+        insId.run("t", id, id);
+        insFence.run("t", id, 500 + i);
+      }
+      const sqlPartHold = vi.fn((trees: readonly unknown[]) =>
+        Promise.resolve(trees.slice(0, 50).map(() => false)),
+      );
+      const sqlPartGone = await deleteCollectableFences(connection, {
+        cutoff: new Date(1000),
+        now: () => new Date(2000),
+        limit: 200,
+        holdsData: sqlPartHold,
+        isOver: () => false,
+        cursor: {},
+      });
+      expect(sqlPartGone).toHaveLength(50);
+      expect(sqlPartHold).toHaveBeenCalledTimes(1);
     } finally {
       connection.onDestroy();
     }
@@ -877,5 +1093,157 @@ describe("local-disk-erase remaining branches", () => {
     );
     expect(readdirSync(tenantDir)).toContain(`${hashOf("shared-id")}.bytes`);
     expect(store).toBeDefined();
+
+    // non-missing lstat error (ENOTDIR) throws from isRealDirectory
+    const blockerFile = join(folder, "regular-blocker");
+    writeFileSync(blockerFile, "x");
+    await expect(isRealDirectory(join(blockerFile, "child"))).rejects.toThrow();
+
+    // non-missing readdir error (ENOTDIR) throws from namesIn via removeStoredFile
+    const notDirFolder = makeTempDir();
+    writeFileSync(join(notDirFolder, hashOf("t-file")), "x");
+    await expect(
+      removeStoredFile(notDirFolder, fileOf({ tenantId: "t-file", ownerId: "o", fileId: "f" })),
+    ).rejects.toThrow();
+
+    // own metadata removes file even when another owner holds a marker for that fileHash
+    const sharedOwned = fileOf({ tenantId: "own-t", ownerId: "owner-1", fileId: "owned-f" });
+    const ownStore = new LocalDiskFileRepository({ kind: "local-disk", directory: folder });
+    await ownStore.save(sharedOwned);
+    await markOwnerFile(folder, { ...sharedOwned, ownerId: "owner-2" });
+    await removeOwnerIndex(folder, { tenantId: "own-t", ownerId: "owner-1" });
+    expect(await ownStore.findMetadata(sharedOwned)).toBeUndefined();
+
+    // non-directory 64-hex entry inside owners/ is skipped during otherOwnerHasMarker
+    const skipFolder = makeTempDir();
+    const skipFile = fileOf({ tenantId: "skip-t", ownerId: "o1", fileId: "missing-meta" });
+    await markOwnerFile(skipFolder, skipFile);
+    const skipTenantDir = join(skipFolder, hashOf("skip-t"));
+    writeFileSync(join(skipTenantDir, OWNERS_DIR, hashOf("file-not-dir")), "x");
+    writeFileSync(join(skipTenantDir, `${hashOf("missing-meta")}.bytes`), "gone");
+    await removeOwnerIndex(skipFolder, { tenantId: "skip-t", ownerId: "o1" });
+    expect(existsSync(join(skipTenantDir, `${hashOf("missing-meta")}.bytes`))).toBe(false);
+
+    // non-missing lstat error (EACCES) inside otherOwnerHasMarker is rethrown
+    if (process.getuid?.() !== 0) {
+      const permFolder = makeTempDir();
+      const permFile = fileOf({ tenantId: "perm-t", ownerId: "o1", fileId: "perm-meta" });
+      await markOwnerFile(permFolder, permFile);
+      const otherOwnerDir = join(permFolder, hashOf("perm-t"), OWNERS_DIR, hashOf("o2"));
+      mkdirSync(otherOwnerDir, { recursive: true });
+      chmodSync(otherOwnerDir, 0o000);
+      try {
+        await expect(
+          removeOwnerIndex(permFolder, { tenantId: "perm-t", ownerId: "o1" }),
+        ).rejects.toThrow();
+      } finally {
+        chmodSync(otherOwnerDir, 0o755);
+      }
+    }
+
+    // markOwnerFile preserves existing marker content (flag: 'wx') and rethrows non-EEXIST errors (EACCES)
+    const wxFolder = makeTempDir();
+    const wxFile = fileOf({ tenantId: "wx-t", ownerId: "o1", fileId: "f1" });
+    const wxMarker = await markOwnerFile(wxFolder, wxFile);
+    writeFileSync(wxMarker, "keep");
+    await markOwnerFile(wxFolder, wxFile);
+    expect(Buffer.from((await readRegularFile(wxMarker)) ?? []).toString("utf8")).toBe("keep");
+    if (process.getuid?.() !== 0) {
+      const roOwnerDir = join(wxFolder, hashOf("wx-t"), OWNERS_DIR, hashOf("o1"));
+      const roFile = fileOf({ tenantId: "wx-t", ownerId: "o1", fileId: "f-ro" });
+      chmodSync(roOwnerDir, 0o555);
+      try {
+        await expect(markOwnerFile(wxFolder, roFile)).rejects.toThrow();
+      } finally {
+        chmodSync(roOwnerDir, 0o755);
+      }
+    }
+
+    // tenant erasure does not remove symlinked tenant directory
+    const symFolder = makeTempDir();
+    const symTarget = makeTempDir();
+    const symTenantPath = join(symFolder, hashOf("sym-t"));
+    symlinkSync(symTarget, symTenantPath);
+    const symErase = localDiskErasing(
+      { folder: symFolder, deleteByOwner: () => Promise.resolve() },
+      () => Promise.resolve([]),
+    );
+    await symErase({
+      scope: { kind: ErasureKind.Tenant, tenantId: "sym-t" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
+    });
+    expect(readdirSync(symFolder)).toContain(hashOf("sym-t"));
+  });
+
+  it("ignores symlinked tenantDir, ownersDir, and ownerDir in removeOwnerIndex and always passes force: true to rm", async () => {
+    const symCases = ["tenant", "owners", "owner"] as const;
+    for (const which of symCases) {
+      const base = makeTempDir();
+      const target = makeTempDir();
+      const tDir = join(base, hashOf("t"));
+      const oRoot = join(tDir, OWNERS_DIR);
+      const oDir = join(oRoot, hashOf("o"));
+      if (which === "tenant") {
+        mkdirSync(join(target, OWNERS_DIR, hashOf("o")), { recursive: true });
+        writeFileSync(join(target, OWNERS_DIR, hashOf("o"), hashOf("f")), "");
+        symlinkSync(target, tDir);
+      } else if (which === "owners") {
+        mkdirSync(tDir, { recursive: true });
+        mkdirSync(join(target, hashOf("o")), { recursive: true });
+        writeFileSync(join(target, hashOf("o"), hashOf("f")), "");
+        symlinkSync(target, oRoot);
+      } else {
+        mkdirSync(oRoot, { recursive: true });
+        writeFileSync(join(target, hashOf("f")), "");
+        symlinkSync(target, oDir);
+      }
+      await removeOwnerIndex(base, { tenantId: "t", ownerId: "o" });
+      const markerTail =
+        which === "tenant"
+          ? `${OWNERS_DIR}/${hashOf("o")}/${hashOf("f")}`
+          : which === "owners"
+            ? `${hashOf("o")}/${hashOf("f")}`
+            : hashOf("f");
+      expect(existsSync(join(target, markerTail))).toBe(true);
+    }
+
+    // verify every rm() call in local-disk-erase uses { force: true }
+    vi.resetModules();
+    const rmOptions: ({ force?: boolean; recursive?: boolean } | undefined)[] = [];
+    vi.doMock("node:fs/promises", async () => {
+      const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+      return {
+        ...actual,
+        rm: (path: Parameters<typeof actual.rm>[0], options?: Parameters<typeof actual.rm>[1]) => {
+          rmOptions.push(options);
+          return actual.rm(path, options);
+        },
+      };
+    });
+    try {
+      const freshErase = await import("../../src/infrastructure/local-disk-erase.js");
+      const rfFolder = makeTempDir();
+      const rfFile = fileOf({ tenantId: "rf-t", ownerId: "o1", fileId: "rf-1" });
+      const rfTenantDir = join(rfFolder, hashOf("rf-t"));
+      mkdirSync(rfTenantDir, { recursive: true });
+      writeFileSync(join(rfTenantDir, `${hashOf("rf-1")}.bytes`), "x");
+      await freshErase.removeStoredFile(rfFolder, rfFile);
+      await freshErase.markOwnerFile(rfFolder, rfFile);
+      writeFileSync(join(rfTenantDir, `${hashOf("rf-1")}.bytes`), "x");
+      await freshErase.removeOwnerIndex(rfFolder, { tenantId: "rf-t", ownerId: "o1" });
+      const rfTenantErase = freshErase.localDiskErasing(
+        { folder: rfFolder, deleteByOwner: () => Promise.resolve() },
+        () => Promise.resolve([]),
+      );
+      await rfTenantErase({
+        scope: { kind: ErasureKind.Tenant, tenantId: "rf-t" },
+        keys: () => Promise.resolve({ roots: [], threads: [] }),
+      });
+      expect(rmOptions.length).toBeGreaterThanOrEqual(4);
+      expect(rmOptions.every((opts) => opts?.force === true)).toBe(true);
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      vi.resetModules();
+    }
   });
 });

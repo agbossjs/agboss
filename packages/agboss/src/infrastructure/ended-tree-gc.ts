@@ -72,6 +72,7 @@ const ASKED_PER_TURN = 50;
 const yieldingBetween = (isEnded: EndedTree): EndedTree => {
   let asked = 0;
   return async (tree) => {
+    // Stryker disable next-line AssignmentOperator: equivalent — every multiple of 50 satisfies asked % 50 === 0 counting up or down
     asked += 1;
     if (asked % ASKED_PER_TURN === 0) await new Promise((resolve) => setImmediate(resolve));
     return isEnded(tree);

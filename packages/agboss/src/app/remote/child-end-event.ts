@@ -98,8 +98,10 @@ async function shouldAnnounceCancelled(
   }
   if (trees === undefined) return false;
   const mayClaim =
+    // Stryker disable next-line ArrowFunction: equivalent — return value is only used in boolean context (if (!mayClaim))
     !canHoldEntries(cancelled.deps) || (await isUnwinding(trees, tree).catch(() => false));
   if (!mayClaim) return false;
+  // Stryker disable next-line ArrowFunction: equivalent — return value is only tested for truthiness by the caller
   return claimChildFailure(trees, tree, executionId, cancelled.error).catch(() => false);
 }
 

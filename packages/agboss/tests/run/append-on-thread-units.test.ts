@@ -110,6 +110,24 @@ describe("append-on-thread", () => {
         signal: undefined,
       }),
     ).rejects.toBe(boom);
+    expect(appendMismatch).toHaveBeenCalledWith(baseTurn(), undefined, { ownerId: "u-1" });
+    expect(createThread).not.toHaveBeenCalled();
+
+    // existing non-swept thread on minted run -> rethrows and does not recreate
+    const appendExisting = vi.fn().mockRejectedValueOnce(boom);
+    const depsExisting = makeDeps({
+      append: appendExisting,
+      createThread,
+      threadOwner: vi.fn().mockResolvedValueOnce({ isSwept: false, owner: "other" }),
+    });
+    await expect(
+      openedRecord(depsExisting, baseTurn(), {
+        runId: "r-1",
+        isNewThread: true,
+        ownerId: "u-1",
+        signal: undefined,
+      }),
+    ).rejects.toBe(boom);
     expect(createThread).not.toHaveBeenCalled();
 
     // missing thread on non-minted run -> rethrows
@@ -222,9 +240,34 @@ describe("append-on-thread", () => {
         replayOf: "src-1",
         workflowVersion: "1",
         startedVersion: "1",
+        route: [],
       }),
       undefined,
       { ownerId: undefined },
+    );
+
+    // fork + known thread WITHOUT queuedTurn verifies replayOf uses fork.sourceExecutionId and isNewThread=false preserves ownerId
+    vi.clearAllMocks();
+    MOCKS.forkRunOf.mockReturnValue({ sourceExecutionId: "fork-src" });
+    MOCKS.openThread.mockResolvedValue({ threadId: "req-thread" });
+    await parkInitialRun(
+      { start: "go", input: { text: "hi" }, threadId: "req-thread" },
+      deps,
+      {
+        executionId: "fork-id",
+        ownerId: "u-2",
+        replayOf: "ignored-replay",
+      },
+      opened,
+    );
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "fork-id",
+        replayOf: "fork-src",
+        route: [],
+      }),
+      undefined,
+      { ownerId: "u-2" },
     );
 
     // explicit executionId + requested threadId + fork + queuedTurn with earlier usage

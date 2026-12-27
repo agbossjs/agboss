@@ -225,7 +225,7 @@ describe("#1850: a child taken over from a lost worker", () => {
     const { log, parts, trees } = await afterLoss();
     const signal = new AbortController().signal;
     const claimed = {
-      deps: { graph: { nodes: new Map() } },
+      deps: { graph: { nodes: new Map([["pay", UNDOABLE]]) } },
       row: ROW,
       run: { threadId: "t-1" },
     };
@@ -249,7 +249,7 @@ describe("#1850: a child taken over from a lost worker", () => {
     const abortedLease = new AbortController();
     abortedLease.abort();
     const passAborted = await thrownPassOf(
-      parts as never,
+      { ...parts, interruption: signal } as never,
       {
         row: ROW,
         error: new Error("plain boom"),
@@ -270,6 +270,7 @@ describe("#1850: a child taken over from a lost worker", () => {
     const passHeld = await thrownPassOf(
       {
         ...parts,
+        interruption: signal,
         registry: { rootOf: () => ({ deps }), depsOf: () => undefined },
         leases: { raiseFrameworkHold },
       } as never,
