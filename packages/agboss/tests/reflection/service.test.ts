@@ -38,7 +38,11 @@ describe("ReflectionService.summarize (#1664)", () => {
       service.summarize(
         asFixture<ReflectionSummaryRequest>({ allTenants: true, tenantId: "acme" }),
       ),
-    ).rejects.toMatchObject({ code: "validation.dto-invalid" });
+    ).rejects.toMatchObject({
+      code: "validation.dto-invalid",
+      dto: "ReflectionAllTenantsRequest",
+      issues: [{ path: "allTenants", reason: "allTenants and tenantId exclude each other" }],
+    });
   });
 
   it("adds the buckets of the window into totals and per workflow, with p50 and p95 of the durations", async () => {

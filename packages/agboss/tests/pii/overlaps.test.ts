@@ -116,6 +116,12 @@ describe("overlapping values", () => {
     // withSafeParts sorts by start (not start+start) and keeps distinct findings with same end
     const ordered = withSafeParts([found(10, 12, "c"), found(2, 10, "b"), found(0, 10, "a")]);
     expect(spans(ordered)).toEqual(["a:0-10", "b:2-10", "c:10-12"]);
+    // positive equal starts fall through to rank tie-breaker (start + start would be > 0 and skip rank)
+    const rankedSameStart = withSafeParts([
+      found(5, 10, "second", PiiAction.mask(), 2),
+      found(5, 12, "first", PiiAction.mask(), 1),
+    ]);
+    expect(spans(rankedSameStart)).toEqual(["first:5-12", "second:5-10"]);
     // trailing MaskPart overlapped only by earlier finding upgrades to Mask
     const trailing = withSafeParts([
       found(0, 10, "a"),
@@ -130,6 +136,18 @@ describe("overlapping values", () => {
     ]);
     expect(nested[2]?.action).toEqual(PiiAction.mask());
     // same length: lower rank wins; same length and rank: earlier start wins
+    expect(
+      withoutOverlaps([
+        found(0, 10, "early", PiiAction.mask(), 1),
+        found(0, 10, "late", PiiAction.tokenize(), 2),
+      ])[0]?.label,
+    ).toBe("early");
+    expect(
+      withoutOverlaps([
+        found(0, 10, "first", PiiAction.mask(), 0),
+        found(0, 10, "second", PiiAction.tokenize(), 0),
+      ])[0]?.label,
+    ).toBe("first");
     expect(
       spans(
         withoutOverlaps([

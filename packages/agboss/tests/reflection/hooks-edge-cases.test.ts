@@ -12,6 +12,13 @@ import {
   reflectedNotCompared,
 } from "../../src/app/ended-run-observers.js";
 import { reflectEnded, reflectNotCompared } from "../../src/app/reflection-hook.js";
+import * as reflectionHookModule from "../../src/app/reflection-hook.js";
+import * as reflectionPreviewModule from "../../src/app/reflection-preview.js";
+import * as judgePartsModule from "../../src/components/judge-parts.js";
+import * as endedExpectationsModule from "../../src/app/ended-expectations.js";
+import * as judgeGateRunModule from "../../src/eval/judge-gate/run.js";
+import * as judgeWorldModule from "../../src/eval/judge-gate/judge-world.js";
+import * as judgeCheckModule from "../../src/eval/run/judge-check.js";
 import { isAnomalyCandidate, maskedPreviewOf } from "../../src/app/reflection-preview.js";
 import { EMPTY_STATE, type RecordedState } from "../../src/app/recorded-state.js";
 import { treePausesOf } from "../../src/app/run-pauses.js";
@@ -211,7 +218,9 @@ describe("ended-run-observers (#1664)", () => {
       { executionId: "run-1", tenantId: "acme" },
     );
 
-    // missing reflection with clock present
+    // missing reflection with clock present does not load/call reflectEnded or warn
+    const reflectEndedSpy = vi.spyOn(reflectionHookModule, "reflectEnded");
+    const guardWarn = vi.fn();
     recordEnded.mockClear();
     await reflected(
       makeDeps({
@@ -219,26 +228,33 @@ describe("ended-run-observers (#1664)", () => {
         executionHistory: undefined,
         businessClock,
         clock: baseClock,
+        log: { debug: vi.fn(), info: vi.fn(), warn: guardWarn, error: vi.fn() },
       }),
       treeState,
       baseRecorded,
       end,
     );
     expect(recordEnded).not.toHaveBeenCalled();
+    expect(reflectEndedSpy).not.toHaveBeenCalled();
+    expect(guardWarn).not.toHaveBeenCalled();
 
-    // reflection present with all clocks undefined
+    // reflection present with all clocks undefined does not call reflectEnded or warn
     await reflected(
       makeDeps({
         reflection: { recordEnded, settings: SETTINGS },
         executionHistory: undefined,
         businessClock: undefined,
         clock: undefined,
+        log: { debug: vi.fn(), info: vi.fn(), warn: guardWarn, error: vi.fn() },
       }),
       treeState,
       baseRecorded,
       end,
     );
     expect(recordEnded).not.toHaveBeenCalled();
+    expect(reflectEndedSpy).not.toHaveBeenCalled();
+    expect(guardWarn).not.toHaveBeenCalled();
+    reflectEndedSpy.mockRestore();
   });
 
   it("reflectedNotCompared resolves clock precedence and guards missing reflection or clock", async () => {
@@ -294,6 +310,7 @@ describe("ended-run-observers (#1664)", () => {
       expect.objectContaining({ endedAt: baseClock.now() }),
     );
 
+    const reflectNotComparedSpy = vi.spyOn(reflectionHookModule, "reflectNotCompared");
     recordEnded.mockClear();
     await reflectedNotCompared(
       makeDeps({
@@ -316,6 +333,8 @@ describe("ended-run-observers (#1664)", () => {
       "stale",
     );
     expect(recordEnded).not.toHaveBeenCalled();
+    expect(reflectNotComparedSpy).not.toHaveBeenCalled();
+    reflectNotComparedSpy.mockRestore();
   });
 
   it("endedOf skips when expectations missing or paused, and computes summary otherwise", async () => {
@@ -334,9 +353,12 @@ describe("ended-run-observers (#1664)", () => {
         parts(ExecutionHistoryStatus.Finished),
       ),
     ).toBeUndefined();
+    const endedExpSpy = vi.spyOn(endedExpectationsModule, "endedOf");
     expect(
       await endedOf(makeDeps(), treeState, parts(ExecutionHistoryStatus.Paused)),
     ).toBeUndefined();
+    expect(endedExpSpy).not.toHaveBeenCalled();
+    endedExpSpy.mockRestore();
 
     const ended = await endedOf(
       makeDeps({
@@ -499,56 +521,91 @@ describe("reflectNotCompared and reflectEnded edges (#1664)", () => {
     });
     expect(recordEnded).not.toHaveBeenCalled();
 
-    // reservoir 0 skips preview
-    reflectEnded(
-      makeDeps({
-        reflection: {
-          recordEnded,
-          settings: { ...SETTINGS, anomalyReservoirPerBucket: 0 },
-        },
-        executionHistory: { retentionMs: days(30) },
-      }),
-      treeState,
-      baseRecorded,
-      { status: ExecutionHistoryStatus.Failed, error: new Error("x") },
-      NOW,
-    );
-    const lateZero = recordEnded.mock.calls[0]?.[1] as
-      (() => Promise<{ maskedPreviewPayload?: unknown }>) | undefined;
-    expect((await lateZero?.())?.maskedPreviewPayload).toBeNull();
+    // preview-retention edge cases: resting, reservoir 0, missing history, unknown owner, known owner
+    const previewSettings = {
+      ...SETTINGS,
+      previewHistoryTtls: new Map([["desk-workflow", days(30)]]),
+    };
+    const previewSpy = vi
+      .spyOn(reflectionPreviewModule, "maskedPreviewOf")
+      .mockResolvedValue('{"input":"ok"}');
+    const previewOf = async (
+      overrides: Record<string, unknown>,
+      status: ExecutionHistoryStatus = ExecutionHistoryStatus.Failed,
+    ) => {
+      recordEnded.mockClear();
+      reflectEnded(
+        makeDeps(overrides),
+        treeState,
+        baseRecorded,
+        { status, error: new Error("x") },
+        NOW,
+      );
+      const late = recordEnded.mock.calls[0]?.[1] as
+        (() => Promise<{ maskedPreviewPayload?: unknown }>) | undefined;
+      return (await late?.())?.maskedPreviewPayload;
+    };
+    try {
+      expect(
+        await previewOf(
+          {
+            reflection: { recordEnded, settings: previewSettings },
+            executionHistory: { retentionMs: days(30) },
+          },
+          ExecutionHistoryStatus.Paused,
+        ),
+      ).toBeNull();
+      expect(
+        await previewOf({
+          reflection: {
+            recordEnded,
+            settings: { ...previewSettings, anomalyReservoirPerBucket: 0 },
+          },
+          executionHistory: { retentionMs: days(30) },
+        }),
+      ).toBeNull();
+      expect(
+        await previewOf({
+          reflection: { recordEnded, settings: previewSettings },
+          executionHistory: undefined,
+        }),
+      ).toBeNull();
+      expect(
+        await previewOf({
+          reflection: { recordEnded, settings: previewSettings },
+          executionHistory: { retentionMs: days(30) },
+          turns: { threadOwner: () => Promise.reject(new Error("down")) },
+        }),
+      ).toBeNull();
+      expect(previewSpy).not.toHaveBeenCalled();
 
-    // missing executionHistory skips preview
-    recordEnded.mockClear();
-    reflectEnded(
-      makeDeps({
-        reflection: { recordEnded, settings: SETTINGS },
-        executionHistory: undefined,
-      }),
-      treeState,
-      baseRecorded,
-      { status: ExecutionHistoryStatus.Failed, error: new Error("x") },
-      NOW,
-    );
-    const lateNoHistory = recordEnded.mock.calls[0]?.[1] as
-      (() => Promise<{ maskedPreviewPayload?: unknown }>) | undefined;
-    expect((await lateNoHistory?.())?.maskedPreviewPayload).toBeNull();
+      expect(
+        await previewOf({
+          reflection: { recordEnded, settings: previewSettings },
+          executionHistory: { retentionMs: days(30) },
+          turns: { threadOwner: () => Promise.resolve({ owner: "ann" }) },
+        }),
+      ).toBe('{"input":"ok"}');
+      expect(previewSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      previewSpy.mockRestore();
+    }
 
-    // unknown owner skips preview
+    // shadow run inside dry run still records
     recordEnded.mockClear();
-    reflectEnded(
-      makeDeps({
-        reflection: { recordEnded, settings: SETTINGS },
-        executionHistory: { retentionMs: days(30) },
-        turns: { threadOwner: () => Promise.reject(new Error("down")) },
-      }),
-      treeState,
-      baseRecorded,
-      { status: ExecutionHistoryStatus.Failed, error: new Error("x") },
-      NOW,
-    );
-    const lateUnknownOwner = recordEnded.mock.calls[0]?.[1] as
-      (() => Promise<{ maskedPreviewPayload?: unknown }>) | undefined;
-    expect((await lateUnknownOwner?.())?.maskedPreviewPayload).toBeNull();
+    const shadowInDry: ShadowRun = { experimentId: "exp-1", variantId: "v1" };
+    inDryRun(dryScope(), () => {
+      inShadowRun(shadowInDry, () => {
+        reflectEnded(
+          makeDeps({ reflection: { recordEnded, settings: SETTINGS } }),
+          treeState,
+          baseRecorded,
+          { status: ExecutionHistoryStatus.Finished },
+          NOW,
+        );
+      });
+    });
+    expect(recordEnded).toHaveBeenCalledTimes(1);
 
     // shadow run with Paused status records even when spend cap error is present, with isOwnerUnknown: true
     recordEnded.mockClear();
@@ -781,6 +838,12 @@ describe("approvalCorrectionOf (#1664)", () => {
         asFixture({ resolution: PauseResolution.Replied, toolCall, decision: "no" }),
       ),
     ).toBeUndefined();
+    const fnDecision = Object.assign(() => undefined, { approved: false });
+    expect(
+      approvalCorrectionOf(
+        asFixture({ resolution: PauseResolution.Replied, toolCall, decision: fnDecision }),
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -909,6 +972,9 @@ describe("judge-certificate, certificate-check and instance-certificates (#1664)
     expect(refusalOf({ ...certified, judgeId: "" }, facts, { now })).toBe(
       JudgeRefusal.InvalidCertificate,
     );
+    expect(
+      refusalOf(asFixture<JudgeCertificate>({ ...certified, judgeId: 123 }), facts, { now }),
+    ).toBe(JudgeRefusal.InvalidCertificate);
     expect(refusalOf({ ...certified, agreementScore: 1.01 }, facts, { now })).toBe(
       JudgeRefusal.InvalidCertificate,
     );
@@ -947,6 +1013,21 @@ describe("judge-certificate, certificate-check and instance-certificates (#1664)
     await expect(checkCertificates(noJudges, {})).resolves.toBeUndefined();
     expect(await certificateProblemsOf(noJudges, {}, now)).toEqual([]);
 
+    // checkCertificates returns early without throwing even when a declared judge has no certificate and is invalid
+    class UncheckedJudge {
+      readonly marker = "unchecked";
+    }
+    const uncertifiedInvalid = asFixture<AssembledApplication>({
+      workflows: [],
+      reflection: {
+        scoring: {
+          judges: [{ workflow: UncheckedJudge, judge: UncheckedJudge, certificate: undefined }],
+        },
+      },
+      envOverrides: [],
+    });
+    await expect(checkCertificates(uncertifiedInvalid, {})).resolves.toBeUndefined();
+
     // judgeFactsOf returns undefined for non-declarative judge, missing workflow, and missing criterion
     const desk = new Desk();
     try {
@@ -965,6 +1046,116 @@ describe("judge-certificate, certificate-check and instance-certificates (#1664)
           now,
         ),
       ).resolves.toHaveProperty("judgeHash");
+
+      // two code judges with different names get different judgeHash values
+      @Judge({ name: "other-code-judge", output: PlainTextDto })
+      class OtherCodeJudge {
+        judge(): JudgeVerdict {
+          return JudgeVerdict.passed();
+        }
+      }
+      const h1 = await admittedJudgeOf(
+        { assembled: { ...assembled, reflection: undefined }, workflow: "desk-workflow", env: {} },
+        { judge: CodeJudge },
+        now,
+      );
+      const h2 = await admittedJudgeOf(
+        {
+          assembled: { ...assembled, reflection: { scoring: undefined } } as AssembledApplication,
+          workflow: "desk-workflow",
+          env: {},
+        },
+        { judge: OtherCodeJudge },
+        now,
+      );
+      expect("judgeHash" in h1 && "judgeHash" in h2 && h1.judgeHash !== h2.judgeHash).toBe(true);
+
+      // providerOf and judgeFactsOf name "live judge" on missing application / non-judge class
+      class NotAnApp {
+        readonly marker = "not-app";
+      }
+      expect(() =>
+        providerOf({
+          assembled: asFixture<AssembledApplication>({ application: NotAnApp }),
+          workflow: "desk-workflow",
+          env: {},
+        }),
+      ).toThrow(/live judge/);
+      class NotJudgeClass {
+        readonly marker = "x";
+      }
+      await expect(
+        judgeFactsOf({ assembled, workflow: "desk-workflow", env: {} }, NotJudgeClass),
+      ).rejects.toThrow(/live judge/);
+
+      // non-declarative judge returns undefined without creating a criterion loader
+      const noLoadSpy = vi.spyOn(judgeWorldModule, "criterionLoaderOf");
+      try {
+        expect(
+          await judgeFactsOf({ assembled, workflow: "desk-workflow", env: {} }, CodeJudge),
+        ).toBeUndefined();
+        expect(noLoadSpy).not.toHaveBeenCalled();
+      } finally {
+        noLoadSpy.mockRestore();
+      }
+
+      // admittedJudgeOf with ToneJudge handles missing reflection and missing scoring safely
+      await expect(
+        admittedJudgeOf(
+          {
+            assembled: { ...assembled, reflection: undefined },
+            workflow: "desk-workflow",
+            env: {},
+          },
+          { judge: ToneJudge, certificate: certified },
+          now,
+        ),
+      ).resolves.toHaveProperty("judgeHash");
+      await expect(
+        admittedJudgeOf(
+          {
+            assembled: { ...assembled, reflection: { scoring: undefined } } as AssembledApplication,
+            workflow: "desk-workflow",
+            env: {},
+          },
+          { judge: ToneJudge, certificate: certified },
+          now,
+        ),
+      ).resolves.toHaveProperty("judgeHash");
+
+      // criterion undefined returns undefined (does not throw on criterion.prompt)
+      const critSpy = vi
+        .spyOn(judgePartsModule, "loadedCriterionOf")
+        .mockResolvedValueOnce(undefined);
+      try {
+        expect(
+          await judgeFactsOf({ assembled, workflow: "desk-workflow", env: {} }, ToneJudge),
+        ).toBeUndefined();
+      } finally {
+        critSpy.mockRestore();
+      }
+
+      // modelProvider undefined falls back to "default"
+      const loaderSpy = vi
+        .spyOn(judgeWorldModule, "criterionLoaderOf")
+        .mockReturnValue(() => undefined as never);
+      const specSpy = vi
+        .spyOn(judgeCheckModule, "judgeModelSpecOf")
+        .mockReturnValueOnce({ model: "m-1", modelProvider: undefined });
+      const crit2Spy = vi
+        .spyOn(judgePartsModule, "loadedCriterionOf")
+        .mockResolvedValueOnce({ prompt: "Check.", threshold: 0.5 });
+      try {
+        const defaultProvFacts = await judgeFactsOf(
+          { assembled, workflow: "desk-workflow", env: {} },
+          ToneJudge,
+        );
+        expect(defaultProvFacts?.model).toBe("default/m-1");
+      } finally {
+        loaderSpy.mockRestore();
+        specSpy.mockRestore();
+        crit2Spy.mockRestore();
+      }
 
       @Judge({
         name: "manual-judge",
@@ -1012,6 +1203,24 @@ describe("judge-certificate, certificate-check and instance-certificates (#1664)
         ThresholdJudge,
       );
       expect(pinnedFacts?.model).toContain("@2026-11-01");
+      // distinct threshold changes promptCriteriaHash
+      @Judge({
+        name: "threshold-judge",
+        model: "test/judge",
+        output: PlainTextDto,
+        prompt: inline("Check."),
+        threshold: 0.5,
+      })
+      class OtherThresholdJudge {}
+      const otherThresholdFacts = await judgeFactsOf(
+        {
+          assembled: { ...assembled, workflows: pinnedWorkflows },
+          workflow: "desk-workflow",
+          env: {},
+        },
+        OtherThresholdJudge,
+      );
+      expect(pinnedFacts?.promptCriteriaHash).not.toBe(otherThresholdFacts?.promptCriteriaHash);
 
       // certificateProblemsOf skips unknown workflow and checks non-judge class with "live judge"
       class UnknownWf {
@@ -1163,16 +1372,73 @@ describe("judge-certificate, certificate-check and instance-certificates (#1664)
           task: "x",
         },
       ];
-      await certifiedJudgeOf(built, {
-        judge: ToneJudge,
-        workflow: "wf-a-workflow",
-        fixtures,
-        meter: new SpendMeter(),
-        options: { processEnv: {} },
-        now: NOW,
-      });
-      // wf-b-workflow-finish is excluded; wf-a-workflow-finish runs (unknown-finish stays in fixtures and gives no verdict)
-      expect(book.scriptOf("judge:tone-judge").requests).toHaveLength(1);
+      const runGateSpy = vi.spyOn(judgeGateRunModule, "runJudgeGate");
+      try {
+        await certifiedJudgeOf(built, {
+          judge: ToneJudge,
+          workflow: "wf-a-workflow",
+          fixtures,
+          meter: new SpendMeter(),
+          options: { processEnv: {} },
+          now: NOW,
+        });
+        // wf-b-workflow-finish is excluded; wf-a-workflow-finish runs (unknown-finish stays in fixtures and gives no verdict)
+        expect(book.scriptOf("judge:tone-judge").requests).toHaveLength(1);
+        expect((runGateSpy.mock.calls[0]?.[0].fixtures ?? []).map((one) => one.id).sort()).toEqual([
+          "a-only",
+          "unknown-finish",
+        ]);
+
+        const aFixture = fixtures[1];
+        if (aFixture === undefined) throw new Error("expected fixture a-only");
+        // shared finish name across both workflows still uses only wf-a-workflow's settings
+        const fixtureJudgeModule = await import("../../src/eval/judge-gate/fixture-judge.js");
+        const fjSpy = vi.spyOn(fixtureJudgeModule, "fixtureJudgeOf");
+        try {
+          await certifiedJudgeOf(built, {
+            judge: ToneJudge,
+            workflow: "wf-a-workflow",
+            fixtures: [aFixture],
+            meter: new SpendMeter(),
+            options: { processEnv: {} },
+            now: NOW,
+          });
+          expect(fjSpy.mock.calls[0]?.[0].workflows.map((one) => one.deps.config.name)).toEqual([
+            "wf-a-workflow",
+          ]);
+        } finally {
+          fjSpy.mockRestore();
+        }
+
+        // a finish present in BOTH workflows stays included (homes.some, not homes.every)
+        const finishNodeA = built.workflows
+          .find((one) => one.deps.config.name === "wf-a-workflow")
+          ?.deps.graph.nodes.get("wf-a-workflow-finish");
+        if (finishNodeA === undefined) throw new Error("expected wf-a-workflow-finish");
+        const sharedBuilt = {
+          ...built,
+          workflows: built.workflows.map((one) => {
+            if (one.deps.config.name !== "wf-b-workflow") return one;
+            const nodes = new Map(one.deps.graph.nodes);
+            nodes.set("wf-a-workflow-finish", finishNodeA);
+            return { ...one, deps: { ...one.deps, graph: { ...one.deps.graph, nodes } } };
+          }),
+        };
+        runGateSpy.mockClear();
+        await certifiedJudgeOf(sharedBuilt, {
+          judge: ToneJudge,
+          workflow: "wf-a-workflow",
+          fixtures: [aFixture],
+          meter: new SpendMeter(),
+          options: { processEnv: {} },
+          now: NOW,
+        });
+        expect((runGateSpy.mock.calls[0]?.[0].fixtures ?? []).map((one) => one.id)).toEqual([
+          "a-only",
+        ]);
+      } finally {
+        runGateSpy.mockRestore();
+      }
     } finally {
       await built.app.close();
     }

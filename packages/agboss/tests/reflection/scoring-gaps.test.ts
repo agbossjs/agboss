@@ -41,6 +41,7 @@ import {
 } from "../../src/reflection/scoring.js";
 import { ms, usd } from "../../src/units/index.js";
 import { recordOf } from "../../src/testing/contracts/execution-history-data.js";
+import { bareRecordOf, ComponentKind } from "../../src/flow/runtime/records.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { SETTINGS } from "./run-facts.js";
 
@@ -198,10 +199,18 @@ describe("instance-scoring, score-lease, score-spend, and scoring (#1664)", () =
     const t0 = new Date(1000);
     const sample = { workflow: "wf", endedAt: t0 };
     expect(isPreviewKept(sample, { historyTtls: new Map() })).toBe(false);
-    expect(isPreviewKept(sample, { historyTtls: new Map([["wf", 0]]), now: () => t0 })).toBe(false);
-    expect(isPreviewKept(sample, { historyTtls: new Map([["wf", -1]]), now: () => t0 })).toBe(
-      false,
-    );
+    expect(
+      isPreviewKept(
+        { workflow: "wf", endedAt: new Date(1001) },
+        { historyTtls: new Map([["wf", 0]]), now: () => t0 },
+      ),
+    ).toBe(false);
+    expect(
+      isPreviewKept(
+        { workflow: "wf", endedAt: new Date(1002) },
+        { historyTtls: new Map([["wf", -1]]), now: () => t0 },
+      ),
+    ).toBe(false);
     expect(isPreviewKept(sample, { historyTtls: new Map([["wf", 100]]) })).toBe(false);
     expect(
       isPreviewKept(
@@ -232,6 +241,18 @@ describe("instance-scoring, score-lease, score-spend, and scoring (#1664)", () =
     const policy = scoring.previewPolicy();
     expect(Object.hasOwn(policy ?? {}, "historyTtls")).toBe(false);
     expect(await policy?.endedAtOf?.("acme", "e1")).toEqual(new Date("2026-01-05T09:00:05.000Z"));
+
+    const ttls = new Map([["wf", 500]]);
+    const scoringWithTtls = new ReflectionScoring();
+    bindScoring(
+      scoringWithTtls,
+      asFixture<ScoringInstance>({
+        clock: { now: () => t0 },
+        previewHistoryTtls: ttls,
+        workflows: [],
+      }),
+    );
+    expect(scoringWithTtls.previewPolicy()?.historyTtls).toBe(ttls);
   });
 });
 
@@ -277,6 +298,8 @@ describe("score-request, score-turn, and score-sample (#1664)", () => {
     expect(() =>
       boundsOf({ tenantId: "a", workflow: "w", maxSpendUsd: usd(1), sinceMs: Number.NaN }, now),
     ).toThrow(/sinceMs is NaN, not an instant in milliseconds/);
+    // maxTokens alone (without maxSpendUsd) is allowed
+    expect(boundsOf({ tenantId: "a", workflow: "w", maxTokens: 10 }, now).sampleRate).toBe(0.1);
 
     const inst = asFixture<ScoringInstance>({
       assembled: {
@@ -319,7 +342,63 @@ describe("score-request, score-turn, and score-sample (#1664)", () => {
         { tenantId: "a", workflow: "wf-2", judges: [JudgeA], maxSpendUsd: usd(1) },
         now,
       ),
-    ).rejects.toThrow(/JudgeA/);
+    ).rejects.toMatchObject({ judge: "JudgeA" });
+
+    // missing reflection / scoring / judges return NotDeclared instead of throwing TypeError
+    for (const reflection of [
+      undefined,
+      { scoring: undefined },
+      { scoring: { judges: undefined } },
+    ])
+      await expect(
+        judgesOf(
+          asFixture<ScoringInstance>({
+            assembled: { workflows: [], reflection },
+            env: {},
+            workflows: [],
+          }),
+          home2,
+          { tenantId: "a", workflow: "wf-2", maxSpendUsd: usd(1) },
+          now,
+        ),
+      ).rejects.toMatchObject({ code: "reflection.judge-refused", refusal: "not-declared" });
+
+    // home undefined with declared judges still throws NotDeclared
+    await expect(
+      judgesOf(
+        asFixture<ScoringInstance>({
+          assembled: {
+            workflows: [{ config: { name: "wf-1" }, graph: { type: WfOne } }],
+            reflection: { scoring: { judges: [{ workflow: WfOne, judge: JudgeA }] } },
+          },
+          env: {},
+          workflows: [],
+        }),
+        undefined,
+        { tenantId: "a", workflow: "wf-1", maxSpendUsd: usd(1) },
+        now,
+      ),
+    ).rejects.toMatchObject({ code: "reflection.judge-refused", refusal: "not-declared" });
+
+    // non-judge class in declared names "live judge"
+    class NotAJudgeClass {
+      readonly marker = "bad";
+    }
+    await expect(
+      judgesOf(
+        asFixture<ScoringInstance>({
+          assembled: {
+            workflows: [{ config: { name: "wf-1" }, graph: { type: WfOne } }],
+            reflection: { scoring: { judges: [{ workflow: WfOne, judge: NotAJudgeClass }] } },
+          },
+          env: {},
+          workflows: [],
+        }),
+        home2,
+        { tenantId: "a", workflow: "wf-1", maxSpendUsd: usd(1) },
+        now,
+      ),
+    ).rejects.toThrow(/live judge/);
 
     const histErr = (() => {
       try {
@@ -425,6 +504,37 @@ describe("score-request, score-turn, and score-sample (#1664)", () => {
     const err = await turnOf(baseInst, req).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StoreError.UnreadableRecord);
     expect((err as Error).message).toContain("reflection score report");
+
+    // distinct requestHash when judges, sampleRate, maxTokens, or sinceMs change; same for judge class vs name
+    const hashOf = async (more: Partial<ReflectionScoreRequest>): Promise<string> => {
+      claimMock.mockClear();
+      await turnOf(baseInst, {
+        tenantId: "acme",
+        workflow: "wf",
+        idempotencyKey: "k-h",
+        ...more,
+      });
+      return ((claimMock.mock.calls as unknown[][])[0]?.[0] as { requestHash: string }).requestHash;
+    };
+    const hJudgeClass = await hashOf({ judges: [JudgeA, "j2"] });
+    const hJudgeName = await hashOf({ judges: ["JudgeA", "j2"] });
+    const hJudgeNone = await hashOf({ judges: undefined });
+    expect(hJudgeClass).toBe(hJudgeName);
+    expect(hJudgeClass).not.toBe(hJudgeNone);
+    expect(await hashOf({ sampleRate: 0.2 })).not.toBe(await hashOf({ sampleRate: 0.8 }));
+    expect(await hashOf({ maxTokens: 5 })).not.toBe(await hashOf({ maxTokens: 50 }));
+    expect(await hashOf({ sinceMs: 1 })).not.toBe(await hashOf({ sinceMs: 2 }));
+
+    // turnOf handles missing reflection.scoring safely
+    await expect(
+      turnOf(
+        asFixture<ScoringInstance>({
+          ...baseInst,
+          assembled: { reflection: { scoring: undefined } },
+        }),
+        { tenantId: "acme", workflow: "wf", idempotencyKey: "k-ns" },
+      ),
+    ).resolves.toHaveProperty("left");
   });
 
   it("scoredSample returns dry-run report inside dry-run scope and throws when unbound", async () => {
@@ -445,6 +555,176 @@ describe("score-request, score-turn, and score-sample (#1664)", () => {
     await expect(
       scoredSample(undefined, { tenantId: "acme", workflow: "wf", maxSpendUsd: usd(1) }),
     ).rejects.toThrow("reflection.scoreSample: the application has not started yet");
+  });
+
+  it("scoredSample paginates, filters compacted/finish/sampleRate, handles taken-over and unpriced stop, and omits stoppedBy when complete", async () => {
+    const queryCalls: Record<string, unknown>[] = [];
+    const { sampleFractionOf } = await import("../../src/eval/score/score-judging.js");
+    const finishRec = bareRecordOf("desk-finish", ComponentKind.WorkflowFinish);
+    const runOk = recordOf("e-ok", {
+      status: ExecutionHistoryStatus.Finished,
+      finish: finishRec,
+    });
+    const runNoFinish = recordOf("e-nofinish", {
+      status: ExecutionHistoryStatus.Finished,
+      finish: undefined,
+    });
+    const runCompacted = recordOf("e-compacted", {
+      status: ExecutionHistoryStatus.Finished,
+      payloadCompacted: true,
+      finish: finishRec,
+    });
+    const exactFraction = sampleFractionOf(runOk.executionId);
+    const runPage2 = recordOf("e-p2", {
+      status: ExecutionHistoryStatus.Finished,
+      finish: finishRec,
+    });
+
+    const pages = [
+      { items: [runOk, runNoFinish, runCompacted], nextCursor: "p2" },
+      { items: [runPage2], nextCursor: undefined },
+    ];
+    let pageIdx = 0;
+    const history = {
+      query: (q: Record<string, unknown>) => {
+        queryCalls.push(q);
+        const page = pages[pageIdx] ?? { items: [], nextCursor: undefined };
+        pageIdx += 1;
+        return Promise.resolve(page);
+      },
+      findByTenantIdAndExecutionId: (_t: string, id: string) =>
+        Promise.resolve(id === runOk.executionId ? runOk : runPage2),
+    };
+    const updateMock = vi.fn(() => Promise.resolve(true));
+    const claimReq = vi.fn(() => Promise.resolve({ isClaimed: true, spendMicros: 0, tokens: 0 }));
+    const store = asFixture<ReflectionRollupRepository>({
+      claimScoreRequest: claimReq,
+      updateScoreRequest: updateMock,
+      claimScore: () => Promise.resolve({ isClaimed: true, lostAttempts: 0 }),
+      settleScore: () => Promise.resolve(true),
+    });
+    const makeInst = () =>
+      asFixture<ScoringInstance>({
+        store,
+        clock: {
+          now: () => new Date("2026-01-05T09:00:05.000Z"),
+          sleep: (_d: number, signal?: AbortSignal) =>
+            new Promise<void>((resolve) => {
+              if (signal?.aborted === true) {
+                resolve();
+                return;
+              }
+              signal?.addEventListener(
+                "abort",
+                () => {
+                  resolve();
+                },
+                { once: true },
+              );
+            }),
+        },
+        env: {},
+        assembled: {
+          executionRecordRetention: 10_000,
+          workflows: [{ config: { name: "wf-1" }, graph: { type: WfOne } }],
+          reflection: {
+            ...SETTINGS,
+            scoring: { leaseMs: 1000, judges: [{ workflow: WfOne, judge: JudgeA }] },
+          },
+        },
+        workflows: [
+          {
+            config: { name: "wf-1" },
+            graph: { nodes: new Map() },
+            executionHistory: { repository: history },
+            turns: { threadOwner: () => Promise.resolve({ owner: "u-1" }) },
+            log: { warn: vi.fn() },
+          },
+        ],
+      });
+
+    const jfSpy = vi.spyOn(judgeCheck, "judgesFinish").mockReturnValue(true);
+    const loaderSpy = vi
+      .spyOn(judgeWorld, "criterionLoaderOf")
+      .mockReturnValue(() => ({}) as never);
+    const providerSpy = vi.spyOn(judgeCertificate, "providerOf").mockReturnValue(undefined);
+    const verdictSpy = vi
+      .spyOn(judgeCheck, "judgeVerdictOn")
+      .mockResolvedValue({ verdict: { passed: true }, usage: [] } as never);
+    const admitSpy = vi
+      .spyOn(judgeCertificate, "admittedJudgeOf")
+      .mockResolvedValue({ judgeHash: "jh" });
+    try {
+      // page 1 omits cursor; page 2 includes cursor; runNoFinish and runCompacted excluded; stoppedBy omitted
+      const complete = await scoredSample(makeInst(), {
+        tenantId: "acme",
+        workflow: "wf-1",
+        sampleRate: 1,
+        maxSpendUsd: usd(1),
+        idempotencyKey: "k-complete",
+      });
+      expect(Object.hasOwn(queryCalls[0] ?? {}, "cursor")).toBe(false);
+      expect(queryCalls[1]?.cursor).toBe("p2");
+      expect(complete.passed).toBe(2);
+      expect(Object.hasOwn(complete, "stoppedBy")).toBe(false);
+
+      // exact sampleFractionOf boundary excludes runOk (< sampleRate, not <=)
+      pageIdx = 0;
+      const boundary = await scoredSample(makeInst(), {
+        tenantId: "acme",
+        workflow: "wf-1",
+        sampleRate: exactFraction > 0 ? exactFraction : 0.0000001,
+        maxSpendUsd: usd(1),
+      });
+      if (exactFraction > 0) expect(boundary.passed).toBe(0);
+
+      // taken-over does NOT persist report via turn.ended
+      pageIdx = 0;
+      updateMock.mockReset();
+      updateMock.mockResolvedValue(false);
+      const taken = await scoredSample(makeInst(), {
+        tenantId: "acme",
+        workflow: "wf-1",
+        sampleRate: 1,
+        maxSpendUsd: usd(1),
+        idempotencyKey: "k-taken",
+      });
+      expect(taken.stoppedBy).toBe("taken-over");
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect((updateMock.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ report: undefined });
+
+      // unpriced stops when maxTokens is undefined, continues when maxTokens is set
+      pageIdx = 0;
+      updateMock.mockReset();
+      updateMock.mockResolvedValue(true);
+      verdictSpy.mockImplementation(async (_d, _j, _t, _p, _l, spent) => {
+        spent?.push(usageOf("judge:judge-a", 0, 5, CostSource.Unpriced));
+        return { verdict: { passed: true }, usage: [] } as never;
+      });
+      const unpricedStop = await scoredSample(makeInst(), {
+        tenantId: "acme",
+        workflow: "wf-1",
+        sampleRate: 1,
+        maxSpendUsd: usd(1),
+      });
+      expect(unpricedStop.stoppedBy).toBe("unpriced");
+
+      pageIdx = 0;
+      const withTokens = await scoredSample(makeInst(), {
+        tenantId: "acme",
+        workflow: "wf-1",
+        sampleRate: 1,
+        maxTokens: 1000,
+      });
+      expect(withTokens.passed).toBe(2);
+      expect(withTokens.stoppedBy).toBeUndefined();
+    } finally {
+      jfSpy.mockRestore();
+      loaderSpy.mockRestore();
+      providerSpy.mockRestore();
+      verdictSpy.mockRestore();
+      admitSpy.mockRestore();
+    }
   });
 });
 
@@ -610,38 +890,233 @@ describe("PairScorer branches (#1664)", () => {
         },
       ]);
 
-      // PiiError with usage is priced refusal (paid error usage pushed, judgeCalls 1); without usage is unknown
+      // PiiError with usage is priced refusal (paid error usage pushed, state "failed", tokens 4); 3 in a row keep isUnknown false
       const piiPaid = new PiiError.DetectionFailed({
         message: "det",
         usage: [usageOf("pii:d", 0.01, 4)],
       });
-      verdictSpy.mockRejectedValueOnce(piiPaid);
-      const priced = makeScorer({ settings: SETTINGS });
-      await priced.scorer.scored(recordOf("e1", { endedAt: undefined }), llmJudge);
+      const scoreThrice = async (
+        scorer: PairScorer,
+        run: ReturnType<typeof recordOf>,
+        judge: SampleJudge,
+        error: unknown,
+      ) => {
+        for (let i = 0; i < 3; i += 1) {
+          verdictSpy.mockRejectedValueOnce(error);
+          await scorer.scored(run, judge);
+        }
+      };
+      const claimedArgs: Record<string, unknown>[] = [];
+      const paidSettled: Record<string, unknown>[] = [];
+      const priced = makeScorer({
+        settings: SETTINGS,
+        claimScore: (...args: unknown[]) => {
+          claimedArgs.push(args[0] as Record<string, unknown>);
+          return Promise.resolve({ isClaimed: true, lostAttempts: 0 });
+        },
+        settleScore: (...args: unknown[]) => {
+          paidSettled.push(args[0] as Record<string, unknown>);
+          return Promise.resolve(true);
+        },
+      });
+      const noEndRun = recordOf("e1", { endedAt: undefined });
+      await scoreThrice(priced.scorer, noEndRun, llmJudge, piiPaid);
       expect(priced.spend.isUnknown).toBe(false);
+      expect(paidSettled[0]).toMatchObject({ state: "failed", tokens: 4 });
+      // endedAt fallback uses startedAt + keptMs (not NaN)
+      expect((claimedArgs[0]?.expiresAt as Date).getTime()).toBe(
+        Date.parse(noEndRun.startedAt) + 10_000,
+      );
+
+      // PiiError.Refused (even with empty usage) x3 keeps isUnknown false
+      const piiRefused = new PiiError.Refused({ reason: "r", policy: "p" } as never);
+      const refusedScorer = makeScorer({ settings: SETTINGS });
+      await scoreThrice(refusedScorer.scorer, recordOf("e1"), llmJudge, piiRefused);
+      expect(refusedScorer.spend.isUnknown).toBe(false);
+
+      // code judge throwing x3 keeps isUnknown false
+      const codeScorer = makeScorer({ settings: SETTINGS });
+      const realCodeJudge = asFixture<SampleJudge>({
+        judge: CodeJudge,
+        judgeHash: "hc",
+        meta: { name: "code-j", deps: [], output: PlainTextDto },
+      });
+      await scoreThrice(codeScorer.scorer, recordOf("e1"), realCodeJudge, new Error("code fail"));
+      expect(codeScorer.spend.isUnknown).toBe(false);
 
       // PiiError with empty usage increments unknown count (3 in a row => isUnknown)
       const piiEmpty = new PiiError.DetectionFailed({ message: "det", usage: [] });
       const unk = makeScorer({ settings: SETTINGS });
-      for (let i = 0; i < 3; i += 1) {
-        verdictSpy.mockRejectedValueOnce(piiEmpty);
-        await unk.scorer.scored(recordOf("e1"), llmJudge);
-      }
+      await scoreThrice(unk.scorer, recordOf("e1"), llmJudge, piiEmpty);
       expect(unk.spend.isUnknown).toBe(true);
 
-      // told by judge's own caller keeps isUnknown false even when verdict throws
+      // told by judge's own caller keeps isUnknown false even when verdict throws x3
       const told = makeScorer({ settings: SETTINGS });
       const toldErr = new PiiError.DetectionFailed({
         message: "late fail",
         usage: [usageOf("judge:llm-j", 0.02, 8)],
       });
-      verdictSpy.mockRejectedValueOnce(toldErr);
-      verdictSpy.mockRejectedValueOnce(toldErr);
-      verdictSpy.mockRejectedValueOnce(toldErr);
-      for (let i = 0; i < 3; i += 1) {
-        await told.scorer.scored(recordOf("e1"), llmJudge);
-      }
+      await scoreThrice(told.scorer, recordOf("e1"), llmJudge, toldErr);
       expect(told.spend.isUnknown).toBe(false);
+
+      // deltaOf: buildId/profile defaults, refused key, and exact expiresAt === now boundary
+      const deltaSettled: Record<string, unknown>[] = [];
+      const withDelta = makeScorer({
+        settings: SETTINGS,
+        settleScore: (...args: unknown[]) => {
+          deltaSettled.push(args[0] as Record<string, unknown>);
+          return Promise.resolve(true);
+        },
+      });
+      verdictSpy.mockResolvedValueOnce({ verdict: { passed: true }, usage: [] } as never);
+      await withDelta.scorer.scored(recordOf("e1"), llmJudge);
+      expect(deltaSettled[0]?.delta).toMatchObject({ buildId: "unknown", profile: "base" });
+
+      const exactExpiry = new Date(Date.parse(recordOf("e1").endedAt ?? "") + SETTINGS.rollupTtlMs);
+      const expiredSettled: Record<string, unknown>[] = [];
+      const atExpiry = makeScorer({
+        settings: SETTINGS,
+        now: exactExpiry,
+        settleScore: (...args: unknown[]) => {
+          expiredSettled.push(args[0] as Record<string, unknown>);
+          return Promise.resolve(true);
+        },
+      });
+      verdictSpy.mockResolvedValueOnce({ verdict: { passed: true }, usage: [] } as never);
+      await atExpiry.scorer.scored(recordOf("e1"), llmJudge);
+      expect(expiredSettled[0]?.delta).toBeUndefined();
+
+      const badWfRun = recordOf("e1", {
+        workflow: { name: "__proto__", version: "1", startedVersion: "1", configHash: "h" },
+      });
+      const refusedSettled: Record<string, unknown>[] = [];
+      const badWf = makeScorer({
+        settings: SETTINGS,
+        findBy: () => Promise.resolve(badWfRun),
+        settleScore: (...args: unknown[]) => {
+          refusedSettled.push(args[0] as Record<string, unknown>);
+          return Promise.resolve(true);
+        },
+      });
+      verdictSpy.mockResolvedValueOnce({ verdict: { passed: true }, usage: [] } as never);
+      await badWf.scorer.scored(badWfRun, llmJudge);
+      expect(refusedSettled[0]?.delta).toBeUndefined();
+    } finally {
+      loaderSpy.mockRestore();
+      providerSpy.mockRestore();
+      verdictSpy.mockRestore();
+    }
+  });
+
+  it("PairScorer renews expiresAt past claimedUntil and handles missing reflection.scoring", async () => {
+    const loaderSpy = vi
+      .spyOn(judgeWorld, "criterionLoaderOf")
+      .mockReturnValue(() => ({}) as never);
+    const providerSpy = vi.spyOn(judgeCertificate, "providerOf").mockReturnValue(undefined);
+    const verdictSpy = vi.spyOn(judgeCheck, "judgeVerdictOn");
+    const llmJudge = asFixture<SampleJudge>({
+      judge: CodeJudge,
+      judgeHash: "h",
+      meta: { name: "llm-j", deps: [JudgeChatModel], output: PlainTextDto },
+    });
+    try {
+      // #renewed extends expiresAt when claimedUntil > expiresAt, and keeps expiresAt otherwise
+      const renewCalls: { expiresAt: Date }[] = [];
+      let currentNow = new Date("2026-01-05T09:00:05.000Z");
+      const renewStore = asFixture<ReflectionRollupRepository>({
+        claimScore: (arg: { expiresAt: Date }) => {
+          renewCalls.push(arg);
+          return Promise.resolve({ isClaimed: true, lostAttempts: 0 });
+        },
+        settleScore: () => Promise.resolve(true),
+      });
+      const renewTriggers: (() => void)[] = [];
+      const renewInst = asFixture<ScoringInstance>({
+        store: renewStore,
+        clock: {
+          now: () => currentNow,
+          sleep: (_d: number, signal?: AbortSignal) =>
+            new Promise<void>((resolve) => {
+              if (renewTriggers.length < 5) renewTriggers.push(resolve);
+              signal?.addEventListener(
+                "abort",
+                () => {
+                  resolve();
+                },
+                { once: true },
+              );
+            }),
+        },
+        assembled: { reflection: { ...SETTINGS, scoring: { leaseMs: 1000, judges: [] } } },
+      });
+      const renewHome = asFixture<ConstructorParameters<typeof PairScorer>[1]>({
+        workflow: "desk-workflow",
+        env: {},
+        assembled: { workflows: [], modelProviders: [] },
+        deps: {
+          config: { name: "desk-workflow" },
+          turns: { threadOwner: () => Promise.resolve({ owner: "u-1" }) },
+          log: { warn: vi.fn() },
+        },
+      });
+      const renewKept = asFixture<ConstructorParameters<typeof PairScorer>[2]>({
+        keptMs: 10_000,
+        history: { findByTenantIdAndExecutionId: () => Promise.resolve(recordOf("e1")) },
+      });
+      const renewScorer = new PairScorer(
+        renewInst,
+        renewHome,
+        renewKept,
+        new ScoreSpend(new SpendMeter({ maxSpendUsd: usd(100), maxTokens: 100_000 })),
+        () => Promise.resolve(true),
+      );
+      let finishVerdict = (): void => undefined;
+      verdictSpy.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishVerdict = () => {
+              resolve({ verdict: { passed: true }, usage: [] } as never);
+            };
+          }),
+      );
+      const pendingScore = renewScorer.scored(recordOf("e1"), llmJudge);
+      await vi.waitFor(() => {
+        expect(renewTriggers.length).toBe(1);
+      });
+      const initialExpiry = renewCalls[0]?.expiresAt.getTime();
+      // renew 1: claimedUntil < expiresAt keeps initialExpiry
+      renewTriggers[0]?.();
+      await vi.waitFor(() => {
+        expect(renewCalls.length).toBe(2);
+      });
+      expect(renewCalls[1]?.expiresAt.getTime()).toBe(initialExpiry);
+      // renew 2: advance clock past expiresAt so claimedUntil > expiresAt updates expiresAt
+      currentNow = new Date((initialExpiry ?? 0) + 5000);
+      await vi.waitFor(() => {
+        expect(renewTriggers.length).toBe(2);
+      });
+      renewTriggers[1]?.();
+      await vi.waitFor(() => {
+        expect(renewCalls.length).toBe(3);
+      });
+      expect(renewCalls[2]?.expiresAt.getTime()).toBe(currentNow.getTime() + 1000);
+      finishVerdict();
+      await pendingScore;
+
+      // #leaseMs handles reflection.scoring undefined safely
+      const noScoringInst = asFixture<ScoringInstance>({
+        ...renewInst,
+        assembled: { reflection: { scoring: undefined } },
+      });
+      const noScoringScorer = new PairScorer(
+        noScoringInst,
+        renewHome,
+        renewKept,
+        new ScoreSpend(new SpendMeter({ maxSpendUsd: usd(100), maxTokens: 100_000 })),
+        () => Promise.resolve(true),
+      );
+      verdictSpy.mockResolvedValueOnce({ verdict: { passed: true }, usage: [] } as never);
+      await expect(noScoringScorer.scored(recordOf("e1"), llmJudge)).resolves.toBe("passed");
     } finally {
       loaderSpy.mockRestore();
       providerSpy.mockRestore();

@@ -4,8 +4,7 @@
  * taken or renewed meanwhile refuses it at once. `agboss db migrate` is the same step by hand; `--online-only` refuses it, `--allow-live-leases` goes on.
  * A file of a build that reads what this one stamps is not asked.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -42,6 +41,22 @@ import { days, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { NoteWorkflow } from "./fixtures/sqlite.workflow.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
+
+const memoryExists = vi.hoisted(() => ({ present: false, checked: false }));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...original,
+    existsSync: (...args: Parameters<typeof original.existsSync>) => {
+      if (memoryExists.present && args[0] === ":memory:") {
+        memoryExists.checked = true;
+        return true;
+      }
+      return original.existsSync(...args);
+    },
+  };
+});
 
 /** The stamp of the released 0.1.3. */
 const RELEASED_013 = 108;
@@ -536,22 +551,17 @@ describe("agboss db migrate on a SQLite file", () => {
     });
     expect(stateOf(path)).toEqual(UNTOUCHED);
 
-    const memDir = mkdtempSync(join(tmpdir(), "agboss-mem-"));
-    const prevCwd = process.cwd();
+    const closeSpy = vi.spyOn(DatabaseSync.prototype, "close");
+    memoryExists.present = true;
+    memoryExists.checked = false;
     try {
-      const memFile = join(memDir, ":memory:");
-      const seed = openSqliteDatabase(fileOf(RELEASED_013, RELEASED));
-      seed.exec(`VACUUM INTO '${memFile.replaceAll("'", "''")}'`);
-      seed.close();
-      process.chdir(memDir);
       expect(await migratedSqlite(":memory:", { allowLiveLeases: false })).toEqual({ applied: [] });
-      expect(stateOf(memFile)).toEqual(UNTOUCHED);
+      expect(memoryExists.checked).toBe(false);
+      expect(closeSpy).not.toHaveBeenCalled();
     } finally {
-      process.chdir(prevCwd);
-      rmSync(memDir, { recursive: true, force: true });
+      memoryExists.present = false;
     }
 
-    const closeSpy = vi.spyOn(DatabaseSync.prototype, "close");
     expect((await migratedSqlite(path, { allowLiveLeases: false })).applied).toContain(
       "root-execution-queue",
     );

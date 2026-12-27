@@ -99,7 +99,9 @@ describe("#1609: the look at the records left queued", () => {
       stopReason: "the run was cancelled",
       route: [],
     });
+    expect(first?.[3]).toStrictEqual({ reason: REASON });
     expect(failed?.[2]).toMatchObject({ status: "failed", stopReason: REASON });
+    expect(failed?.[3]).toStrictEqual({ reason: REASON });
     expect(made.warn).toHaveBeenCalledTimes(3);
     expect(made.warn).toHaveBeenCalledWith("root-queue.leftover-ended", `root gone: ${REASON}`, {
       executionId: "gone",

@@ -17,6 +17,7 @@ const SUBSET: Readonly<Record<string, readonly (keyof StoreSet)[]>> = {
   "execution-stream": ["executionStream"],
   experiments: ["experiment"],
   schedules: ["schedule"],
+  "root-queue-memory-variants": ["rootExecutionQueue"],
 };
 
 /** `stores` with the contracts `MUTATION_SHARD` needs, or all of them when it names no such shard. */

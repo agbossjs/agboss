@@ -105,6 +105,14 @@ describe("reflection-rollup pure modules (#1664)", () => {
     );
     expect(silentFail?.errorCode).toBeUndefined();
 
+    // step 0 without error followed by step 1 with error keeps real errorCode when facts.error is undefined
+    const secondErr = anomalyOf(
+      runOf([okStep, errStep], { status: ExecutionHistoryStatus.Failed, error: undefined }),
+      SETTINGS,
+      0,
+    );
+    expect(secondErr?.errorCode).toBe("b.err");
+
     // no preview TTL returns false
     expect(isPreviewWithinHistory("missing", new Date(0), new Date(0), SETTINGS)).toBe(false);
   });
@@ -150,6 +158,27 @@ describe("reflection-rollup pure modules (#1664)", () => {
     );
     const neutral = feedbackRollupOf(run, { score: 0, recordedAt: new Date(1000) }, SETTINGS);
     expect("delta" in neutral && neutral.delta.judgeHumanDisagreements).toBe(0);
+
+    const failedJudgedRun = runOf(
+      [
+        visit("a", 5, {
+          judgeVerdicts: [
+            {
+              judge: bareRecordOf("j", ComponentKind.Judge),
+              attempt: 0,
+              passed: false,
+            },
+          ],
+        }),
+      ],
+      { spend: CostReport.fromUsage([]) },
+    );
+    const neutralOnFail = feedbackRollupOf(
+      failedJudgedRun,
+      { score: 0, recordedAt: new Date(1000) },
+      SETTINGS,
+    );
+    expect("delta" in neutralOnFail && neutralOnFail.delta.judgeHumanDisagreements).toBe(0);
 
     const neg = feedbackRollupOf(run, { score: -1, recordedAt: new Date(1000) }, SETTINGS);
     expect("delta" in neg && neg.delta.judgeHumanDisagreements).toBe(1);
@@ -224,13 +253,21 @@ describe("reflection-rollup pure modules (#1664)", () => {
 
     const paused = runOf([visit("a", 5)], {
       status: ExecutionHistoryStatus.Paused,
-      error: undefined,
+      error: { name: "Error", code: TOOL_SPIN_CODE, message: "spin", lineage: [] },
     });
     const pausedMade = runRollupOf(paused, SETTINGS);
-    expect("delta" in pausedMade && Object.hasOwn(pausedMade.delta.metrics, "undefined")).toBe(
+    expect("delta" in pausedMade && pausedMade.delta.runPhase).toBe("held");
+    expect("anomaly" in pausedMade && pausedMade.anomaly).toBeUndefined();
+
+    // status not in ENDED_COUNTER omits any undefined counter key
+    const unmapped = runOf([visit("a", 5)], {
+      status: ExecutionHistoryStatus.Running,
+      error: undefined,
+    });
+    const unmappedMade = runRollupOf(unmapped, SETTINGS);
+    expect("delta" in unmappedMade && Object.hasOwn(unmappedMade.delta.metrics, "undefined")).toBe(
       false,
     );
-    expect("delta" in pausedMade && pausedMade.delta.runPhase).toBe("held");
   });
 
   it("workflowsOf merges duplicate workflows and sorts alphabetically", () => {
@@ -305,15 +342,86 @@ describe("ReflectionRecorder and repeat-ended (#1664)", () => {
         }),
     );
     await plainRecorder.written();
-    expect(warnings.filter((w) => w.code === "reflection.refused").length).toBeGreaterThanOrEqual(
-      2,
-    );
+    expect(
+      warnings.some(
+        (w) =>
+          w.code === "reflection.refused" &&
+          w.text.includes(
+            "was refused: the workflow, build or profile is a name no rollup may key by",
+          ),
+      ),
+    ).toBe(true);
 
     recorder.recordFeedback(badRun, { score: 1, recordedAt: new Date(0) });
     await recorder.written();
-    expect(warnings.filter((w) => w.code === "reflection.refused").length).toBeGreaterThanOrEqual(
-      3,
+    expect(
+      warnings.filter(
+        (w) =>
+          w.code === "reflection.refused" &&
+          w.text.includes(
+            "was refused: the workflow, build or profile is a name no rollup may key by",
+          ),
+      ).length,
+    ).toBeGreaterThanOrEqual(3);
+
+    // feedback refused for ErasureInProgressError (not Erased) and run refused for Erased return silently
+    let inProgressCalls = 0;
+    const { ErasureInProgressError } = await import("../../src/core/erasure-errors.js");
+    const erasingStore = asFixture<ReflectionRollupRepository>({
+      recordRunDelta: () => Promise.reject(new ExecutionError.Erased({ rootExecutionId: "r-e" })),
+      recordFeedbackDelta: () => {
+        inProgressCalls += 1;
+        return Promise.reject(new ErasureInProgressError());
+      },
+    });
+    const erasingRec = new ReflectionRecorder(erasingStore, SETTINGS, log, 1);
+    erasingRec.recordEnded(runOf([visit("a", 5)], { executionId: "r-e" }));
+    erasingRec.recordFeedback(runOf([visit("a", 5)], { executionId: "r-eip" }), {
+      score: 1,
+      recordedAt: new Date(0),
+    });
+    await erasingRec.written();
+    await erasingRec.flush();
+    expect(inProgressCalls).toBe(1);
+
+    // written(signal) cleans up its abort listener once done
+    const waitStore = asFixture<ReflectionRollupRepository>({
+      recordRunDelta: () => Promise.resolve(),
+    });
+    const waitRec = new ReflectionRecorder(waitStore, SETTINGS, log, 1);
+    const waitSignal = new AbortController();
+    const addSpy = vi.spyOn(waitSignal.signal, "addEventListener");
+    let removeCalls = 0;
+    const passedOpts: unknown[] = [];
+    addSpy.mockImplementation((_type, _listener, options) => {
+      passedOpts.push(options);
+      if (
+        typeof options === "object" &&
+        "signal" in options &&
+        options.signal instanceof AbortSignal
+      ) {
+        options.signal.addEventListener("abort", () => {
+          removeCalls += 1;
+        });
+      }
+    });
+    waitRec.recordEnded(runOf([visit("a", 5)], { executionId: "r-wait" }));
+    await waitRec.written(waitSignal.signal);
+    expect(passedOpts.length).toBe(1);
+    expect(removeCalls).toBe(1);
+    addSpy.mockRestore();
+
+    // dropped pending item whose variantOf rejected does not cause an unhandled rejection
+    const droppingStore = asFixture<ReflectionRollupRepository>({
+      recordRunDelta: () => Promise.resolve(),
+    });
+    const droppingRec = new ReflectionRecorder(droppingStore, SETTINGS, log, 1, () =>
+      Promise.reject(new Error("variant boom")),
     );
+    droppingRec.recordEnded(runOf([visit("a", 5)], { executionId: "r-drop-1" }));
+    droppingRec.recordEnded(runOf([visit("a", 5)], { executionId: "r-drop-2" }));
+    await droppingRec.written();
+    expect(droppingRec.droppedRollups).toBe(1);
 
     // feedback erased twice: queued as wait -> retried on flush -> warned as gone
     const fbRun = runOf([visit("a", 5)], { executionId: "r-fb", experimentId: "e" });
@@ -386,6 +494,10 @@ describe("ReflectionRecorder and repeat-ended (#1664)", () => {
 
     const res = await repeatEndedRuns(parts as never);
     expect(res).toEqual({ repeated: 1, tooRecent: [] });
+    expect(recorder.recordEnded).toHaveBeenCalledWith(
+      expect.objectContaining({ buildId: "unknown", profile: "base" }),
+      expect.any(Function),
+    );
     expect(Object.hasOwn(queryCalls[0] ?? {}, "cursor")).toBe(false);
 
     const sleep = vi.fn(() => Promise.resolve());

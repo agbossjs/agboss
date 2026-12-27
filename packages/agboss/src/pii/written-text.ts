@@ -98,6 +98,7 @@ export function* readingsOf(text: string, isOpen = false): Generator<Reading> {
   while (reading !== undefined) {
     yield reading;
     reading =
+      // Stryker disable next-line StringLiteral: equivalent — undone() requires a backslash in text and returns undefined otherwise
       reading.depth < DEEPEST && reading.text.includes("\\") ? undone(reading, isOpen) : undefined;
   }
 }
@@ -140,6 +141,7 @@ export function placesOf(text: string, readings: Iterable<Reading>, value: strin
 function folded(text: string): { readonly text: string; readonly at: readonly number[] } {
   const chars: string[] = [];
   const at: number[] = [];
+  // Stryker disable next-line BooleanLiteral: equivalent — namedPlacesOf trims value so leading whitespace in text can never match
   let isGap = false;
   for (let place = 0; place !== text.length; place += 1) {
     const char = text.charAt(place);

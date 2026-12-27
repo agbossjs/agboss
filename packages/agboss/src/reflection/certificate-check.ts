@@ -33,6 +33,7 @@ export async function certificateProblemsOf(
 ): Promise<readonly CertificateProblem[]> {
   const env = judgeEnvOf(assembled, options);
   const problems: CertificateProblem[] = [];
+  // Stryker disable next-line ArrayDeclaration: "Stryker was here".workflow is undefined, which matches no real workflow's graph.type class
   for (const declared of assembled.reflection?.scoring?.judges ?? []) {
     const home = assembled.workflows.find((one) => one.graph.type === declared.workflow);
     // the policy's rules refuse a judge of a workflow the application does not run
@@ -40,6 +41,7 @@ export async function certificateProblemsOf(
     const workflow = home.config.name;
     const answer = await admittedJudgeOf({ assembled, workflow, env }, declared, now);
     if (!("refusal" in answer)) continue;
+    // Stryker disable next-line StringLiteral: admittedJudgeOf on line 41 already called checkedJudgeOf("live judge", declared.judge), so this call can never fail
     const { meta } = checkedJudgeOf("live judge", declared.judge);
     problems.push({ workflow, judge: meta.name, ...answer });
   }
