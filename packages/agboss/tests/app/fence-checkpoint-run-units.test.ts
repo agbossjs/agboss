@@ -192,6 +192,25 @@ describe("late-write-flush (#1852)", () => {
     expect(isPauseFenced).not.toHaveBeenCalled();
   });
 
+  it("stores a write whose retake above the fence came on its last attempt", async () => {
+    const transient = new Error("boom");
+    const putWrites = vi
+      .fn()
+      .mockRejectedValueOnce(transient)
+      .mockRejectedValueOnce(transient)
+      .mockRejectedValueOnce(transient)
+      .mockRejectedValueOnce(codedError("execution.paused.fenced"))
+      .mockResolvedValue(undefined);
+    const retakeAboveFence = vi.fn(() => Promise.resolve({ ok: true as const }));
+    const { ctx, markUnstored } = makeFlushCtx({ retakeAboveFence });
+
+    await flushTargets(ctx, [makeTarget("a", putWrites)]);
+
+    expect(retakeAboveFence).toHaveBeenCalledOnce();
+    expect(putWrites).toHaveBeenCalledTimes(LATE_WRITE_MAX_RETRIES + 2);
+    expect(markUnstored).not.toHaveBeenCalled();
+  });
+
   it("fails final when pause-fenced without retakeAboveFence", async () => {
     const { ctx, log, markUnstored, onUnstored } = makeFlushCtx({
       isPauseFenced: () => Promise.resolve(true),
