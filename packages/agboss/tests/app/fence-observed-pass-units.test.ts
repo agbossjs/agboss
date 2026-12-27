@@ -568,6 +568,54 @@ describe("#1458: a pass that meets a step that must not run", () => {
     expect(mocks.interruptOf).not.toHaveBeenCalled();
   });
 
+  it("transfers spend from an unreasoned cancel error to the stored interrupt cause, and leaves undo.hasUnstoredWrites unset when false", async () => {
+    const s = setup();
+    const err = new ExecutionCancelledError({ message: "no reason" });
+    const found = new ExecutionCancelledError({ message: "stored reason" });
+    mocks.reasonOfError.mockReturnValue(undefined);
+    mocks.interruptOf.mockResolvedValue({ kind: "keyed" });
+    mocks.interruptErrorOf.mockReturnValue(found);
+    mocks.cancelledOutputOf.mockResolvedValue("cancelled");
+    mocks.passWaitHasUnstored = false;
+    const { carrySpend, unrecordedSpendOf } =
+      await import("../../src/flow/runtime/carried-spend.js");
+    const { executionScopeOf } = await import("../../src/flow/runtime/carried-scope.js");
+    const { recordToolCost } = await import("../../src/finops/usage.js");
+    const spend = recordToolCost("t", 3);
+    carrySpend(err, [spend], executionScopeOf(STATE.runId));
+    failingWith(s, err);
+
+    expect(await run(s)).toBe("cancelled");
+    expect(mocks.cancelledOutputOf).toHaveBeenCalledWith(s.deps, STATE, { cause: found });
+    expect(unrecordedSpendOf(found, executionScopeOf(STATE.runId))).toEqual([spend]);
+    expect((s.held.undo as { hasUnstoredWrites?: boolean }).hasUnstoredWrites).toBeUndefined();
+
+    // When stored cause equals the thrown error, it is returned as-is
+    const same = setup();
+    mocks.interruptErrorOf.mockReturnValue(err);
+    failingWith(same, err);
+    await run(same);
+    expect(mocks.cancelledOutputOf).toHaveBeenLastCalledWith(same.deps, STATE, { cause: err });
+  });
+
+  it("does not mark undo held when hold occurs while passSignal is live or aborted with a non-cancel error", async () => {
+    const live = setup();
+    mocks.raisedHold.mockResolvedValue({ reason: HoldReason.RequiredInputMissing });
+    mocks.heldOutputOf.mockReturnValue("held");
+    const error = new HeldStepError(HoldReason.RequiredInputMissing, "held");
+    live.pass.mockRejectedValue(error);
+    expect(await run(live)).toBe("held");
+    expect(mocks.markUndoHeld).not.toHaveBeenCalled();
+
+    const nonCancel = setup();
+    nonCancel.pass.mockImplementation(() => {
+      nonCancel.lease.abort(new Error("plain abort"));
+      return Promise.reject(error);
+    });
+    expect(await run(nonCancel)).toBe("held");
+    expect(mocks.markUndoHeld).not.toHaveBeenCalled();
+  });
+
   it("escalates hold to EffectOutcomeUnknown when keptEntries are missing and marks undo held only on cancel", async () => {
     const s = setup();
     const hold = { reason: HoldReason.EffectOutcomeUnknown };

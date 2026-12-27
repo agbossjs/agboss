@@ -120,6 +120,7 @@ export class PassWait {
 
   #openNow(): readonly StepEntry[] {
     const { stepEntries, tree } = this.#options;
+    // Stryker disable next-line ArrayDeclaration: equivalent: callers guard #openNow() with hasOpen(), so stepEntries is defined
     if (stepEntries === undefined) return [];
     const match = matcherOf(this.#options);
     return [

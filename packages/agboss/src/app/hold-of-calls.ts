@@ -17,6 +17,7 @@ export async function liftedOnceSettled(
   if (
     surface.costLedger !== undefined &&
     surface.log !== undefined &&
+    // Stryker disable next-line OptionalChaining: equivalent: areItsCallsSettled returns true only when surface.calls is defined
     surface.calls?.findAllByTenantIdAndRootExecutionId !== undefined
   ) {
     await bookCompletedTreePrices(

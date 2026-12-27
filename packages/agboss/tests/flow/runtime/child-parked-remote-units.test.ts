@@ -63,15 +63,16 @@ describe("#1882: childParkedKeyOf and didChildPark", () => {
   it("returns false without reading the tree when trees, running row, claimedAt, or deferred stop is absent", async () => {
     const findByIdInTree = vi.fn(() => Promise.resolve(true));
     const trees = { findByIdInTree };
-    const stopped = () => PAUSED;
+    const stopped = vi.fn(() => PAUSED);
 
     expect(
       await didChildPark(
         siteOf({ trees: undefined, stoppedAfterStep: stopped }),
-        rowOf(ExecutionRecordStatus.Running),
+        rowOf(ExecutionRecordStatus.Running, CLAIMED_AT),
         false,
       ),
     ).toBe(false);
+    expect(stopped).not.toHaveBeenCalled();
     expect(await didChildPark(siteOf({ trees, stoppedAfterStep: stopped }), undefined, false)).toBe(
       false,
     );
@@ -92,14 +93,14 @@ describe("#1882: childParkedKeyOf and didChildPark", () => {
     expect(
       await didChildPark(
         siteOf({ trees, stoppedAfterStep: undefined }),
-        rowOf(ExecutionRecordStatus.Running),
+        rowOf(ExecutionRecordStatus.Running, CLAIMED_AT),
         false,
       ),
     ).toBe(false);
     expect(
       await didChildPark(
         siteOf({ trees, stoppedAfterStep: () => undefined }),
-        rowOf(ExecutionRecordStatus.Running),
+        rowOf(ExecutionRecordStatus.Running, CLAIMED_AT),
         false,
       ),
     ).toBe(false);

@@ -5,6 +5,7 @@
  * `unknown-calls.ts`, `unknown-effects-text.ts`, `step-hold.ts`, `frame-hold.ts`, and
  * `unseal-error.ts`.
  */
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   askLiftedOf,
@@ -173,6 +174,18 @@ describe("calls-asked (#1843)", () => {
     expect(await markAskLifted(at, 7, { heldAt: 50, holdEpoch: 3 })).toBe(true);
     expect(await askLiftedOf(at, 7)).toEqual({ heldAt: 50, holdEpoch: 3 });
 
+    const expectedAskKey = `@agboss/call-asked/${createHash("sha256").update("call-1").digest("hex")}/1`;
+    expect(await trees.findByIdInTree(TREE, expectedAskKey)).toEqual({
+      askedAt: 100,
+      liftedEpoch: 10,
+      heldAt: 200,
+      holdEpoch: 1,
+    });
+    expect(await trees.findByIdInTree(TREE, "@agboss/call-asked-lifted/7")).toEqual({
+      heldAt: 50,
+      holdEpoch: 3,
+    });
+
     const partialTrees = {
       findByIdInTree: vi
         .fn()
@@ -243,6 +256,73 @@ describe("held-effects, hold-of-calls, hold-commands, hold-changes, on-lift (#18
       },
     });
     expect(await areItsCallsSettled(settledCalls, { ...TREE, hold: hold2 })).toBe(false);
+
+    // Completed call marked needsUndoByHand must remain unknown
+    const storesHand = makeStores();
+    const holdHand = await storesHand.leases.raiseFrameworkHold(TREE, {
+      reason: HoldReason.EffectOutcomeUnknown,
+    });
+    await keepUnknownEffects({ trees: storesHand.trees, tree: TREE }, "run-1", [
+      { name: "hand", callId: "k-hand", executionId: "run-1", needsUndoByHand: true },
+    ]);
+    const completedCalls = makeSurface(storesHand, {
+      calls: {
+        findByTenantIdAndIdempotencyKey: () =>
+          Promise.resolve({ status: OutboundCallStatus.Completed } as never),
+      },
+    });
+    expect((await heldEffectsOf(completedCalls, { ...TREE, hold: holdHand })).length).toBe(1);
+    expect(
+      await areItsCallsSettled(completedCalls, {
+        ...TREE,
+        hold: { ...holdHand, reason: HoldReason.NoCompatibleBuild },
+      }),
+    ).toBe(false);
+
+    // Empty effects list is not settled by calls alone
+    const storesEmpty = makeStores();
+    const holdEmpty = await storesEmpty.leases.raiseFrameworkHold(TREE, {
+      reason: HoldReason.EffectOutcomeUnknown,
+    });
+    expect(await areItsCallsSettled(makeSurface(storesEmpty), { ...TREE, hold: holdEmpty })).toBe(
+      false,
+    );
+
+    // Single completed call IS settled, even when another tree has no callId with isAskable
+    const storesOne = makeStores();
+    const holdOne = await storesOne.leases.raiseFrameworkHold(TREE, {
+      reason: HoldReason.EffectOutcomeUnknown,
+    });
+    await keepUnknownEffects({ trees: storesOne.trees, tree: TREE }, "run-1", [
+      { name: "pay", callId: "k-only", executionId: "run-1" },
+    ]);
+    const oneCompleted = makeSurface(storesOne, {
+      calls: {
+        findByTenantIdAndIdempotencyKey: () =>
+          Promise.resolve({ status: OutboundCallStatus.Completed } as never),
+      },
+    });
+    expect(await areItsCallsSettled(oneCompleted, { ...TREE, hold: holdOne })).toBe(true);
+    expect(
+      await areItsCallsSettled(oneCompleted, {
+        ...TREE,
+        hold: { ...holdOne, reason: HoldReason.NoCompatibleBuild },
+      }),
+    ).toBe(false);
+
+    // Action marked isAskable without callId must not crash or look up asks
+    const storesNoCallAsk = makeStores();
+    const holdNoCallAsk = await storesNoCallAsk.leases.raiseFrameworkHold(TREE, {
+      reason: HoldReason.EffectOutcomeUnknown,
+    });
+    await keepUnknownEffects({ trees: storesNoCallAsk.trees, tree: TREE }, "run-1", [
+      { name: "act-ask", executionId: "run-1", isAskable: true },
+    ]);
+    const shownNoCall = await heldEffectsOf(makeSurface(storesNoCallAsk), {
+      ...TREE,
+      hold: holdNoCallAsk,
+    });
+    expect(shownNoCall).toEqual([{ name: "act-ask", executionId: "run-1" }]);
   });
 
   it("liftedOnceSettled checks hold presence, books prices only when all deps present, and handles beforeClear", async () => {
@@ -268,6 +348,42 @@ describe("held-effects, hold-of-calls, hold-commands, hold-changes, on-lift (#18
     });
     expect(await liftedOnceSettled(partialNoLog, TREE, {})).toBe(true);
     expect(findAll).not.toHaveBeenCalled();
+
+    const storesNoLedger = makeStores();
+    await keepUnknownEffects({ trees: storesNoLedger.trees, tree: TREE }, "run-1", [
+      { name: "pay", callId: "k1", executionId: "run-1" },
+    ]);
+    await storesNoLedger.leases.raiseFrameworkHold(TREE, {
+      reason: HoldReason.EffectOutcomeUnknown,
+    });
+    const noLedger = makeSurface(storesNoLedger, {
+      calls: {
+        findByTenantIdAndIdempotencyKey: () =>
+          Promise.resolve({ status: OutboundCallStatus.Completed } as never),
+        findAllByTenantIdAndRootExecutionId: findAll,
+      },
+      costLedger: undefined,
+      log,
+    });
+    expect(await liftedOnceSettled(noLedger, TREE, {})).toBe(true);
+    expect(findAll).not.toHaveBeenCalled();
+
+    const storesNoFindAll = makeStores();
+    await keepUnknownEffects({ trees: storesNoFindAll.trees, tree: TREE }, "run-1", [
+      { name: "pay", callId: "k1", executionId: "run-1" },
+    ]);
+    await storesNoFindAll.leases.raiseFrameworkHold(TREE, {
+      reason: HoldReason.EffectOutcomeUnknown,
+    });
+    const noFindAll = makeSurface(storesNoFindAll, {
+      calls: {
+        findByTenantIdAndIdempotencyKey: () =>
+          Promise.resolve({ status: OutboundCallStatus.Completed } as never),
+      },
+      costLedger: { saveAll },
+      log,
+    });
+    expect(await liftedOnceSettled(noFindAll, TREE, {})).toBe(true);
 
     const stores2 = makeStores();
     await keepUnknownEffects({ trees: stores2.trees, tree: TREE }, "run-1", [
@@ -355,17 +471,43 @@ describe("framework-hold, hold-reason, planned-or-held, unseal-error, hold-error
     };
     const state = { runId: "run-1", tenantId: "acme", threadId: "t-1", startedVersion: "1" };
 
+    const findSpy = vi.spyOn(stores.trees, "findByIdInTree");
     await raisedHold(
       { deps: baseDeps as never, leases: stores.leases as never },
       state,
       HoldReason.TakeoverLimit,
     );
+    expect(findSpy).not.toHaveBeenCalled();
     expect(warn.mock.calls[0]?.[1]).toContain("its process died again and again");
 
+    // Non-EffectOutcomeUnknown hold does not retry through keptForNext
+    const failOnceLeases = {
+      raiseFrameworkHold: vi.fn().mockRejectedValueOnce(new Error("transient")),
+    };
+    await expect(
+      raisedHold(
+        { deps: baseDeps as never, leases: failOnceLeases as never },
+        state,
+        HoldReason.TakeoverLimit,
+      ),
+    ).rejects.toThrow("transient");
+    expect(failOnceLeases.raiseFrameworkHold).toHaveBeenCalledTimes(1);
+
+    // EffectOutcomeUnknown hold lists unknown calls into trees and records named effects in history
     const stores2 = makeStores();
+    const callErr = new CallOutcomeUnknownError([
+      {
+        name: "charge",
+        callId: "c-listed",
+        identity: "id-1",
+        executionId: "run-1",
+        error: new Error("timeout"),
+      },
+    ]);
     await keepUnknownEffects({ trees: stores2.trees, tree: TREE }, "run-1", [
       { name: "pay", callId: "c1", executionId: "run-1" },
     ]);
+    const raiseSpy = vi.spyOn(stores2.leases, "raiseFrameworkHold");
     await raisedHold(
       {
         deps: { ...baseDeps, compensation: { trees: stores2.trees } } as never,
@@ -373,18 +515,87 @@ describe("framework-hold, hold-reason, planned-or-held, unseal-error, hold-error
       },
       state,
       HoldReason.EffectOutcomeUnknown,
+      callErr,
     );
     expect(warn.mock.calls[1]?.[1]).toContain("may have been carried out");
     expect(warn.mock.calls[1]?.[1]).toContain("After that the execution goes on");
+    expect(raiseSpy.mock.calls[0]?.[2]?.reason).toBe(
+      `${HoldReason.EffectOutcomeUnknown}: pay (call c1) of run-1, charge (call c-listed) of run-1`,
+    );
 
+    // Empty effects uses bare reason
+    const storesEmpty = makeStores();
+    const raiseEmpty = vi.spyOn(storesEmpty.leases, "raiseFrameworkHold");
+    await raisedHold(
+      {
+        deps: { ...baseDeps, compensation: { trees: storesEmpty.trees } } as never,
+        leases: storesEmpty.leases as never,
+      },
+      state,
+      HoldReason.EffectOutcomeUnknown,
+    );
+    expect(raiseEmpty.mock.calls[0]?.[2]?.reason).toBe(HoldReason.EffectOutcomeUnknown);
+
+    // Missing trees still works for EffectOutcomeUnknown with a CallOutcomeUnknownError
     const noTreesDeps = { ...baseDeps, compensation: undefined };
     const stores3 = makeStores();
     await raisedHold(
       { deps: noTreesDeps as never, leases: stores3.leases as never },
       state,
       HoldReason.EffectOutcomeUnknown,
+      callErr,
     );
-    expect(warn.mock.calls[2]?.[1]).toContain("After that the execution goes on");
+    expect(warn.mock.calls[3]?.[1]).toContain("After that the execution goes on");
+  });
+
+  it("wraps EffectOutcomeUnknown store failure via keptForNext, skips marking other holds, and handles isUnread", async () => {
+    const stores = makeStores();
+    const warn = vi.fn();
+    const baseDeps = {
+      log: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      build: { buildId: "b1" },
+      compensation: { trees: stores.trees },
+      tracing: undefined,
+      config: { name: "wf" },
+    };
+    const state = { runId: "run-1", tenantId: "acme", threadId: "t-1", startedVersion: "1" };
+
+    // keptForNext wraps store failure as ExecutionLeaseLostError for EffectOutcomeUnknown and logs state + label
+    const storesRetry = makeStores();
+    const retrySpy = vi
+      .spyOn(storesRetry.leases, "raiseFrameworkHold")
+      .mockRejectedValueOnce(new Error("blip"));
+    warn.mockClear();
+    await expect(
+      raisedHold(
+        {
+          deps: { ...baseDeps, compensation: { trees: storesRetry.trees } } as never,
+          leases: storesRetry.leases as never,
+        },
+        state,
+        HoldReason.EffectOutcomeUnknown,
+      ),
+    ).rejects.toThrow("the hold for unknown outcomes of execution run-1 could not be finished");
+    expect(retrySpy).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toContain("the hold for unknown outcomes");
+    expect(warn.mock.calls[0]?.[2]).toEqual({ executionId: "run-1", tenantId: "acme" });
+
+    // Existing hold with a different reason does not mark effects told
+    const storesOther = makeStores();
+    await storesOther.leases.raiseFrameworkHold(TREE, { reason: HoldReason.TakeoverLimit });
+    await keepUnknownEffects({ trees: storesOther.trees, tree: TREE }, "run-1", [
+      { name: "pay", callId: "c1", executionId: "run-1" },
+    ]);
+    const saveSpy = vi.spyOn(storesOther.trees, "saveIfAbsentInTree");
+    await raisedHold(
+      {
+        deps: { ...baseDeps, compensation: { trees: storesOther.trees } } as never,
+        leases: storesOther.leases as never,
+      },
+      state,
+      HoldReason.EffectOutcomeUnknown,
+    );
+    expect(saveSpy).not.toHaveBeenCalled();
 
     const out = await heldOutputOf(
       baseDeps as never,
@@ -396,6 +607,25 @@ describe("framework-hold, hold-reason, planned-or-held, unseal-error, hold-error
     expect(out.path).toEqual([]);
     const restOut = await restingOutputOf(baseDeps as never, state, true);
     expect(restOut.path).toEqual([]);
+  });
+
+  it("heldOutputOf defaults isUnread to false and reads checkpoint", async () => {
+    const warn = vi.fn();
+    const deps = {
+      log: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      build: { buildId: "b1" },
+      compensation: undefined,
+      tracing: undefined,
+      config: { name: "wf" },
+      graph: { getState: () => Promise.reject(new Error("boom")) },
+      checkpointer: { getTuple: () => Promise.resolve(undefined) },
+    };
+    const state = { runId: "run-1", tenantId: "acme", threadId: "t-1", startedVersion: "1" };
+    const readOut = await heldOutputOf(deps as never, state, {
+      reason: HoldReason.TakeoverLimit,
+    });
+    expect(readOut.path).toEqual([]);
+    expect(warn.mock.calls[0]?.[0]).toBe("execution.cancelled-checkpoint-unread");
   });
 
   it("covers damagedCall, CheckpointUnsealError KeyLost message, plannedOrHeld non-hold error, and hold-errors fields", async () => {
@@ -457,6 +687,24 @@ describe("framework-hold, hold-reason, planned-or-held, unseal-error, hold-error
 
 describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)", () => {
   it("formats every effect kind and onLift suffix with '. ' separator", () => {
+    expect(unknownEffectsText([{ name: "c1", callId: "k1", executionId: "e1" }])).toBe(
+      "may have been carried out, and nobody knows: c1 (call k1) of e1. Ask the other system, then settle each (app.settleOutboundCall, agboss executions settle-outbound <id>): a settled call is not sent again",
+    );
+    expect(
+      unknownEffectsText([{ name: "p1", callId: "k2", executionId: "e1", needsUndoByHand: true }]),
+    ).toBe(
+      "made a call that was carried out, and what undoes it cannot be told: p1 (call k2) of e1. Undo it by hand, then stop the execution (app.stop); a lift tries once more to learn it from the step",
+    );
+    expect(
+      unknownEffectsText([
+        { name: "m1", executionId: "e1", mixed: { own: ["step-a"], others: [] } },
+      ]),
+    ).toBe(
+      "took effect and is not undone, because its undo would reach more than the step's own work, or nobody can say that it would not: m1 of e1 (its own effects: step-a)",
+    );
+    expect(unknownEffectsText([{ name: "a1", executionId: "e1" }])).toBe(
+      "may have taken effect, and nothing undoes it: a1 of e1 — the instance that ran it was lost, and it did not succeed in a run after that; if the flow went on another way, that way may have done the same once more. A workflow is named when it is not known which of its actions ran. Look where the effect would be, undo it by hand if it is there, then lift the hold",
+    );
     const text = unknownEffectsText(
       [
         { name: "c1", callId: "k1", executionId: "e1" },
@@ -466,13 +714,10 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
       ],
       "ends",
     );
-    expect(text).toContain("may have been carried out, and nobody knows");
-    expect(text).toContain("made a call that was carried out, and what undoes it cannot be told");
-    expect(text).toContain("took effect and is not undone");
-    expect(text).toContain("may have taken effect, and nothing undoes it");
     expect(text).toContain(". After that the execution, which was asked to end, ends");
-    expect(text).toContain(". ");
-    expect(unknownEffectsText([{ name: "a1", executionId: "e1" }])).not.toContain("After that");
+    expect(text).toContain("settled call is not sent again. made a call");
+    expect(text).toContain("from the step. took effect and is not undone");
+    expect(text).toContain("step-a). may have taken effect");
   });
 
   it("handles routedUnknownOf, keptUnknownCalls, listedUnknownCalls, and withCallsCutOff", async () => {
@@ -484,12 +729,51 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
     expect(routedUnknownOf({ errors: [] }, err)).toBeUndefined();
     expect(
       routedUnknownOf(
-        { errors: [{ error: OutboundCallError.Unreconciled, target: "t" } as never] },
+        {
+          errors: [
+            { error: undefined, target: "skip" } as never,
+            { error: OutboundCallError.Unreconciled, target: "t" } as never,
+          ],
+        },
         err,
       ),
     ).toBe(callError);
+    expect(
+      routedUnknownOf({ errors: [{ error: undefined, target: "skip" } as never] }, err),
+    ).toBeUndefined();
     expect(routedUnknownOf({ errors: [], skip: [OutboundCallError.Unreconciled.code] }, err)).toBe(
       callError,
+    );
+    // Forget removes the routed call's identity from the current frame's hold
+    const routedHold: StepHold = {
+      unknown: new Map([
+        [
+          "id-1",
+          { name: "pay", callId: "k1", identity: "id-1", executionId: "e1", error: callError },
+        ],
+      ]),
+    };
+    await runInFrame(
+      {
+        execution: {
+          tenant: { tenantId: "acme" },
+          executionId: "run-1",
+          threadId: "t-1",
+          workflow: { name: "wf", version: "1", startedVersion: "1" },
+          values: {},
+          signal: new AbortController().signal,
+        },
+        step: { nodeId: "n", component: { name: "n", kind: "action" }, visitNumber: 1 },
+        services: {},
+        hold: routedHold,
+      } as never,
+      () => {
+        expect(
+          routedUnknownOf({ errors: [], skip: [OutboundCallError.Unreconciled.code] }, err),
+        ).toBe(callError);
+        expect(routedHold.unknown?.size).toBe(0);
+        return Promise.resolve();
+      },
     );
 
     const { trees } = makeStores();
@@ -501,7 +785,11 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
       TREE,
       new Error("not unknown"),
     );
+    const saveEmpty = vi.spyOn(trees, "saveIfAbsentInTree");
     await listedUnknownCalls(trees, TREE, new Error("not unknown"));
+    expect(saveEmpty).not.toHaveBeenCalled();
+    await listedUnknownCalls(trees, TREE, err);
+    expect(saveEmpty).toHaveBeenCalled();
     await keptUnknownCallsOf(
       { trees },
       {
@@ -509,6 +797,34 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
       },
       new Error("not unknown"),
     );
+    saveEmpty.mockClear();
+    await keptUnknownCallsOf(
+      { trees },
+      {
+        execution: { tenant: { tenantId: "acme" }, executionId: "run-2", root: undefined } as never,
+      },
+      err,
+    );
+    expect(saveEmpty).toHaveBeenCalled();
+    saveEmpty.mockClear();
+    const saveFail = vi.spyOn(trees, "saveIfAbsentInTree").mockRejectedValueOnce(new Error("blip"));
+    await withCallsCutOff(
+      { trees, log: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } },
+      {
+        execution: {
+          tenant: { tenantId: "acme" },
+          executionId: "run-cut",
+          signal: AbortSignal.abort(new ExecutionCancelledError({ message: "c" })),
+        },
+        whole: undefined,
+        step: { idempotencyKey: "sk-cut", compensates: undefined, component: { type: FcPay } },
+        hold: undefined,
+      } as never,
+      () => Promise.reject(new Error("cut")),
+    ).catch(() => undefined);
+    expect(warn.mock.calls.at(-1)?.[1]).toContain("the cut-off mark of step sk-cut");
+    expect(warn.mock.calls.at(-1)?.[2]).toEqual({ executionId: "run-cut", tenantId: "acme" });
+    saveFail.mockRestore();
 
     const failingTrees = {
       findByIdInTree: () => Promise.reject(new Error("store down")),
@@ -592,6 +908,49 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
       ),
     ).rejects.toThrow("x");
     expect(await stores2.trees.findByIdInTree(TREE, cutOffByCancelKey("sk-plain"))).toBeUndefined();
+
+    // Non-cancelled frame does not list calls or mark cut-off
+    const storesLive = makeStores();
+    const liveCtrl = new AbortController();
+    await expect(
+      withCallsCutOff(
+        { trees: storesLive.trees },
+        frameBase({
+          execution: {
+            tenant: { tenantId: "acme" },
+            executionId: "run-1",
+            signal: liveCtrl.signal,
+          },
+          whole: liveCtrl.signal,
+          step: { idempotencyKey: "sk-live", compensates: undefined, component: { type: FcPay } },
+        }) as never,
+        () => Promise.reject(new Error("live-fail")),
+      ),
+    ).rejects.toThrow("live-fail");
+    expect(
+      await storesLive.trees.findByIdInTree(TREE, cutOffByCancelKey("sk-live")),
+    ).toBeUndefined();
+
+    // Cancelled frame with unknown calls lists them in trees
+    const storesList = makeStores();
+    await expect(
+      withCallsCutOff(
+        { trees: storesList.trees },
+        frameBase({
+          step: { idempotencyKey: "sk-list", compensates: undefined, component: { type: FcPay } },
+        }) as never,
+        () => Promise.reject(new Error("listed")),
+      ),
+    ).rejects.toThrow("listed");
+    expect(await storesList.trees.findByIdInTree(TREE, "@agboss/effects-unknown/0")).toBeDefined();
+
+    // Cancelled frame with undefined log does not crash when listing fails
+    await keptUnknownCalls({ trees: failingTrees, log: undefined }, TREE, err);
+    await keptUnknownCalls(
+      { trees: undefined, log: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } },
+      TREE,
+      err,
+    );
 
     await expect(
       withCallsCutOff(undefined, frameBase() as never, () => Promise.reject(new Error("x"))),

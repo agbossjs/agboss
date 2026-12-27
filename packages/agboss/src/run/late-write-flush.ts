@@ -106,6 +106,7 @@ async function retakeOrFail(
 ): Promise<boolean> {
   const retake = ctx.retakeAboveFence;
   if (retake === undefined)
+    // Stryker disable next-line StringLiteral: equivalent: failFinal only reads errorRecordOf(error).code ("Error"), never message
     return failFinal(ctx, targets, originalError ?? new Error("pause-fenced without lease retake"));
   const result = await retake();
   if (result.ok) return true;
@@ -166,6 +167,7 @@ async function handleFlushError(
   if (shouldFailFinal(ctx, kind, state.attempt))
     await failFinal(ctx, [target, ...remaining], error);
   await retrySleep(ctx, target.nodeName, state.attempt);
+  // Stryker disable next-line StringLiteral: equivalent: flushSingle only checks next === "stop"
   return "continue";
 }
 

@@ -343,13 +343,14 @@ describe("#1492: PollLook is exported as the class the timers build", () => {
   it("reports a poll refusal to leave when returned, skips it when undefined, and tolerates an absent leave callback", async () => {
     const pause = due("acme", "root-1", "p-1");
     const leave = vi.fn(() => Promise.resolve());
+    const warn = vi.fn();
     const runWith = (left: WakeRefusalReason | undefined, onLeave?: typeof leave) => {
       const sources = {
         pauses: { findDuePolls: scanOf([pause]) },
         records: { findByTenantIdAndRunId: () => Promise.resolve({ workflow: "desk-workflow" }) },
         polls: new Map([["desk-workflow", () => Promise.resolve(left)]]),
         clock: { now: () => new Date(AT) },
-        log: { warn: vi.fn() },
+        log: { warn },
         signal: new AbortController().signal,
         ...(onLeave === undefined ? {} : { leave: onLeave }),
       };
@@ -374,5 +375,6 @@ describe("#1492: PollLook is exported as the class the timers build", () => {
     const withoutLeave = runWith(WakeRefusalReason.Incompatible);
     await withoutLeave.run();
     await expect(withoutLeave.settled()).resolves.toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
   });
 });
