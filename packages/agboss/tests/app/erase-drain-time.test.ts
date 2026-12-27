@@ -229,22 +229,20 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const { backend, clock, opened, look } = await erasureWorld(make, {
         ids: ["live"],
       });
+      const waitingOf = async (id: string) =>
+        progressOf((await backend.leases.erasureJobOf(id))?.state ?? "").waiting;
       const jobId = await opened({ abandonUndo: true, undoDrainTimeout: minutes(15) });
       expect(await look(jobId)).toEqual(BLOCKED);
-      const firstSince = progressOf((await backend.leases.erasureJobOf(jobId))?.state ?? "").waiting
-        ?.since;
+      const firstSince = (await waitingOf(jobId))?.since;
       await clock.advance(minutes(10));
       expect(await look(jobId)).toEqual(BLOCKED);
-      expect(
-        progressOf((await backend.leases.erasureJobOf(jobId))?.state ?? "").waiting?.since,
-      ).toBe(firstSince);
+      expect((await waitingOf(jobId))?.since).toBe(firstSince);
       await clock.advance(minutes(6));
       expect(await look(jobId)).toEqual([EraseStatus.Running, ["live"]]);
+      expect(await waitingOf(jobId)).toBeUndefined();
       await clock.advance(seconds(60));
       expect(await look(jobId)).toEqual(GIVEN_UP);
-      expect(
-        progressOf((await backend.leases.erasureJobOf(jobId))?.state ?? "").waiting,
-      ).toBeUndefined();
+      expect(await waitingOf(jobId)).toBeUndefined();
     });
 
     it("does not prematurely clear untold trees across multiple looks where cancel fails intermittently", async () => {

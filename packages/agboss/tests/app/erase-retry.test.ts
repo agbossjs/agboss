@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { eraseDataIn, type SweepState } from "../../src/app/erase-data.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
+import { DurableExecutionStatus, ExecutionCancelOutcome } from "../../src/app/execution-control.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ErasureKind, type StoreErasure } from "../../src/infrastructure/execution-erasure.js";
 import { hours, minutes, type Milliseconds } from "../../src/units/index.js";
@@ -217,6 +218,43 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       });
 
       expect(store.calls).toBe(2);
+    });
+
+    it("leaves a blocked job unfinished without throwing when onLeft is omitted", async () => {
+      const backend = make();
+      await backend.leases.claimExecutionId({
+        executionId: "root-live",
+        tenantId: "default",
+        ownerId: "ann",
+        threadId: "t-live",
+      });
+      await backend.leases.openErasure({
+        jobId: "job-blocked",
+        selector: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "ann" },
+        options: "{}",
+      });
+      const surface = backend.surface({
+        control: {
+          cancelExecution: () => Promise.resolve(ExecutionCancelOutcome.Requested),
+          executionStateOf: () => Promise.resolve({ status: DurableExecutionStatus.Running }),
+          claimExecutionId: () => Promise.resolve(true),
+        },
+      });
+      const state = memory();
+      expect(await swept(surface, { ...state, onLeft: undefined })).toBe(1);
+      expect((await backend.leases.erasureJobOf("job-blocked"))?.status).toBe("blocked");
+    });
+
+    it("keeps a failed job beyond the current page when more unfinished jobs remain", async () => {
+      const backend = make();
+      const state = memory();
+      for (let n = 0; n < 22; n += 1) await opened(backend, `job-${String(n)}`, `t-${String(n)}`);
+      const now = backend.clock.now().getTime();
+      state.failed.set("job-21", { until: now + minutes(5), pause: minutes(5) });
+
+      await swept(backend.surface({}), { ...state, isStopped: () => true });
+
+      expect(state.failed.has("job-21")).toBe(true);
     });
   },
 );
