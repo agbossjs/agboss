@@ -88,7 +88,9 @@ class ForkWalk {
     const { tenantId, rootExecutionId, ownerId, threadId } = fork;
     const keys = {
       tenantId,
+      // Stryker disable next-line ConditionalExpression: equivalent: scopeHas checks non-empty string ownerId so omitted and undefined both evaluate to false
       ...(ownerId === undefined ? {} : { ownerId }),
+      // Stryker disable next-line ConditionalExpression: equivalent: scopeHas checks non-empty string threadId so omitted and undefined both evaluate to false
       ...(threadId === undefined ? {} : { threadId }),
     };
     // a tree of the request's own selector: walked, and erased, as such
@@ -122,6 +124,7 @@ export const namedForks = async (
 /** Whether the request erased its own selector's data: it is over, or it only waits for its forks. */
 const isOwnErased = (job: ErasureJob): boolean =>
   job.status === ErasureStatus.Completed ||
+  // Stryker disable next-line ConditionalExpression: equivalent: isOwnErased is only written on Erasing jobs and Completed short-circuits above
   (job.status === ErasureStatus.Erasing && progressOf(job.state).isOwnErased === true);
 
 /** Each fork as its request now stands. */
@@ -152,6 +155,7 @@ export async function latestForkMarkedAt(
     const job = await surface.leases.erasureJobOf(fork.jobId);
     if (job?.status !== ErasureStatus.Erasing) continue;
     const { markedAt } = progressOf(job.state);
+    // Stryker disable next-line EqualityOperator: equivalent: reassigning latest = markedAt when equal leaves latest unchanged
     if (markedAt !== undefined && (latest === undefined || markedAt > latest)) latest = markedAt;
   }
   return latest;
@@ -204,6 +208,7 @@ export async function openedForks(
 ): Promise<Progress> {
   const { scope, options } = at;
   const { tenantId } = scope;
+  // Stryker disable next-line ArrayDeclaration: equivalent: Map is only queried by string threadId so a string element with undefined threadId never matches
   const before = new Map((at.progress.forks ?? []).map((fork) => [fork.threadId, fork.jobId]));
   const opened = new Map<string, string>();
   let progress = at.progress;

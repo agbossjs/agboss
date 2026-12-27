@@ -91,6 +91,18 @@ describe("#1471: the write guard", () => {
     expect(guard.id("t", "emp-8")).toBe("emp-8");
   });
 
+  it("keeps an unerased actor's externalRef and strips an erased actor's in a tenant with a rewrite", () => {
+    const { made } = book(rows);
+    const guard = new ActorGuard(made, () => ring);
+    const unerased = { actor: { id: "emp-8" }, assignees: ["emp-8"], externalRef: "keep-ref" };
+    expect(guard.value("t", ActorShape.AnswerRecord, unerased)).toStrictEqual(unerased);
+    const erased = { actor: { id: "emp-7" }, assignees: ["emp-7"], externalRef: "drop-ref" };
+    expect(guard.value("t", ActorShape.AnswerRecord, erased)).toStrictEqual({
+      actor: { id: "anon:1" },
+      assignees: ["anon:1"],
+    });
+  });
+
   it("refuses without a key, and with a rewrite no key it holds can read", () => {
     const { made } = book(rows);
     expect(() =>

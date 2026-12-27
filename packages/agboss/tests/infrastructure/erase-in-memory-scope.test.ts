@@ -23,6 +23,8 @@ import {
   claimedInMemoryWithKeys,
   scopedInMemoryTrees,
 } from "../../src/infrastructure/in-memory-erasure.js";
+import { forksInMemory, isForkedByLiving } from "../../src/infrastructure/in-memory-fork-claims.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 
 const owner = (tenantId: string, ownerId: string): ErasureScope => ({
@@ -287,7 +289,10 @@ describe("the tombstones", () => {
       mark: "m",
       ...extra,
     });
-    database.outboundCalls.set("c1", call({ failure: { message: "boom", kind: "k" } }) as never);
+    database.outboundCalls.set(
+      "c1",
+      call({ failure: { message: "boom", kind: "k" }, cost: { amount: 5 } }) as never,
+    );
     database.outboundCalls.set("c2", call({}) as never);
     database.outboundCalls.set("c3", call({ rootExecutionId: "r2" }) as never);
     database.outboundCalls.set("c4", call({ tenantId: "b" }) as never);
@@ -309,6 +314,7 @@ describe("the tombstones", () => {
       mark: "m",
       failure: { message: "", kind: "k" },
     });
+    expect("cost" in (database.outboundCalls.get("c1") ?? {})).toBe(false);
     expect(database.outboundCalls.get("c2")).toEqual({
       tenantId: "a",
       rootExecutionId: "rx",
@@ -428,6 +434,52 @@ describe("the in-memory pages of trees", () => {
 });
 
 describe("what markedInMemoryErased writes to a fence row", () => {
+  it("clears holdActionAt and forgets only the erased tree's wake refusals", () => {
+    const database = new InMemoryDatabase();
+    const key = treeKeyOf("a", "r");
+    const otherKey = treeKeyOf("a", "other");
+    database.treeFences.set(key, { ownerId: "o1", holdActionAt: 123 });
+    const mkRefusal = (rootExecutionId: string) => ({
+      kind: WakeRefusalKind.Root,
+      tenantId: "a",
+      rowId: rootExecutionId,
+      rootExecutionId,
+      application: "app",
+      version: "1",
+      reason: WakeRefusalReason.Failed,
+      attempts: 1,
+      nextAttemptAt: 1000,
+    });
+    database.wakeRefusals.set("ref-r", mkRefusal("r"));
+    database.wakeRefusals.set("ref-other", mkRefusal("other"));
+
+    markedInMemoryErased(database, { tenantId: "a", rootExecutionId: "r" }, 10);
+
+    const updated = database.treeFences.get(key);
+    expect(updated).toStrictEqual({ ownerId: "o1", erasedAt: 10 });
+    expect("holdActionAt" in (updated ?? {})).toBe(false);
+    expect(database.wakeRefusals.has("ref-r")).toBe(false);
+    expect(database.wakeRefusals.has("ref-other")).toBe(true);
+    expect(otherKey).toBe(treeKeyOf("a", "other"));
+  });
+
+  it("scopes forksInMemory and isForkedByLiving to the source tree's tenant", () => {
+    const database = new InMemoryDatabase();
+    database.treeFences.set(treeKeyOf("a", "f1"), { forkedFrom: "r1" });
+    database.treeFences.set(treeKeyOf("b", "f2"), { forkedFrom: "r1" });
+
+    expect(
+      forksInMemory(database, { tenantId: "a", rootExecutionId: "r1" }, { limit: 10 }).items.map(
+        (fork) => fork.rootExecutionId,
+      ),
+    ).toStrictEqual(["f1"]);
+    expect(isForkedByLiving(database, treeKeyOf("a", "r1"))).toBe(true);
+
+    const onlyOtherTenant = new InMemoryDatabase();
+    onlyOtherTenant.treeFences.set(treeKeyOf("b", "f2"), { forkedFrom: "r1" });
+    expect(isForkedByLiving(onlyOtherTenant, treeKeyOf("a", "r1"))).toBe(false);
+  });
+
   it("only the keys the row lacked, no empty ones, and the pause's mode without its reason", () => {
     const database = new InMemoryDatabase();
     const key = treeKeyOf("a", "r");

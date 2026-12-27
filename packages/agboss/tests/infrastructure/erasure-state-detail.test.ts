@@ -18,7 +18,9 @@ import {
   InMemoryExecutionLeaseRepository,
   type ExecutionLeaseRepository,
 } from "../../src/infrastructure/execution-lease.repository.js";
-import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { CLUSTER_LEASE_EXPIRY } from "../../src/infrastructure/cluster-lease-types.js";
+import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -38,6 +40,7 @@ const context = () =>
 interface Backend {
   readonly leases: ExecutionLeaseRepository;
   readonly clock: VirtualClock;
+  readonly database?: InMemoryDatabase;
   readonly reasonOf: (root: string) => unknown;
 }
 
@@ -46,6 +49,7 @@ function inMemory(): Backend {
   const database = new InMemoryDatabase();
   return {
     clock,
+    database,
     leases: new InMemoryExecutionLeaseRepository(storeClockOf(clock), context(), database),
     reasonOf: (root) => database.treeFences.get(`default\u0000${root}`)?.externalPause?.reason,
   };
@@ -526,5 +530,94 @@ describe.each([
       isCancelRequested: false,
       isErased: true,
     });
+  });
+});
+
+describe("in-memory lease filters and erasure refusal cleanup", () => {
+  it("filterLiveLeases returns only live non-mirrored leases and filterRetiredLeases returns only retired leases", async () => {
+    const { leases, clock, database } = inMemory();
+    const db = must(database);
+    const now = clock.now();
+    const leaseRow = (
+      rootExecutionId: string,
+      expiresAt: Date,
+      opts: { released?: boolean; isRetired?: boolean; mirrored?: boolean } = {},
+    ) => ({
+      lease: {
+        tenantId: "default",
+        rootExecutionId,
+        holderInstanceId: opts.mirrored === true ? "cluster" : "instance-1",
+        token: 1,
+        expiresAt,
+        remaining: seconds(10),
+      },
+      released: opts.released ?? false,
+      isRetired: opts.isRetired ?? false,
+      ...(opts.mirrored === true ? { mirroredAt: now } : {}),
+    });
+    const trees = ["missing", "released", "mirrored", "expired", "live", "retired"].map(
+      (rootExecutionId) => ({ tenantId: "default", rootExecutionId }),
+    );
+    db.executionLeases.set(
+      treeKeyOf("default", "released"),
+      leaseRow("released", new Date(now.getTime() + 10_000), { released: true }),
+    );
+    db.executionLeases.set(
+      treeKeyOf("default", "mirrored"),
+      leaseRow("mirrored", CLUSTER_LEASE_EXPIRY, { mirrored: true }),
+    );
+    db.executionLeases.set(treeKeyOf("default", "expired"), leaseRow("expired", now));
+    db.executionLeases.set(
+      treeKeyOf("default", "live"),
+      leaseRow("live", new Date(now.getTime() + 1)),
+    );
+    db.executionLeases.set(
+      treeKeyOf("default", "retired"),
+      leaseRow("retired", new Date(now.getTime() + 10_000), { released: true, isRetired: true }),
+    );
+
+    expect(await leases.filterLiveLeases?.(trees)).toStrictEqual(
+      new Set([treeKeyOf("default", "live")]),
+    );
+    expect(await leases.filterRetiredLeases?.(trees)).toStrictEqual(
+      new Set([treeKeyOf("default", "retired")]),
+    );
+  });
+
+  it("forgets erasure wake refusals only when finishErasure succeeds or cancelErasure runs", async () => {
+    const { leases, database } = inMemory();
+    const db = must(database);
+    const opened = await leases.openErasure({
+      jobId: "job-fin",
+      selector: owner("u-1"),
+      options: "{}",
+    });
+    const claimed = must(await leases.claimErasure(opened.jobId, seconds(60)));
+    await leases.openErasure({ jobId: "job-can", selector: owner("u-2"), options: "{}" });
+    const mkErasureRefusal = (rowId: string) => ({
+      kind: WakeRefusalKind.Erasure,
+      tenantId: "default",
+      rowId,
+      rootExecutionId: "",
+      application: "app",
+      version: "1",
+      reason: WakeRefusalReason.Failed,
+      attempts: 1,
+      nextAttemptAt: 1000,
+    });
+    db.wakeRefusals.set("r-fin", mkErasureRefusal("job-fin"));
+    db.wakeRefusals.set("r-can", mkErasureRefusal("job-can"));
+    db.wakeRefusals.set("r-keep", mkErasureRefusal("job-other"));
+
+    expect(await leases.finishErasure({ ...claimed, epoch: claimed.epoch - 1 }, "{}")).toBe(false);
+    expect(db.wakeRefusals.has("r-fin")).toBe(true);
+
+    expect(await leases.finishErasure(claimed, "{}")).toBe(true);
+    expect(db.wakeRefusals.has("r-fin")).toBe(false);
+    expect(db.wakeRefusals.has("r-keep")).toBe(true);
+
+    expect((await leases.cancelErasure("job-can")).kind).toBe("cancelled");
+    expect(db.wakeRefusals.has("r-can")).toBe(false);
+    expect(db.wakeRefusals.has("r-keep")).toBe(true);
   });
 });

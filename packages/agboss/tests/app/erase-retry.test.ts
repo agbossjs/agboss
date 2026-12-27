@@ -193,6 +193,20 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(store.calls).toBe(45);
     });
 
+    it("does not forget a job on a later page while earlier pages are full", async () => {
+      const backend = make();
+      const store = new Failing(UNREADABLE);
+      const surface = backend.surface({ stores: { store } });
+      const state = memory();
+      for (let n = 0; n < 21; n += 1) await opened(backend, `job-${String(n)}`, `t-${String(n)}`);
+
+      await swept(surface, state);
+      await backend.clock.advance(minutes(5));
+      await swept(surface, state);
+
+      expect(state.failed.get("job-20")?.pause).toBe(minutes(10));
+    });
+
     it("begins no further job once the instance stops", async () => {
       const backend = make();
       const store = new Failing(new Error("store down"));

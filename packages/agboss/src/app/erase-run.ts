@@ -67,6 +67,7 @@ async function takenForks(
   { job, progress }: HeldJob,
 ): Promise<readonly HeldJob[]> {
   const held: HeldJob[] = [];
+  // Stryker disable next-line ArrayDeclaration: equivalent: lookedForks preserves undefined jobId and the loop skips it
   for (const fork of await lookedForks(surface, progress.forks ?? [])) {
     if (fork.isErased || fork.jobId === undefined) continue;
     const taken = await claimedJob(surface, fork.jobId);

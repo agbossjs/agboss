@@ -254,6 +254,45 @@ describe.each([
       await stack.queue.enqueue(queuedRoot("r-3", { ...slot, tenantId: "other" })),
     ).toStrictEqual({ kind: "slot-taken", executionId: undefined });
   });
+
+  it("clears ownerId and threadId when tombstoning a scheduled slot, keeps them on an idempotency-keyed row, and does not claim plain roots on enqueue", async () => {
+    const stack = make();
+    await stack.queue.enqueue(
+      queuedRoot("slot-row", {
+        ownerId: "u-1",
+        threadId: "t-slot",
+        scheduleSlotKey: "shop:daily:1767600000000",
+      }),
+    );
+    await stack.queue.enqueue(
+      queuedRoot("key-row", {
+        ownerId: "u-1",
+        threadId: "t-key",
+        idempotencyKeyDigest: "digest-keep",
+      }),
+    );
+    await erasedBy(stack, { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-1" });
+    expect(await rowOf(stack, "slot-row")).toMatchObject({
+      ownerId: undefined,
+      threadId: "",
+      erased: true,
+    });
+    expect(await rowOf(stack, "key-row")).toMatchObject({
+      ownerId: "u-1",
+      threadId: "t-key",
+      erased: true,
+    });
+
+    await stack.queue.enqueue(queuedRoot("plain-unclaimed", { ownerId: "u-2", threadId: "t-2" }));
+    expect(
+      await stack.leases.claimExecutionId({
+        executionId: "plain-unclaimed",
+        tenantId: "default",
+        ownerId: "u-2",
+        threadId: "t-2",
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("#1614 AC4: a queued row marked erased is not claimable (in-memory)", () => {

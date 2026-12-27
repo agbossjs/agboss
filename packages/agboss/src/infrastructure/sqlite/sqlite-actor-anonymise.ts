@@ -85,6 +85,7 @@ function rewrittenRow(
     const text = row[column.name];
     if (typeof text !== "string") continue;
     const next =
+      // Stryker disable next-line ConditionalExpression: equivalent: PAUSES_ACTORS is the sole ActorTable with an ActorShape.Pause column
       table === PAUSES_ACTORS && column.shape === ActorShape.Pause
         ? rewrittenPause(database, row, map)
         : rewrittenActors(column.shape, JSON.parse(text) as unknown, map);

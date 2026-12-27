@@ -181,6 +181,32 @@ describe("#1471: the key of an actor request, by what the application names", ()
         );
     },
   );
+
+  test_(
+    "operatorCallsOf rejects experiments calls when no experiments are remembered on the app",
+    async () => {
+      const app = await createAppWith(SqliteActorApplication, {
+        registersBuild: true,
+        processEnv: env({}),
+      });
+      try {
+        const bareApp = {};
+        const calls = operatorCallsOf(
+          { stores: {} } as never,
+          () => Promise.reject(new Error("unused")),
+          () => Promise.reject(new Error("unused")),
+          () => bareApp as never,
+          [],
+        );
+        await expect(calls.experiments.list({ limit: 1 })).rejects.toMatchObject({
+          code: "experiment.no-instance",
+        });
+      } finally {
+        await app.close();
+      }
+    },
+  );
 });
 
 import { it as test_ } from "vitest";
+import { operatorCallsOf } from "../../src/application/operator-calls.js";

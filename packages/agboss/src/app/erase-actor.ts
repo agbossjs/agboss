@@ -188,6 +188,7 @@ async function openedAndRun(
 ): Promise<EraseReport> {
   const { selection, tenantId, rewrites, moved } = at;
   const ring = surface.keyring;
+  // Stryker disable next-line ConditionalExpression: equivalent: eraseActorIn checks surface.keyring !== undefined before calling openedAndRun and EraseSurface.keyring is readonly
   if (ring === undefined) throw noKey();
   const [rewrite] = rewrites;
   const jobId = surface.newJobId();

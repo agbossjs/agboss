@@ -230,6 +230,33 @@ describe("#1471: an anonymisation in batches", () => {
     ).toEqual(["400"]);
   });
 
+  it("owes a file rewrite when only the second (organisation) pass changes rows, or when a stale index row is drained", async () => {
+    const owedOf = (db: DatabaseSync): number =>
+      Number(
+        db.prepare("SELECT COALESCE(MAX(owed), 0) AS owed FROM agboss_file_rewrites").get()?.owed ??
+          0,
+      );
+
+    const orgFile = file();
+    pause(orgFile.db, 1, "acme");
+    await run(orgFile.connection, [PAUSES_ACTORS], false);
+    const owedBeforeOrg = owedOf(orgFile.db);
+    await run(orgFile.connection, [PAUSES_ACTORS], true);
+    expect(owedOf(orgFile.db)).toBeGreaterThan(owedBeforeOrg);
+
+    const staleFile = file();
+    staleFile.db
+      .prepare(
+        `INSERT INTO thread_status_transitions (tenant_id, thread_id, seq, to_status, trigger, actor, at)
+         VALUES ('t', 'th-stale', 1, 's', 'tr', '"emp-8"', 'x')`,
+      )
+      .run();
+    actorsOf(staleFile.db).index(TRANSITIONS_ACTORS, "t", ["th-stale", 1], ["emp-7"]);
+    const owedBeforeStale = owedOf(staleFile.db);
+    await run(staleFile.connection, [TRANSITIONS_ACTORS], false);
+    expect(owedOf(staleFile.db)).toBeGreaterThan(owedBeforeStale);
+  });
+
   it("without the organisation, the rows that name the pseudonym only are left", async () => {
     const { connection, db } = file();
     pause(db, 1, "acme");

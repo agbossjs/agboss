@@ -13,6 +13,7 @@ import {
   type DataMapCollection,
 } from "../../src/infrastructure/data-map.js";
 import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
+import { A2A_TASK_DATA_MAP } from "../../src/infrastructure/service-data-maps.js";
 import { erasedByMap } from "../../src/infrastructure/sqlite/sqlite-erase-by-map.js";
 
 const owner = (ownerId: string): ErasureScope => ({
@@ -325,5 +326,22 @@ describe("#1471: a data map executed on a SQLite file", () => {
       "pause_assignees",
       "pauses",
     ]);
+  });
+
+  it("owes a rewrite when only one of a collection's multiple where clauses matches an unerased row", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE agboss_file_rewrites (id INTEGER PRIMARY KEY CHECK (id = 1), owed INTEGER NOT NULL, done INTEGER NOT NULL);
+      INSERT INTO agboss_file_rewrites VALUES (1, 0, 0);
+      CREATE TABLE agboss_tree_fences (tenant_id TEXT, root_execution_id TEXT, owner_id TEXT, thread_id TEXT);
+      CREATE TABLE execution_ids (execution_id TEXT PRIMARY KEY, tenant_id TEXT, root_execution_id TEXT);
+      CREATE TABLE a2a_tasks (tenant_id TEXT, task_id TEXT, owner_id TEXT, context_id TEXT);
+      CREATE TABLE a2a_messages (tenant_id TEXT, task_id TEXT, owner_id TEXT, body TEXT);
+      INSERT INTO a2a_tasks VALUES ('t', 'other-task', 'u2', 'ctx-2');
+      INSERT INTO a2a_messages VALUES ('t', 'orphan-task', 'u1', 'secret');
+    `);
+    const report = erasedByMap(db, A2A_TASK_DATA_MAP, owner("u1"));
+    expect(report.erased.a2a_messages).toBe(1);
+    expect(db.prepare("SELECT owed FROM agboss_file_rewrites WHERE id = 1").get()?.owed).toBe(1);
   });
 });
