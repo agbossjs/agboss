@@ -28,18 +28,7 @@ const DIALECTS: ReadonlyMap<string, Reading & { readonly Dialect: typeof Ajv | t
     ],
     [
       "http://json-schema.org/draft-06/schema",
-      {
-        Dialect: Ajv,
-        refIsAlone: true,
-        foreign: [
-          // Stryker disable next-line StringLiteral: equivalent: Ajv ignores if/then/else unless paired
-          "if",
-          // Stryker disable next-line StringLiteral: equivalent: Ajv ignores if/then/else unless paired
-          "then",
-          // Stryker disable next-line StringLiteral: equivalent: Ajv ignores if/then/else unless paired
-          "else",
-        ],
-      },
+      { Dialect: Ajv, refIsAlone: true, foreign: ["if", "then", "else"] },
     ],
   ]);
 
@@ -74,22 +63,21 @@ type Check = (args: Record<string, unknown>) => readonly ErrorObject[];
 
 /** The compiled schema; throws for a dialect we do not know and a schema that does not compile. */
 function compiled(schema: unknown): Check {
+  if (typeof schema !== "object" || schema === null) throw new TypeError("no schema");
   // an asynchronous schema answers with a promise, which is no answer here
-  // (non-objects and null throw TypeError in Reflect.get; tried() discards the message)
-  if (Reflect.get(schema as object, "$async") === true) {
+  if (Reflect.get(schema, "$async") === true) {
     // Stryker disable next-line StringLiteral: equivalent: tried() discards the thrown error message
     throw new TypeError("an asynchronous schema");
   }
-  const named: unknown = Reflect.get(schema as object, "$schema") ?? [...DIALECTS.keys()][0];
+  const named: unknown = Reflect.get(schema, "$schema") ?? [...DIALECTS.keys()][0];
   const reading = DIALECTS.get(String(named).replace(/#$/u, ""));
-  // an unknown dialect leaves reading undefined, throwing TypeError at Dialect below (caught by tried())
-  const known = reading as Reading & { readonly Dialect: typeof Ajv | typeof Ajv2020 };
+  // Stryker disable next-line StringLiteral: equivalent: tried() discards the thrown error message
+  if (reading === undefined) throw new TypeError("another dialect");
   // an instance per tool: two tools may use one `$id`
-  const ajv = new known.Dialect(OPTIONS);
+  const ajv = new reading.Dialect(OPTIONS);
   let steps = 0;
   ajv.addKeyword({
     keyword: STEP,
-    // Stryker disable next-line BooleanLiteral: equivalent: checkableOf always emits true and validate takes no arguments
     schema: false,
     validate: () => {
       steps += 1;
@@ -98,7 +86,7 @@ function compiled(schema: unknown): Check {
       return true;
     },
   });
-  const validate: ValidateFunction = ajv.compile(checkableOf(schema, known) as object);
+  const validate: ValidateFunction = ajv.compile(checkableOf(schema, reading) as object);
   return (args) => {
     // Stryker disable next-line StringLiteral: equivalent: tried() discards the thrown error message
     if (JSON.stringify(args).length > MOST_CHARACTERS) throw new RangeError("too large");
@@ -113,10 +101,7 @@ function compiled(schema: unknown): Check {
 function told(error: ErrorObject): string {
   const where = error.instancePath.slice(1).replaceAll("/", ".");
   const extra: unknown = Reflect.get(error.params as object, "additionalProperty");
-  // Stryker disable next-line StringLiteral: equivalent: Ajv always sets error.message when messages option defaults to true
-  const reason = error.message ?? "is not as the schema says";
-  const suffix = typeof extra === "string" ? `: "${extra}"` : "";
-  const what = `${reason}${suffix}`;
+  const what = `${error.message ?? "is not as the schema says"}${typeof extra === "string" ? `: "${extra}"` : ""}`;
   return `${where === "" ? "the arguments" : where} ${what}`;
 }
 
@@ -154,8 +139,7 @@ export function argumentsCheckOf(
         tried(tool, () => compiled(schemas.get(tool))),
       );
     const check = checks.get(tool);
-    // Stryker disable next-line OptionalChaining: equivalent: when check is undefined unchecked.has(tool) is already true so tried() silently returns undefined
-    const errors = tried(tool, () => check?.(args));
+    const errors = check === undefined ? undefined : tried(tool, () => check(args));
     if (errors === undefined || errors.length === 0) return;
     throw new McpArgumentsRefused(`${server}.${tool}`, errors.slice(0, TOLD).map(told));
   };

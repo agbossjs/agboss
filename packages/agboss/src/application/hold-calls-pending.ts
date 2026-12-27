@@ -26,14 +26,11 @@ import {
 
 /** When the time of the attempt under way is over; none: unreadable, untimed, or ended. */
 export function overAt(call: OutboundCallRecord | undefined): number | undefined {
-  if (
-    call?.status !== OutboundCallStatus.Pending ||
-    // Stryker disable next-line ConditionalExpression: equivalent: Number.isFinite(undefined) is false on the next line
-    call.timeout === undefined
-  )
-    return undefined;
+  if (call?.status !== OutboundCallStatus.Pending || call.timeout === undefined) return undefined;
   if (!Number.isFinite(call.timeout) || call.timeout < 0) return undefined;
-  const end = Date.parse(call.attemptStartedAt ?? call.recordedAt) + call.timeout;
+  const started = Date.parse(call.attemptStartedAt ?? call.recordedAt);
+  if (!Number.isFinite(started)) return undefined;
+  const end = started + call.timeout;
   return Number.isFinite(end) ? end : undefined;
 }
 
@@ -69,10 +66,11 @@ export async function pendingRowsOf(
   const matched = treeRows.filter((row) => wanted.has(row.idempotencyKey));
   const seen = new Set(matched.map(({ idempotencyKey }) => idempotencyKey));
   const missing = [...wanted].filter((callId) => !seen.has(callId));
-  const extra = (
-    await Promise.all(missing.map((callId) => readableCallOf(outboundCalls, tree.tenantId, callId)))
-  ).filter((row) => row !== undefined);
-  const all = [...matched, ...extra];
+  const extra = await Promise.all(
+    missing.map((callId) => readableCallOf(outboundCalls, tree.tenantId, callId)),
+  );
+  if (extra.some((row) => row === undefined)) return undefined;
+  const all = [...matched, ...extra.filter((row) => row !== undefined)];
   const pending = all.filter((row) => row.status === OutboundCallStatus.Pending);
   const pendingKeys = new Set(pending.map(({ idempotencyKey }) => idempotencyKey));
   if (callIds.some((callId) => !pendingKeys.has(callId))) return undefined;
@@ -117,7 +115,7 @@ export function dueAtOf(
   for (const call of calls) {
     const over = overAt(call);
     if (over === undefined) return undefined;
-    at = Math.max(at, over);
+    if (over > at) at = over;
   }
   return Number.isFinite(at) ? at : undefined;
 }
@@ -171,7 +169,7 @@ export async function isReadyUnderLease(
   );
   if (fresh === undefined) return false;
   const dueAt = dueAtOf(tree.hold.heldAt, wait, fresh);
-  return (dueAt ?? Number.POSITIVE_INFINITY) <= now && !(await isHolderAlive(sources, fresh));
+  return dueAt !== undefined && dueAt <= now && !(await isHolderAlive(sources, fresh));
 }
 
 /** The latest `LiftHold` sequence and actor in history, when history can be read. */

@@ -55,10 +55,11 @@ export class CancelBound {
     const waited = new AbortController();
     const ending = live.moving(keepingAlive(end));
     const left = this.#left();
-    const isOver = left === 0 ? Promise.resolve() : clock.sleep(ms(left), waited.signal);
+    const isOver =
+      left === 0 ? Promise.resolve(true) : clock.sleep(ms(left), waited.signal).then(() => true);
     try {
       const first = await Promise.race([ending.then((value) => ({ value })), isOver]);
-      if (first !== undefined) return first.value;
+      if (first !== true && typeof first === "object") return first.value;
     } catch (error) {
       if (!isHeldForCalls(error)) throw error;
       this.leave();

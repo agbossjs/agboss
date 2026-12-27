@@ -136,11 +136,15 @@ async function isMovedOn<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   found: OutboundCallRecord,
 ): Promise<boolean> {
-  // not readable now: what the lookup said stands, and the call's outcome is not known
-  const now = await run.parts.repository.findByKey(run.key).catch(() => undefined);
-  return (
-    now !== undefined && (now.status !== found.status || now.attemptOwner !== found.attemptOwner)
-  );
+  try {
+    const now = await run.parts.repository.findByKey(run.key);
+    return (
+      now !== undefined && (now.status !== found.status || now.attemptOwner !== found.attemptOwner)
+    );
+  } catch {
+    // not readable now: what the lookup said stands, and the call's outcome is not known
+    return false;
+  }
 }
 
 /**

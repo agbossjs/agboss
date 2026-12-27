@@ -196,24 +196,15 @@ async function checkedOwnerOf(
   // a handed-in record may be of a thread this store never had: it says nothing of its owner, and there is none to compare. An
   // execution whose thread is gone says no longer whose it was: an operator alone reaches it, and only dry
   const isUnowned = beside !== undefined || (by.caller.anyOwner && !isLive);
-  if (thread === undefined) {
-    if (isUnowned) return { owner: undefined, isKnown: false };
-    throw new ForkError.SourceNotFound({ executionId: record.executionId });
-  }
+  if (thread === undefined && isUnowned) return { owner: undefined, isKnown: false };
   await checkCaller(workflow, record, by);
-  return { owner: thread.owner, isKnown: true };
+  return { owner: thread?.owner, isKnown: thread !== undefined };
 }
 
 /** What a handed-in source and the turns beside it are worth: the copy the seal vouches for, else the record as it was given. */
 function trustedOf(
   { workflows }: ForkRecordSources,
-  {
-    record,
-    beside,
-  }: {
-    readonly record: ExecutionHistoryRecord;
-    readonly beside: readonly ExportedExecutionRecord[];
-  },
+  { record, beside = [] }: Pick<Found, "record" | "beside">,
   request: ForkExecutionRequest,
   ownerId: string | undefined,
 ): Pick<ResolvedForkSource, "record" | "isVouched"> {
@@ -240,12 +231,7 @@ export async function forkSourceOf(
   const trusted =
     beside === undefined
       ? { record: found.record, isVouched: true }
-      : trustedOf(
-          sources,
-          { record: found.record, beside },
-          request,
-          isKnown ? owner : by.caller.ownerId,
-        );
+      : trustedOf(sources, found, request, isKnown ? owner : by.caller.ownerId);
   const confirm = (): Promise<void> =>
     beside !== undefined
       ? assertUpToDate(sources.marks, [found.record, ...beside], isLive(request))

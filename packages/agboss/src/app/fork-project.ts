@@ -32,24 +32,24 @@ const stepKey = ({ step }: ExecutionStepRecord): string =>
 /** The values left in the scope and in the outdated list by the first `index` steps. */
 function valuesBefore(source: ForkSource, index: number) {
   const done = source.steps.slice(0, index);
-  const order = new Map<string | undefined, number>(done.map((step, at) => [stepKey(step), at]));
-  const placeOf = (valueId: string): number | undefined => order.get(writerOf(valueId));
+  const order = new Map(done.map((step, at) => [stepKey(step), at]));
+  const has = (valueId: string): boolean => {
+    const writer = writerOf(valueId);
+    return writer !== undefined && order.has(writer);
+  };
+  const writtenAt = (valueId: string): number => order.get(writerOf(valueId) ?? "") ?? -1;
   const all: readonly (ScopeValueRecord | OutdatedValueRecord)[] = [
     ...source.scope,
     ...source.outdatedValues,
   ];
   const current = all
-    .flatMap((value) => {
-      const at = placeOf(value.valueId);
-      return at === undefined ? [] : [{ value, at }];
-    })
-    .filter(({ value }) => !isOutdated(value) || placeOf(value.outdated.byValueId) === undefined)
-    .sort((left, right) => left.at - right.at);
+    .filter((value) => has(value.valueId))
+    .filter((value) => !isOutdated(value) || !has(value.outdated.byValueId))
+    .sort((left, right) => writtenAt(left.valueId) - writtenAt(right.valueId));
   const scope: Record<string, ScopeValueRecord> = {};
-  for (const { value } of current) scope[value.slot] = withoutMark(value);
+  for (const value of current) scope[value.slot] = withoutMark(value);
   const outdatedValues = source.outdatedValues.filter(
-    (value) =>
-      placeOf(value.valueId) !== undefined && placeOf(value.outdated.byValueId) !== undefined,
+    (value) => has(value.valueId) && has(value.outdated.byValueId),
   );
   return { done, scope: scope as ScopeRecords, outdatedValues };
 }

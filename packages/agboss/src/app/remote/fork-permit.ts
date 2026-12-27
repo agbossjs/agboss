@@ -41,13 +41,19 @@ export class ForkPermit {
   }
 }
 
-/** Resolves when the first of `signals` aborts; callers pass only non-aborted signals. */
+/** Resolves when the first of `signals` aborts. */
 const abortOf = (signals: AbortSignal[]): Promise<void> =>
   new Promise((resolve) => {
     const any = AbortSignal.any(signals);
-    any.addEventListener("abort", () => {
-      resolve();
-    });
+    if (any.aborted) resolve();
+    else
+      any.addEventListener(
+        "abort",
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
   });
 
 /**

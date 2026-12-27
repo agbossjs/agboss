@@ -60,7 +60,7 @@ function effectsOfNode(deps: Deps, node: RuntimeNode, above: readonly unknown[])
       return [{ id: `${id}.${name}`, kind: "tool" as const, effect }];
     });
   if (declaration.kind !== ComponentKind.Workflow || above.includes(node.component)) return [];
-  const child = deps.childDepsOf?.(node.component);
+  const child = node.component === deps.graph.type ? deps : deps.childDepsOf?.(node.component);
   if (child === undefined) return [{ id, kind: "action", effect: undefined }];
   const within = effectsFrom(child, child.graph.starts, [...above, node.component]);
   return within.map((one) => ({ ...one, id: `${id}/${one.id}` }));
