@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it } from "vitest";
 import { createAppHttpHandler } from "../../src/http/app-http-handler.js";
 import type { AppHttpOptions } from "../../src/http/app-http-types.js";
-import { DEFAULT_DRAIN_TIMEOUT } from "../../src/http/app-http-drain.js";
+import { deadlineOf, DEFAULT_DRAIN_TIMEOUT, idle } from "../../src/http/app-http-drain.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { days, ms, seconds } from "../../src/units/index.js";
 import { fakeApp } from "./fixtures/fake-app.js";
@@ -141,6 +141,59 @@ describe("#1617 AC1: the drain", () => {
     await draining;
 
     expect(isDrained).toBe(true);
+  });
+
+  it("idle loops again when a request begins during settled() or remains inFlight", async () => {
+    const failed: unknown[] = [];
+    let begun = 0;
+    let passes = 0;
+    await idle({
+      inFlight: new Set(),
+      begun: () => begun,
+      settled: [
+        () => {
+          passes += 1;
+          if (passes === 1) begun += 1;
+          return Promise.resolve();
+        },
+      ],
+      failed: (error) => failed.push(error),
+    });
+    expect(passes).toBe(2);
+    expect(failed).toEqual([]);
+
+    const stuck = gate();
+    const inFlight = new Set<Promise<void>>([stuck.promise]);
+    let inFlightPasses = 0;
+    const draining = idle({
+      inFlight,
+      begun: () => 0,
+      settled: [
+        () => {
+          inFlightPasses += 1;
+          if (inFlightPasses === 1) {
+            const added = Promise.resolve().then(() => undefined);
+            inFlight.add(added);
+            // clear only after idle's second pass starts awaiting Promise.all([...inFlight])
+            return Promise.resolve();
+          }
+          inFlight.clear();
+          return Promise.resolve();
+        },
+      ],
+      failed: (error) => failed.push(error),
+    });
+    stuck.open();
+    await draining;
+    expect(inFlightPasses).toBe(2);
+    expect(failed).toEqual([]);
+
+    // deadlineOf.within resolves false on timeout
+    const { clock } = fakeApp();
+    const deadline = deadlineOf(clock, seconds(1));
+    const waited = deadline.within(new Promise<void>(() => undefined));
+    void clock.advance(seconds(1));
+    expect(await waited).toBe(false);
   });
 
   it("a settled() that rejects does not stop the drain, and is logged by its class", async () => {

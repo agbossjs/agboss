@@ -3,11 +3,17 @@
  * `readyWhenBusy`), the mounts (webhooks in both shapes, routes, the control plane), a path nobody takes, a listener that
  * fails, and the paths refused at construction. Served through `fetch`, the way a serverless runtime calls it.
  */
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { Server as NetServer, type Socket } from "node:net";
+import { describe, expect, it, vi } from "vitest";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { HealthStatus } from "../../src/health/health-check.js";
-import { createAppHttpHandler } from "../../src/http/app-http-handler.js";
+import { Connections } from "../../src/http/app-http-connections.js";
+import { adapterOf, createAppHttpHandler } from "../../src/http/app-http-handler.js";
+import { routeTableOf } from "../../src/http/app-http-routes.js";
+import { answered, serveRequest } from "../../src/http/app-http-serve.js";
+import { serveRawWebhook } from "../../src/http/app-http-webhook.js";
 import type {
   AppHttpOptions,
   HttpWebhookListener,
@@ -592,5 +598,383 @@ describe("#1617 AC1: mounts that take one path are refused at construction", () 
     }
 
     expect(() => adapter({ endpoints: [{ endpoint: NotAnEndpoint, base: "/a2a" }] })).toThrow();
+  });
+
+  it("clash errors name the exact mount labels for probes, detailedHealthPath, webhooks, routes, controlPlane", () => {
+    const { fake } = adapter();
+    const route = (pathPrefix: string) => ({ pathPrefix, handler: () => undefined });
+    const hook = (path: string) => ({
+      path,
+      listener: { kind: "node-http" as const, handle: () => undefined },
+    });
+
+    expect(() =>
+      routeTableOf(fake.app, { detailedHealthPath: "/d", webhooks: [hook("/d")] }),
+    ).toThrow(/detailedHealthPath.*webhooks\[0\]\.path/u);
+    expect(() => routeTableOf(fake.app, { livenessPaths: ["/p"], readinessPaths: ["/p"] })).toThrow(
+      /livenessPaths\[0\].*readinessPaths\[0\]/u,
+    );
+    expect(() => routeTableOf(fake.app, { routes: [route("/a"), route("/a/b")] })).toThrow(
+      /routes\[0\]\.pathPrefix.*routes\[1\]\.pathPrefix/u,
+    );
+    expect(() =>
+      routeTableOf(fake.app, {
+        routes: [route("/ops")],
+        controlPlane: { base: "/ops", listener: { handler: () => undefined } },
+      }),
+    ).toThrow(/routes\[0\]\.pathPrefix.*controlPlane\.base/u);
+    class UnlistedEndpoint {
+      readonly unused = true;
+    }
+    expect(() =>
+      routeTableOf(fake.app, {
+        endpoints: [{ endpoint: UnlistedEndpoint, base: "/ep" }],
+        publicUrl: "https://x.test",
+      }),
+    ).toThrow();
+    expect(() =>
+      routeTableOf(fake.app, {
+        routes: [route("/r")],
+        webhooks: [hook("/r")],
+      }),
+    ).toThrow(/webhooks\[0\]\.path.*routes\[0\]\.pathPrefix/u);
+
+    // prefix "/" matches any path
+    const rootTable = routeTableOf(fake.app, {
+      livenessPaths: [],
+      readinessPaths: [],
+      routes: [route("/")],
+    });
+    expect(rootTable.find("/anything/here")?.kind).toBe("node");
+
+    // exact target matched before prefix
+    const exactTable = routeTableOf(fake.app, {
+      livenessPaths: ["/live"],
+      readinessPaths: [],
+    });
+    expect(exactTable.find("/live")?.kind).toBe("liveness");
+    expect(exactTable.find("/live/more")).toBeUndefined();
+  });
+});
+
+describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapterOf unit edges", () => {
+  const fakeRes = () => {
+    const emitter = new EventEmitter();
+    const state = {
+      status: 0,
+      headers: {} as Record<string, string>,
+      body: "",
+      writableFinished: false,
+      destroyed: false,
+      shouldKeepAlive: true,
+    };
+    const res = Object.assign(emitter, state, {
+      writeHead(status: number, headers: Record<string, string> = {}) {
+        res.status = status;
+        res.headers = headers;
+        return res;
+      },
+      end(chunk?: string | Buffer) {
+        if (chunk !== undefined) res.body += String(chunk);
+        res.writableFinished = true;
+        emitter.emit("finish");
+        return res;
+      },
+      destroy() {
+        res.destroyed = true;
+        emitter.emit("close");
+        return res;
+      },
+    });
+    return res;
+  };
+
+  it("serveRequest defaults missing url to '/' and missing method to 'GET', rejects // and #, and does not call probed for detail", async () => {
+    const fake = fakeApp();
+    fake.health = {
+      ...fake.health,
+      readiness: reportOf(HealthStatus.Unhealthy),
+    };
+    const probed = vi.fn();
+    const failed = vi.fn();
+    const routes = routeTableOf(fake.app, {
+      livenessPaths: [],
+      readinessPaths: [],
+      detailedHealthPath: "/detail",
+    });
+    const rootOnly = routeTableOf(fake.app, {
+      livenessPaths: [],
+      readinessPaths: [],
+      routes: [{ pathPrefix: "/", handler: () => undefined }],
+    });
+    const serving = {
+      app: fake.app,
+      routes,
+      options: {},
+      isDraining: () => false,
+      failed,
+      probed,
+    };
+
+    // missing url -> "/"
+    const rootRes = fakeRes();
+    await serveRequest(
+      { ...serving, routes: rootOnly },
+      asFixture<IncomingMessage>({ url: undefined, method: "GET" }),
+      asFixture<ServerResponse>(rootRes),
+    );
+    expect(rootRes.status).toBe(0);
+
+    // bad targets -> 400
+    for (const bad of ["//host/x", "/a#b", "no-slash"]) {
+      const r = fakeRes();
+      await serveRequest(
+        serving,
+        asFixture<IncomingMessage>({ url: bad, method: "GET" }),
+        asFixture<ServerResponse>(r),
+      );
+      expect(r.status).toBe(400);
+    }
+
+    // detail path with unhealthy report never calls probed(); missing method defaults to GET
+    const detailRes = fakeRes();
+    await serveRequest(
+      serving,
+      asFixture<IncomingMessage>({ url: "/detail", method: undefined }),
+      asFixture<ServerResponse>(detailRes),
+    );
+    expect(detailRes.status).toBe(503);
+    expect(probed).not.toHaveBeenCalled();
+  });
+
+  it("answered shares one socket close listener across requests and removes finished waiters", async () => {
+    const socket = Object.assign(new EventEmitter(), { destroyed: false });
+    const r1 = fakeRes();
+    const r2 = fakeRes();
+    const r3 = fakeRes();
+
+    const p1 = answered(asFixture<IncomingMessage>({ socket }), asFixture<ServerResponse>(r1));
+    const p2 = answered(asFixture<IncomingMessage>({ socket }), asFixture<ServerResponse>(r2));
+    const p3 = answered(asFixture<IncomingMessage>({ socket }), asFixture<ServerResponse>(r3));
+    expect(socket.listenerCount("close")).toBe(1);
+
+    r1.writableFinished = true;
+    r1.emit("finish");
+    await p1;
+
+    socket.destroyed = true;
+    socket.emit("close");
+    await Promise.all([p2, p3]);
+    expect(r2.writableFinished).toBe(false);
+    expect(r3.writableFinished).toBe(false);
+  });
+
+  it("serveRawWebhook streams body limit (off+pause+destroy), exact maxBodyBytes, gone on close/error, and default method/url", async () => {
+    // streamed body exceeding limit without content-length
+    const reqOver = Object.assign(new EventEmitter(), {
+      headers: {},
+      paused: false,
+      destroyed: false,
+      pause() {
+        reqOver.paused = true;
+      },
+      destroy() {
+        reqOver.destroyed = true;
+      },
+    });
+    const resOver = fakeRes();
+    const handlerOver = vi.fn(() => Promise.resolve({ status: 200 }));
+    const overPromise = serveRawWebhook(
+      asFixture<IncomingMessage>(reqOver),
+      asFixture<ServerResponse>(resOver),
+      { handler: handlerOver, maxBodyBytes: 4 },
+      () => undefined,
+    );
+    reqOver.emit("data", Buffer.from("123"));
+    reqOver.emit("data", Buffer.from("45"));
+    await overPromise;
+    expect(reqOver.paused).toBe(true);
+    expect(reqOver.listenerCount("data")).toBe(0);
+    expect(reqOver.destroyed).toBe(true);
+    expect(resOver.status).toBe(413);
+    expect(handlerOver).not.toHaveBeenCalled();
+
+    // close and error before end resolve "gone"
+    for (const event of ["close", "error"] as const) {
+      const goneReq = Object.assign(new EventEmitter(), { headers: {} });
+      const goneRes = fakeRes();
+      const goneHandler = vi.fn(() => Promise.resolve({ status: 200 }));
+      const p = serveRawWebhook(
+        asFixture<IncomingMessage>(goneReq),
+        asFixture<ServerResponse>(goneRes),
+        { handler: goneHandler, maxBodyBytes: 10 },
+        () => undefined,
+      );
+      goneReq.emit(event, new Error("drop"));
+      await p;
+      expect(goneHandler).not.toHaveBeenCalled();
+    }
+
+    // content-length equal to maxBodyBytes + missing method/url defaults
+    const seen: unknown[] = [];
+    const okReq = Object.assign(new EventEmitter(), {
+      headers: { "content-length": "4" },
+      method: undefined,
+      url: undefined,
+    });
+    const okRes = fakeRes();
+    const okPromise = serveRawWebhook(
+      asFixture<IncomingMessage>(okReq),
+      asFixture<ServerResponse>(okRes),
+      {
+        handler: (request) => {
+          seen.push({ method: request.method, url: request.url, body: request.body });
+          return Promise.resolve({ status: 200 });
+        },
+        maxBodyBytes: 4,
+      },
+      () => undefined,
+    );
+    okReq.emit("data", Buffer.from("abcd"));
+    okReq.emit("end");
+    await okPromise;
+    expect(seen).toEqual([{ method: "POST", url: "/", body: "abcd" }]);
+    expect(okRes.status).toBe(200);
+  });
+
+  it("Connections tracks open sockets, resting idle bytes, closeUnasked, close, and cut", async () => {
+    const server = createServer();
+    const netClose = vi.spyOn(NetServer.prototype, "close").mockImplementation(function (
+      this: NetServer,
+      cb?: (err?: Error) => void,
+    ) {
+      cb?.();
+      return this;
+    });
+    const closeSpy = vi.spyOn(server, "close").mockImplementation(() => server);
+    try {
+      const connections = new Connections(asFixture<Server>(server));
+
+      const makeSocket = (bytesRead: number) => {
+        const s = Object.assign(new EventEmitter(), {
+          bytesRead,
+          destroyed: false,
+          destroy() {
+            s.destroyed = true;
+            s.emit("close");
+          },
+        });
+        return s;
+      };
+
+      // unknown socket ignored
+      const unknownRes = fakeRes();
+      server.emit(
+        "request",
+        asFixture<IncomingMessage>({ socket: makeSocket(0), complete: true }),
+        asFixture<ServerResponse>(unknownRes),
+      );
+      expect(() => unknownRes.emit("finish")).not.toThrow();
+
+      // socket closed removes it from open
+      const closedSock = makeSocket(0);
+      server.emit("connection", asFixture<Socket>(closedSock));
+      closedSock.emit("close");
+
+      // socket with unasked request is destroyed by closeUnasked(); one with active answer is kept
+      const idleSock = makeSocket(10);
+      const busySock = makeSocket(20);
+      const incompleteSock = makeSocket(30);
+      server.emit("connection", asFixture<Socket>(idleSock));
+      server.emit("connection", asFixture<Socket>(busySock));
+      server.emit("connection", asFixture<Socket>(incompleteSock));
+
+      const busyRes1 = fakeRes();
+      const busyRes2 = fakeRes();
+      server.emit(
+        "request",
+        asFixture<IncomingMessage>({ socket: busySock, complete: true }),
+        asFixture<ServerResponse>(busyRes1),
+      );
+      server.emit(
+        "request",
+        asFixture<IncomingMessage>({ socket: busySock, complete: true }),
+        asFixture<ServerResponse>(busyRes2),
+      );
+      const incRes = fakeRes();
+      server.emit(
+        "request",
+        asFixture<IncomingMessage>({ socket: incompleteSock, complete: false }),
+        asFixture<ServerResponse>(incRes),
+      );
+
+      connections.closeUnasked();
+      expect(idleSock.destroyed).toBe(true);
+      expect(busySock.destroyed).toBe(false);
+      expect(incompleteSock.destroyed).toBe(false);
+
+      // finishing first of two responses does not mark resting; finishing incomplete does not either
+      busyRes1.emit("finish");
+      incRes.emit("finish");
+
+      const closing = connections.close();
+      expect(busySock.destroyed).toBe(false);
+      expect(incompleteSock.destroyed).toBe(false);
+
+      // finishing last response when isClosing destroys idle socket immediately
+      busyRes2.emit("finish");
+      expect(busySock.destroyed).toBe(true);
+      expect(closeSpy).toHaveBeenCalled();
+
+      // cut destroys remaining socket
+      connections.cut();
+      expect(incompleteSock.destroyed).toBe(true);
+      await closing;
+    } finally {
+      netClose.mockRestore();
+      closeSpy.mockRestore();
+    }
+  });
+
+  it("adapterOf drain-cut-short logs unanswered count and closeConnections flips shouldKeepAlive cleanly", async () => {
+    const fake = fakeApp();
+    const onError = vi.fn();
+    let releaseSlow: () => void = () => undefined;
+    const adapterInst = adapterOf(fake.app, {
+      onError,
+      drainTimeout: undefined,
+      routes: [
+        {
+          pathPrefix: "/slow",
+          handler: async () => {
+            await new Promise<void>((resolve) => {
+              releaseSlow = resolve;
+            });
+          },
+        },
+      ],
+    });
+
+    const socket = Object.assign(new EventEmitter(), { destroyed: false });
+    const r1 = fakeRes();
+    const r2 = fakeRes();
+    adapterInst.handler.listener(
+      asFixture<IncomingMessage>({ url: "/slow", method: "GET", socket }),
+      asFixture<ServerResponse>(r1),
+    );
+    adapterInst.handler.listener(
+      asFixture<IncomingMessage>({ url: "/slow", method: "GET", socket }),
+      asFixture<ServerResponse>(r2),
+    );
+    adapterInst.closeConnections();
+    expect(r1.shouldKeepAlive).toBe(true);
+    expect(r2.shouldKeepAlive).toBe(false);
+
+    const deadline = adapterInst.deadline();
+    const wait = adapterInst.waitIdle(deadline);
+    void fake.clock.advance("10s");
+    expect(await wait).toBe(false);
+    expect(fake.logged[0]?.message).toContain("2 requests were still being answered");
+    releaseSlow();
   });
 });

@@ -18,6 +18,8 @@ export default defineConfig({
       "tests/storage/secret-shared-spellings.test.ts",
       // #1400: the S3 driver's auth, its settings and the signed requests
       "tests/infrastructure/s3/*.test.ts",
+      // #1400: the problem log and unreadable records
+      "tests/infrastructure/problem-log.test.ts",
     ],
     // the whole application over the driver is the acceptance test: no mutant of the wire needs it; nor the search over
     // random interleavings (#1400), seconds long: it is about the order of requests, which no file of this shard decides

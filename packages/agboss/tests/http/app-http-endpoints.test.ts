@@ -2,7 +2,11 @@
  * #1617 AC1: the adapter serves a real application's A2A and MCP endpoints and its probes, over `fetch` and over a real
  * socket (`serveAppHttp`), and the drain closes the application after the requests in flight.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { bytes } from "../../src/units/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as a2aHttp from "../../src/a2a/a2a-http.js";
+import * as mcpHttp from "../../src/mcp/mcp-http-listener.js";
+import { endpointListenerOf } from "../../src/http/app-http-endpoints.js";
 import type { App } from "../../src/app/types.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { createAppFetchHandler } from "../../src/http/app-fetch-handler.js";
@@ -126,6 +130,63 @@ describe("#1617 AC1: the endpoints of a real application, over fetch", () => {
     expect(() =>
       createAppHttpHandler(app, { endpoints: [{ endpoint: ShopMcpEndpoint, base: "/mcp" }] }),
     ).toThrow(/authenticator-required-for-tenant-context/u);
+  });
+
+  it("forwards authenticator, allowAnonymous, maxBodySize, onError, and publicUrl to mounted MCP and A2A listeners", async () => {
+    const app = await shop();
+    const dummy = () => undefined;
+    const mcpSpy = vi.spyOn(mcpHttp, "mcpHttpListener").mockReturnValue(dummy);
+    const a2aSpy = vi.spyOn(a2aHttp, "a2aHttpListener").mockReturnValue(dummy);
+    class DummyAuth {
+      readonly unused = true;
+    }
+    const onError = () => undefined;
+    try {
+      endpointListenerOf(
+        app,
+        {
+          endpoint: ShopMcpEndpoint,
+          base: "/mcp",
+          authenticator: DummyAuth,
+          allowAnonymous: true,
+          maxBodySize: bytes(123),
+        },
+        { publicUrl: "https://shop.example.test", onError },
+      );
+      expect(mcpSpy).toHaveBeenCalledWith(app, {
+        endpoint: ShopMcpEndpoint,
+        base: "/mcp",
+        authenticator: DummyAuth,
+        allowAnonymous: true,
+        maxBodySize: bytes(123),
+        publicUrl: "https://shop.example.test",
+        onError,
+      });
+
+      endpointListenerOf(
+        app,
+        {
+          endpoint: ShopA2AExpose,
+          base: "/a2a",
+          authenticator: DummyAuth,
+          allowAnonymous: false,
+          maxBodySize: bytes(456),
+        },
+        { publicUrl: "https://shop.example.test", onError },
+      );
+      expect(a2aSpy).toHaveBeenCalledWith(app, {
+        endpoint: ShopA2AExpose,
+        base: "/a2a",
+        authenticator: DummyAuth,
+        allowAnonymous: false,
+        maxBodySize: bytes(456),
+        publicUrl: "https://shop.example.test",
+        onError,
+      });
+    } finally {
+      mcpSpy.mockRestore();
+      a2aSpy.mockRestore();
+    }
   });
 });
 

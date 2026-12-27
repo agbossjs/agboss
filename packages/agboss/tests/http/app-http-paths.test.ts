@@ -17,7 +17,20 @@ const prefix = (path: string, label = `prefix ${path}`): PathMount => ({
 describe("#1617: the paths of the mounts", () => {
   it("distinct paths pass, a prefix does not take the sibling that only starts with its name", () => {
     expect(() => {
-      checkedMounts([exact("/livez"), prefix("/a2a"), prefix("/a2a-two"), exact("/hooks/slack")]);
+      checkedMounts([
+        exact("/livez"),
+        exact("/a"),
+        exact("/a/b"),
+        prefix("/a2a"),
+        prefix("/a2a-two"),
+        exact("/hooks/slack"),
+      ]);
+    }).not.toThrow();
+    expect(() => {
+      checkedMounts([exact("/api"), prefix("/api/v1")]);
+    }).not.toThrow();
+    expect(() => {
+      checkedMounts([prefix("/api/v1"), exact("/api")]);
     }).not.toThrow();
   });
 

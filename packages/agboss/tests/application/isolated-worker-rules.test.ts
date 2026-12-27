@@ -160,11 +160,16 @@ describe("#1286b (D9): the temporary file in place of in-memory storage", () => 
 
   it("one application's passes share one file; a second application has its own", async () => {
     const first = isolated({});
-    const databaseOf = async (one: ApplicationOptions) =>
-      assembledStorageOf((await withIsolatedStorage(one, undefined)).storage)?.database?.cls;
+    const databaseOf = async (one: ApplicationOptions, isShared = true) =>
+      assembledStorageOf((await withIsolatedStorage(one, undefined, isShared)).storage)?.database
+        ?.cls;
 
     expect(await databaseOf(first)).toBe(await databaseOf({ ...first }));
     expect(await databaseOf(first)).not.toBe(await databaseOf(isolated({})));
+
+    const unshared = isolated({});
+    const testDb = await databaseOf(unshared, false);
+    expect(await databaseOf(unshared, true)).not.toBe(testDb);
   });
 
   it("a database the application chose is never replaced; no isolated child, no file", async () => {
