@@ -453,4 +453,59 @@ describe("recordedCallsListed (#1843)", () => {
       { name: "charge", callId: "no-wf", executionId: "root-1", needsUndoByHand: true },
     ]);
   });
+
+  it("handles workflow node without childDepsOf and keeps searching sibling child workflows", async () => {
+    const noChildDeps = sitesOf([callOf({ idempotencyKey: "miss", workflow: "other-wf" })], {
+      nodes: new Map([
+        ["child-node", { id: "child-node", kind: ComponentKind.Workflow, component: "child-wf" }],
+      ]),
+      childDepsOf: undefined,
+    });
+    expect(await recordedCallsListed(noChildDeps.sites)).toEqual([
+      { name: "charge", callId: "miss", executionId: "root-1", needsUndoByHand: true },
+    ]);
+
+    const childA = {
+      config: { name: "child-a" },
+      graph: { nodes: new Map() },
+    };
+    const targetWf = {
+      config: { name: "target-wf" },
+      graph: {
+        nodes: new Map([
+          ["plain", { id: "plain", kind: ComponentKind.Action, component: "plain-action" }],
+        ]),
+      },
+    };
+    const childB = {
+      config: { name: "child-b" },
+      graph: {
+        nodes: new Map([
+          ["nested", { id: "nested", kind: ComponentKind.Workflow, component: "target-wf" }],
+        ]),
+      },
+      childDepsOf: (name: unknown): unknown => (name === "target-wf" ? targetWf : undefined),
+    };
+    const siblings = sitesOf(
+      [
+        callOf({
+          idempotencyKey: "plain-in-second-child",
+          workflow: "target-wf",
+          step: { nodeId: "plain", visitNumber: 1 },
+        }),
+      ],
+      {
+        nodes: new Map([
+          ["first", { id: "first", kind: ComponentKind.Workflow, component: "child-a" }],
+          ["second", { id: "second", kind: ComponentKind.Workflow, component: "child-b" }],
+        ]),
+        childDepsOf: (name) => {
+          if (name === "child-a") return childA;
+          if (name === "child-b") return childB;
+          return undefined;
+        },
+      },
+    );
+    expect(await recordedCallsListed(siblings.sites)).toEqual([]);
+  });
 });

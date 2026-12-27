@@ -228,7 +228,8 @@ describe("openedUndos (#1843)", () => {
     expect(opened).toEqual({ entries: [entry], byHand: [], usage: [cost] });
     expect(registry.entriesOf(TREE, () => true)).toEqual([entry]);
     expect(mocks.keptEntries).toHaveBeenCalledOnce();
-    expect(mocks.undoSiteOf).toHaveBeenCalledWith(sites, { executionId: "exec-1" });
+    expect(mocks.undoSiteOf).toHaveBeenNthCalledWith(1, sites, { executionId: "exec-1" });
+    expect(mocks.undoSiteOf).toHaveBeenNthCalledWith(2, sites, { executionId: "exec-1" });
     // only owedSteps reads unknown effects (2 keys: effects/0 and effects/1); keepUnknownEffects is not called when byHand is empty
     expect(findByIdSpy).toHaveBeenCalledTimes(2);
   });

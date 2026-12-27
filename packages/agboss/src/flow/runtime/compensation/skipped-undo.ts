@@ -89,6 +89,7 @@ async function askedOf(
     known === undefined
       ? await undoVerdictOf({
           ...{ stores: parts.effects, frame, entry: about, effects, compensator: node.id },
+          // Stryker disable next-line ArrowFunction: equivalent: undoVerdictOf awaits isWholeRoot and only checks truthiness (false and undefined are both falsy)
           isWholeRoot: () => Promise.resolve(false),
           isEnding: false,
           covers: fallsWith(asked, state.compensations),

@@ -356,6 +356,12 @@ describe("fenced-scope, effect-makers, keyed-effects, outbound-call-maker, outbo
       answer,
     });
     noteCallMadeBy(keyedRun, {
+      by: undefined,
+      attemptOwner: "o-unknown",
+      step: { nodeId: "other", visitNumber: 2 },
+    });
+    expect(stepEffectsOf(step)?.keyed[0]?.madeBy).toBeUndefined();
+    noteCallMadeBy(keyedRun, {
       by: "e-2",
       attemptOwner: "o-2",
       step: { nodeId: "other", visitNumber: 2 },
