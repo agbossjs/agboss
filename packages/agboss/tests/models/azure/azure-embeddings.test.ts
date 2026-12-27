@@ -19,6 +19,7 @@ import type { ProviderFetch } from "../../../src/models/resilient-fetch.js";
 import { ModelProviderDirectory } from "../../../src/models/resolve.js";
 import { modelPricingOf } from "../../../src/models/workflow-models.js";
 import { seconds, usd } from "../../../src/units/index.js";
+import type { UsageRecord } from "../../../src/finops/usage.js";
 import { inStepFrame } from "../embeddings/embeddings.fixture.js";
 import { instanceCalls } from "../gateway.js";
 import { json } from "../gemini/gemini.fixture.js";
@@ -185,15 +186,33 @@ describe("#1618 AC3: the modes", () => {
 
 describe("#1618 AC3: failing closed", () => {
   it("a vector of another length than asked is refused (a deployment that answers another dimension)", async () => {
-    const stub = server(4);
+    const stub = server(4, () => 17);
+    const usage: UsageRecord[] = [];
 
     await expect(
-      inStepFrame(() =>
-        embeddingsOver([DeploymentsProvider], stub.fetch).embed("text-embedding-3-small", ["a"], {
-          dimensions: 1536,
-        }),
+      inStepFrame(
+        () =>
+          embeddingsOver([DeploymentsProvider], stub.fetch).embed("text-embedding-3-small", ["a"], {
+            dimensions: 1536,
+          }),
+        { report: (record) => usage.push(record) },
       ),
     ).rejects.toBeInstanceOf(ConfigError.ModelProvider);
+    expect(usage.map((record) => record.inputTokens)).toEqual([17]);
+  });
+
+  it("an answer that is no JSON still bills the request that was answered", async () => {
+    const fetch: ProviderFetch = () => Promise.resolve(new Response("not json", { status: 200 }));
+    const usage: UsageRecord[] = [];
+
+    await expect(
+      inStepFrame(
+        () => embeddingsOver([DeploymentsProvider], fetch).embed("text-embedding-3-small", ["a"]),
+        { report: (record) => usage.push(record) },
+      ),
+    ).rejects.toBeInstanceOf(ConfigError.ModelProvider);
+    expect(usage).toHaveLength(1);
+    expect(usage[0]?.inputTokens).toBeGreaterThan(0);
   });
 
   it("vectors of different lengths in one answer are refused", async () => {

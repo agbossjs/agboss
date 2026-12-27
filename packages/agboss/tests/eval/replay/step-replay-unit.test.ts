@@ -538,6 +538,21 @@ describe("a step through the hook", () => {
     expect(session.decisions[0]).toMatchObject({ outcome: "live", reason: "unpinned" });
   });
 
+  it("a step that took an answer from the attempt's queue is never recorded", async () => {
+    const store = new MemoryStore();
+    const session = sessionOf(store);
+    let answered = 0;
+    const attempt = { refusal: () => undefined, answered: () => answered };
+
+    await stepReplayHookOf(askOf(session, { attempt })).run(at(), () => {
+      answered += 1;
+      return Promise.resolve(outcomeOf());
+    });
+
+    expect(store.files.size).toBe(0);
+    expect(session.decisions[0]).toMatchObject({ outcome: "live", reason: "not-recorded" });
+  });
+
   it("the key is made of the place, the run, the variant, the turn and what the step read: each is another entry", async () => {
     const store = new MemoryStore();
     const variants: [Partial<StepReplayAsk>, Partial<StepReplayAt>][] = [

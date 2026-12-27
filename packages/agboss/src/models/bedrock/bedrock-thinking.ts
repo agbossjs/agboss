@@ -38,6 +38,7 @@ export function thinkingFieldsOf(
   continuing: boolean,
 ): ThinkingFields {
   const { budget, effort } =
+    // Stryker disable next-line ObjectLiteral: equivalent — destructuring budget and effort from {} yields undefined for both
     reasoning.kind === "on" ? reasoning : { budget: undefined, effort: undefined };
   const thinking = continuing ? budget : undefined;
   return {
