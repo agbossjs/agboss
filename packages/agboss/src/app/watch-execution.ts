@@ -94,6 +94,7 @@ async function waited(
   moved: Promise<void>,
 ): Promise<boolean> {
   // an abort that came before the wait has no event left to wake it
+  // Stryker disable next-line BooleanLiteral: equivalent: the outer while exits immediately on request.signal?.aborted before reading #isWoken
   if (request.signal?.aborted === true) return false;
   const stop = new AbortController();
   const abort = (): void => {
@@ -102,6 +103,7 @@ async function waited(
   request.signal?.addEventListener("abort", abort, { once: true });
   try {
     return await Promise.race([
+      // Stryker disable next-line ArrowFunction: equivalent: #isWoken is only read as a truth value in heardAfter, so undefined acts as false
       parts.clock.sleep(WATCH_POLL, stop.signal).then(() => false),
       moved.then(() => true),
     ]);
@@ -128,6 +130,7 @@ class WakeGate {
   /** The wake-up the next wait listens to, given what the read after the last wait saw. */
   heardAfter(slice: ExecutionStreamSlice | undefined, moved: Promise<void>): Promise<void> {
     const isEmpty = this.#isWoken && slice?.lastSequence === this.#seen;
+    // Stryker disable next-line BooleanLiteral: equivalent: wait() always overwrites #isWoken before the next heardAfter() call
     this.#isWoken = false;
     this.#seen = slice?.lastSequence;
     return isEmpty ? NO_WAKE : moved;

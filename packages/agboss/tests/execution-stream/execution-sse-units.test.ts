@@ -17,6 +17,7 @@ import {
   SSE_OPEN_GRACE,
 } from "../../src/http/execution-sse-frames.js";
 import { executionSseResponse, writeExecutionSse } from "../../src/http/execution-sse-serve.js";
+import { drainStreams, SSE_CLOSE_GRACE } from "../../src/http/stream-drain.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { delta, TREE } from "../../src/testing/contracts/execution-stream-data.js";
 import { seconds } from "../../src/units/index.js";
@@ -238,6 +239,11 @@ function response() {
   const res = Object.assign(new EventEmitter(), {
     destroyed: false,
     writableEnded: false,
+    writableFinished: false,
+    destroy: () => {
+      res.destroyed = true;
+      return res;
+    },
     writeHead: (status: number, headers: Record<string, string>) => {
       state.status = status;
       state.headers = headers;
@@ -423,5 +429,228 @@ describe("what the wire lets go of (#1613 AC3)", () => {
 
     expect(waiting.written[0]).toBe("retry: 1000\n\n");
     expect(waiting.res.listenerCount("close")).toBe(0);
+  });
+});
+
+describe("draining execution SSE streams (#1617)", () => {
+  it("framesOf yields RETRY_FRAME, calls drain.leave(), and swallows rejected return() without waiting", async () => {
+    const clock = new VirtualClock();
+    const drain = new AbortController();
+    let left = 0;
+    const rejecting: AsyncIterator<SequencedExecutionEvent> = {
+      next: () => new Promise<IteratorResult<SequencedExecutionEvent>>(() => undefined),
+      return: () => Promise.reject(new Error("late store error")),
+    };
+    const opened = {
+      events: rejecting,
+      first: rejecting.next(),
+    };
+    const gen = framesOf(opened, clock, {
+      signal: drain.signal,
+      leave: () => {
+        left += 1;
+      },
+    });
+    expect(await gen.next()).toEqual({ done: false, value: "retry: 1000\n\n" });
+    const pending = gen.next();
+    drain.abort();
+    expect(await pending).toEqual({ done: false, value: "retry: 1000\n\n" });
+    expect(await gen.next()).toEqual({ done: true, value: undefined });
+    expect(left).toBe(1);
+
+    // drain with iterator that has no return method
+    const drain2 = new AbortController();
+    const bare: AsyncIterator<SequencedExecutionEvent> = {
+      next: () => new Promise<IteratorResult<SequencedExecutionEvent>>(() => undefined),
+    };
+    const gen2 = framesOf({ events: bare, first: bare.next() }, clock, {
+      signal: drain2.signal,
+      leave: () => undefined,
+    });
+    await gen2.next();
+    const pending2 = gen2.next();
+    drain2.abort();
+    expect(await pending2).toEqual({ done: false, value: "retry: 1000\n\n" });
+    expect(await gen2.next()).toEqual({ done: true, value: undefined });
+
+    // non-drained return() rejection surfaces to caller
+    const failingReturn: AsyncIterator<SequencedExecutionEvent> = {
+      next: () => Promise.resolve({ done: true, value: undefined }),
+      return: () => Promise.reject(new Error("close failed")),
+    };
+    const opened3 = await openedSse(failingReturn, clock);
+    if ("refusal" in opened3) throw new Error("open");
+    await expect(
+      (async () => {
+        for await (const frame of framesOf(opened3, clock)) expect(frame).toBeDefined();
+      })(),
+    ).rejects.toThrow("close failed");
+  });
+
+  it("writeExecutionSse forwards drain/leave, releases drain listener on end, and aborts watch on request signal", async () => {
+    const clock = new VirtualClock();
+    const watchSignals: AbortSignal[] = [];
+    const app = asFixture<Parameters<typeof eventsOf>[0]>({
+      watchExecution: (_id: string, options: { signal: AbortSignal }) => {
+        watchSignals.push(options.signal);
+        return {
+          [Symbol.asyncIterator]: () => ({
+            next: () => new Promise<IteratorResult<SequencedExecutionEvent>>(() => undefined),
+            return: () => Promise.resolve({ done: true, value: undefined }),
+          }),
+        };
+      },
+    });
+    const node = response();
+    const serving = writeExecutionSse(
+      app,
+      clock,
+      "r",
+      asFixture<IncomingMessage>({ headers: {} }),
+      asFixture<ServerResponse>(node.res),
+      {},
+    );
+    await clock.advance(SSE_OPEN_GRACE);
+    for (let at = 0; at < 10; at += 1) await new Promise<void>((resolve) => setImmediate(resolve));
+    drainStreams(app);
+    await serving;
+    expect(node.written).toEqual(["retry: 1000\n\n", "retry: 1000\n\n"]);
+    expect(watchSignals[0]?.aborted).toBe(true);
+
+    // finished stream releases drain handler before drain fires
+    const finished = response();
+    const app2 = asFixture<Parameters<typeof eventsOf>[0]>({
+      watchExecution: () => ({
+        [Symbol.asyncIterator]: () => iteratorOf([event(1)]).iterator,
+      }),
+    });
+    await writeExecutionSse(
+      app2,
+      clock,
+      "r",
+      asFixture<IncomingMessage>({ headers: {} }),
+      asFixture<ServerResponse>(finished.res),
+      {},
+    );
+    drainStreams(app2);
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(finished.res.destroyed).toBe(false);
+  });
+
+  it("executionSseResponse errors an unpulled stream after drain grace, forwards request abort, and releases on done/cancel", async () => {
+    const clock = new VirtualClock();
+    const watchSignals: AbortSignal[] = [];
+    const appDrain = asFixture<Parameters<typeof eventsOf>[0]>({
+      watchExecution: (_id: string, options: { signal: AbortSignal }) => {
+        watchSignals.push(options.signal);
+        return {
+          [Symbol.asyncIterator]: () => ({
+            next: () => new Promise<IteratorResult<SequencedExecutionEvent>>(() => undefined),
+            return: () => Promise.resolve({ done: true, value: undefined }),
+          }),
+        };
+      },
+    });
+    const reqCtrl = new AbortController();
+    const opening = executionSseResponse(
+      appDrain,
+      clock,
+      "r",
+      new Request("http://x/y", { signal: reqCtrl.signal }),
+      {},
+    );
+    await clock.advance(SSE_OPEN_GRACE);
+    const res = await opening;
+    drainStreams(appDrain);
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(watchSignals[0]?.aborted).toBe(true);
+    const reader = res.body?.getReader();
+    await expect(reader?.read()).rejects.toThrow("the instance is stopping");
+
+    // request signal abort propagates to watch signal
+    const appReq = asFixture<Parameters<typeof eventsOf>[0]>({
+      watchExecution: (_id: string, options: { signal: AbortSignal }) => {
+        watchSignals.push(options.signal);
+        return { [Symbol.asyncIterator]: () => iteratorOf([event(1)]).iterator };
+      },
+    });
+    const reqCtrl2 = new AbortController();
+    await executionSseResponse(
+      appReq,
+      clock,
+      "r",
+      new Request("http://x/y", { signal: reqCtrl2.signal }),
+      {},
+    );
+    reqCtrl2.abort();
+    expect(watchSignals[1]?.aborted).toBe(true);
+
+    // completing normally releases drain timer so later drain does not schedule grace sleep
+    const appDone = asFixture<Parameters<typeof eventsOf>[0]>({
+      watchExecution: () => ({ [Symbol.asyncIterator]: () => iteratorOf([event(1)]).iterator }),
+    });
+    const resDone = await executionSseResponse(appDone, clock, "r", new Request("http://x/y"), {});
+    const doneReader = resDone.body?.getReader();
+    while (!(await doneReader?.read())?.done) {
+      /* drain */
+    }
+    let doneSlept = 0;
+    const origSleepDone = clock.sleep.bind(clock);
+    clock.sleep = (...args: Parameters<typeof origSleepDone>) => {
+      doneSlept += 1;
+      return origSleepDone(...args);
+    };
+    drainStreams(appDone);
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(doneSlept).toBe(0);
+    clock.sleep = origSleepDone;
+  });
+
+  it("executionSseResponse cancels while suspended at yield and releases drain timer", async () => {
+    const clock = new VirtualClock();
+    // cancelling while suspended at yield calls return() and releases drain timer
+    let cancelReturned = false;
+    const appCancel = asFixture<Parameters<typeof eventsOf>[0]>({
+      watchExecution: () => {
+        let sent = false;
+        return {
+          [Symbol.asyncIterator]: () => ({
+            next: () => {
+              if (!sent) {
+                sent = true;
+                return Promise.resolve({ done: false as const, value: event(1) });
+              }
+              return new Promise<IteratorResult<SequencedExecutionEvent>>(() => undefined);
+            },
+            return: () => {
+              cancelReturned = true;
+              return Promise.resolve({ done: true, value: undefined });
+            },
+          }),
+        };
+      },
+    });
+    const resCancel = await executionSseResponse(
+      appCancel,
+      clock,
+      "r",
+      new Request("http://x/y"),
+      {},
+    );
+    const cancelReader = resCancel.body?.getReader();
+    expect((await cancelReader?.read())?.done).toBe(false); // retry frame
+    expect((await cancelReader?.read())?.done).toBe(false); // event 1
+    await cancelReader?.cancel();
+    expect(cancelReturned).toBe(true);
+    let slept = 0;
+    const origSleep = clock.sleep.bind(clock);
+    clock.sleep = (...args: Parameters<typeof origSleep>) => {
+      slept += 1;
+      return origSleep(...args);
+    };
+    drainStreams(appCancel);
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(slept).toBe(0);
+    clock.sleep = origSleep;
   });
 });

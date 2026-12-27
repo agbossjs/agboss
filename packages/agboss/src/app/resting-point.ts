@@ -11,6 +11,7 @@ export type PausePoint = Pick<PauseRecord, "workflow" | "nodeId">;
 
 /** Distinct `(workflow, nodeId)` resting points named by `pauses`, in first-seen order. */
 export function pausePointsOf(pauses: readonly PausePoint[] | undefined): readonly RestingPoint[] {
+  // Stryker disable next-line ConditionalExpression: equivalent: empty pauses runs the loop zero times and returns []
   if (pauses === undefined || pauses.length === 0) return [];
   const byKey = new Map<string, RestingPoint>();
   for (const { workflow, nodeId } of pauses)

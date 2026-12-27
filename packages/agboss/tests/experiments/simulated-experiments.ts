@@ -32,12 +32,11 @@ export interface SimulatedExperiment {
 
 /** An hour whose every rate is random: errors at `rate`; spins 3 %, guardrail blocks 5 %, stalled pauses 2 %; a wide spread of times. */
 function hourOf(random: () => number, at: number, runs: number, rate: number): ObservedHour {
-  const times = [0, 0, 0.5, 0.25, 0.15, 0.06, 0.04, 0, 0];
-  const durationBuckets = times.map(() => 0);
+  const durationBuckets = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   for (let run = 0; run < runs; run += 1) {
-    let left = random();
-    const bin = times.findIndex((share) => (left -= share) < 0);
-    durationBuckets[bin < 0 ? 6 : bin] = (durationBuckets[bin < 0 ? 6 : bin] ?? 0) + 1;
+    const left = random();
+    const bin = left < 0.5 ? 2 : left < 0.75 ? 3 : left < 0.9 ? 4 : left < 0.96 ? 5 : 6;
+    durationBuckets[bin] = (durationBuckets[bin] ?? 0) + 1;
   }
   return {
     bucketStartMs: START_MS + at * HOUR_MS,

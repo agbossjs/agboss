@@ -192,6 +192,7 @@ export function standingOf(database: DatabaseSync, applied: number): SchemaStand
     };
   if (applied >= MIGRATED_FROM)
     return {
+      // Stryker disable next-line ConditionalExpression,EqualityOperator,StringLiteral: unreachable while SQLITE_MIN_READER_VERSION === SQLITE_SCHEMA_VERSION (line 189 handles applied >= SQLITE_SCHEMA_VERSION); active when a future online-safe step bumps SQLITE_SCHEMA_VERSION above SQLITE_MIN_READER_VERSION
       rollout: applied >= SQLITE_MIN_READER_VERSION ? "online-safe" : "stop-required",
       pending: STEPS.filter((step) => step.version > applied),
     };

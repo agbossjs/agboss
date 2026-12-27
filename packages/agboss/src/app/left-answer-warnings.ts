@@ -28,6 +28,7 @@ export class LeftAnswerWarnings {
     const now = this.clock.now().getTime();
     const { pauseId, rootExecutionId: executionId, tenantId, step, resolvedAt } = pause;
     const last = this.#toldAt.get(pauseId);
+    // Stryker disable next-line ConditionalExpression: equivalent: when last is undefined, now - last is NaN and NaN < TOLD_EVERY is false
     if (last !== undefined && now - last < TOLD_EVERY) return;
     this.#toldAt.delete(pauseId);
     this.#forgetOld(now);

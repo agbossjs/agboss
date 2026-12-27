@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ComponentName } from "../../../src/flow/registry.js";
-import type { UndoableAction } from "../../../src/flow/analyse/compensation.js";
+import { isCommittedApart, type UndoableAction } from "../../../src/flow/analyse/compensation.js";
+import {
+  committing,
+  enteringSidePath,
+  opening,
+  startingAt,
+  stateKey,
+} from "../../../src/flow/analyse/compensation-state.js";
 import {
   CompensationFindingKind,
   MAX_STATES,
@@ -423,5 +430,132 @@ describe("#1756 the walk says when it did not see every state", () => {
     );
     expect(owed).toContainEqual(["x"]);
     expect(owed).toContainEqual(["y", "x"]);
+  });
+});
+
+describe("compensation state, deduplication, and committer separation units", () => {
+  it("isCommittedApart rejects the action itself and its undo action", () => {
+    expect(
+      isCommittedApart({ action: name("a"), compensator: name("u"), committer: name("a") }),
+    ).toBe(false);
+    expect(
+      isCommittedApart({ action: name("a"), compensator: name("u"), committer: name("u") }),
+    ).toBe(false);
+    expect(
+      isCommittedApart({ action: name("a"), compensator: name("u"), committer: name("c") }),
+    ).toBe(true);
+    expect(isCommittedApart({ action: name("a"), compensator: name("u") })).toBe(true);
+  });
+
+  it("startingAt has empty several, enteringSidePath skips empty owed, sorting normalizes several, and committing drops emptied side paths", () => {
+    const start = startingAt(name("s"));
+    expect(start.several).toEqual([]);
+    expect(enteringSidePath(start, "empty")).toBe(start);
+
+    const u = undoablesOf(["a", "b"], { a: "ca" });
+    const ab = opening(
+      opening(opening(opening(start, name("a"), u), name("a"), u), name("b"), u),
+      name("b"),
+      u,
+    );
+    const ba = opening(
+      opening(opening(opening(start, name("b"), u), name("b"), u), name("a"), u),
+      name("a"),
+      u,
+    );
+    expect(ab.several).toEqual(["a", "b"]);
+    expect(ba.several).toEqual(["a", "b"]);
+    expect(stateKey({ ...ab, node: name("n"), open: [] })).toBe(
+      stateKey({ ...ba, node: name("n"), open: [] }),
+    );
+
+    const owedA = enteringSidePath(opening(start, name("a"), u), "after-a");
+    expect(owedA.sidePaths).toHaveLength(1);
+    const committed = committing({ ...owedA, node: name("ca") }, u);
+    expect(committed.sidePaths).toEqual([]);
+  });
+
+  it("missing excludes actions undone before the finish", () => {
+    const findings = walkCompensations(
+      graphOf(
+        ["f"],
+        [
+          ["s", "x"],
+          ["x", "y"],
+          ["y", "m"],
+          ["m", "ux", EdgeKind.Error, ERROR],
+          ["ux", "f"],
+        ],
+      ),
+      undoablesOf(["x", "y"]),
+    ).findings;
+    const uncomp = findings.find((f) => f.kind === CompensationFindingKind.Uncompensated);
+    expect(uncomp).toMatchObject({ missing: ["y"] });
+  });
+
+  it("withoutDoubled keeps distinct side-path labels, distinct finishes, and OutOfOrder findings", () => {
+    const findings = walkCompensations(
+      graphOf(
+        ["f1", "f2"],
+        [
+          ["s", "x"],
+          ["x", "m1"],
+          ["m1", "f1", EdgeKind.Error, ERROR],
+          ["s", "l"],
+          launched([["x", 2]], "m2"),
+          ["m2", "f1", EdgeKind.Error, ERROR],
+          ["s", "y"],
+          ["y", "f1"],
+          ["s", "ly"],
+          [
+            "ly",
+            "f2",
+            EdgeKind.Join,
+            {
+              launch: {
+                launcher: "ly",
+                call: "inParallel",
+                listed: ["y"],
+                branches: [{ node: "y", copies: 2 }],
+              },
+              join: {},
+            },
+          ],
+          ["s", "a"],
+          ["a", "b"],
+          ["b", "ua"],
+          ["ua", "ub"],
+          ["ub", "f1"],
+        ],
+      ),
+      undoablesOf(["x", "y", "a", "b"], { y: "cy" }),
+    ).findings;
+    const labels = findings
+      .filter((f) => f.kind === CompensationFindingKind.Uncompensated)
+      .map((f) => `${f.sidePath.node}:${String(f.isRepeated)}`);
+    expect(labels).toContain("m1:false");
+    expect(labels).toContain("m2:true");
+    expect(findings.filter((f) => f.kind === CompensationFindingKind.OutOfOrder)).toHaveLength(1);
+    const uncomm = findings
+      .filter((f) => f.kind === CompensationFindingKind.Uncommitted)
+      .map((f) => `${f.finish}:${String(f.isRepeated)}`);
+    expect(uncomm).toContain("f1:false");
+    expect(uncomm).toContain("f2:true");
+  });
+
+  it("does not mark two join branches repeated when they have different compensators and committers", () => {
+    const findings = foundIn(
+      joinedThenUndone(
+        launched(
+          [
+            ["x", 1],
+            ["y", 1],
+          ],
+          "m",
+        ),
+      ),
+      undoablesOf(["x", "y"], { x: "cx", y: "cy" }),
+    );
+    expect(findings).toEqual(["m>f y,x"]);
   });
 });

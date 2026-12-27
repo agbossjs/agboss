@@ -232,6 +232,23 @@ describe("#1571 AC1: the ask opens one pause for every missing required field", 
     expect(sent).toHaveLength(0);
   });
 
+  it("#1757: a list held under both its own name and another locale's sorted name is present and not held", async () => {
+    const { site, sent } = setup();
+    const notes = field("notes", listOf(AmountDto, OtherDto));
+    const otherwise = "list:oneOf(OtherDto,AmountDto)";
+    const state = {
+      scope: { [notes.slot]: { value: [] }, [otherwise]: { value: [] } },
+      usage: [],
+      path: [],
+    } as never;
+    const reads = asFixture<RuntimeNode>({ ...node, fields: [limit, notes] });
+
+    await expect(suppliedInputsOf(site({ node: reads, state }))).rejects.toThrow(INTERRUPTED);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.input).toMatchObject({ fields: ["limit"] });
+  });
+
   it("nothing missing asks nobody", async () => {
     const { site, sent } = setup();
     const state = {

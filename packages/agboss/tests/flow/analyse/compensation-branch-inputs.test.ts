@@ -360,6 +360,41 @@ describe("#1927 review: SlotStatus.Maybe after a failed join", () => {
     expect(bad[0]?.message).toContain("at ordinary-maybe-bad-action after a failed join");
     expect(bad[0]?.message).toContain("optional(SeatDto)");
     expect(bad[0]?.message).not.toContain("after a failed join right after");
+    expect(bad[0]?.message).not.toContain("sibling branches");
+    expect(bad[0]?.message).not.toContain("Stryker");
+
+    @Action({
+      ...UNDO,
+      name: "undo-maybe-list-seat-action",
+      input: { seats: listOf(SeatDto) },
+    })
+    class ListMaybeUndo extends Noop {}
+    @Action({
+      ...DO,
+      name: "ordinary-maybe-list-bad-action",
+      input: { seats: optional(listOf(SeatDto)) },
+      compensateWith: ListMaybeUndo,
+    })
+    class ListMaybeBad extends Noop {}
+    @Action({
+      ...DO,
+      name: "make-seats-action",
+      input: { trip: TripDto },
+      output: listOf(SeatDto),
+    })
+    class MakeSeats extends Noop {}
+    const badList = undoInputErrors([
+      onStart(TripStart)
+        .inParallel([toAction(MakeSeats), toAction(SiblingRoom)])
+        .join()
+        .onError(BookingError, toAction(ListMaybeBad).toFinish(TripFailed))
+        .toFinish(TripDone),
+    ]);
+    expect(badList.map((v) => v.nodes)).toEqual([
+      ["ordinary-maybe-list-bad-action", "undo-maybe-list-seat-action"],
+    ]);
+    expect(badList[0]?.message).toContain("declare optional(listOf(SeatDto))");
+    expect(badList[0]?.message).not.toContain("instead of");
 
     expect(
       undoInputErrors([
@@ -422,9 +457,13 @@ describe("#1927 review: SlotStatus.Maybe after a failed join", () => {
     expect(bad.map((v) => v.nodes)).toEqual([
       ["branch-maybe-bad-action", "undo-maybe-seat-action"],
     ]);
-    expect(bad[0]?.message).toContain("branch-maybe-bad-action");
-    expect(bad[0]?.message).toContain("failed join");
+    expect(bad[0]?.message).toContain(
+      "at the launch branch branch-maybe-bad-action after a failed join",
+    );
     expect(bad[0]?.message).toContain("optional(SeatDto)");
+    expect(bad[0]?.message).toContain(
+      " — a launch branch also sees nothing from its sibling branches or the join",
+    );
 
     expect(
       undoInputErrors([

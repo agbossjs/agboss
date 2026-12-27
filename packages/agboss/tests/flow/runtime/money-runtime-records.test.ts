@@ -123,9 +123,44 @@ describe("#1366: the records a child that ended keeps", () => {
     // no transcription made: the key is absent, as in a record 0.1.3 kept (#1586)
     expect("fileTranscripts" in childRecordOf(child, state, ended() as never)).toBe(false);
     expect(childRecordOf(child, undefined, ended() as never)).toMatchObject({
+      status: ChildExecutionStatus.Failed,
+      error: { message: "w failed without an error" },
       toolCalls: [],
       steps: [],
     });
+  });
+
+  it("a cancelled or stopped child keeps its status, and only the reason and error it was given", () => {
+    const bare = childRecordOf(child, undefined, {
+      status: ChildExecutionStatus.Cancelled,
+      usage: [],
+    });
+    expect(bare).toMatchObject({ status: ChildExecutionStatus.Cancelled });
+    expect("reason" in bare).toBe(false);
+    expect("error" in bare).toBe(false);
+
+    const detailed = childRecordOf(child, undefined, {
+      status: ChildExecutionStatus.Cancelled,
+      usage: [],
+      reason: "user stopped",
+      error: new Error("aborted work"),
+    });
+    expect(detailed).toMatchObject({
+      status: ChildExecutionStatus.Cancelled,
+      reason: "user stopped",
+      error: { message: "aborted work" },
+    });
+
+    const stopped = childRecordOf(child, undefined, {
+      status: ChildExecutionStatus.Stopped,
+      usage: [],
+      reason: "paused",
+    });
+    expect(stopped).toMatchObject({
+      status: ChildExecutionStatus.Stopped,
+      reason: "paused",
+    });
+    expect("error" in stopped).toBe(false);
   });
 });
 

@@ -80,6 +80,9 @@ describe("ended-record lease and end handling", () => {
     const noHolder = { leaseExecutionId: "run-1", token: 6, enterStep };
     await underFinishingLease(noHolder as never, "run-1", write);
     expect(write).toHaveBeenLastCalledWith({ token: 6 });
+    expect(
+      "holderInstanceId" in ((write.mock.calls.at(-1) as unknown[] | undefined)?.[0] as object),
+    ).toBe(false);
     expect(leave).toHaveBeenCalledTimes(2);
 
     const noToken = { leaseExecutionId: "run-1", token: undefined, enterStep };

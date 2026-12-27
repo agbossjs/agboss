@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
 import { Enum, Float, List, Nested, Text } from "../../src/dto/index.js";
 import { DTO_PROTOTYPE, fieldsOf } from "../../src/dto/metadata.js";
 import { displayMask, maskedDtoValue } from "../../src/dto/redact.js";
+import { MAX_OBJECTS, Reading } from "../../src/dto/observer-reading.js";
 import { hasSummaryFields, summarisedForObservers } from "../../src/dto/summary.js";
+import { MASK_FAILED } from "../../src/pii/detector-timeout.js";
 import { canonicalJsonOf, summaryOf, type SummaryScope } from "../../src/dto/summary-value.js";
 import { PiiAction } from "../../src/index.js";
 import { maskedOwnOf } from "../../src/flow/runtime/child-own.js";
@@ -135,6 +137,16 @@ describe("#1689 AC5: which DTOs have a summary field", () => {
 
 describe("#1689 AC5: a live value is walked once and left whole where it is no DTO", () => {
   const scope = scopeOf("acme");
+
+  it("a primitive and null pass through unchanged even when the reading budget is exhausted", () => {
+    const reading = new Reading();
+    for (let index = 0; index < MAX_OBJECTS; index += 1) reading.of({}, () => index);
+    expect(reading.of({}, () => "over")).toBe(MASK_FAILED);
+
+    expect(summarisedForObservers("hello", scope, reading)).toBe("hello");
+    expect(summarisedForObservers(null, scope, reading)).toBeNull();
+    expect(summarisedForObservers(42, scope, reading)).toBe(42);
+  });
 
   it("a value that is no DTO and no plain object comes back as itself, not as a copy", () => {
     class Plain {

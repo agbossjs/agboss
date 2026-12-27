@@ -67,6 +67,7 @@ function missingMessage(
   const path = missing.path.join(" → ");
   const header = `${node.name}: compensateWith ${undoName} reads ${undoName}.${field} (${label})`;
   if (missing.status === SlotStatus.Maybe) {
+    // Stryker disable next-line ConditionalExpression: equivalent: a non-object InputFieldShape is a DtoClass function whose .kind is never Wrapper.History
     const isHistory = typeof shape === "object" && shape.kind === Wrapper.History;
     const remedy = isHistory
       ? `declare optional(${shapeLabel(shape.dto)}) on ${undoName}.${field} instead of ${label}`

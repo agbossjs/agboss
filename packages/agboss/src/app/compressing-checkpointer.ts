@@ -25,6 +25,7 @@ const isCompressed = (value: object): value is Compressed => "$agboss-compressed
 
 /** A value of the application's own that carries the marker key: stored as an envelope too, so a read never mistakes it for one. */
 const carriesMarker = (value: unknown): boolean =>
+  // Stryker disable next-line ConditionalExpression: equivalent: only called on line 90 after null returned on line 88
   typeof value === "object" && value !== null && isCompressed(value);
 
 /**

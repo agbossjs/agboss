@@ -421,12 +421,27 @@ describe("#1872: what the steps that have not finished spent", () => {
     expect(await pausedLoopsOf(graph, saver, RUN, isOpen)).toEqual([]);
 
     // unfinishedSpendOf: local child's ended steps are NOT marked RecordedElsewhere, and getState asks for subgraphs
+    getState.mockClear();
     const spend = await unfinishedSpendOf(withSaver(graph, saver), RUN);
     expect(spend).toEqual([record(1, "ended")]);
     expect(spend[0]?.ledger).toBeUndefined();
     expect(getState).toHaveBeenCalledWith(
       { configurable: { tenant_id: "acme", thread_id: "run-1" } },
       { subgraphs: true },
+    );
+
+    // A task already waiting on a child thread is not read a second time as a loop checkpoint
+    const withParentTuple = setup(
+      snapshotOf([taskOf("t1", { interrupts: [{ value: { waits: true } }] })]),
+      { "run-1/agent:t1": tupleOf(loopState(0, record(99, "parent-loop"))) },
+    );
+    expect(
+      await unfinishedSpendOf(withSaver(withParentTuple.graph, withParentTuple.saver), RUN),
+    ).toEqual([record(1, "ended")]);
+    expect(withParentTuple.getTuple).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        configurable: expect.objectContaining({ checkpoint_ns: "agent:t1" }),
+      }),
     );
 
     // With an open interrupt on the local child, pausedLoopsOf also keeps ended steps without RecordedElsewhere

@@ -12,7 +12,9 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/app/reply-answer.test.ts",
+      "tests/app/reply-billed-failure.test.ts",
       "tests/app/reply-spend-once.test.ts",
+      "tests/app/missing-input-reply.test.ts",
       "tests/channels/reply-*.test.ts",
       "tests/channels/budget-reply-*.test.ts",
       "tests/app/budget-reply-*.test.ts",

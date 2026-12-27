@@ -86,6 +86,7 @@ export class OwnBuild {
   #refreshedAt = Number.NEGATIVE_INFINITY;
   #isRetired = false;
   /** The profiles the last beat said this instance cannot run. */
+  // Stryker disable next-line StringLiteral: equivalent: #beatAt starts at -Infinity so the first beat is always due and overwrites #said
   #said = "[]";
   #payload: string | undefined;
   readonly #olds = new Map<string, OldSnapshot>();

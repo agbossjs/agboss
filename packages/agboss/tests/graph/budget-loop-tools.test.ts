@@ -311,12 +311,27 @@ describe("#1366: a call that never starts", () => {
     expect(withValues).toHaveBeenCalledWith([]);
     const closing = vi.mocked(closedResult).mock.calls[0];
     expect(closing?.[0]).toBeUndefined();
+    expect(closing?.[4]).toEqual({});
     const services = vi.mocked(inToolCallFrame).mock.calls[0]?.[1] as { held: () => unknown };
     expect(services.held()).toEqual({ q: 1 });
+  });
 
-    vi.mocked(afterCall).mockRejectedValueOnce(new Error("boom"));
-    const failed = await node(taskOf(), undefined);
-    expect(failed.results).toBeDefined();
+  it("reports no searches and tolerates undefined config when a call fails before starting search collection", async () => {
+    const boom = new Error("signal exploded");
+    const broken = makeToolNode({
+      agent: { name: "alpha", tools: [toolOf()] },
+      budgets: {
+        get exhausted(): AbortSignal {
+          throw boom;
+        },
+        tally: (r: UsageRecord[]) => r,
+      },
+    } as never);
+
+    const failed = await broken(taskOf(), undefined);
+    const entry = (failed.results as unknown as Record<string, Record<string, unknown>>).c1;
+    expect(entry).toMatchObject({ failure: { message: "signal exploded" } });
+    expect("searches" in (entry ?? {})).toBe(false);
   });
 });
 

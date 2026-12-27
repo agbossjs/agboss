@@ -72,6 +72,7 @@ async function pausedRun<TName extends string>(
   // reading a free-text reply (#267 PR 3) is in the ledger already: its step adds it to the spend
   const replies = resume.taken.flatMap((pause) => pause.answer?.usage ?? []);
   const spent = [...pausedUsageOf(usage ?? [], loops), ...replies];
+  // Stryker disable next-line ArrayDeclaration: equivalent: a stand-in string has no ledgerId or ledgerKey.id, so spendNotIn matches no UsageRecord with it
   const waiting = spendNotIn(spent, usage ?? []);
   return { spent, waiting, budgets, deadline: contexts?.deadline, contexts };
 }

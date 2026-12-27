@@ -121,6 +121,7 @@ const claimOf = (finding: CompensationFinding, action: ComponentName): string =>
 function withoutDoubled(found: readonly CompensationFinding[]): readonly CompensationFinding[] {
   const single = new Set(
     found.flatMap((finding) => {
+      // Stryker disable next-line ArrayDeclaration: equivalent: a string sentinel is never a JSON claimOf(...) key
       if (finding.kind === CompensationFindingKind.OutOfOrder || finding.isRepeated) return [];
       const actions =
         finding.kind === CompensationFindingKind.Uncommitted ? [finding.action] : finding.missing;
@@ -185,7 +186,9 @@ function isSeveralAt(
   joined: readonly ComponentName[],
   undoables: Undoables,
 ): boolean {
+  // Stryker disable next-line OptionalChaining: equivalent: joinedBy already asserted edge.launch is defined on every Join edge
   if (edge.launch?.items !== undefined) return true;
+  // Stryker disable next-line OptionalChaining: equivalent: joinedBy already asserted edge.launch is defined on every Join edge
   if (edge.launch?.branches.some(({ node, copies }) => node === action && copies > 1)) return true;
   const own = undoables.get(action);
   return joined.some((name) => {
