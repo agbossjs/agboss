@@ -294,8 +294,13 @@ describe("#1685 AC2: the model boundary fails closed", () => {
     const result = await outcome;
 
     expect("request" in result).toBe(false);
-    expect((result as { error: PiiError }).error).toMatchObject({ kind: "detection-failed" });
-    expect(JSON.stringify((result as { error: Error }).error.message)).not.toContain(MASK_FAILED);
+    const err = (result as { error: PiiError.DetectionFailed }).error;
+    expect(err).toMatchObject({
+      kind: "detection-failed",
+      message: "stuck-pii-policy: the PII policy did not answer in time",
+      usage: [],
+    });
+    expect(JSON.stringify(err.message)).not.toContain(MASK_FAILED);
   });
 
   it("AC2: the default bound is five seconds, and a router's text is refused the same way", async () => {
@@ -335,8 +340,11 @@ describe("#1685 AC2: the model boundary fails closed", () => {
     );
 
     const refused = expect(maskForModel(set, [new HumanMessage("alice")], {})).rejects;
-    await refused.toBeInstanceOf(PiiError.DetectionFailed);
-    await refused.toThrow("broken-pii-policy: the PII policy failed");
+    await refused.toMatchObject({
+      kind: "detection-failed",
+      message: "broken-pii-policy: the PII policy failed",
+      usage: [],
+    });
   });
 
   it("AC2: late answers and rejections of the detector after the refusal are swallowed", async () => {

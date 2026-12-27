@@ -62,14 +62,16 @@ describe("child-room: childRoomOf and whenRoomIsLeft", () => {
 
   it("whenRoomIsLeft returns a no-op without capacity, and fires only when a claimed key starts waiting", () => {
     const look = vi.fn();
-    const unsubNoCap = whenRoomIsLeft(undefined, new Map(), look);
+    const claimed = new Map([["acme\0c-1", { tenantId: "acme", executionId: "c-1" }]]);
+    const holder = {};
+    const unsubNoCap = whenRoomIsLeft(undefined, claimed, look);
+    remoteChildSignals.parentWaits("acme\0c-1", holder, true);
+    remoteChildSignals.parentWaits("acme\0c-1", holder, false);
     unsubNoCap();
     expect(look).not.toHaveBeenCalled();
 
     const cap = asFixture<StepCapacity>({ maxConcurrentSteps: 2 });
-    const claimed = new Map([["acme\0c-1", { tenantId: "acme", executionId: "c-1" }]]);
     const unsub = whenRoomIsLeft(cap, claimed, look);
-    const holder = {};
     try {
       remoteChildSignals.parentWaits("acme\0other", holder, true);
       remoteChildSignals.parentWaits("acme\0other", holder, false);
@@ -204,9 +206,36 @@ describe("fork-slot: ForkSlot and slotForFork", () => {
     );
   });
 
-  it("ignores waits when slots is undefined or ended", () => {
-    const fork = new ForkSlot(undefined, 1, undefined);
-    expect(fork.waits(true, () => undefined)).toBe(false);
+  it("ignores waits when slots is undefined, ended, or already in the same state; returns false when releasing without a hold", () => {
+    const noCapRelease = vi.fn();
+    const noCap = new ForkSlot(undefined, 1, { release: noCapRelease });
+    expect(noCap.waits(true, () => undefined)).toBe(false);
+    expect(noCapRelease).not.toHaveBeenCalled();
+
+    const take = vi.fn(() => new Promise<undefined>(() => undefined));
+    const slots = asFixture<StepHolds>({ freeSlots: () => 1, take });
+    const holdRelease = vi.fn();
+    const fork = new ForkSlot(slots, 2, { release: holdRelease });
+    // already not waiting (false -> false): must not call slots.take
+    expect(fork.waits(false, () => undefined)).toBe(false);
+    expect(take).not.toHaveBeenCalled();
+
+    // waiting releases the hold (returns true)
+    expect(fork.waits(true, () => undefined)).toBe(true);
+    expect(holdRelease).toHaveBeenCalledTimes(1);
+
+    // ending while waiting: waits(false) must not call slots.take
+    fork.end();
+    expect(fork.waits(false, () => undefined)).toBe(false);
+    expect(take).not.toHaveBeenCalled();
+
+    // waiting again while no hold is held must return false
+    const pending = new ForkSlot(slots, 2, { release: vi.fn() });
+    expect(pending.waits(true, () => undefined)).toBe(true);
+    expect(pending.waits(false, () => undefined)).toBe(false);
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(pending.waits(true, () => undefined)).toBe(false);
+    pending.end();
   });
 });
 
@@ -291,6 +320,81 @@ describe("fork-watch: row undefined, Claim.Lost vs Claim.Over, ended() idempoten
     expect(s.kill).toHaveBeenCalledTimes(1);
     expect(s.warn).toHaveBeenCalledTimes(1);
     s.exit();
+
+    // start timeout is aborted when ended() is called before it elapses
+    const clockStart = new VirtualClock();
+    const warnStart = vi.fn();
+    const terminateStart = vi.fn();
+    const killStart = vi.fn();
+    let exitStart: () => void = () => undefined;
+    const watchStart = new ForkWatch(
+      {
+        queue: { findByTenantIdAndExecutionId: find },
+        clock: clockStart,
+        log: asFixture<FrameworkLog>({ warn: warnStart }),
+        startTimeout: seconds(5),
+        shutdownTimeout: seconds(100),
+      },
+      asFixture<ForkHandle>({
+        exited: new Promise<void>((resolve) => {
+          exitStart = resolve;
+        }),
+        ask: vi.fn(),
+        terminateGroup: terminateStart,
+        kill: killStart,
+      }),
+      { tenantId: "acme", executionId: "child-1" },
+    );
+    watchStart.ended();
+    await clockStart.advance(seconds(15));
+    await flush();
+    expect(terminateStart).not.toHaveBeenCalled();
+    expect(warnStart).not.toHaveBeenCalled();
+    exitStart();
+
+    // concurrent look() is deduplicated while the first read is still pending
+    let resolvePending: (row: QueuedChildExecution | undefined) => void = () => undefined;
+    const findPending = vi.fn(
+      () =>
+        new Promise<QueuedChildExecution | undefined>((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+    const sPending = setup(findPending);
+    sPending.watch.claimed("inst-1");
+    sPending.watch.look();
+    sPending.watch.look();
+    await flush();
+    expect(findPending).toHaveBeenCalledTimes(1);
+    resolvePending(ROW);
+    await flush();
+    sPending.exit();
+
+    // exiting while waiting for Claim.Over answer aborts termination cleanly
+    const sExit = setup(vi.fn(() => Promise.resolve(undefined)));
+    sExit.watch.claimed("inst-1");
+    sExit.watch.look();
+    await flush();
+    expect(sExit.ask).toHaveBeenCalledTimes(1);
+    sExit.exit();
+    await flush();
+    expect(sExit.terminateGroup).not.toHaveBeenCalled();
+    expect(sExit.warn).not.toHaveBeenCalled();
+
+    // once #end sets closing, a subsequent look() does not query the store again
+    const findLost = vi.fn(() => Promise.resolve({ ...ROW, status: ExecutionRecordStatus.Queued }));
+    const sClosing = setup(findLost);
+    sClosing.watch.claimed("inst-1");
+    sClosing.watch.look();
+    await flush();
+    await sClosing.clock.advance(seconds(5));
+    await flush();
+    expect(sClosing.terminateGroup).toHaveBeenCalledTimes(1);
+    expect(findLost).toHaveBeenCalledTimes(2);
+    sClosing.watch.look();
+    await flush();
+    expect(findLost).toHaveBeenCalledTimes(2);
+    sClosing.exit();
 
     const findLater = vi.fn(() => Promise.resolve(ROW));
     const s2 = setup(findLater);

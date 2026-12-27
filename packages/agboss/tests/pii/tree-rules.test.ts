@@ -93,4 +93,22 @@ describe("#1763: what hides a tree's sensitive fields", () => {
 
     expect(tree).toHaveBeenCalledOnce();
   });
+
+  it("an empty workflow list does not throw and leaves values unchanged", () => {
+    const { named, known } = treeRulesOf(() => []);
+
+    expect(named("a")).toBe("a");
+    expect(known("b")("c")).toBe("c");
+  });
+
+  it("fails closed when hiding a value throws even after known values were read", () => {
+    const badValue = Object.defineProperty({}, "note", {
+      enumerable: true,
+      get: () => {
+        throw new Error("cannot read value");
+      },
+    });
+
+    expect(rulesOf(AskDto).known({ cardNumber: CARD })(badValue)).toBe(NOT_HIDDEN);
+  });
 });

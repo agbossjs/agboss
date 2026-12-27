@@ -16,7 +16,7 @@ import {
   childEndCauseOf,
   givenUpStreamErrorOf,
 } from "../../../src/flow/runtime/child-parked.js";
-import { givenUpEnd } from "../../../src/flow/runtime/given-up.js";
+import { asGivenUp, givenUpEnd } from "../../../src/flow/runtime/given-up.js";
 import { childUnwindingKeyOf } from "../../../src/flow/runtime/compensation/unwinding-marks.js";
 import { drainedBy, undrained } from "../../../src/flow/runtime/drained.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
@@ -204,6 +204,9 @@ describe("#1850 #1852: givenUpStreamErrorOf marks unwinding only for a live give
       ["pause-signal", new Error("x"), abortedBy(metPause), {}],
       ["stop-thrown", metStop, calm, {}],
       ["stop-signal", new Error("x"), abortedBy(metStop), {}],
+      ["given-up-stopped-thrown", asGivenUp(metStop), calm, {}],
+      ["given-up-stopped-signal", givenUp, abortedBy(metStop), {}],
+      ["given-up-paused-thrown", asGivenUp(metPause), calm, {}],
       ["ordinary", new Error("ordinary"), calm, {}],
       ["not-undoable", givenUp, abortedBy(givenUp), { canUndo: false }],
     ];

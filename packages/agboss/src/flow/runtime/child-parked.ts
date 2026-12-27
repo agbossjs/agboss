@@ -40,6 +40,7 @@ function pauseOf(error: unknown, signal: AbortSignal): Error | undefined {
   if (isGraphInterrupt(error) || handedOverOf(error, signal) !== undefined) return undefined;
   // the pause the run was refused by comes before the one it was aborted by
   const candidates: readonly unknown[] = signal.aborted ? [error, signal.reason] : [error];
+  // Stryker disable next-line MethodExpression: equivalent — isPause reads errorChainOf with anyObject:false and includeNonErrors:false, so it returns false for every non-Error without touching its properties
   return candidates.filter((met) => met instanceof Error).find(isPause);
 }
 
@@ -54,7 +55,6 @@ async function writeUnwindingMark(
   error: unknown,
 ): Promise<void> {
   const trees = parent.deps.compensation?.trees;
-  if (trees === undefined) return;
   const { childUnwindingKeyOf, markUnwinding, unwindingMarkOf } = await lazyLoad(
     import("./compensation/unwinding-marks.js"),
   );
@@ -88,7 +88,7 @@ export async function assertNotParked(
 
 const isPausedOrStopped = (error: unknown, signal: AbortSignal): boolean => {
   const reason: unknown = signal.aborted ? signal.reason : undefined;
-  return isPause(error) || isPause(reason) || isStop(error) || isStop(reason);
+  return isStop(error) || isStop(reason);
 };
 
 const shouldMarkGivenUp = (parent: ChildParent, thrown: unknown, signal: AbortSignal): boolean => {
