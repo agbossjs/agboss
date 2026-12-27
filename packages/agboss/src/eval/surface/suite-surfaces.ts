@@ -94,16 +94,12 @@ function fixturesOf(files: SuiteFiles, name: string): unknown {
 /** The model identity as the judge declares it, where the context resolves none (`judgeWorldOf`). */
 function declaredModelIdentity(record: JudgeRecord): string {
   const { model = DEFAULT_MODEL_ALIAS, modelProvider: cls } = record;
-  const options = cls === undefined ? undefined : providerOptionsOf(cls);
+  if (cls === undefined)
+    return modelIdentityDigest({ provider: "default", model, fallbackChain: [] });
+  const options = providerOptionsOf(cls);
   const fallbackChain =
-    cls === undefined || options === undefined
-      ? []
-      : hopIdentitiesOf(cls, modelNamedBy(options, model) ?? model);
-  return modelIdentityDigest({
-    provider: cls === undefined ? "default" : classIdOf(cls),
-    model,
-    fallbackChain,
-  });
+    options === undefined ? [] : hopIdentitiesOf(cls, modelNamedBy(options, model) ?? model);
+  return modelIdentityDigest({ provider: classIdOf(cls), model, fallbackChain });
 }
 
 /**

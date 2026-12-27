@@ -35,7 +35,7 @@ describe("#1621 AC2: a prompt override", () => {
     const forked = await app.fork({
       ...FROM,
       executionId,
-      overrides: { prompts: { "review-kit-agent": "Approve it if it is short." } },
+      overrides: { prompts: { "review-kit-agent": { inline: "Approve it if it is short." } } },
     });
 
     const asked = review.lastRequest;
@@ -98,6 +98,8 @@ describe("#1621 AC2: a prompt override", () => {
 
       expect(refused).toBeInstanceOf(ConfigError.Prompt);
       expect(String(refused)).toContain(`[${code}]`);
+      expect(String(refused)).toContain("overrides.prompts.review-kit-agent");
+      if (code === "prompt.unknown-variable") expect(String(refused)).toContain("known: (none)");
       expect(review.requests.length).toBe(calls);
     },
   );
@@ -156,7 +158,11 @@ describe("#1621 AC2: a model override", () => {
         executionId: source.executionId,
         overrides: { models: { "review-kit-agent": { model: "m", modelProvider: "nobody" } } },
       }),
-    ).rejects.toMatchObject({ code: "fork.unknown-override-target", target: "nobody" });
+    ).rejects.toMatchObject({
+      code: "fork.unknown-override-target",
+      overrideKind: "modelProvider",
+      target: "nobody",
+    });
   });
 });
 
@@ -235,6 +241,14 @@ describe("#1621 AC2: mocks", () => {
         overrides: { mocks: { actions: { "send-kit-action": { delivered: true } } } },
       }),
     ).rejects.toMatchObject({ code: "fork.needs-dry-run", option: "overrides.mocks" });
+    await expect(
+      app.fork({
+        ...FROM,
+        dryRun: false,
+        boundaryMode: "frozen",
+        executionId: source.executionId,
+      }),
+    ).rejects.toMatchObject({ code: "fork.needs-dry-run", option: "boundaryMode" });
     expect(review.requests.length).toBe(calls);
   });
 });

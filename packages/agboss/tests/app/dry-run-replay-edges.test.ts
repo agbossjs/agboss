@@ -204,14 +204,16 @@ describe("dry-run-host sharedOf", () => {
     const assembled = { outboundMasking: { id: "om" } };
     const options = { container: { existing: true } };
 
-    applicationContainerOf.mockReturnValueOnce({ bounds: undefined });
+    const sharedWithoutBounds = { bounds: undefined };
+    applicationContainerOf.mockReturnValueOnce(sharedWithoutBounds);
     const noBounds = await sharedOf(assembled as never, options as never, seams as never, {
       clock: {} as never,
       contexts: {} as never,
       processEnv: {},
       onCreate,
     });
-    expect(noBounds.dryRun).toBeUndefined();
+    expect(noBounds.shared).toBe(sharedWithoutBounds);
+    expect(noBounds).toHaveProperty("dryRun", undefined);
     expect(applicationContainerOf).toHaveBeenCalledWith(
       {
         fromSources: true,

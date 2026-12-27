@@ -41,7 +41,9 @@ describe("#1519: <workflow>/embeddings:<rag>", () => {
   });
 
   it("a workflow with no embeddings has no slot", () => {
-    expect(embeddingSlotsOf(workflowOf(undefined, undefined as never))).toStrictEqual([]);
-    expect(embeddingSlotsOf(workflowOf([], undefined as never))).toStrictEqual([]);
+    const noProviders = (embeddings: unknown) =>
+      ({ config: { name: "docs-workflow" }, modelProviders: undefined, embeddings }) as never;
+    expect(embeddingSlotsOf(noProviders(undefined))).toStrictEqual([]);
+    expect(embeddingSlotsOf(noProviders([]))).toStrictEqual([]);
   });
 });

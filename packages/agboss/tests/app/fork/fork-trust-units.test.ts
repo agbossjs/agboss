@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BuiltApp } from "../../../src/app/create-app.js";
 import { ForkError } from "../../../src/core/error-families/fork-errors.js";
 import { approvalsBefore } from "../../../src/app/fork-approvals.js";
-import { contextsOf } from "../../../src/app/fork-contexts.js";
+import { checkContexts, contextsOf } from "../../../src/app/fork-contexts.js";
 import type { ForkGraph } from "../../../src/app/fork-types.js";
 import {
   assertKept,
@@ -169,7 +169,11 @@ describe("the marks of an erasure", () => {
     await assertUpToDate(marks, [of("a")], true);
     await assertKept(marks, of("a"));
     await assertKept(marks, of("unknown"));
-    await expect(assertKept(marks, of("other"))).rejects.toBeInstanceOf(ForkError.SourceNotFound);
+    await expect(assertKept(marks, of("other"))).rejects.toMatchObject({
+      name: "ForkError.SourceNotFound",
+      code: "fork.source-not-found",
+      executionId: "other",
+    });
   });
 
   it("that cannot be read refuse the fork", async () => {
@@ -194,6 +198,15 @@ describe("the contexts of a fork", () => {
   it("of a live one are the caller's alone", () => {
     const live = { ...request, dryRun: false } as const;
 
+    expect(() => {
+      checkContexts(live, "t");
+    }).not.toThrow();
+    expect(() => {
+      checkContexts({ ...live, tenant: { tenantId: "t" } }, "t");
+    }).not.toThrow();
+    expect(() => {
+      checkContexts({ ...live, tenant: { tenantId: "other" } }, "t");
+    }).toThrow(/tenant\.tenantId/);
     expect(contextsOf(live, KEPT, "t")).toEqual({ tenant: { tenantId: "t" }, execution: {} });
     expect(
       contextsOf({ ...live, tenant: { weight: 2 }, execution: { locale: "fr" } }, KEPT, "t"),

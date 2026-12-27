@@ -47,7 +47,7 @@ function declaredModelOf(
  * that says it: every reader takes it from here.
  */
 export function judgeModelOf(
-  judge: Pick<JudgeRecord, "model" | "modelProvider">,
+  judge: { readonly model?: string | undefined; readonly modelProvider?: Class | undefined },
   { profiled, suiteProvider, levels }: JudgeModelSources,
 ): JudgeModel {
   const { application, providerOverlays } = levels ?? {};
@@ -81,9 +81,6 @@ export function generatorModelOf(
       : levels?.providers?.find((one) => modelProviderOf(one).name === chosen);
   if (chosen !== undefined && cls === undefined)
     return { model: model ?? DEFAULT_MODEL_ALIAS, modelProvider: chosen };
-  const judge = {
-    ...(model === undefined ? {} : { model }),
-    ...(cls === undefined ? {} : { modelProvider: cls }),
-  };
+  const judge = { model, modelProvider: cls };
   return judgeModelOf(judge, { profiled: undefined, suiteProvider: undefined, levels });
 }
