@@ -337,6 +337,9 @@ describe("#1517 AC1: a call", () => {
     };
 
     expect(await reason("max_tokens")).toMatchObject({ finish_reason: "length" });
+    expect(await reason("model_context_window_exceeded")).toMatchObject({
+      finish_reason: "length",
+    });
     expect(await reason("stop_sequence")).toMatchObject({ finish_reason: "stop" });
     expect(await reason("refusal")).toMatchObject({ finish_reason: "content_filter" });
     const unknown = await reason("pause_turn");

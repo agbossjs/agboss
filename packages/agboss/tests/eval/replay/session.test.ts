@@ -352,6 +352,21 @@ describe("replayedOrLive", () => {
     expect(replay.decisions[0]).toMatchObject({ outcome: "live", reason: "not-recorded" });
   });
 
+  it("an attempt that was refused a call records nothing even when the value itself is recordable", async () => {
+    const store = new MemoryStore();
+    const replay = sessionOf(store);
+    const refused: ReplayAsk<Value> = {
+      ...askOf(),
+      attempt: { refusal: () => new Error("refused"), answered: () => 0 },
+    };
+
+    const done = await replayedOrLive(replay, refused, () => Promise.resolve({ answer: "x" }));
+
+    expect(done).toEqual({ value: { answer: "x" }, isReplayed: false });
+    expect(store.writes).toBe(0);
+    expect(replay.decisions[0]).toMatchObject({ outcome: "live", reason: "not-recorded" });
+  });
+
   it("a write that fails does not fail the run: the value is returned and the decision says write-failed", async () => {
     const store = new MemoryStore();
     store.failing = true;
