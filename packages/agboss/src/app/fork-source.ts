@@ -71,6 +71,7 @@ function assertWhole(record: ExecutionHistoryRecord): void {
  * which is true.
  */
 function handedIn(
+  // Stryker disable next-line ArrayDeclaration: equivalent — a stand-in string has executionId undefined, which never matches executionId
   { executionId, records = [] }: ForkExecutionRequest,
   tenantId: string,
 ): Found | undefined {
@@ -196,6 +197,7 @@ async function checkedOwnerOf(
   // a handed-in record may be of a thread this store never had: it says nothing of its owner, and there is none to compare. An
   // execution whose thread is gone says no longer whose it was: an operator alone reaches it, and only dry
   const isUnowned = beside !== undefined || (by.caller.anyOwner && !isLive);
+  // Stryker disable next-line ObjectLiteral: equivalent — checkedOwnerOf is private and forkSourceOf treats missing owner as undefined and missing isKnown as false
   if (thread === undefined && isUnowned) return { owner: undefined, isKnown: false };
   await checkCaller(workflow, record, by);
   return { owner: thread?.owner, isKnown: thread !== undefined };
@@ -204,6 +206,7 @@ async function checkedOwnerOf(
 /** What a handed-in source and the turns beside it are worth: the copy the seal vouches for, else the record as it was given. */
 function trustedOf(
   { workflows }: ForkRecordSources,
+  // Stryker disable next-line ArrayDeclaration: equivalent — sole caller in forkSourceOf guards beside === undefined, so this default is unreachable
   { record, beside = [] }: Pick<Found, "record" | "beside">,
   request: ForkExecutionRequest,
   ownerId: string | undefined,

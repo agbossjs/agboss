@@ -4,6 +4,7 @@ import type { BuiltApp } from "../../../src/app/create-app.js";
 import { assertSameGraph, workflowsOf } from "../../../src/app/fork-graph.js";
 import { provenanceOf } from "../../../src/app/fork-provenance.js";
 import { isOfTenant, missingPartOf } from "../../../src/app/fork-record-shape.js";
+import * as forkCheckpoint from "../../../src/app/fork-checkpoint.js";
 import { sourceEffectsOf } from "../../../src/app/fork-source-effects.js";
 import { forkSourceOf, type ForkRecordSources } from "../../../src/app/fork-source.js";
 import type { ForkRehydrated } from "../../../src/app/fork-types.js";
@@ -11,6 +12,7 @@ import type { RebuiltFork } from "../../../src/app/fork.js";
 import { ForkError } from "../../../src/core/error-families/fork-errors.js";
 import { Tool } from "../../../src/components/index.js";
 import { Text } from "../../../src/dto/index.js";
+import { registerDto } from "../../../src/dto/metadata.js";
 import { CostReport } from "../../../src/finops/usage.js";
 import type { RuntimeGraph } from "../../../src/flow/runtime/graph-model.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
@@ -377,6 +379,7 @@ describe("fork-source-effects edge cases", () => {
     toolCalls: [
       { step: { nodeId: "s1", visitNumber: 1, component: { name: "ro-tool" } } },
       { step: { nodeId: "s1", visitNumber: 1, component: { name: "rw-tool" } } },
+      { step: { nodeId: "s1", visitNumber: 1, component: { name: "Stryker was here" } } },
     ],
     outboundCalls: [
       {
@@ -420,6 +423,13 @@ describe("fork-source-effects edge cases", () => {
       {
         step: "s1:1",
         component: "rw-tool",
+        kind: "tool",
+        isBeforeFork: true,
+        onLiveFork: "may-repeat",
+      },
+      {
+        step: "s1:1",
+        component: "Stryker was here",
         kind: "tool",
         isBeforeFork: true,
         onLiveFork: "may-repeat",
@@ -616,18 +626,75 @@ describe("fork-source edge cases", () => {
     );
     expect(dryAny.ownerId).toBeUndefined();
 
+    const liveMarks = {
+      treesOfScope: vi.fn(() => Promise.resolve({ items: [] })),
+    };
     await expect(
       forkSourceOf(
-        sourcesOf(makeWorkflow(), BASE_RECORD),
+        sourcesOf(makeWorkflow(), BASE_RECORD, liveMarks),
         { executionId: "exec-1", fromStep: "start", dryRun: false },
         operator,
       ),
     ).rejects.toMatchObject({ code: "fork.source-not-found", executionId: "exec-1" });
+    expect(liveMarks.treesOfScope).not.toHaveBeenCalled();
 
     await expect(
       forkSourceOf(
         sourcesOf(makeWorkflow(), BASE_RECORD),
         { executionId: "exec-1", fromStep: "start", dryRun: true },
+        by,
+      ),
+    ).rejects.toMatchObject({ code: "fork.source-not-found", executionId: "exec-1" });
+  });
+
+  it("preserves replayOf from a paused turn when building a resting source", async () => {
+    const spy = vi.spyOn(forkCheckpoint, "liveRecordOf").mockResolvedValueOnce(BASE_RECORD);
+    try {
+      const pausedWf = makeWorkflow({
+        turns: {
+          findByTenantIdAndRunId: () =>
+            Promise.resolve({
+              status: "paused",
+              workflow: "wf",
+              threadId: "thread-1",
+              replayOf: "origin-1",
+            }),
+          threadOwner: () => Promise.resolve({ owner: "ann" }),
+        },
+      });
+      const resolved = await forkSourceOf(
+        sourcesOf(pausedWf),
+        { executionId: "exec-1", fromStep: "start", dryRun: true },
+        by,
+      );
+      expect(resolved.record.replayOf).toBe("origin-1");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("treats a thread that was missing on the initial owner lookup as unknown even if it appears during caller verification", async () => {
+    const makeRacedWf = () => {
+      let reads = 0;
+      return makeWorkflow({
+        turns: {
+          findByTenantIdAndRunId: () => Promise.resolve(undefined),
+          threadOwner: () => Promise.resolve(reads++ === 0 ? undefined : { owner: "ann" }),
+        },
+      });
+    };
+
+    const dry = await forkSourceOf(
+      sourcesOf(makeRacedWf(), BASE_RECORD),
+      { executionId: "exec-1", fromStep: "start", dryRun: true },
+      by,
+    );
+    expect(dry.ownerId).toBeUndefined();
+
+    await expect(
+      forkSourceOf(
+        sourcesOf(makeRacedWf(), BASE_RECORD),
+        { executionId: "exec-1", fromStep: "start", dryRun: false },
         by,
       ),
     ).rejects.toMatchObject({ code: "fork.source-not-found", executionId: "exec-1" });
@@ -682,14 +749,14 @@ describe("graph-proof edge cases", () => {
     cyclic.self = cyclic;
     expect(proofOfOptions(cyclic)).not.toBe(proofOfOptions({ self: "" }));
 
-    const makeNamedDto = (addSecond: boolean) => {
-      if (!addSecond) {
-        class SameDto {
-          @Text({ prompt: "one" })
-          one!: string;
-        }
-        return SameDto;
+    const makeOneFieldDto = () => {
+      class SameDto {
+        @Text({ prompt: "one" })
+        one!: string;
       }
+      return SameDto;
+    };
+    const makeTwoFieldDto = () => {
       class SameDto {
         @Text({ prompt: "one" })
         one!: string;
@@ -699,8 +766,11 @@ describe("graph-proof edge cases", () => {
       }
       return SameDto;
     };
-    const dtoA = makeNamedDto(false);
-    const dtoB = makeNamedDto(true);
+    const dtoA = makeOneFieldDto();
+    const dtoB = makeTwoFieldDto();
+    registerDto(dtoA);
+    registerDto(dtoB);
+    expect(dtoA.name).toBe(dtoB.name);
     expect(proofOfOptions({ dto: dtoA })).not.toBe(proofOfOptions({ dto: dtoB }));
 
     const makeTool = (desc: string) => {
