@@ -153,6 +153,13 @@ describe("#1689: skipsLogged", () => {
     made.codecBlocked.mockResolvedValueOnce({ count: 10, rows });
     await skipsLogged(made.parts, CODECS, freshTold);
     expect(made.warn).toHaveBeenCalledTimes(5);
+
+    // store reports skipped count with empty rows while told.count is still 0
+    const emptyRowsTold = new SkipsTold();
+    const emptyMade = rig({ count: 2, rows: [] });
+    await skipsLogged(emptyMade.parts, CODECS, emptyRowsTold);
+    expect(emptyMade.warn).not.toHaveBeenCalled();
+    expect(emptyRowsTold.count).toBe(2);
   });
 
   it("NONE_SKIPPED has an empty unreadSince list", () => {
@@ -341,9 +348,12 @@ describe("BlockedRoots with missing oldestQueuedAt", () => {
       clock,
       log: { info: vi.fn(), warn, error: vi.fn() },
     });
-    await blocked.look(NONE_SKIPPED);
+    const includes = vi.fn(() => true);
+    const unreadSince = Object.assign([] as number[], { includes });
+    await blocked.look({ count: 0, unreadSince });
     await clock.advance(minutes(5));
-    await blocked.look(NONE_SKIPPED);
+    await blocked.look({ count: 0, unreadSince });
+    expect(includes).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@
  * store: a row with no business key is deleted, one with a key is tombstoned (no payload, `erased`) — and a tombstoned row that
  * was still queued or running ends `Cancelled`, so it never counts as waiting or running for ever. An ended row keeps its status.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { keysOf } from "../../src/app/erase-scope.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
@@ -18,6 +18,7 @@ import {
 } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
+import { mayClaimRoot } from "../../src/infrastructure/root-claim.js";
 import type { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { isSqliteImplementation } from "../../src/infrastructure/sqlite/sqlite-connection.js";
@@ -374,15 +375,66 @@ describe("#1616, #1665, #1890: root queue metadata, erased slots, parking, and r
       database,
     );
     await queue.enqueue(queuedRoot("exp-1", { queuedAt: new Date(1000) }));
+    await queue.enqueue(
+      queuedRoot("undefined", { tenantId: "undefined", queuedAt: new Date(1000) }),
+    );
     await queue.claimNextQueued();
     await queue.completeByTenantIdAndExecutionId(
       "default",
       "exp-1",
       ExecutionRecordStatus.Answered,
     );
+    await queue.claimNextQueued();
+    await queue.completeByTenantIdAndExecutionId(
+      "undefined",
+      "undefined",
+      ExecutionRecordStatus.Answered,
+    );
 
-    expect(await queue.deleteExpiredBefore(new Date(Date.now() + 86_400_000))).toBe(1);
+    expect(await queue.deleteExpiredBefore(new Date(Date.now() + 86_400_000))).toBe(2);
     expect(await queue.findByTenantIdAndExecutionId("default", "exp-1")).toBeUndefined();
+    expect(await queue.findByTenantIdAndExecutionId("undefined", "undefined")).toBeUndefined();
+  });
+
+  it("in-memory markWaitingForChildren wakes watchers only when marked and waiting", async () => {
+    const database = new InMemoryDatabase();
+    const queue = new InMemoryRootExecutionQueueRepository(
+      storeClockOf(new VirtualClock()),
+      context,
+      database,
+    );
+    const woken = vi.fn();
+    const watch = await queue.watchQueued(woken);
+    try {
+      await queue.enqueue(queuedRoot("w-1"));
+      await queue.claimNextQueued();
+      woken.mockClear();
+
+      expect(await queue.markWaitingForChildren("default", "w-1", false, 2)).toBe(true);
+      expect(woken).not.toHaveBeenCalled();
+
+      // stale lease token is not marked, so waiting=true does not wake watchers
+      expect(await queue.markWaitingForChildren("default", "w-1", true, 1)).toBe(false);
+      expect(woken).not.toHaveBeenCalled();
+
+      expect(await queue.markWaitingForChildren("default", "w-1", true, 3)).toBe(true);
+      expect(woken).toHaveBeenCalledTimes(1);
+    } finally {
+      await watch.close();
+    }
+  });
+
+  it("mayClaimRoot does not consult withoutProfiles when targetProfile is undefined", () => {
+    const includes = vi.fn(() => true);
+    const withoutProfiles = Object.assign([] as string[], { includes });
+    expect(
+      mayClaimRoot(queuedRoot("p-1", { targetProfile: undefined }), {
+        buildSequence: 1,
+        entries: [],
+        withoutProfiles,
+      }),
+    ).toBe(true);
+    expect(includes).not.toHaveBeenCalled();
   });
 
   it("returns erased for a schedule slot whose row is marked erased directly (in-memory and SQLite)", async () => {

@@ -3,6 +3,9 @@
  * fork of an isolated worker, not for an application with no workflow.
  */
 import { describe, expect, it, vi } from "vitest";
+import * as executionLeasesModule from "../../src/app/execution-leases.js";
+import * as rootWorkersModule from "../../src/app/remote/root-workers.js";
+import * as abortedRowsModule from "../../src/application/aborted-rows.js";
 import { rootWorkersOf } from "../../src/application/root-worker-start.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds } from "../../src/units/index.js";
@@ -91,5 +94,47 @@ describe("#1614 AC3: where the root claims start", () => {
       expect(made.queue.claimNextQueued).toHaveBeenCalled();
     });
     await workers.stop();
+  });
+
+  it("wires leases.onLost to a resolved promise and releaseAborted to releasedOfAborted", async () => {
+    const made = parts();
+    const stop = vi.fn(() => Promise.resolve());
+    let captured: Parameters<typeof rootWorkersModule.startRootWorkers>[0] | undefined;
+    let capturedOnLost:
+      Parameters<typeof executionLeasesModule.executionLeasesOf>[2]["onLost"] | undefined;
+    const leasesSpy = vi
+      .spyOn(executionLeasesModule, "executionLeasesOf")
+      .mockImplementation((_repo, _clock, options) => {
+        capturedOnLost = options.onLost;
+        return {} as ReturnType<typeof executionLeasesModule.executionLeasesOf>;
+      });
+    const startSpy = vi.spyOn(rootWorkersModule, "startRootWorkers").mockImplementation((args) => {
+      captured = args;
+      return { stop };
+    });
+    const releasedSpy = vi.spyOn(abortedRowsModule, "releasedOfAborted").mockResolvedValue(7);
+    try {
+      const workers = rootWorkersOf(
+        [workflow as never],
+        made.worker as never,
+        new AbortController().signal,
+      );
+      await vi.waitFor(() => {
+        expect(captured).toBeDefined();
+      });
+      if (capturedOnLost === undefined) throw new Error("expected onLost");
+      const lostResult = capturedOnLost({ tenantId: "default", rootExecutionId: "r-1" }, false);
+      expect(lostResult).toBeInstanceOf(Promise);
+      await expect(lostResult).resolves.toBeUndefined();
+      expect(captured?.releaseAborted).toBeDefined();
+      await expect(captured?.releaseAborted?.()).resolves.toBe(7);
+      expect(releasedSpy).toHaveBeenCalledExactlyOnceWith(made.worker.infrastructure);
+      await workers.stop();
+      expect(stop).toHaveBeenCalledTimes(1);
+    } finally {
+      leasesSpy.mockRestore();
+      startSpy.mockRestore();
+      releasedSpy.mockRestore();
+    }
   });
 });

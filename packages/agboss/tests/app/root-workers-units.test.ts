@@ -1179,6 +1179,28 @@ describe("#1609, #1665, #1865: hold-back, watch, shadow stuck, and worker start 
       "root r-fail could not be put back: Error: boom",
       { executionId: "r-fail", tenantId: "default" },
     ]);
+
+    // settled() waits until an in-flight requeue completes
+    let releaseRequeue: (() => void) | undefined;
+    requeueIfClaimed.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          releaseRequeue = () => {
+            resolve(true);
+          };
+        }),
+    );
+    hb.hold(rowOf("r-wait"));
+    await clock.advance(seconds(1));
+    let isSettled = false;
+    const settling = hb.settled().then(() => {
+      isSettled = true;
+    });
+    await flush();
+    expect(isSettled).toBe(false);
+    releaseRequeue?.();
+    await settling;
+    expect(isSettled).toBe(true);
   });
 
   it("RootQueueWatch.close unsubscribes from in-process rootQueued signals", async () => {
