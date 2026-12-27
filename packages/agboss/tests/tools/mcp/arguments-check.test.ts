@@ -407,6 +407,22 @@ describe("#1843: a check never holds up the process", () => {
     expect(refusalOf(schema, { amount: "abc" })).toBeUndefined();
     expect(refusalOf(schema, { amount: 123 })).toContain("amount must be string");
   });
+
+  it.each(["if", "then", "else"] as const)(
+    "draft-06 drops foreign keyword %s so non-schema annotation values still compile",
+    (keyword) => {
+      const schema = {
+        $schema: "http://json-schema.org/draft-06/schema",
+        type: "object",
+        required: ["x"],
+        [keyword]: "not-a-schema",
+      };
+      expect(refusalOf(schema, {})).toBe(
+        "the call was not sent: its arguments do not match the inputSchema of bank.pay: the arguments must have required property 'x'",
+      );
+      expect(warned).toEqual([]);
+    },
+  );
 });
 
 describe("checkableOf keyword preservation and loose-condition stripping", () => {

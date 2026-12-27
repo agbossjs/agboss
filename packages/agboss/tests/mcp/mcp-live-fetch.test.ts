@@ -463,6 +463,8 @@ describe("#1619: whether a call that was sent again may have run", () => {
       (e) => e,
     );
     expect(seenRequests[0]).toEqual({ url: URL0, method: "GET", body });
+    // seenRequests[1] is the isSigned() check inside mayRepeatMcp after the 401
+    expect(seenRequests[1]).toEqual({ url: URL0, method: "GET", body });
     expect(calls).toBe(2);
     await s.manager.close();
   });

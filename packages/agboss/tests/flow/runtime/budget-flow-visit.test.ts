@@ -780,6 +780,34 @@ describe("#1366: the way out of a visit, and what the visit writes", () => {
     expect(vi.mocked(caught).mock.calls).toEqual([]);
     expect(trees.findByIdInTree).toHaveBeenCalled();
   });
+
+  it("does not read bound dispatch failure when not launching, even with an open undo entry", async () => {
+    const { deps } = setup();
+    const openEntry = {
+      key: "k-1",
+      node: "n",
+      executionId: "e1",
+      childPath: ["child"],
+      status: "open",
+      compensator: "u",
+      openedAt: new Date(0),
+    };
+    const trees = { findByIdInTree: vi.fn(() => Promise.resolve(undefined)) };
+    vi.mocked(launchFor).mockReturnValue(undefined);
+    vi.mocked(launchAttemptOf).mockResolvedValue(undefined);
+    vi.mocked(stepFrameOf).mockReturnValue({
+      execution: { executionId: "e1", tenant: { tenantId: "t1" }, rootExecutionId: "r1" },
+      step: { component: "component", idempotencyKey: "k" },
+    } as never);
+
+    await visitNode(
+      { ...node, declaration: { kind: "action", options: {} } } as never,
+      (() => Promise.resolve({ read: [], compensations: [openEntry] })) as never,
+      { ...deps, compensation: { trees } } as never,
+    )(stateOf(), undefined);
+
+    expect(trees.findByIdInTree).not.toHaveBeenCalled();
+  });
 });
 
 describe("#1356: what a visit tells its launch, its undo and its interrupted cleanups", () => {

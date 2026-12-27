@@ -303,7 +303,32 @@ describe("#1366: the reading's spend travels with every outcome", () => {
     expect(error.message).toBe(
       "pause p1: boss-reply-interpreter could not read the reply — no idea",
     );
+    expect(Object.hasOwn(error, "expected")).toBe(false);
     expect(error.cause).toBe(cause);
+  });
+
+  it("a decline on a missing-input ask appends what the ask waits for and exposes expected", async () => {
+    const { Integer } = await import("../../src/dto/decorators.js");
+    class CountDto {
+      @Integer()
+      count!: number;
+    }
+    const { call } = callOf({ missing: [{ name: "n", shape: CountDto }] });
+    vi.mocked(readByModel).mockResolvedValue({
+      kind: "declined",
+      reason: "no idea",
+      usage: [],
+    } as never);
+
+    const out = await readReplyBy(interpreterOf("m") as never, call, parts as never);
+
+    expect(out.kind).toBe("unreadable");
+    const error = (out as { error: PauseError.UninterpretableReply }).error;
+    expect(error).toBeInstanceOf(PauseError.UninterpretableReply);
+    expect(error.expected).toBe("a plain value: <whole number>");
+    expect(error.message).toBe(
+      "pause p1: boss-reply-interpreter could not read the reply — no idea; it waits for a plain value: <whole number>",
+    );
   });
 
   it("a decision that does not validate is unreadable with the validation's message and the spend kept", async () => {
