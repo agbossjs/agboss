@@ -32,6 +32,9 @@ describe("#1617: the paths of the mounts", () => {
     expect(() => {
       checkedMounts([prefix("/api/v1"), exact("/api")]);
     }).not.toThrow();
+    expect(() => {
+      checkedMounts([exact("/api/v1"), exact("/api")]);
+    }).not.toThrow();
   });
 
   it.each([

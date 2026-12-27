@@ -54,6 +54,7 @@ function headReader(): (chunk: Buffer) => FinalHead | undefined {
 /** The end of a body, unless the caller cancelled its stream first. */
 function closeOf(body: ReadableStreamDefaultController<Uint8Array> | undefined): void {
   try {
+    // Stryker disable next-line OptionalChaining: inside try/catch, throwing on undefined body is caught and swallowed identically
     body?.close();
   } catch {
     // the caller cancelled the stream first
@@ -125,6 +126,7 @@ function responseReader(
   let body: ReadableStreamDefaultController<Uint8Array> | undefined;
   const { release, hold } = holdingWhile(() => (body?.desiredSize ?? 1) <= 0);
   const stop = (): void => {
+    // Stryker disable next-line BooleanLiteral: caller.cancel() synchronously destroys res and sink so no later write reaches read()
     isCancelled = true;
     caller.cancel();
   };
@@ -152,10 +154,12 @@ function responseReader(
       if (found !== undefined) begin(found);
     },
     end() {
+      // Stryker disable next-line CallExpression: Node emits finish only after every write callback has already been called, so nothing is held
       release();
       closeOf(body);
     },
     fail() {
+      // Stryker disable next-line CallExpression: res.once("close") already calls reader.release() immediately before reader.fail()
       release();
       body?.error(new Error("the response was destroyed"));
     },
@@ -195,6 +199,7 @@ export function fetchedThrough(
     sink.on("drain", () => res.emit("drain"));
     res.once("finish", answered);
     res.once("close", () => {
+      // Stryker disable next-line CallExpression: when unfinished reader.fail() also calls release(), and when finished no write is held
       reader.release();
       if (res.writableFinished) return; // answered: the listener may still be reading the body
       over();

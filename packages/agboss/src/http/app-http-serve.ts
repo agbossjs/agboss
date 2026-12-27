@@ -68,6 +68,7 @@ export function answered({ socket }: IncomingMessage, res: ServerResponse): Prom
   const waiters = closeWaitersOf(socket);
   return new Promise((resolve) => {
     const over = (): void => {
+      // Stryker disable next-line CallExpression: waiters is private and resolving an already-resolved Promise on socket close is a no-op
       waiters.delete(over);
       resolve();
     };

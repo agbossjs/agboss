@@ -99,6 +99,7 @@ function stopperOf(
     stop(options) {
       // the waits of the drain are on the clock, whose timers let a process exit: with no other handle it would, before `app.close`
       stopping ??= keepingAlive(async () => {
+        // Stryker disable next-line BooleanLiteral: isWhole is unconditionally assigned by await drain() before it is read
         let isWhole = false;
         try {
           isWhole = await drain(cut.signal);

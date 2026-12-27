@@ -3,7 +3,7 @@
  * request in flight and every `settled()` of a mount, all of it at most `drainTimeout`; a request that comes during it is served.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createAppHttpHandler } from "../../src/http/app-http-handler.js";
 import type { AppHttpOptions } from "../../src/http/app-http-types.js";
 import { deadlineOf, DEFAULT_DRAIN_TIMEOUT, idle } from "../../src/http/app-http-drain.js";
@@ -196,8 +196,10 @@ describe("#1617 AC1: the drain", () => {
     expect(await waited).toBe(false);
   });
 
-  it("a settled() that rejects does not stop the drain, and is logged by its class", async () => {
+  it("a settled() that rejects does not stop the drain, is logged by its class, and does not notify onError without a request", async () => {
+    const onError = vi.fn();
     const { fake, handler } = adapter({
+      onError,
       routes: [
         {
           pathPrefix: "/r",
@@ -206,12 +208,21 @@ describe("#1617 AC1: the drain", () => {
         },
       ],
     });
+    const sleepSignals: (AbortSignal | undefined)[] = [];
+    const origSleep = fake.clock.sleep.bind(fake.clock);
+    vi.spyOn(fake.clock, "sleep").mockImplementation((delay, signal) => {
+      sleepSignals.push(signal);
+      return origSleep(delay, signal);
+    });
 
     await handler.drain();
 
     expect(fake.logged.map((entry) => entry.message)).toEqual([
       "the HTTP adapter failed to serve a request: RangeError",
     ]);
+    expect(onError).not.toHaveBeenCalled();
+    expect(sleepSignals).toHaveLength(1);
+    expect(sleepSignals[0]?.aborted).toBe(true);
   });
 
   it("a request that begins during the drain is waited for too, and answered", async () => {
