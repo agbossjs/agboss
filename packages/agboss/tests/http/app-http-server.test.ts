@@ -4,7 +4,8 @@
  * every `settled()` awaited — at most `drainTimeout`, then the rest cut —, and last `app.close(options)`.
  */
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { connect, Server as NetServer } from "node:net";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { serveAppHttp } from "../../src/http/app-http-server.js";
 import type { RunningAppHttpServer, ServeAppHttpOptions } from "../../src/http/app-http-types.js";
 import { seconds } from "../../src/units/index.js";
@@ -237,6 +238,87 @@ describe("#1617 AC1: serveAppHttp", () => {
 
     await expect(server.close()).rejects.toThrow("the stores did not close");
   });
+
+  it("defaults host to 0.0.0.0 and handleSignals to true, detaches the listen error handler, closes unasked sockets before the second wait, and cuts the deadline timer", async () => {
+    const before = process.listeners("SIGTERM");
+    let capturedHost: string | undefined;
+    let errorListenersAfterListen = -1;
+    const origListen = Object.getOwnPropertyDescriptor(NetServer.prototype, "listen")?.value as
+      ((this: NetServer, port: number, host: string, cb?: () => void) => NetServer) | undefined;
+    const listenSpy = vi.spyOn(NetServer.prototype, "listen").mockImplementation(function (
+      this: NetServer,
+      port?: unknown,
+      host?: unknown,
+      cb?: unknown,
+    ) {
+      if (typeof host === "string") capturedHost = host;
+      const done = typeof cb === "function" ? (cb as () => void) : undefined;
+      if (origListen === undefined) return this;
+      return origListen.call(this, Number(port), "127.0.0.1", () => {
+        done?.();
+        errorListenersAfterListen = this.listenerCount("error");
+      });
+    });
+    const fake = fakeApp();
+    const sleepSignals: (AbortSignal | undefined)[] = [];
+    const origSleep = fake.clock.sleep.bind(fake.clock);
+    vi.spyOn(fake.clock, "sleep").mockImplementation((delay, signal) => {
+      sleepSignals.push(signal);
+      return origSleep(delay, signal);
+    });
+    let server: RunningAppHttpServer | undefined;
+    try {
+      server = await serveAppHttp(fake.app, { port: 0 });
+      running.push(server);
+      expect(capturedHost).toBe("0.0.0.0");
+      expect(errorListenersAfterListen).toBe(0);
+      expect(process.listeners("SIGTERM").length).toBe(before.length + 1);
+      await server.close();
+      expect(sleepSignals).toHaveLength(1);
+      expect(sleepSignals[0]?.aborted).toBe(true);
+    } finally {
+      listenSpy.mockRestore();
+    }
+
+    // closeUnasked runs between the two waitIdle calls, before finally { connections.cut() }
+    let calls = 0;
+    let secondEntered: () => void = () => undefined;
+    const entered = new Promise<void>((resolve) => {
+      secondEntered = resolve;
+    });
+    let releaseSecond: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const unaskedWorld = await serve({
+      routes: [
+        {
+          pathPrefix: "/r",
+          handler: () => undefined,
+          settled: () => {
+            calls += 1;
+            if (calls === 1) return Promise.resolve();
+            secondEntered();
+            return held;
+          },
+        },
+      ],
+    });
+    const socket = connect(unaskedWorld.server.port, "127.0.0.1");
+    await new Promise<void>((resolve) => {
+      socket.once("connect", resolve);
+    });
+    await (await fetch(`${unaskedWorld.server.url}/livez`)).text();
+    const closing = unaskedWorld.server.close();
+    await entered;
+    await new Promise<void>((resolve) => {
+      if (socket.destroyed) resolve();
+      else socket.once("close", resolve);
+    });
+    expect(socket.destroyed).toBe(true);
+    releaseSecond();
+    await closing;
+  });
 });
 
 describe("#1617 AC1: SIGTERM and SIGINT", () => {
@@ -259,6 +341,29 @@ describe("#1617 AC1: SIGTERM and SIGINT", () => {
     expect(fake.events).toEqual(["close undefined"]);
     expect(newOf("SIGTERM", before)).toEqual([]);
     expect(process.exitCode).toBe(0);
+  });
+
+  it("SIGTERM exits 1 when drainTimeout cuts the drain short", async () => {
+    const before = listenersOf("SIGTERM");
+    const slow = heldRoute();
+    const { fake, server } = await serve({
+      handleSignals: true,
+      drainTimeout: seconds(2),
+      routes: [slow.route],
+    });
+    const pending = fetch(`${server.url}/slow`).catch((error: unknown) => error);
+    await until(slow.hasArrived);
+    const [handler] = newOf("SIGTERM", before);
+
+    handler?.("SIGTERM");
+    await turn();
+    void fake.clock.advance(seconds(2));
+    await until(() => process.exitCode !== undefined);
+    await pending;
+    slow.release();
+
+    expect(process.exitCode).toBe(1);
+    expect(fake.events).toEqual(["close undefined"]);
   });
 
   it("SIGINT is handled the same, and a close that fails exits 1", async () => {

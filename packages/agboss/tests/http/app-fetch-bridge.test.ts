@@ -174,6 +174,7 @@ describe("#1617 AC1: fetch through a node listener", () => {
     await new Promise<void>((resolve) => reply?.once("close", resolve));
 
     expect(closed.sort()).toEqual(["request", "response"]);
+    expect(reply?.destroyed).toBe(true);
   });
 
   it("a stream the caller cancels destroys the response", async () => {
