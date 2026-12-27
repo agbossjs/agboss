@@ -1,0 +1,882 @@
+/**
+ * #1852 (shard `fence-checkpoint`): direct unit tests for late-write error classification,
+ * late-write flushing & pause-fence retake, PassWait config/helpers/settling, and LangGraph
+ * `storeLateWrites` contract validation.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { ExecutionCancelledError } from "../../src/core/errors.js";
+import { StepEntries } from "../../src/flow/runtime/step-entries.js";
+import { EffectOutcomeUnknownError } from "../../src/flow/runtime/hold-errors.js";
+import { type SharedCleanupBound } from "../../src/flow/runtime/interrupt-wait.js";
+import type { Clock } from "../../src/infrastructure/clock.js";
+import {
+  IncompatibleLangGraphError,
+  storeLateWrites,
+  type LateWriteTarget,
+} from "../../src/langchain-adapter/late-writes.js";
+import {
+  classifyLateWriteError,
+  effectsOfTargets,
+  LATE_WRITE_MAX_RETRIES,
+} from "../../src/run/late-write-errors.js";
+import { flushTargets, type FlushContext } from "../../src/run/late-write-flush.js";
+import {
+  captureLateWrite,
+  PASS_WAIT_KEY,
+  passWaitOf,
+  settledAfterGraph,
+  withPassWait,
+} from "../../src/run/pass-wait-config.js";
+import {
+  awaitPools,
+  isInterruptedCleanup,
+  matcherOf,
+  namesOf,
+  PassClosedError,
+  refusePendingWrites,
+  signalOf,
+  stopWaitOn,
+  warnOn,
+  warnStillRunning,
+  whenAborted,
+} from "../../src/run/pass-wait-helpers.js";
+import { PassWait } from "../../src/run/pass-wait.js";
+import { seconds } from "../../src/units/index.js";
+
+const TREE = { tenantId: "acme", rootExecutionId: "exec-1" } as const;
+
+const codedError = (code: string, message = code): Error => {
+  class Coded extends Error {
+    static readonly code = code;
+  }
+  return new Coded(message);
+};
+
+function makeLog() {
+  return {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  };
+}
+
+function makeClock(sleeps: number[] = []): { clock: Clock; fireTimeouts: () => void } {
+  const timeouts: (() => void)[] = [];
+  const clock: Clock = {
+    now: () => new Date(0),
+    monotonicNow: () => 42,
+    sleep: (ms: number, signal?: AbortSignal) => {
+      sleeps.push(ms);
+      if (signal !== undefined) {
+        return new Promise<void>((resolve) => {
+          if (signal.aborted) {
+            resolve();
+            return;
+          }
+          timeouts.push(resolve);
+          signal.addEventListener("abort", () => {
+            resolve();
+          });
+        });
+      }
+      return Promise.resolve();
+    },
+  };
+  return {
+    clock,
+    fireTimeouts: () => {
+      for (const cb of timeouts.splice(0)) cb();
+    },
+  };
+}
+
+function makeTarget(
+  nodeName: string,
+  putWrites: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined),
+  writes: readonly unknown[] = [["state", 1]],
+): LateWriteTarget {
+  const send = vi.fn();
+  return {
+    nodeName,
+    update: { ok: true },
+    saver: { putWrites } as unknown as LateWriteTarget["saver"],
+    graph: {
+      nodes: {
+        [nodeName]: {
+          getWriters: () => [
+            {
+              invoke: (
+                _input: unknown,
+                cfg: { configurable: { __pregel_send: (w: unknown) => void } },
+              ) => {
+                cfg.configurable.__pregel_send(writes);
+                return Promise.resolve();
+              },
+            },
+          ],
+        },
+      },
+    },
+    config: {
+      configurable: {
+        thread_id: "t-1",
+        checkpoint_ns: "parent:1|child:2",
+        checkpoint_id: "cp-fallback",
+        checkpoint_map: { "parent:1": "cp-parent" },
+        __pregel_send: send,
+        __pregel_task_id: "task-1",
+      },
+    },
+  };
+}
+
+function makeFlushCtx(over: Partial<FlushContext> = {}) {
+  const sleeps: number[] = [];
+  const { clock } = makeClock(sleeps);
+  const log = makeLog();
+  const markUnstored = vi.fn();
+  const leaveToExpire = vi.fn();
+  const onUnstored = vi.fn().mockResolvedValue(undefined);
+  const ctx: FlushContext = {
+    tree: TREE,
+    leaseSignal: undefined,
+    interruption: () => undefined,
+    clock,
+    log,
+    leaveToExpire,
+    markUnstored,
+    onUnstored,
+    ...over,
+  };
+  return { ctx, sleeps, log, markUnstored, leaveToExpire, onUnstored };
+}
+
+describe("late-write-errors (#1852)", () => {
+  it("classifies every explicit error kind", () => {
+    expect(classifyLateWriteError(new IncompatibleLangGraphError("bad"))).toBe("final");
+    expect(classifyLateWriteError(new TypeError("t"))).toBe("final");
+    expect(classifyLateWriteError(new RangeError("r"))).toBe("final");
+    expect(classifyLateWriteError(new SyntaxError("s"))).toBe("final");
+    expect(classifyLateWriteError(new ReferenceError("ref"))).toBe("final");
+    expect(classifyLateWriteError(codedError("execution.erased"))).toBe("erased");
+    expect(classifyLateWriteError(codedError("execution.paused.fenced"))).toBe("pause-fenced");
+    expect(classifyLateWriteError(codedError("execution.lease-lost"))).toBe("lease-lost");
+    expect(classifyLateWriteError(codedError("execution.lease-lost.fenced"))).toBe("lease-lost");
+    expect(classifyLateWriteError(codedError("execution.lease-lost.not-started"))).toBe(
+      "lease-lost",
+    );
+    expect(classifyLateWriteError(codedError("execution.stopped.fenced"))).toBe("final");
+    expect(classifyLateWriteError(codedError("execution.cancelled.fenced"))).toBe("final");
+    expect(classifyLateWriteError(new Error("boom"))).toBe("transient");
+  });
+
+  it("maps targets to effects using explicit executionId or rootExecutionId", () => {
+    const t = [makeTarget("step-a"), makeTarget("step-b")];
+    expect(effectsOfTargets(TREE, undefined, t)).toEqual([
+      { name: "step-a", executionId: "exec-1" },
+      { name: "step-b", executionId: "exec-1" },
+    ]);
+    expect(effectsOfTargets(TREE, "child-9", t)).toEqual([
+      { name: "step-a", executionId: "child-9" },
+      { name: "step-b", executionId: "child-9" },
+    ]);
+  });
+});
+
+describe("late-write-flush (#1852)", () => {
+  it("returns immediately when there are no targets", async () => {
+    const isPauseFenced = vi.fn();
+    const { ctx } = makeFlushCtx({ isPauseFenced });
+    await flushTargets(ctx, []);
+    expect(isPauseFenced).not.toHaveBeenCalled();
+  });
+
+  it("fails final when pause-fenced without retakeAboveFence", async () => {
+    const { ctx, log, markUnstored, onUnstored } = makeFlushCtx({
+      isPauseFenced: () => Promise.resolve(true),
+      retakeAboveFence: undefined,
+    });
+    const t = [makeTarget("a"), makeTarget("b")];
+    await expect(flushTargets(ctx, t)).rejects.toBeInstanceOf(EffectOutcomeUnknownError);
+    expect(markUnstored).toHaveBeenCalledOnce();
+    expect(onUnstored).toHaveBeenCalledExactlyOnceWith([
+      { name: "a", executionId: "exec-1" },
+      { name: "b", executionId: "exec-1" },
+    ]);
+    expect(log.warn).toHaveBeenCalledWith(
+      "execution.late-write-failed",
+      expect.stringContaining("late write of a, b in execution exec-1 failed"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+  });
+
+  it("handles erased result from initial retake and stops without throwing", async () => {
+    const { ctx, log, markUnstored } = makeFlushCtx({
+      isPauseFenced: () => Promise.resolve(true),
+      retakeAboveFence: () =>
+        Promise.resolve({ ok: false, reason: "erased", error: codedError("execution.erased") }),
+    });
+    const putWrites = vi.fn();
+    await expect(flushTargets(ctx, [makeTarget("a", putWrites)])).resolves.toBeUndefined();
+    expect(putWrites).not.toHaveBeenCalled();
+    expect(markUnstored).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledWith(
+      "execution.late-write-refused",
+      expect.stringContaining("erased"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+  });
+
+  it("handles taken-by-other during retake with and without originalError", async () => {
+    const first = makeFlushCtx({
+      isPauseFenced: () => Promise.resolve(true),
+      retakeAboveFence: () => Promise.resolve({ ok: false, reason: "taken-by-other" }),
+    });
+    await expect(flushTargets(first.ctx, [makeTarget("a"), makeTarget("b")])).rejects.toThrow(
+      "another instance took the lease above the pause fence",
+    );
+    expect(first.markUnstored).toHaveBeenCalledOnce();
+    expect(first.leaveToExpire).toHaveBeenCalledOnce();
+    expect(first.log.warn).toHaveBeenCalledWith(
+      "execution.late-write-refused",
+      expect.stringContaining("late write of a, b in execution exec-1 could not retake"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+
+    const fenced = codedError("execution.paused.fenced", "fenced");
+    const putWrites = vi.fn().mockRejectedValue(fenced);
+    const second = makeFlushCtx({
+      retakeAboveFence: () => Promise.resolve({ ok: false, reason: "taken-by-other" }),
+    });
+    await expect(flushTargets(second.ctx, [makeTarget("a", putWrites)])).rejects.toBe(fenced);
+    expect(second.leaveToExpire).toHaveBeenCalledExactlyOnceWith(fenced);
+  });
+
+  it("handles failed retake reason and leaves lease to expire when interrupted", async () => {
+    const stop = new AbortController();
+    stop.abort(new Error("shutdown"));
+    const { ctx, leaveToExpire, onUnstored } = makeFlushCtx({
+      isPauseFenced: () => Promise.resolve(true),
+      interruption: () => stop.signal,
+      retakeAboveFence: () =>
+        Promise.resolve({ ok: false, reason: "failed", error: new Error("retake failed") }),
+    });
+    await expect(flushTargets(ctx, [makeTarget("a")])).rejects.toBeInstanceOf(
+      EffectOutcomeUnknownError,
+    );
+    expect(leaveToExpire).toHaveBeenCalledExactlyOnceWith(stop.signal.reason);
+    expect(onUnstored).toHaveBeenCalledOnce();
+  });
+
+  it("handles erased error thrown during storeLateWrites with undefined log", async () => {
+    const putWrites = vi.fn().mockRejectedValue(codedError("execution.erased"));
+    const secondPut = vi.fn();
+    const { ctx, markUnstored } = makeFlushCtx({ log: undefined });
+    await expect(
+      flushTargets(ctx, [makeTarget("a", putWrites), makeTarget("b", secondPut)]),
+    ).resolves.toBeUndefined();
+    expect(secondPut).not.toHaveBeenCalled();
+    expect(markUnstored).not.toHaveBeenCalled();
+  });
+
+  it("retakes once on pause-fenced error during store, and falls back to retries if fenced again", async () => {
+    const fenced = codedError("execution.paused.fenced");
+    const putOk = vi.fn().mockRejectedValueOnce(fenced).mockResolvedValueOnce(undefined);
+    const retake = vi.fn().mockResolvedValue({ ok: true });
+    const ctx1 = makeFlushCtx({ retakeAboveFence: retake });
+    await flushTargets(ctx1.ctx, [makeTarget("a", putOk)]);
+    expect(retake).toHaveBeenCalledOnce();
+    expect(putOk).toHaveBeenCalledTimes(2);
+
+    const putAlways = vi.fn().mockRejectedValue(fenced);
+    const retake2 = vi.fn().mockResolvedValue({ ok: true });
+    const ctx2 = makeFlushCtx({ retakeAboveFence: retake2 });
+    await expect(flushTargets(ctx2.ctx, [makeTarget("a", putAlways)])).rejects.toBeInstanceOf(
+      EffectOutcomeUnknownError,
+    );
+    expect(retake2).toHaveBeenCalledOnce();
+    expect(putAlways).toHaveBeenCalledTimes(LATE_WRITE_MAX_RETRIES + 2);
+  });
+
+  it("still retries after pause-fenced retake on the last transient attempt (bug fix)", async () => {
+    const transient = new Error("blip");
+    const fenced = codedError("execution.paused.fenced");
+    const putWrites = vi
+      .fn()
+      .mockRejectedValueOnce(transient)
+      .mockRejectedValueOnce(transient)
+      .mockRejectedValueOnce(transient)
+      .mockRejectedValueOnce(fenced)
+      .mockResolvedValueOnce(undefined);
+    const retake = vi.fn().mockResolvedValue({ ok: true });
+    const { ctx, sleeps } = makeFlushCtx({ retakeAboveFence: retake });
+    await expect(flushTargets(ctx, [makeTarget("a", putWrites)])).resolves.toBeUndefined();
+    expect(retake).toHaveBeenCalledOnce();
+    expect(putWrites).toHaveBeenCalledTimes(5);
+    expect(sleeps).toEqual([100, 200]);
+  });
+
+  it("uses erased fallback error when retakeAboveFence returns erased without error", async () => {
+    const fenced = codedError("execution.paused.fenced");
+    const putWrites = vi.fn().mockRejectedValue(fenced);
+    const secondPut = vi.fn();
+    const { ctx, log } = makeFlushCtx({
+      retakeAboveFence: () => Promise.resolve({ ok: false, reason: "erased" }),
+    });
+    await expect(
+      flushTargets(ctx, [makeTarget("a", putWrites), makeTarget("b", secondPut)]),
+    ).resolves.toBeUndefined();
+    expect(secondPut).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledWith(
+      "execution.late-write-refused",
+      expect.stringContaining("execution.paused.fenced"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+  });
+
+  it("refuses lease-lost errors and aborted leaseSignal without retrying", async () => {
+    const lost = codedError("execution.lease-lost");
+    const putLost = vi.fn().mockRejectedValue(lost);
+    const c1 = makeFlushCtx();
+    await expect(flushTargets(c1.ctx, [makeTarget("a", putLost)])).rejects.toBe(lost);
+    expect(c1.markUnstored).toHaveBeenCalledOnce();
+    expect(c1.log.warn).toHaveBeenCalledWith(
+      "execution.late-write-refused",
+      "late write of a in execution exec-1 was refused because the lease was lost: keeping entry",
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+
+    const lease = new AbortController();
+    const transient = new Error("net");
+    const putTransient = vi.fn().mockImplementation(() => {
+      lease.abort();
+      return Promise.reject(transient);
+    });
+    const c2 = makeFlushCtx({ leaseSignal: lease.signal });
+    await expect(flushTargets(c2.ctx, [makeTarget("a", putTransient)])).rejects.toBe(transient);
+    expect(putTransient).toHaveBeenCalledOnce();
+    expect(c2.markUnstored).toHaveBeenCalledOnce();
+  });
+
+  it("uses exponential backoff sleeps (100ms, 200ms) and fails final after interruption or max retries", async () => {
+    const transient = new Error("temp");
+    const putFail = vi.fn().mockRejectedValue(transient);
+    const c1 = makeFlushCtx();
+    await expect(flushTargets(c1.ctx, [makeTarget("a", putFail)])).rejects.toBeInstanceOf(
+      EffectOutcomeUnknownError,
+    );
+    expect(c1.sleeps).toEqual([100, 200]);
+
+    const stop = new AbortController();
+    stop.abort(new Error("stop"));
+    const putOne = vi.fn().mockRejectedValue(transient);
+    const c2 = makeFlushCtx({ interruption: () => stop.signal });
+    await expect(flushTargets(c2.ctx, [makeTarget("a", putOne)])).rejects.toBeInstanceOf(
+      EffectOutcomeUnknownError,
+    );
+    expect(putOne).toHaveBeenCalledOnce();
+    expect(c2.sleeps).toEqual([]);
+  });
+
+  it("refuses only remaining targets when lease aborts mid-flush", async () => {
+    const lease = new AbortController();
+    const firstPut = vi.fn().mockImplementation(() => {
+      lease.abort();
+      return Promise.resolve();
+    });
+    const secondPut = vi.fn();
+    const thirdPut = vi.fn();
+    const { ctx, log, markUnstored } = makeFlushCtx({ leaseSignal: lease.signal });
+    await flushTargets(ctx, [
+      makeTarget("first", firstPut),
+      makeTarget("second", secondPut),
+      makeTarget("third", thirdPut),
+    ]);
+    expect(firstPut).toHaveBeenCalledOnce();
+    expect(secondPut).not.toHaveBeenCalled();
+    expect(thirdPut).not.toHaveBeenCalled();
+    expect(markUnstored).toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledTimes(2);
+    expect(log.warn.mock.calls[0]?.[1]).toContain("second");
+    expect(log.warn.mock.calls[1]?.[1]).toContain("third");
+  });
+});
+
+describe("pass-wait-config (#1852)", () => {
+  it("exposes PASS_WAIT_KEY and guards withPassWait / passWaitOf", () => {
+    expect(PASS_WAIT_KEY).toBe("agbossPassWait");
+    const cfg = { configurable: { a: 1 } };
+    expect(withPassWait(cfg, undefined)).toBe(cfg);
+    expect(passWaitOf(undefined)).toBeUndefined();
+    expect(passWaitOf({ configurable: { [PASS_WAIT_KEY]: null } })).toBeUndefined();
+    expect(passWaitOf({ configurable: { [PASS_WAIT_KEY]: "str" } })).toBeUndefined();
+    expect(passWaitOf({ configurable: { [PASS_WAIT_KEY]: { settle: vi.fn() } } })).toBeUndefined();
+    const fake = { settle: vi.fn(), isClosing: false };
+    expect(passWaitOf({ configurable: { [PASS_WAIT_KEY]: fake } })).toBe(fake);
+  });
+
+  it("captures late writes only when closing or signal aborted and graph exists", () => {
+    const capture = vi.fn();
+    const wait = { settle: vi.fn(), isClosing: false, capture };
+    const saver = {} as LateWriteTarget["saver"];
+    const lateWrite = { graph: () => ({ nodes: {} }), saver };
+
+    expect(captureLateWrite(undefined, lateWrite, "n", { x: 1 })).toEqual({ x: 1 });
+    expect(
+      captureLateWrite({ configurable: { [PASS_WAIT_KEY]: wait } }, undefined, "n", { x: 2 }),
+    ).toEqual({ x: 2 });
+    expect(captureLateWrite({ configurable: {} }, lateWrite, "n", { x: 3 })).toEqual({ x: 3 });
+    expect(
+      captureLateWrite({ configurable: { [PASS_WAIT_KEY]: wait } }, lateWrite, "n", { x: 4 }),
+    ).toEqual({ x: 4 });
+    expect(capture).not.toHaveBeenCalled();
+
+    const aborted = new AbortController();
+    aborted.abort();
+    captureLateWrite(
+      { signal: aborted.signal, configurable: { [PASS_WAIT_KEY]: wait } },
+      lateWrite,
+      "n",
+      { x: 5 },
+    );
+    expect(capture).toHaveBeenCalledTimes(1);
+
+    wait.isClosing = true;
+    captureLateWrite(
+      { configurable: { [PASS_WAIT_KEY]: wait } },
+      { graph: () => undefined, saver },
+      "n",
+      { x: 6 },
+    );
+    expect(capture).toHaveBeenCalledTimes(1);
+
+    captureLateWrite({ configurable: { [PASS_WAIT_KEY]: wait } }, lateWrite, "n", { x: 7 });
+    expect(capture).toHaveBeenCalledTimes(2);
+  });
+
+  it("settles after graph resolves or rejects and skips when missing", async () => {
+    expect(await settledAfterGraph(undefined, () => Promise.resolve(9))).toBe(9);
+    const settle = vi.fn().mockResolvedValue(undefined);
+    const wait = { settle, isClosing: false };
+    const cfg = { configurable: { [PASS_WAIT_KEY]: wait } };
+    await expect(settledAfterGraph(cfg, () => Promise.reject(new Error("boom")))).rejects.toThrow(
+      "boom",
+    );
+    expect(settle).toHaveBeenCalledOnce();
+  });
+});
+
+describe("pass-wait-helpers and PassWait (#1852)", () => {
+  it("handles whenAborted, namesOf, warnOn, refusePendingWrites, warnStillRunning, signalOf", async () => {
+    const already = new AbortController();
+    already.abort();
+    await expect(whenAborted(already.signal)).resolves.toBeUndefined();
+
+    const entryBase = { tenantId: "acme", rootExecutionId: "exec-1", visitNumber: 1 };
+    expect(namesOf([])).toBe("unknown");
+    expect(
+      namesOf([
+        { ...entryBase, nodeId: "a", scopeKey: "s", executionId: "e" },
+        { ...entryBase, nodeId: "a", scopeKey: "s", executionId: "e" },
+        { ...entryBase, nodeId: "b", scopeKey: "s", executionId: "e" },
+      ]),
+    ).toBe("a, b");
+
+    expect(() => {
+      warnOn({ tree: TREE, log: undefined }, "code", "msg");
+    }).not.toThrow();
+
+    const log = makeLog();
+    refusePendingWrites({ tree: TREE, log }, [{ nodeName: "step-z" }]);
+    expect(log.warn).toHaveBeenCalledWith(
+      "execution.late-write-refused",
+      expect.stringContaining("step-z"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+
+    warnStillRunning({ tree: TREE, log }, [], "lost");
+    warnStillRunning({ tree: TREE, log }, [], "stopping");
+    warnStillRunning({ tree: TREE, log }, [], "waiting");
+    expect(log.warn.mock.calls[1]?.[1]).toContain("lost its lease");
+    expect(log.warn.mock.calls[2]?.[1]).toContain("is stopping");
+    expect(log.warn.mock.calls[3]?.[1]).toContain("is waiting for");
+
+    const sig = new AbortController().signal;
+    expect(signalOf(sig)).toBe(sig);
+    expect(signalOf(() => sig)).toBe(sig);
+    expect(signalOf(() => undefined)).toBeUndefined();
+  });
+
+  it("matches entries accurately across scopeKey and executionId combinations", () => {
+    const entryBase = { tenantId: "acme", rootExecutionId: "exec-1", visitNumber: 1 };
+    const e1 = { ...entryBase, nodeId: "n", scopeKey: "s1", executionId: "e1" };
+    const e2 = { ...entryBase, nodeId: "n", scopeKey: "s2", executionId: "e2" };
+    expect(matcherOf({ scopeKey: undefined, executionId: undefined })(e1)).toBe(true);
+    expect(matcherOf({ scopeKey: "s1", executionId: undefined })(e1)).toBe(true);
+    expect(matcherOf({ scopeKey: "s1", executionId: undefined })(e2)).toBe(false);
+    expect(matcherOf({ scopeKey: undefined, executionId: "e2" })(e2)).toBe(true);
+    expect(matcherOf({ scopeKey: undefined, executionId: "e2" })(e1)).toBe(false);
+    expect(matcherOf({ scopeKey: "s1", executionId: "e2" })(e1)).toBe(false);
+  });
+
+  it("handles stopWaitOn immediate abort, listener firing, and release", () => {
+    const intAborted = new AbortController();
+    const reason = new Error("stop now");
+    intAborted.abort(reason);
+    const s1 = stopWaitOn(undefined, intAborted.signal);
+    expect(s1.signal.aborted).toBe(true);
+    expect(s1.signal.reason).toBe(reason);
+
+    const lease = new AbortController();
+    const inter = new AbortController();
+    const s2 = stopWaitOn(lease.signal, inter.signal);
+    s2.release();
+    lease.abort();
+    inter.abort();
+    expect(s2.signal.aborted).toBe(false);
+
+    const lease2 = new AbortController();
+    const s3 = stopWaitOn(lease2.signal, undefined);
+    lease2.abort();
+    expect(s3.signal.aborted).toBe(true);
+  });
+
+  it("detects interrupted cleanups and awaits open pools", async () => {
+    const aborted = new AbortController();
+    aborted.abort();
+    const live = new AbortController();
+    const match = matcherOf({ scopeKey: "s1", executionId: undefined });
+    const pred = isInterruptedCleanup(match);
+    const entryBase = { tenantId: "acme", rootExecutionId: "exec-1", visitNumber: 1 };
+    expect(
+      pred({
+        ...entryBase,
+        nodeId: "n",
+        scopeKey: "s1",
+        executionId: "e1",
+        signal: aborted.signal,
+      }),
+    ).toBe(true);
+    expect(
+      pred({ ...entryBase, nodeId: "n", scopeKey: "s1", executionId: "e1", signal: live.signal }),
+    ).toBe(false);
+    expect(
+      pred({
+        ...entryBase,
+        nodeId: "n",
+        scopeKey: "s2",
+        executionId: "e1",
+        signal: aborted.signal,
+      }),
+    ).toBe(false);
+    expect(pred({ ...entryBase, nodeId: "n", scopeKey: "s1", executionId: "e1" })).toBe(false);
+
+    const entries = new StepEntries();
+    const stop = new AbortController();
+    let releaseBody: () => void = () => undefined;
+    const bodyGate = new Promise<void>((r) => {
+      releaseBody = r;
+    });
+    const fakeFrame = {
+      execution: {
+        executionId: "e1",
+        threadId: "t1",
+        tenant: { tenantId: "acme" },
+        workflow: { name: "wf", version: "1", startedVersion: "1" },
+        values: {},
+        signal: live.signal,
+        lease: {
+          scopeKey: "s1",
+          leaseExecutionId: "exec-1",
+          assertHeld: () => undefined,
+          signal: live.signal,
+        },
+      },
+      step: { nodeId: "n1", component: { name: "n1", kind: "action" }, visitNumber: 1 },
+      services: {},
+    } as never;
+    const work = entries.track(fakeFrame, () => bodyGate);
+    const waiting = awaitPools(entries, TREE, match, stop.signal);
+    stop.abort();
+    await expect(waiting).resolves.toBeUndefined();
+    releaseBody();
+    await work;
+  });
+
+  it("covers PassWait getters, closedError, empty stepEntries, warnTimer, cleanupBound, and interruption", async () => {
+    const bound: SharedCleanupBound = {};
+    const { clock, fireTimeouts } = makeClock();
+    const log = makeLog();
+    const wait = new PassWait({
+      tree: TREE,
+      scopeKey: "s1",
+      stepEntries: undefined,
+      lease: undefined,
+      clock,
+      timeout: seconds(5),
+      cleanupBound: bound,
+      interruption: undefined as unknown as AbortSignal,
+      log,
+    });
+    expect(wait.cleanupBound).toBe(bound);
+    expect(wait.closedError()).toBeInstanceOf(PassClosedError);
+    expect(wait.closedError().name).toBe("PassClosedError");
+    expect(wait.closedError().message).toContain("the pass is closing");
+    expect(wait.hasOpen()).toBe(false);
+
+    const entries = new StepEntries();
+    const inter = new AbortController();
+    let releaseStep: () => void = () => undefined;
+    const stepGate = new Promise<void>((r) => {
+      releaseStep = r;
+    });
+    const lease = { signal: new AbortController().signal, scopeKey: "s1", leaveToExpire: vi.fn() };
+    const waitOpen = new PassWait({
+      tree: TREE,
+      scopeKey: "s1",
+      stepEntries: entries,
+      lease,
+      clock,
+      timeout: seconds(1),
+      cleanupBound: bound,
+      interruption: () => inter.signal,
+      log,
+      leaveOnInterruption: false,
+    });
+    const rootExec = { executionId: "exec-1", tenant: { tenantId: "acme" } };
+    const frameOther = {
+      execution: {
+        executionId: "other",
+        parent: { execution: rootExec },
+        threadId: "t1",
+        tenant: { tenantId: "acme" },
+        workflow: { name: "wf", version: "1", startedVersion: "1" },
+        values: {},
+        signal: new AbortController().signal,
+        lease: {
+          scopeKey: "other",
+          leaseExecutionId: "exec-1",
+          assertHeld: () => undefined,
+          signal: lease.signal,
+        },
+      },
+      step: {
+        nodeId: "other-step",
+        component: { name: "other-step", kind: "action" },
+        visitNumber: 1,
+      },
+      services: {},
+    } as never;
+    const frameMine = {
+      execution: {
+        executionId: "mine",
+        parent: { execution: rootExec },
+        threadId: "t1",
+        tenant: { tenantId: "acme" },
+        workflow: { name: "wf", version: "1", startedVersion: "1" },
+        values: {},
+        signal: new AbortController().signal,
+        lease: {
+          scopeKey: "s1",
+          leaseExecutionId: "exec-1",
+          assertHeld: () => undefined,
+          signal: lease.signal,
+        },
+      },
+      step: { nodeId: "my-step", component: { name: "my-step", kind: "action" }, visitNumber: 1 },
+      services: {},
+    } as never;
+    let releaseOther: () => void = () => undefined;
+    const otherPromise = entries.track(
+      frameOther,
+      () =>
+        new Promise<void>((r) => {
+          releaseOther = r;
+        }),
+    );
+    const minePromise = entries.track(frameMine, () => stepGate);
+
+    const settling = waitOpen.settle();
+    fireTimeouts();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(log.warn).toHaveBeenCalledWith(
+      "compensation.step-still-running",
+      expect.stringContaining("my-step"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+    expect(log.warn.mock.calls[0]?.[1]).not.toContain("other-step");
+    expect(bound.startedAt).toBeUndefined();
+
+    inter.abort(new ExecutionCancelledError({ message: "stop" }));
+    await settling;
+    expect(waitOpen.hasUnstored).toBe(true);
+    expect(lease.leaveToExpire).not.toHaveBeenCalled();
+
+    releaseStep();
+    releaseOther();
+    await Promise.all([minePromise, otherPromise]);
+  });
+
+  it("does not markUnstored when lease aborts with zero pending writes", async () => {
+    const entries = new StepEntries();
+    const { clock } = makeClock();
+    const leaseCtrl = new AbortController();
+    let releaseBody: () => void = () => undefined;
+    const body = entries.track(
+      {
+        execution: {
+          executionId: "e1",
+          threadId: "t1",
+          tenant: { tenantId: "acme" },
+          workflow: { name: "wf", version: "1", startedVersion: "1" },
+          values: {},
+          signal: new AbortController().signal,
+          lease: {
+            scopeKey: "s1",
+            leaseExecutionId: "exec-1",
+            assertHeld: () => undefined,
+            signal: leaseCtrl.signal,
+          },
+        },
+        step: { nodeId: "n1", component: { name: "n1", kind: "action" }, visitNumber: 1 },
+        services: {},
+      } as never,
+      () =>
+        new Promise<void>((r) => {
+          releaseBody = r;
+        }),
+    );
+    leaseCtrl.abort();
+    const wait = new PassWait({
+      tree: TREE,
+      scopeKey: "s1",
+      stepEntries: entries,
+      lease: { signal: leaseCtrl.signal, scopeKey: "s1", leaveToExpire: vi.fn() },
+      clock,
+      timeout: seconds(1),
+      interruption: () => undefined,
+      log: undefined,
+    });
+    await wait.settle();
+    expect(wait.hasUnstored).toBe(false);
+    releaseBody();
+    await body;
+  });
+});
+
+describe("storeLateWrites validation (#1852)", () => {
+  it("rejects every malformed config, checkpoint id, graph, writer, and write tuple", async () => {
+    const base = makeTarget("n");
+    const bad = (t: LateWriteTarget) =>
+      expect(storeLateWrites(t)).rejects.toBeInstanceOf(IncompatibleLangGraphError);
+
+    await bad({ ...base, config: {} });
+    await bad({
+      ...base,
+      config: { configurable: { ...base.config.configurable, __pregel_send: "nope" } },
+    });
+    await bad({
+      ...base,
+      config: { configurable: { ...base.config.configurable, __pregel_task_id: "" } },
+    });
+    await bad({
+      ...base,
+      config: { configurable: { ...base.config.configurable, __pregel_task_id: 123 } },
+    });
+    await bad({
+      ...base,
+      config: { configurable: { ...base.config.configurable, thread_id: 42 } },
+    });
+    await bad({
+      ...base,
+      config: { configurable: { ...base.config.configurable, checkpoint_ns: 42 } },
+    });
+    await bad({
+      ...base,
+      config: {
+        configurable: { ...base.config.configurable, checkpoint_id: "", checkpoint_map: {} },
+      },
+    });
+    await bad({
+      ...base,
+      config: {
+        configurable: { ...base.config.configurable, checkpoint_id: 123, checkpoint_map: {} },
+      },
+    });
+    await bad({ ...base, graph: null });
+    await bad({ ...base, graph: { nodes: null } });
+    await bad({ ...base, graph: { nodes: {} } });
+    await bad({ ...base, graph: { nodes: { n: { writers: "bad" } } } });
+    await bad({ ...base, graph: { nodes: { n: { writers: [{}] } } } });
+
+    const badWrite = makeTarget("n", vi.fn(), [["only-one"]]);
+    await expect(storeLateWrites(badWrite)).rejects.toBeInstanceOf(IncompatibleLangGraphError);
+    const badWriteLen = makeTarget("n", vi.fn(), [[123, "val"]]);
+    await expect(storeLateWrites(badWriteLen)).rejects.toBeInstanceOf(IncompatibleLangGraphError);
+    const badWriteNotArr = makeTarget("n", vi.fn(), ["nope"]);
+    await expect(storeLateWrites(badWriteNotArr)).rejects.toBeInstanceOf(
+      IncompatibleLangGraphError,
+    );
+  });
+
+  it("supports node.writers fallback, joins nested checkpoint_ns with '|', and returns channel names", async () => {
+    const putWrites = vi.fn().mockResolvedValue(undefined);
+    const send = vi.fn();
+    const target: LateWriteTarget = {
+      nodeName: "n",
+      update: { ok: true },
+      saver: { putWrites } as unknown as LateWriteTarget["saver"],
+      graph: {
+        nodes: {
+          n: {
+            writers: [
+              {
+                invoke: (
+                  _input: unknown,
+                  cfg: { configurable: { __pregel_send: (w: unknown) => void } },
+                ) => {
+                  cfg.configurable.__pregel_send([
+                    ["ch-a", 1],
+                    ["ch-b", 2],
+                  ]);
+                  return Promise.resolve();
+                },
+              },
+            ],
+          },
+        },
+      },
+      config: {
+        configurable: {
+          thread_id: "t-1",
+          tenant_id: "acme",
+          root_execution_id: "exec-1",
+          checkpoint_ns: "a|b|c",
+          checkpoint_map: { "a|b": "cp-ab" },
+          __pregel_send: send,
+          __pregel_task_id: "task-1",
+        },
+      },
+    };
+    const channels = await storeLateWrites(target);
+    expect(channels).toEqual(["ch-a", "ch-b"]);
+    expect(putWrites).toHaveBeenCalledWith(
+      {
+        configurable: {
+          thread_id: "t-1",
+          checkpoint_ns: "a|b",
+          checkpoint_id: "cp-ab",
+          tenant_id: "acme",
+          root_execution_id: "exec-1",
+        },
+      },
+      [
+        ["ch-a", 1],
+        ["ch-b", 2],
+      ],
+      "task-1",
+    );
+  });
+});

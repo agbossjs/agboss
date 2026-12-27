@@ -153,7 +153,7 @@ export class PassWait {
       if (!stop.signal.aborted && this.hasOpen())
         warnStillRunning(this.#options, this.#openNow(), "waiting");
     };
-    warnTimer.signal.addEventListener("abort", onWarn, { once: true });
+    warnTimer.signal.addEventListener("abort", onWarn);
     try {
       await awaitPools(stepEntries, tree, match, stop.signal);
     } finally {
