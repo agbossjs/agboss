@@ -105,7 +105,9 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
     expect(job).toContain(
       "--rerun --rerun-dir ${{ env.PACKAGE_DIR }} ${{ env.PACKAGE_DIR }}/reports/mutation/${{ matrix.shard }}.json",
     );
-    expect(job).toContain("packages/agboss-cli/vitest.mutation*.config.ts");
+    // the cache key holds the shard's own conditions, of either package, and a failed shard's run is kept too
+    expect(job).toContain("node scripts/mutation-cache-key.mjs ${{ matrix.shard }}");
+    expect(job).toContain("if: always()\n        uses: actions/cache/save@");
     // the CLI's stream path is a shard of its own now, never a step of the core's `stream` shard
     expect(job).not.toContain("matrix.shard == 'stream'");
   });
