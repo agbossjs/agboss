@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,7 +71,8 @@ describe("chaos summary for agboss test --chaos", () => {
 
     expect(thrown).toBeInstanceOf(CrashRecoveryViolationError);
     const [line] = linesOf();
-    expect(line?.summary).toEqual({
+    expect(line?.kind).toBe("chaos");
+    expect(line?.summary).toStrictEqual({
       workflows: ["chaos-look-workflow"],
       violations: [
         {
@@ -80,5 +81,18 @@ describe("chaos summary for agboss test --chaos", () => {
         },
       ],
     });
+  });
+
+  it("an error that is not a violation is not recorded as one", async () => {
+    await expect(
+      verifyCrashRecovery(ChaosShopApplication, {
+        setup: (context) => {
+          resetChaosWorld(context.recordSideEffect);
+        },
+        execute: () => Promise.reject(new TypeError("plain failure")),
+      }),
+    ).rejects.toThrow("plain failure");
+
+    expect(existsSync(file)).toBe(false);
   });
 });

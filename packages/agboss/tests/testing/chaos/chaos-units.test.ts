@@ -236,6 +236,15 @@ describe("ChaosObserver", () => {
   it("keeps the root's end and failure, every takeover, the undos that compensated", () => {
     const observer = new ChaosObserver();
     expect(observer.isTreeOver).toBe(false);
+    observer.onExecutionStart({
+      parentExecutionId: "p",
+      workflow: { name: "child" },
+    } as never);
+    observer.onExecutionStart({
+      parentExecutionId: undefined,
+      workflow: { name: "root" },
+    } as never);
+    expect([...observer.started]).toStrictEqual(["root"]);
     observer.onExecutionEnd({
       parentExecutionId: "p",
       finish: { name: "child" },

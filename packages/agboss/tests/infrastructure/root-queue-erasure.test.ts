@@ -16,12 +16,13 @@ import {
   InMemoryExecutionLeaseRepository,
   type ExecutionLeaseRepository,
 } from "../../src/infrastructure/execution-lease.repository.js";
-import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import type { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { isSqliteImplementation } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
+import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { storeClockOf } from "../helpers/store-clock.js";
@@ -354,5 +355,148 @@ describe("#1614 AC1: the SQLite queue is a SQLite implementation", () => {
 
     expect(isSqliteImplementation(stack.queue)).toBe(true);
     expect(isSqliteImplementation(inMemoryStack().queue)).toBe(false);
+  });
+});
+
+describe("#1616, #1665, #1890: root queue metadata, erased slots, parking, and retention", () => {
+  it("declares claimsFairly and store descriptor on both repositories", () => {
+    expect(InMemoryRootExecutionQueueRepository.claimsFairly).toBe(true);
+    expect(InMemoryRootExecutionQueueRepository.store).toStrictEqual({ backend: "in-memory" });
+    expect(SqliteRootExecutionQueueRepository.claimsFairly).toBe(true);
+    expect(SqliteRootExecutionQueueRepository.store).toStrictEqual({ backend: "sqlite" });
+  });
+
+  it("in-memory deleteExpiredBefore defaults kept to empty", async () => {
+    const database = new InMemoryDatabase();
+    const queue = new InMemoryRootExecutionQueueRepository(
+      storeClockOf(new VirtualClock()),
+      context,
+      database,
+    );
+    await queue.enqueue(queuedRoot("exp-1", { queuedAt: new Date(1000) }));
+    await queue.claimNextQueued();
+    await queue.completeByTenantIdAndExecutionId(
+      "default",
+      "exp-1",
+      ExecutionRecordStatus.Answered,
+    );
+
+    expect(await queue.deleteExpiredBefore(new Date(Date.now() + 86_400_000))).toBe(1);
+    expect(await queue.findByTenantIdAndExecutionId("default", "exp-1")).toBeUndefined();
+  });
+
+  it("returns erased for a schedule slot whose row is marked erased directly (in-memory and SQLite)", async () => {
+    const memDb = new InMemoryDatabase();
+    const memQueue = new InMemoryRootExecutionQueueRepository(
+      storeClockOf(new VirtualClock()),
+      context,
+      memDb,
+    );
+    await memQueue.enqueue(queuedRoot("slot-1", { scheduleSlotKey: "slot:1" }));
+    const memKey = treeKeyOf("default", "slot-1");
+    const memStored = memDb.rootQueue.get(memKey);
+    if (memStored === undefined) throw new Error("expected slot-1");
+    memDb.rootQueue.set(memKey, { ...memStored, erased: true });
+    expect(
+      await memQueue.enqueue(queuedRoot("slot-2", { scheduleSlotKey: "slot:1" })),
+    ).toStrictEqual({ kind: "erased" });
+    // non-erased slot still reports slot-taken
+    await memQueue.enqueue(queuedRoot("slot-3", { scheduleSlotKey: "slot:2" }));
+    expect(
+      await memQueue.enqueue(queuedRoot("slot-4", { scheduleSlotKey: "slot:2" })),
+    ).toMatchObject({ kind: "slot-taken" });
+
+    const clock = new VirtualClock();
+    const path = temporarySqlitePath();
+    const connection = connectionTo(path);
+    const sqlQueue = new SqliteRootExecutionQueueRepository(
+      connection,
+      storeClockOf(clock),
+      applicationOn(path),
+    );
+    await sqlQueue.enqueue(queuedRoot("slot-1", { scheduleSlotKey: "slot:1" }));
+    connection.database
+      .prepare("UPDATE root_execution_queue SET erased = 1 WHERE execution_id = 'slot-1'")
+      .run();
+    expect(
+      await sqlQueue.enqueue(queuedRoot("slot-2", { scheduleSlotKey: "slot:1" })),
+    ).toStrictEqual({ kind: "erased" });
+    await sqlQueue.enqueue(queuedRoot("slot-3", { scheduleSlotKey: "slot:2" }));
+    expect(
+      await sqlQueue.enqueue(queuedRoot("slot-4", { scheduleSlotKey: "slot:2" })),
+    ).toMatchObject({ kind: "slot-taken" });
+  });
+
+  it("SQLite parking a claimed root gives back fairCharge, omitted withoutProfiles claims Stryker sentinel, releaseUnstartablePins skips parked, and retention prunes tenant state", async () => {
+    const clock = new VirtualClock();
+    const path = temporarySqlitePath();
+    const connection = connectionTo(path);
+    const queue = new SqliteRootExecutionQueueRepository(
+      connection,
+      storeClockOf(clock),
+      applicationOn(path),
+    );
+    const fairness = { strategy: QueueBalancingStrategy.TenantWeighted };
+    await queue.enqueue(
+      queuedRoot("r-park", {
+        tenantId: "t-p",
+        targetProfile: "Stryker was here",
+        queuedAt: new Date(1000),
+      }),
+    );
+    const claimed = await queue.claimNextQueued(
+      { buildSequence: 1, entries: [] },
+      undefined,
+      fairness,
+    );
+    expect(claimed?.executionId).toBe("r-park");
+    expect(claimed?.claimedAt).toBeDefined();
+    const readVt = (): number => {
+      const row = connection.database
+        .prepare("SELECT virtual_time FROM tenant_queue_state WHERE tenant_id = 't-p'")
+        .get();
+      if (row === undefined || typeof row.virtual_time !== "number")
+        throw new Error("expected tenant_queue_state row");
+      return row.virtual_time;
+    };
+    const vtBefore = readVt();
+    expect(vtBefore).toBeGreaterThan(0);
+    expect(await queue.parkByTenantIdAndExecutionId("t-p", "r-park", claimed?.claimedAt)).toBe(
+      true,
+    );
+    expect(readVt()).toBe(0);
+
+    // releaseUnstartablePins leaves parked rows untouched (includeParked defaults to false)
+    await queue.enqueue(
+      queuedRoot("r-pin", {
+        tenantId: "t-pin",
+        targetBuildId: "b-1",
+        snapshotHash: "snap-1",
+        workflow: "wf",
+        start: "st",
+        queuedAt: new Date(1000),
+      }),
+    );
+    expect(await queue.parkByTenantIdAndExecutionId("t-pin", "r-pin")).toBe(true);
+    expect(
+      await queue.releaseUnstartablePins(
+        { selfBuildId: "b-1", buildSequence: 1, entries: [] },
+        new Date(5000),
+      ),
+    ).toBe(0);
+    expect((await queue.findByTenantIdAndExecutionId("t-pin", "r-pin"))?.targetBuildId).toBe("b-1");
+
+    // deleteExpiredBefore prunes stale tenant_queue_state rows
+    connection.database
+      .prepare(
+        "INSERT OR REPLACE INTO tenant_queue_state (tenant_id, virtual_time, updated_at, queue, depth) VALUES ('t-old', 0, 100, 'root', 0)",
+      )
+      .run();
+    await queue.deleteExpiredBefore(new Date(5000), []);
+    expect(
+      connection.database
+        .prepare("SELECT tenant_id FROM tenant_queue_state WHERE tenant_id = 't-old'")
+        .get(),
+    ).toBeUndefined();
   });
 });

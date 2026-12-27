@@ -43,6 +43,10 @@ export default defineConfig({
       "tests/infrastructure/split-money-corners.test.ts",
       "tests/app/cross-backend-fairness.test.ts",
       "tests/infrastructure/queue-fairness-edge-cases.test.ts",
+      "tests/app/fence-checkpoint-lease-units.test.ts",
+      "tests/app/fence-workers-remote-units.test.ts",
+      "tests/infrastructure/sqlite/mutation-1356-sqlite-calls-units.test.ts",
+      "tests/infrastructure/wrong-parks.test.ts",
     ],
   },
 });

@@ -71,6 +71,36 @@ describe("scenarioOrder", () => {
     expect(ordersOf(edges, "review")).toEqual([{ kind: "route", target: "done" }]);
   });
 
+  it("a way that leaves the loop is taken even when the looping way is closer to an end", () => {
+    const edges = [
+      edge("start", EdgeKind.Route, "loop"),
+      edge("start", EdgeKind.Route, "exit-a"),
+      edge("loop", EdgeKind.Route, "start"),
+      edge("loop", EdgeKind.Route, "done"),
+      edge("exit-a", EdgeKind.Next, "exit-b"),
+      edge("exit-b", EdgeKind.Next, "exit-c"),
+      edge("exit-c", EdgeKind.Next, "done"),
+    ];
+
+    expect(ordersOf(edges, "start")).toEqual([{ kind: "route", target: "exit-a" }]);
+  });
+
+  it("reaches ignores edges from unrelated nodes", () => {
+    const edges = [
+      edge("hub", EdgeKind.Route, "branch"),
+      edge("hub", EdgeKind.Route, "out"),
+      edge("other", EdgeKind.Next, "hub"),
+      edge("branch", EdgeKind.Next, "mid"),
+      edge("mid", EdgeKind.Next, "branch"),
+      edge("out", EdgeKind.Next, "done"),
+    ];
+
+    expect(ordersOf(edges, "hub")).toEqual([
+      { kind: "route", target: "branch" },
+      { kind: "route", target: "out" },
+    ]);
+  });
+
   it("inside a loop every way of which stays in it, the way nearest to an end is taken", () => {
     const edges = [
       // plan → { research → review, review }; review → { plan, done }: both ways of plan come back to it

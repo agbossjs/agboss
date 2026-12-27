@@ -30,7 +30,12 @@ import {
   waitingShares,
 } from "../../src/infrastructure/in-memory-tenant-queue.js";
 import { REBASE_FROM, rebasedTime } from "../../src/infrastructure/tenant-fairness.js";
+import {
+  activeCountsOf,
+  activeTenantsPageOf,
+} from "../../src/infrastructure/sqlite/sqlite-active-tenants.js";
 import { fairRowOf } from "../../src/infrastructure/sqlite/sqlite-fair-claim.js";
+import { lastCountOf } from "../../src/infrastructure/sqlite/sqlite-waiting-tenants.js";
 import {
   chargedTenant,
   tenantFilterSql,
@@ -41,6 +46,7 @@ import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedChild } from "../../src/testing/contracts/queued-child.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { EXECUTION_LEASE } from "../../src/app/lease-fence.js";
+import { ms } from "../../src/units/index.js";
 import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
 const { Fifo, TenantRoundRobin, TenantWeighted, TenantLeastInFlight } = QueueBalancingStrategy;
@@ -68,6 +74,16 @@ describe("#1616: in-memory queue pagination, guards, and active counts", () => {
     expect(second.items.map((i) => i.executionId)).toStrictEqual(["c3"]);
     expect("nextCursor" in second).toBe(false);
     expect(openChildrenPageIn(db, 3).nextCursor).toBeUndefined();
+
+    // limit=3 on 4 open rows distinguishes at(-1) (index 2) from at(+1) (index 1)
+    db.childQueue.set(
+      treeKeyOf("t-e", "c5"),
+      queuedChild("c5", { tenantId: "t-e", status: ExecutionRecordStatus.Queued, queuedAt: T0 }),
+    );
+    const page3 = openChildrenPageIn(db, 3);
+    expect(page3.nextCursor).toBe(treeKeyOf("t-c", "c3"));
+    const after3 = openChildrenPageIn(db, 3, page3.nextCursor);
+    expect(after3.items.map((i) => i.executionId)).toStrictEqual(["c5"]);
   });
 
   it("runningPageIn filters running rows, orders by UTF-8 bytes, and paginates accurately", () => {
@@ -89,6 +105,18 @@ describe("#1616: in-memory queue pagination, guards, and active counts", () => {
     const second = runningPageIn(db, 2, first.nextCursor);
     expect(second.items.map((i) => i.executionId)).toStrictEqual(["r3"]);
     expect("nextCursor" in second).toBe(false);
+    expect("nextCursor" in runningPageIn(db, 3)).toBe(false);
+
+    // limit=3 on 4 running rows distinguishes at(-1) (index 2) from at(+1) (index 1)
+    db.rootQueue.set(
+      treeKeyOf("t-e", "r5"),
+      queuedRoot("r5", { tenantId: "t-e", status: ExecutionRecordStatus.Running, queuedAt: T0 }),
+    );
+    const page3 = runningPageIn(db, 3);
+    expect(page3.nextCursor).toBe(treeKeyOf("t-c", "r3"));
+    expect(runningPageIn(db, 3, page3.nextCursor).items.map((i) => i.executionId)).toStrictEqual([
+      "r5",
+    ]);
   });
 
   it("isClaimOf, isHeldBy, requeuedChildIn, endedChildIn, listedIsolatedIn, and savedChildIn refusal", () => {
@@ -386,6 +414,93 @@ describe("#1616: sqlite fair-claim and tenant-queue-state edge cases", () => {
           T0.getTime(),
         ),
       ).toBeDefined();
+
+      // activeTenantsPageIn and sqlite activeTenantsPageOf with limit=3 on 4 tenants distinguishes at(-1) from at(+1)
+      const mem = new InMemoryDatabase();
+      for (const [t, id] of [
+        ["a", "r-a"],
+        ["b", "r-b"],
+        ["c", "r-c"],
+        ["d", "r-d"],
+      ] as const) {
+        mem.rootQueue.set(
+          treeKeyOf(t, id),
+          queuedRoot(id, { tenantId: t, status: ExecutionRecordStatus.Queued, queuedAt: T0 }),
+        );
+      }
+      expect(activeTenantsPageIn(mem.rootQueue, { limit: 0 })).toStrictEqual({ items: [] });
+      expect(activeTenantsPageIn(mem.rootQueue, { limit: 1 })).toStrictEqual({
+        items: ["a"],
+        nextCursor: "a",
+      });
+      expect(activeTenantsPageIn(mem.rootQueue, { limit: 4 })).toStrictEqual({
+        items: ["a", "b", "c", "d"],
+      });
+      expect(activeTenantsPageIn(mem.rootQueue, { limit: 3 })).toStrictEqual({
+        items: ["a", "b", "c"],
+        nextCursor: "c",
+      });
+      // lease expiry boundary: expiresAt === now is NOT live
+      const leaseDb = new InMemoryDatabase();
+      leaseDb.executionLeases.set(treeKeyOf("t-exp", "r-exp"), {
+        lease: {
+          tenantId: "t-exp",
+          rootExecutionId: "r-exp",
+          holderInstanceId: "i-1",
+          token: 1,
+          expiresAt: new Date(T0.getTime()),
+          remaining: ms(0),
+          takenOverFrom: undefined,
+        },
+        released: false,
+      });
+      leaseDb.rootQueue.set(
+        treeKeyOf("t-exp", "r-exp"),
+        queuedRoot("r-exp", {
+          tenantId: "t-exp",
+          status: ExecutionRecordStatus.Running,
+          claimedAt: new Date(T0.getTime() - EXECUTION_LEASE - 1),
+          queuedAt: T0,
+        }),
+      );
+      expect(activeRowsOfQueueIn(leaseDb, leaseDb.rootQueue, T0).get("t-exp")).toBeUndefined();
+
+      // sqlite activeTenantsPageOf limit=0, limit=1, exact size, limit=3 on 4 tenants
+      expect(activeTenantsPageOf(db, "child_execution_queue", { limit: 0 })).toStrictEqual({
+        items: [],
+      });
+      const sqlPage3 = activeTenantsPageOf(db, "child_execution_queue", { limit: 3 });
+      expect(sqlPage3.items).toHaveLength(3);
+      expect(sqlPage3.nextCursor).toBe(sqlPage3.items[2]);
+      expect(
+        activeTenantsPageOf(db, "child_execution_queue", { limit: 1 }).nextCursor,
+      ).toBeDefined();
+      expect(
+        activeTenantsPageOf(db, "child_execution_queue", { limit: 1000 }).nextCursor,
+      ).toBeUndefined();
+
+      // sqlite lastCountOf for root vs child
+      expect(lastCountOf(db, "root")).toBe(0);
+      expect(lastCountOf(db, "child")).toBe(400);
+
+      // sqlite activeCountsOf excludes root vs child column names cleanly
+      expect(activeCountsOf(db, "root_execution_queue", T0.getTime())).toStrictEqual(new Map());
+      expect(activeCountsOf(db, "child_execution_queue", T0.getTime())).toStrictEqual(new Map());
+
+      // in-memory activeRowsOfQueueIn filters non-positive / non-finite external counts
+      expect(
+        anyUnderCap(leaseDb, [queuedRoot("r-cap", { tenantId: "t-cap", queuedAt: T0 })], {
+          fairness: {
+            strategy: TenantRoundRobin,
+            maxConcurrentPerTenant: 1,
+            externalActiveByTenant: new Map([
+              ["t-cap", 0],
+              ["t-bad", Number.POSITIVE_INFINITY],
+            ]),
+          },
+          now: T0,
+        }),
+      ).toBe(true);
     } finally {
       conn.onDestroy();
     }
