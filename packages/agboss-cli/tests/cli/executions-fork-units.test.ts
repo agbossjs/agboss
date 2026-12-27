@@ -414,7 +414,12 @@ describe("recordsReaderOf", () => {
   it("refuses --remote combined with --records directly in recordsReaderOf", () => {
     expect(() =>
       recordsReaderOf(ctxOf({ remote: "https://cp.example/control/v1", records: "x.jsonl" }).ctx),
-    ).toThrow("pass --remote or --records, not both");
+    ).toThrow(
+      expect.objectContaining({
+        code: "usage.option-conflict",
+        message: expect.stringContaining("pass --remote or --records, not both") as string,
+      }),
+    );
   });
 
   it("returns only the source when threadId is empty or non-string, filters foreign tenants, and sends tenantId", async () => {
@@ -621,6 +626,20 @@ describe("forkPlanOf", () => {
     expect(() =>
       forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, "ack-effects": ["none,a"] }).ctx),
     ).toThrow("--ack-effects none says there is no effect: pass it alone");
+    expect(() =>
+      forkPlanOf(
+        ctxOf({
+          "from-step": "a",
+          remote: "https://cp.example/control/v1",
+          records: "x.jsonl",
+        }).ctx,
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        code: "usage.option-conflict",
+        message: expect.stringContaining("pass --remote or --records, not both") as string,
+      }),
+    );
     expect(() =>
       forkPlanOf(ctxOf({ "from-step": "a", "confirm-surrogate-live": true }).ctx),
     ).toThrow("option --confirm-surrogate-live is for a fork with --live-effects");

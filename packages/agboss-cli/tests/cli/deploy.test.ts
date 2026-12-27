@@ -83,6 +83,9 @@ describe("#1617 AC2: agboss deploy generate", () => {
     const argv = ["generate", "--target", "kubernetes", "--output", dir, "--with-api"];
     const unified = await shared(...argv);
     expect([unified.code, unified.body.error?.code]).toEqual([2, "usage.option-value"]);
+    expect(unified.body.error?.message).toContain(
+      "option --with-api needs --topology split: the one workload of a unified topology already answers execute and resume",
+    );
     expect(readdirSync(dir)).toEqual([]);
 
     const made = await shared(...argv, "--topology", "split");
@@ -181,6 +184,26 @@ describe("#1617 AC2: agboss deploy generate", () => {
     expect(again.code).toBe(0);
     expect(again.body.result?.written).toEqual([]);
     expect(again.body.created).toBeUndefined();
+    // when only one of two files differs, --force rewrites only the differing one and leaves the other untouched
+    edit(join(dir, "all-deployment.yaml"), (text) => `${text}# edited-once\n`);
+    const partialText = await agboss(
+      [
+        "deploy",
+        "generate",
+        "--target",
+        "kubernetes",
+        "--output",
+        dir,
+        "--force",
+        "--application",
+        DESK,
+      ],
+      FLOW_PATTERNS,
+    );
+    expect(partialText.code).toBe(0);
+    expect(partialText.stdout).toContain(`unchanged ${join(dir, "database-volume-claim.yaml")}`);
+    expect(partialText.stdout).toContain(`wrote ${join(dir, "all-deployment.yaml")}`);
+    // regenerate both modified to verify conflict message and full --force overwrite
     edit(join(dir, "all-deployment.yaml"), (text) => `${text}# edited\n`);
     edit(join(dir, "database-volume-claim.yaml"), (text) => `${text}# edited\n`);
     const refused = await generate("kubernetes", dir);
@@ -454,7 +477,7 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
       FLOW_PATTERNS,
     );
     expect(plainWarned.code).toBe(0);
-    expect(plainWarned.stdout).toContain(
+    expect(plainWarned.stdout.trimEnd().split("\n")).toContain(
       `the manifests in ${dir} agree with the application; 1 warning(s)`,
     );
     expect(plainWarned.stdout).not.toContain("not checked");
@@ -504,7 +527,7 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
       FLOW_PATTERNS,
     );
     expect(checkedBudgetText.code).toBe(0);
-    expect(checkedBudgetText.stdout).toContain(
+    expect(checkedBudgetText.stdout.trimEnd().split("\n")).toContain(
       `the manifests in ${sharedDir} agree with the application`,
     );
     expect(checkedBudgetText.stdout).not.toContain("not checked");

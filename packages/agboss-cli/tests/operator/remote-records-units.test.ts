@@ -83,7 +83,14 @@ describe("watchedOf", () => {
   it("ignores blank frames, parses valid multi-word kinds, and rejects malformed events or frames", async () => {
     const ev = (kind: string, extra: object = {}) =>
       JSON.stringify({ sequence: 1, at: "2026-01-01T00:00:00Z", event: { kind }, ...extra });
-    const ok = makeClient(["", "event: msg", ": keepalive", `data: ${ev("step-started")}`, ""]);
+    const ok = makeClient([
+      "",
+      "event: msg",
+      ": keepalive",
+      "retry: 1000",
+      `data: ${ev("step-started")}`,
+      "",
+    ]);
     expect(
       await collect(watchedOf(ok.client, "e1", { signal: new AbortController().signal })),
     ).toEqual([{ sequence: 1, at: "2026-01-01T00:00:00Z", event: { kind: "step-started" } }]);

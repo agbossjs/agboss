@@ -69,6 +69,34 @@ describe("#1617: deployFactsOf", () => {
       expect((await factsWith({ poolSize })).poolSize).toBe(10);
   });
 
+  it("uses MongoDB's 100-connection default pool when the driver sets neither poolSize nor max", async () => {
+    const driver = defineStorageDriver({
+      role: StorageRole.Database,
+      backend: "mongodb",
+      describes: "a MongoDB database",
+      settings: { kind: "mongodb" },
+      providers: [],
+    });
+    @DatabaseStorage({ driver, auditLogTtl: days(1), ledgerEntriesTtl: days(1) })
+    class MongoDatabaseStorage {}
+    const facts = deployFactsOf({
+      ...(await applicationOf(FactsApplication)),
+      storage: assembledStorageOf(MongoDatabaseStorage),
+    });
+    expect(facts.poolSize).toBe(100);
+  });
+
+  it("returns undefined sqliteFile when path is neither a string nor an env ref, and handles storage without database", async () => {
+    expect((await factsWith({ kind: "sqlite", path: undefined })).sqliteFile).toBeUndefined();
+    expect((await factsWith({ kind: "sqlite", path: {} })).sqliteFile).toBeUndefined();
+    const assembled = await applicationOf(FactsApplication);
+    const facts = deployFactsOf({
+      ...assembled,
+      storage: { ...assembled.storage, database: undefined },
+    });
+    expect([facts.backend, facts.poolSize]).toEqual([undefined, 10]);
+  });
+
   it("the wake query is of the attested build alone: another start, from another place or profile, is another build (#786)", async () => {
     const driver = defineStorageDriver({
       role: StorageRole.Database,
