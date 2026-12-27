@@ -122,7 +122,9 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
     expect(pull).not.toMatch(/MUTATION_BLOCKING|mutation-plan/);
     expect(pull).not.toContain("uses: ./.github/workflows/mutation-shards.yml");
     expect(pull).not.toMatch(/^ {2}mutation[\w-]*:/m);
-    expect(read(".github/workflows/mutation-nightly.yml")).toContain("cold: true");
+    const nightly = read(".github/workflows/mutation-nightly.yml");
+    expect(nightly).toContain("cold: ${{ inputs.cold }}");
+    expect(nightly).toMatch(/cold:\n(.*\n){2} {8}default: true/);
   });
 
   it("a new push cancels the older run of its own pull request, and no other run", () => {

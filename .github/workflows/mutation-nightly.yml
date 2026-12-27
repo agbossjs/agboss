@@ -1,6 +1,6 @@
-name: Mutation (on demand, cold)
+name: Mutation (on demand)
 
-# #626: the shards of stryker.config.mjs from scratch (`--force`), on demand. No schedule: a full run of every night took
+# #626: the shards of stryker.config.mjs, on demand, from scratch (`--force`) unless `-f cold=false`. No schedule: a full run of every night took
 # hours of runners and mostly repeated itself. It is dispatched when merged work has gathered (the shards that work
 # touched, `scripts/mutation-changed.mjs --base <last run>`), and with every shard on the release head. A pull request's
 # CI runs none.
@@ -15,6 +15,11 @@ on:
       shards:
         description: "Shards to run: a comma list (fence-tree,mesh-charge) or all"
         default: all
+        required: false
+      cold:
+        description: "Run from scratch; off: a shard reuses its last run and tests only what changed. A release run is cold"
+        type: boolean
+        default: true
         required: false
 
 permissions:
@@ -41,5 +46,5 @@ jobs:
     uses: ./.github/workflows/mutation-shards.yml
     with:
       shards: ${{ needs.plan.outputs.shards }}
-      cold: true
+      cold: ${{ inputs.cold }}
       max-parallel: 17 # of 20 runners: pull-request checks are never queued behind a whole mutation run
