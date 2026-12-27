@@ -44,7 +44,7 @@ function started(): Worker {
   if (worker !== undefined) return worker;
   // the typed program of the whole repo does not fit a worker's default old space
   const thread = new Worker(new URL("./lint-worker.mjs", import.meta.url), {
-    resourceLimits: { maxOldGenerationSizeMb: 4096 },
+    resourceLimits: { maxOldGenerationSizeMb: 8192 },
   });
   thread.on("message", ({ id, messages, error }: LintReply) => {
     const request = pending.get(id);
