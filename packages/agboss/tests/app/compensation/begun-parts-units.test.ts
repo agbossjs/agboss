@@ -173,9 +173,20 @@ describe("partsOfStopped", () => {
     const heldAfter = vi
       .fn()
       .mockResolvedValueOnce({ isHeldStop: false })
-      .mockResolvedValueOnce({ isHeldStop: true });
+      .mockResolvedValueOnce({ isHeldStop: true, undos: [undoMark()] });
     expect(await partsOfStopped(deps, STATE, callOf(heldAfter))).toEqual([]);
     expect(mocks.settledChildrenOf).toHaveBeenCalledOnce();
+    expect(mocks.partMarkOf).not.toHaveBeenCalled();
+    expect(mocks.assertNoneLost).not.toHaveBeenCalled();
+
+    const notHeldAfter = vi
+      .fn()
+      .mockResolvedValueOnce({ isHeldStop: false })
+      .mockResolvedValueOnce({ isHeldStop: false, undos: [undoMark({ undoId: "u-after" })] });
+    mocks.partMarkOf.mockResolvedValueOnce(undefined);
+    expect(await partsOfStopped(deps, STATE, callOf(notHeldAfter))).toEqual([]);
+    expect(mocks.partMarkOf).toHaveBeenCalledWith(deps.compensation?.trees, TREE, "u-after");
+    expect(mocks.assertNoneLost).toHaveBeenCalledOnce();
   });
 
   it("returns empty when there are no part undos while still asserting none lost", async () => {
@@ -466,12 +477,12 @@ describe("partsEndedAtTake and endBegunChildParts", () => {
       leaseExecutionId: "child-1",
     });
     mocks.unwound.mockResolvedValueOnce({ closed: [closedOf(e1)], usage: [], failures: [] });
-    const hasLease = {
-      undoMarksOf: vi.fn().mockResolvedValue({ undos: [undoMark({ undoId: "u-c" })] }),
-    } as never;
+    const undoMarksOfChild = vi.fn().mockResolvedValue({ undos: [undoMark({ undoId: "u-c" })] });
+    const hasLease = { undoMarksOf: undoMarksOfChild } as never;
     await expect(
       endBegunChildParts(deps, row, "t-1", hasLease, new AbortController().signal),
     ).resolves.toBeUndefined();
+    expect(undoMarksOfChild).toHaveBeenCalledTimes(2);
     expect(mocks.checkpointOf).toHaveBeenCalledWith(deps, {
       tenantId: "acme",
       threadId: "t-1",

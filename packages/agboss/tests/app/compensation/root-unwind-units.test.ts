@@ -50,14 +50,21 @@ import { closedOf, entryOf, TREE } from "../../flow/runtime/fixtures/compensatio
 
 const mocks = vi.hoisted(() => ({
   unwound: vi.fn(),
+  bodiesSettled: vi.fn(),
   entriesInCheckpoint: vi.fn(),
   treeStateOf: vi.fn(),
 }));
 
-vi.mock("../../../src/flow/runtime/compensation/unwind.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/flow/runtime/compensation/unwind.js")>()),
-  unwound: mocks.unwound,
-}));
+vi.mock("../../../src/flow/runtime/compensation/unwind.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../src/flow/runtime/compensation/unwind.js")>();
+  mocks.bodiesSettled.mockImplementation(actual.bodiesSettled);
+  return {
+    ...actual,
+    unwound: mocks.unwound,
+    bodiesSettled: mocks.bodiesSettled,
+  };
+});
 vi.mock("../../../src/flow/runtime/compensation/checkpoint-entries.js", () => ({
   entriesInCheckpoint: mocks.entriesInCheckpoint,
 }));
@@ -480,7 +487,7 @@ describe("#1872 Option A: one remote-child wait at the start of unwoundTree", ()
 
 describe("root-unwind extra mutant killers", () => {
   it("passes empty array to takeover.counted when !canUnwind or heldStop is set, and calls/skips finish based on skipped", async () => {
-    const bare = depsOf({ nodes: [undoable], pause: false, compensation: false });
+    const bare = depsOf({ nodes: [plain], pause: false, compensation: false });
     const counted = vi.fn().mockResolvedValue(undefined);
     await unwoundTree(bare.deps, STATE, { ...call(), takeover: { counted } });
     expect(counted).toHaveBeenCalledWith([]);
@@ -624,5 +631,42 @@ describe("root-unwind extra mutant killers", () => {
     expect(ended.error).toBeInstanceOf(ExecutionCancelledError);
     // recordedCallsListed runs inside owedSteps (first + second) and assertNoneOwed; carriedOutIn must NOT run
     expect(findAll).toHaveBeenCalledTimes(3);
+  });
+
+  it("forwards call.signal and cleanupBound to bodiesSettled", async () => {
+    const { deps } = depsOf({ nodes: [undoable] });
+    const controller = new AbortController();
+    const cleanupBound = {
+      deadlineAt: Date.now() + 5000,
+      signal: new AbortController().signal,
+      remainingMs: () => 5000,
+      isExpired: () => false,
+    };
+    mocks.bodiesSettled.mockResolvedValueOnce(undefined);
+    await unwoundTree(deps, STATE, {
+      ...call(),
+      signal: controller.signal,
+      cleanupBound: cleanupBound as never,
+    });
+    expect(mocks.bodiesSettled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lost: controller.signal,
+        cleanupBound,
+      }),
+    );
+  });
+
+  it("handles undefined deps.compensation inside finishUnwind when lease.undoMarksOf reports clear", async () => {
+    const { deps } = depsOf({ nodes: [undoable], compensation: false });
+    const ended = await unwoundTree(deps, STATE, {
+      cause: new Error("declined"),
+      signal: new AbortController().signal,
+      lease: {
+        scopeKey: "acme:root-1",
+        undoMarksOf: () => Promise.resolve({ isHeldStop: false }),
+      } as never,
+    });
+    expect(mocks.unwound).toHaveBeenCalledOnce();
+    expect(ended.compensations).toEqual([]);
   });
 });
