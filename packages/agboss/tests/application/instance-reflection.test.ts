@@ -3,7 +3,7 @@
  * instance starts, a start and a close wait for no store that hangs, and a close writes what waits before it ends.
  */
 import { describe, expect, it, vi } from "vitest";
-import { reflectionLifeOf } from "../../src/application/instance-reflection.js";
+import { reflectionLifeOf, repeatedOf } from "../../src/application/instance-reflection.js";
 import { InMemoryExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryReflectionRollupRepository } from "../../src/infrastructure/in-memory-reflection-rollup.repository.js";
@@ -12,6 +12,7 @@ import { ReflectionRecorder } from "../../src/reflection/recorder.js";
 import { ReflectionRollupRepository } from "../../src/stores/index.js";
 import { recordOf } from "../../src/testing/contracts/execution-history-data.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
+import { ms } from "../../src/units/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { execute } from "../helpers/flow.js";
 import {
@@ -179,14 +180,73 @@ describe("an instance's reflection recorder (#1664)", () => {
   });
 
   it("says once that the history could not be read, without the error's text", async () => {
-    const { parts, history, warnings } = instance();
+    const { parts, history } = instance();
+    const logged: { code: string; text: string }[] = [];
+    const loggingParts = {
+      ...parts,
+      log: asFixture<Parameters<typeof reflectionLifeOf>[0]["log"]>({
+        warn: (code: string, text: string) => void logged.push({ code, text }),
+      }),
+    };
     vi.spyOn(history, "query").mockRejectedValue(new Error("postgres://user:secret@host"));
 
-    reflectionLifeOf(parts, APPLICATION);
+    reflectionLifeOf(loggingParts, APPLICATION);
 
     await vi.waitFor(() => {
-      expect(warnings).toEqual(["reflection.failed"]);
+      expect(logged).toEqual([
+        {
+          code: "reflection.failed",
+          text: "the kept runs could not be recorded again: the next start tries",
+        },
+      ]);
     });
+  });
+
+  it("still counts a run when reading its pauses rejects, and uses now when endedAt is missing", async () => {
+    const { parts, history, totals } = instance({ business: NOW });
+    const failingParts = asFixture<Parameters<typeof reflectionLifeOf>[0]>({
+      ...parts,
+      infrastructure: {
+        ...parts.infrastructure,
+        pausedExecutions: {
+          findAllByTenantIdAndRootExecutionId: () => Promise.reject(new Error("pause db down")),
+        },
+      },
+    });
+    await history.save(kept("no-pauses"));
+
+    reflectionLifeOf(failingParts, APPLICATION);
+
+    await vi.waitFor(async () => {
+      expect(await totals()).toBe(1);
+    });
+
+    const askedAt = new Date("2026-01-05T09:00:02.000Z");
+    const openPause = { tenantId: "acme", rootExecutionId: "no-end", pauseId: "p-open", askedAt };
+    const noEnd = instance({ business: NOW }, [openPause]);
+    await noEnd.history.save({ ...kept("no-end"), endedAt: undefined });
+
+    reflectionLifeOf(noEnd.parts, APPLICATION);
+
+    await vi.waitFor(async () => {
+      const buckets = await noEnd.store.queryBuckets({ scope: "primary" });
+      expect(buckets.some((b) => b.pausesClosed === 1 && b.bucketStartMs === NOW.getTime())).toBe(
+        true,
+      );
+    });
+  });
+
+  it("skips querying history when closed before repeat-ended finishes loading", async () => {
+    const { parts, history } = instance();
+    const query = vi.spyOn(history, "query");
+    const life = reflectionLifeOf(parts, APPLICATION);
+    await life?.close(deadline());
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("repeatedOf returns the application name only when executionRecordRetention is set", () => {
+    expect(repeatedOf({ name: "desk", executionRecordRetention: undefined })).toBeUndefined();
+    expect(repeatedOf({ name: "desk", executionRecordRetention: ms(1000) })).toBe("desk");
   });
 
   it("a close writes what waits, though the history never answered", async () => {

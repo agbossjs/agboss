@@ -54,6 +54,7 @@ const abortOf = (signal: AbortSignal, done: AbortSignal): Promise<void> =>
         () => {
           resolve();
         },
+        // Stryker disable next-line BooleanLiteral: an AbortSignal fires abort at most once, so once: true and once: false behave identically
         { once: true, signal: done },
       );
   });

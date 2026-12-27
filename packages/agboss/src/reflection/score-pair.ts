@@ -91,6 +91,7 @@ export class PairScorer {
     const fresh = await history.findByTenantIdAndExecutionId(run.tenantId, run.executionId);
     if (fresh === undefined || fresh.payloadCompacted === true) {
       // the run has no bucket any more: what a dead holder paid for it counts against the limits alone
+      // Stryker disable next-line ObjectLiteral: with isUnknown and isTold both falsy, ScoreSpend.charge never reads judge, isUnknown, or isTold
       const nobody = { judge: judge.meta.name, isUnknown: false, isTold: false };
       this.spend.charge([], { ...nobody, lostAttempts });
       await this.#settled(claim, { state: "released", spendMicros: 0, tokens: 0 });

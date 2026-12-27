@@ -1,5 +1,6 @@
 /** #1664: `Reflection.periodic` / `Reflection.disabled`, the settings they resolve to and the values that are refused (Q4). */
 import { describe, expect, it } from "vitest";
+import { recordComponent } from "../../src/components/metadata.js";
 import { PlainTextDto } from "../../src/dto/index.js";
 import { Judge, JudgeVerdict } from "../../src/index.js";
 import {
@@ -27,6 +28,12 @@ describe("the reflection policy (#1664)", () => {
 
     expect(reflectionSettingsOf(undefined)).toEqual(defaults);
     expect(reflectionSettingsOf(Reflection.periodic())).toEqual(defaults);
+    expect(
+      Object.hasOwn(
+        reflectionSettingsOf(Reflection.periodic())?.scoring ?? {},
+        "maxCertificateAgeMs",
+      ),
+    ).toBe(false);
     expect(Reflection.periodic()).toMatchObject({ enabled: true });
   });
 
@@ -58,6 +65,7 @@ describe("the reflection policy (#1664)", () => {
     expect(Reflection.disabled().enabled).toBe(false);
     expect(reflectionSettingsOf(Reflection.disabled())).toBeUndefined();
     expect(reflectionSettingsOf(Reflection.periodic({ rollupTtl: Ttl.None }))).toBeUndefined();
+    expect(reflectionSettingsOf({ enabled: true, bucketWindow: "2h" } as never)).toBeUndefined();
     expect(codesOf(Reflection.periodic({ rollupTtl: Ttl.None }))).toEqual([]);
     expect(codesOf(Reflection.disabled())).toEqual([]);
   });
@@ -133,6 +141,60 @@ describe("the reflection policy (#1664)", () => {
     ).toEqual(["reflection.unbounded-ttl", "reflection.invalid-reservoir"]);
     expect(codesOf(undefined)).toEqual([]);
   });
+
+  it("refuses non-number booleans where numeric comparisons would coerce, and reports exact messages", () => {
+    const cases: readonly {
+      readonly policy: Record<string, unknown>;
+      readonly code: string;
+      readonly expected: string;
+    }[] = [
+      {
+        policy: { enabled: true, rollupTtl: true },
+        code: "reflection.unbounded-ttl",
+        expected:
+          "a duration of at most ten years — Reflection.periodic({ rollupTtl: days(30) }); Ttl.None disables the rollups",
+      },
+      {
+        policy: { enabled: true, anomalyReservoirPerBucket: 201 },
+        code: "reflection.invalid-reservoir",
+        expected: "a whole number from 0 to 200",
+      },
+      {
+        policy: { enabled: true, bucketWindow: "2h" },
+        code: "reflection.invalid-window",
+        expected: '"1h" or "1d"',
+      },
+      {
+        policy: { enabled: true, stalledPauseAfter: true },
+        code: "reflection.invalid-duration",
+        expected:
+          "a duration of at most ten years — Reflection.periodic({ stalledPauseAfter: hours(24) })",
+      },
+      {
+        policy: { enabled: true, repeatAfter: true },
+        code: "reflection.invalid-duration",
+        expected: "a duration of at most a day — Reflection.periodic({ repeatAfter: minutes(10) })",
+      },
+      {
+        policy: { enabled: true, scoreLease: true },
+        code: "reflection.invalid-duration",
+        expected:
+          "a duration above 0 and of at most a day — Reflection.periodic({ scoreLease: minutes(10) })",
+      },
+      {
+        policy: { enabled: true, maxCertificateAge: true },
+        code: "reflection.invalid-duration",
+        expected:
+          "a duration of at most ten years — Reflection.periodic({ maxCertificateAge: days(90) }); left out, a certificate does not age",
+      },
+    ];
+    for (const { policy, code, expected } of cases) {
+      const [found] = reflectionPolicyViolations("desk", policy as never);
+      expect(found?.code).toBe(code);
+      expect(found?.message).toContain(expected);
+      expect(found?.nodes).toEqual(["desk"]);
+    }
+  });
 });
 
 describe("#1664: the judges and the lease of a policy", () => {
@@ -153,13 +215,45 @@ describe("#1664: the judges and the lease of a policy", () => {
 
   it("refuses a class that is no judge, a workflow of another application, and one judge twice", () => {
     expect(codes([right])).toEqual([]);
-    for (const wrong of [
-      [{ ...right, judge: SomeWorkflow }],
-      [{ ...right, judge: undefined }],
-      [{ ...right, workflow: PolicyJudge }],
-      [right, right],
-    ])
-      expect(codes(wrong)).toEqual(["reflection.invalid-judge"]);
+    const nonFunctionJudge = {};
+    recordComponent(nonFunctionJudge, {
+      kind: "judge",
+      meta: { name: "fake", deps: [], output: PlainTextDto },
+    });
+    const cases: readonly { readonly judges: readonly object[]; readonly problem: string }[] = [
+      {
+        judges: [{ ...right, judge: SomeWorkflow }],
+        problem: "names a judge that is no @Judge class",
+      },
+      {
+        judges: [{ ...right, judge: undefined }],
+        problem: "names a judge that is no @Judge class",
+      },
+      {
+        judges: [{ ...right, judge: nonFunctionJudge }],
+        problem: "names a judge that is no @Judge class",
+      },
+      {
+        judges: [{ ...right, workflow: PolicyJudge }],
+        problem: "names a judge for a workflow it does not run",
+      },
+      { judges: [right, right], problem: "names a judge twice for one workflow" },
+    ];
+    for (const { judges, problem } of cases) {
+      const [found] = reflectionPolicyViolations("desk", { enabled: true, judges } as never, [
+        SomeWorkflow,
+      ]);
+      expect(found).toMatchObject({
+        code: "reflection.invalid-judge",
+        nodes: ["desk"],
+        message: `its reflection ${problem} — Reflection.periodic({ judges: [{ workflow, judge, certificate }] })`,
+      });
+    }
+    const [withoutWorkflows] = reflectionPolicyViolations("desk", {
+      enabled: true,
+      judges: [{ workflow: "Stryker was here", judge: PolicyJudge }],
+    } as never);
+    expect(withoutWorkflows?.code).toBe("reflection.invalid-judge");
   });
 
   it("takes a lease above none and up to a day", () => {
