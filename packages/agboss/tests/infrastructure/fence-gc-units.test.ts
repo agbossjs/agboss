@@ -366,4 +366,12 @@ describe("#1689 security review: a sweep's mark on the in-memory store", () => {
     expect(keyless.treeFences.has("default\u0000keyless")).toBe(false);
     expect(keyless.treeEnds.get("default\u0000keyless")?.endedToken).toBeDefined();
   });
+
+  it("leaves a COLLECTED (0) mark untouched when lifting stale marks", () => {
+    const database = new InMemoryDatabase();
+    database.treeEnds.set(KEY, { endedToken: 5, collectedBy: COLLECTED });
+    database.treeFences.set(KEY, {});
+    liftStaleMarks(database, 1_000_000);
+    expect(database.treeEnds.get(KEY)?.collectedBy).toBe(COLLECTED);
+  });
 });
