@@ -65,6 +65,7 @@ function partsOf(owner?: string) {
         _interrupted: InterruptedRun,
         _call: unknown,
         _admit: (lease: unknown) => Promise<unknown>,
+        _lease?: unknown,
       ) => Promise.resolve(undefined),
     ),
   };
@@ -248,6 +249,42 @@ describe("#633: recoverRootOf", () => {
     await expect(admit(unowned.moves)).resolves.toEqual({ origin: "mesh", ownerId: undefined });
     expect(mocks.gateOptions.slice(-2)).toEqual([{ lease: heldLease }, { lease: heldLease }]);
     expect(onTaken).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips the pre-lease gate check when lookedAtQueued already holds a taken-over lease", async () => {
+    const { moves, deps } = partsOf();
+    const depsWithLookup = {
+      ...deps,
+      turns: {
+        ...deps.turns,
+        findByTenantIdAndRunId: vi.fn(() => Promise.resolve(undefined)),
+      },
+    } as never;
+    const heldLease = { token: 42, taken: { previousToken: 41 }, release: vi.fn() };
+    const cancel = {
+      rootQueue: {
+        findByTenantIdAndExecutionId: () =>
+          Promise.resolve({ status: "running", tenantId: "acme", executionId: "root-1" }),
+      },
+      leases: {
+        pauseOf: () => Promise.resolve({ hold: undefined }),
+        tryHold: () => Promise.resolve(heldLease),
+      },
+      trees: {},
+    } as never;
+    mocks.gateOptions.length = 0;
+
+    await recoverRootOf({
+      deps: depsWithLookup,
+      moves: moves as never,
+      cancel,
+      current: { workflowVersion: "1.0.0", configHash: "hash-1" },
+      policy: undefined,
+    })(recordOf(), signal);
+
+    expect(mocks.gateOptions).toEqual([]);
+    expect(moves.recovered).toHaveBeenCalledOnce();
+    expect(moves.recovered.mock.calls[0]?.[3]).toBe(heldLease);
   });
 });
 

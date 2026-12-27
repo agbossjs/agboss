@@ -288,6 +288,15 @@
     "reason": "the family machinery runs while the real error families load (ConfigError, StepError, ... each call defineFamily at import): the mutant makes every family declaration throw or build a class without its base, so the test files fail to load, outside any test, which Stryker counts as an error, not a kill; a spec this mutant would wrongly refuse or accept is judged by tests/errors/family-machinery-units.test.ts, whose declaration tests kill every mutant that does not stop the load; run alone: the same"
   },
   {
+    "shard": "takeover",
+    "file": "src/core/error-families/family.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "export const plainly = (",
+    "kind": "runtime-error",
+    "reason": "plainly runs while the real error families load (LimitError, StepError, ... each call plainly inside defineFamily at import): returning undefined makes defineFamily throw 'LimitError.Budget is not declared' while the test files load, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
     "shard": "once-mesh",
     "file": "src/mcp/mcp-dedupe.ts",
     "mutator": "ArrowFunction",

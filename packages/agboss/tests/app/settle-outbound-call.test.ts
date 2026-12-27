@@ -667,7 +667,7 @@ describe("#1843: the other system answers after the settlement", () => {
         isDefiniteFailure: (error) => error instanceof RangeError,
       }),
     );
-    while (frame.reports.length === 0) await Promise.resolve();
+    await expect.poll(() => frame.reports.length).toBeGreaterThan(0);
     await frame.clock.advance(seconds(16));
     await call;
     return { frame, answer, fail, id: (await onlyCall(frame)).idempotencyKey };
