@@ -196,6 +196,89 @@ describe("FileGoneLook", () => {
     expect(look.begin(new Date(T0.getTime() + GONE_OWNERS_EVERY))).toBeDefined();
   });
 
+  it("doubles width below GONE_DOUBLE_BELOW (capped at GONE_HASH_SPACE) without doubling on failure stop or limit hit", async () => {
+    const clock = new VirtualClock(T0);
+    const quarter = Math.floor(GONE_HASH_SPACE / 4);
+    const half = quarter * 2;
+    const threeQuarters = quarter * 3;
+    const asked: string[] = [];
+    const pickIn = (prefix: string, lo: number, hi: number): FileOwner => {
+      for (let i = 0; i < 10_000; i += 1) {
+        const o = owner(`${prefix}-${String(i)}`);
+        const pos = ownerPositionOf(o, "dbl");
+        if (pos >= lo && pos < hi) return o;
+      }
+      throw new Error(`no owner found in [${String(lo)}, ${String(hi)})`);
+    };
+
+    // Pass 1 starts at width = 1/4 and asks 1 owner (< GONE_DOUBLE_BELOW) -> width doubles to 1/2, from advances to 1/4
+    const dbl = new FileGoneLook(
+      (o) => {
+        asked.push(o.ownerId);
+        return Promise.resolve(false);
+      },
+      clock,
+      undefined,
+      { salt: () => "dbl", from: 0, width: quarter },
+    );
+    const p1 = dbl.begin(T0);
+    await p1?.isGone(pickIn("d1", 0, quarter));
+    p1?.end(true, T0);
+
+    // Pass 2 covers [1/4, 3/4): includes [1/2, 3/4) (proves doubled) and excludes [3/4, 1) (proves Math.min cap, not full space)
+    asked.length = 0;
+    const p2 = dbl.begin(T0);
+    const inQ2 = pickIn("d2", quarter, half);
+    const inQ3 = pickIn("d2", half, threeQuarters);
+    const inQ4 = pickIn("d2", threeQuarters, GONE_HASH_SPACE);
+    await p2?.isGone(inQ2);
+    await p2?.isGone(inQ3);
+    await p2?.isGone(inQ4);
+    expect(asked).toEqual([inQ2.ownerId, inQ3.ownerId]);
+    p2?.end(true, T0);
+  });
+
+  it("does not double width on failure stop when fewer than GONE_DOUBLE_BELOW owners were asked", async () => {
+    const clock = new VirtualClock(T0);
+    const quarter = Math.floor(GONE_HASH_SPACE / 4);
+    const half = quarter * 2;
+    const threeQuarters = quarter * 3;
+    const asked: string[] = [];
+    const pickIn = (prefix: string, lo: number, hi: number): FileOwner => {
+      for (let i = 0; i < 10_000; i += 1) {
+        const o = owner(`${prefix}-${String(i)}`);
+        const pos = ownerPositionOf(o, "dbl");
+        if (pos >= lo && pos < hi) return o;
+      }
+      throw new Error(`no owner found in [${String(lo)}, ${String(hi)})`);
+    };
+
+    const failing = new FileGoneLook(
+      (o) => {
+        asked.push(o.ownerId);
+        if (asked.length <= MAX_GONE_FAILURES_IN_A_ROW)
+          return Promise.reject(new Error("store down"));
+        return Promise.resolve(false);
+      },
+      clock,
+      undefined,
+      { salt: () => "dbl", from: 0, width: quarter },
+    );
+    const fp1 = failing.begin(T0);
+    for (let i = 0; i < MAX_GONE_FAILURES_IN_A_ROW; i += 1) {
+      await fp1?.isGone(pickIn(`fs-${String(i)}`, 0, quarter));
+    }
+    fp1?.end(true, T0);
+    asked.length = 0;
+    const fp2 = failing.begin(T0);
+    const fQ2 = pickIn("f2", quarter, half);
+    const fQ3 = pickIn("f2", half, threeQuarters);
+    await fp2?.isGone(fQ2);
+    await fp2?.isGone(fQ3);
+    expect(asked).toEqual([fQ2.ownerId]);
+    fp2?.end(true, T0);
+  });
+
   it("stops asking at GONE_PASS_TIME_LIMIT (always asking the first owner) and caps width at 1", async () => {
     const clock = new VirtualClock(T0);
     const check = vi.fn(() => Promise.resolve(false));

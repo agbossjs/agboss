@@ -16,7 +16,7 @@ export default defineConfig({
     include: [
       "tests/stream/**/*.test.ts",
       // #1613: the text of a run recorded in its tree's stream: masked as it is said, held, retracted, its tool calls
-      "tests/execution-stream/{stream-observability-masker,stream-masker-edges,stream-recording-tap,recorded-run}.test.ts",
+      "tests/execution-stream/{stream-observability-masker,stream-masker-edges,stream-masker-bounds,stream-masker-proof,stream-masker-unbounded,stream-segment-cut,stream-recording-tap,recorded-run}.test.ts",
       "tests/models/streaming/*.test.ts",
       "tests/models/openrouter-routing.test.ts",
       // #1517: what an Anthropic stream that failed mid-way had spent

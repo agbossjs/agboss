@@ -29,7 +29,9 @@ export function retryAt(
   after: Milliseconds = TTL_RETRY_AFTER,
 ): number {
   const kept = tree.nextActionAt ?? 0;
-  return kept > now && kept < now + after ? kept : now + after;
+  const limit = now + after;
+  if (kept <= now) return limit;
+  return Math.min(kept, limit);
 }
 
 /** When the timed cancel acts next: once its `ttl` passed, or again later when it failed or its undo is blocked. */

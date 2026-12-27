@@ -221,6 +221,7 @@ export async function sentNotice(
     const key = effectKeyOf(notice.tree, notice.stage, lease.token);
     const effects = await sources.effectsOf(notice.tree);
     // said only beside the effects of unknown outcome: any other hold goes on from where it stopped
+    // Stryker disable next-line StringLiteral: equivalent: noticeInputOf ignores onLift when effects.length === 0
     const onLift = effects.length === 0 ? "continues" : await sources.onLiftOf(notice.tree);
     const input = noticeInputOf(notice, sources.now(), effects, onLift);
     const claimed = await claimedAttempt(sources, key, notice, input);

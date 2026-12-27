@@ -179,7 +179,12 @@ async function dueOf(
   asked: readonly Asked[],
   resuming: boolean,
 ): Promise<{ readonly at: number; readonly wait: number } | undefined> {
-  if (workflow === undefined || asked.length === 0) return undefined;
+  if (
+    workflow === undefined ||
+    // Stryker disable next-line ConditionalExpression: equivalent: when asked is empty, Math.max() is -Infinity so ASK_AFTER[-Infinity] is undefined on the next line
+    asked.length === 0
+  )
+    return undefined;
   const wait = resuming ? 0 : ASK_AFTER[Math.max(...asked.map(({ asks }) => asks.times))];
   if (wait === undefined) return undefined;
   const calls = await pendingRowsOf(

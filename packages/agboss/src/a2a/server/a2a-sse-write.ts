@@ -95,8 +95,16 @@ export async function nextWithKeepAlive<T>(
 ): Promise<T | undefined> {
   for (;;) {
     const step = await awaitedStep(pending, clock, drain);
-    if (step === "drained") return undefined;
-    if (step !== "idle") return step.value;
-    if (!(await writeSse(res, KEEP_ALIVE_COMMENT, clock))) return undefined;
+    if (step === "idle") {
+      if (!(await writeSse(res, KEEP_ALIVE_COMMENT, clock))) return undefined;
+      continue;
+    }
+    switch (step) {
+      // Stryker disable next-line ConditionalExpression: equivalent: "drained" falls through to step.value, which is undefined
+      case "drained":
+        return undefined;
+      default:
+        return step.value;
+    }
   }
 }

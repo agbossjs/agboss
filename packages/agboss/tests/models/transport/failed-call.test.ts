@@ -158,6 +158,7 @@ describe("billed-answer: pages, retries, and stepped generators", () => {
     expect(
       isPage(new Response("", { headers: { "content-type": "application/json; note=text/html" } })),
     ).toBe(false);
+    expect(isPage(new Response("", { headers: { "content-type": "x-text/html" } }))).toBe(false);
     expect(isPage(new Response(""))).toBe(false);
   });
 
@@ -207,10 +208,17 @@ describe("billed-answer: pages, retries, and stepped generators", () => {
       yield "a";
     }
     const nested: string[] = [];
-    await hearingRetries(async () => {
-      for await (const x of hearingStreamRetries(one(), mark)) nested.push(x);
+    const nestedRetry = spendOf(5);
+    async function* oneWithRetry() {
+      await Promise.resolve();
+      tellRetried(withPartialSpend(new Error("inner"), nestedRetry));
+      yield "a";
+    }
+    const outer = await hearingRetries(async () => {
+      for await (const x of hearingStreamRetries(oneWithRetry(), mark)) nested.push(x);
     });
     expect(nested).toEqual(["a"]);
+    expect(outer.retried).toEqual([nestedRetry]);
     expect(mark).not.toHaveBeenCalled();
 
     const plain: string[] = [];

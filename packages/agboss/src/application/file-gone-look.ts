@@ -94,8 +94,7 @@ export class FileGoneLook {
     const { check } = this;
     if (check === undefined) return undefined;
     const nowMs = now.getTime();
-    if (this.#nextRoundAt > nowMs + GONE_OWNERS_EVERY)
-      this.#nextRoundAt = nowMs + GONE_OWNERS_EVERY;
+    this.#nextRoundAt = Math.min(this.#nextRoundAt, nowMs + GONE_OWNERS_EVERY);
     if (nowMs < this.#nextRoundAt) return undefined;
     this.#roundStartedAt ??= nowMs;
     this.#salt ??= this.#nextSalt();

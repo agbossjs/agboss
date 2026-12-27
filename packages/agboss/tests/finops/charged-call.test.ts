@@ -301,9 +301,13 @@ describe("#1356: where the spend of a call that is no agent's goes", () => {
   it("answeredUsageOf does not sink unpriced usage when recordUsage throws a non-ModelCost error", () => {
     const sink = vi.fn();
     const boom = new Error("bad metadata");
+    let reads = 0;
     const response = {
-      get usage_metadata(): never {
-        throw boom;
+      get usage_metadata() {
+        reads += 1;
+        // Throw only on the first read (inside recordUsage) so the catch block would succeed in calling sink if it did not guard instanceof ConfigError.ModelCost
+        if (reads === 1) throw boom;
+        return { input_tokens: 1, output_tokens: 1, total_tokens: 2 };
       },
     };
 
