@@ -82,16 +82,31 @@ export function modelCallsShard() {
 }
 
 /**
- * #1626: the remote control plane's authentication and RBAC — the capability lattice, the answer's builder and its
- * admission of a principal, the OIDC token's verification (algorithms, claims, the clock), the issuer's key cache, the
- * static bearer's constant-time match. A role that holds one capability too many, a token accepted that should not
- * be or a tenant reached by mistake is a breach: no mutant lives.
+ * #1626: the remote control plane's authentication, RBAC, admission, audit and wire helpers (split in #1609) — the
+ * capability lattice, the principal's admission, the OIDC verifier, the issuer's key cache, the static bearer, body,
+ * NDJSON, listener, and rate limit.
  */
 export function controlPlaneAuthShard() {
   return {
     configFile: "vitest.mutation-control-plane.config.ts",
-    // `made-change.ts`: which errors of a change it may answer as a refusal
-    mutate: ["src/http/control-plane/*.ts", "src/core/made-change.ts"],
+    mutate: [
+      "src/http/control-plane/{admission-start,admission,audit,auth-result,authenticator.decorator,bearer-auth,bearer-header,body,config-value,dry-run,failure,instant,jwks-cache,jws,known-callers,listener,ndjson,oidc-claims,oidc-jwt,options,query,rate-limit,rbac,refusal,scope,target,tries,types}.ts",
+    ],
+  };
+}
+
+/**
+ * #1626: the remote control plane's routes and change handling (split from `control-plane`, #1609) — every route file,
+ * mutation input, change application, and `made-change.ts`.
+ */
+export function controlPlaneRoutesShard() {
+  return {
+    configFile: "vitest.mutation-control-plane-routes.config.ts",
+    mutate: [
+      "src/http/control-plane/{change,compact-execution,erase-failure,mutation-input,pause-override,route-types,routes,routes-erase,routes-executions-change,routes-experiments,routes-experiments-change,routes-holds,routes-pauses,routes-read,routes-reflection,routes-reflection-change,routes-schedules,routes-threads,thread-executions}.ts",
+      // `made-change.ts`: which errors of a change it may answer as a refusal
+      "src/core/made-change.ts",
+    ],
   };
 }
 

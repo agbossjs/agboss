@@ -1,20 +1,35 @@
 // Split mutation shard definitions (under 200 code lines for eslint max-lines).
 
-/** The `recovery-takeover` shard (split from `recovery`). */
+/** The `recovery-takeover` shard (split from `recovery`, #1609: position, reading, text). */
 export function recoveryTakeoverShard() {
   return {
     configFile: "vitest.mutation-recovery-takeover.config.ts",
     mutate: [
-      "src/app/takeover-hold.ts",
-      "src/app/takeover-limit.ts",
-      "src/app/takeover-owed.ts",
       "src/app/takeover-position.ts",
       "src/app/takeover-reading.ts",
-      "src/app/takeover-streak.ts",
       "src/app/takeover-text.ts",
+    ],
+  };
+}
+
+/** The `recovery-takeover-limits` shard (split from `recovery-takeover`, #1609). */
+export function recoveryTakeoverLimitsShard() {
+  return {
+    configFile: "vitest.mutation-recovery-takeover-limits.config.ts",
+    mutate: ["src/app/takeover-limit.ts", "src/app/takeover-streak.ts"],
+  };
+}
+
+/** The `recovery-takeover-owed` shard (split from `recovery-takeover`, #1609). */
+export function recoveryTakeoverOwedShard() {
+  return {
+    configFile: "vitest.mutation-recovery-takeover-owed.config.ts",
+    mutate: [
+      "src/app/takeover-owed.ts",
+      "src/app/remote/child-takeover.ts",
       "src/app/undo-takeover.ts",
       "src/app/unbegun-takeover.ts",
-      "src/app/remote/child-takeover.ts",
+      "src/app/takeover-hold.ts",
     ],
   };
 }

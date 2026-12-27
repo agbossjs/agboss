@@ -38,10 +38,25 @@ export function cancelPauseShard() {
   };
 }
 
-/** The `cancel-leases` shard (split from `cancel`). */
+/** The `cancel-leases` shard (split from `cancel`, #1609: lease lifecycle and reporting). */
 export function cancelLeasesShard() {
   return {
     configFile: "vitest.mutation-cancel-leases.config.ts",
+    mutate: [
+      "src/app/take-end.ts",
+      "src/app/lease-guard.ts",
+      "src/app/lease-lost.ts",
+      "src/app/lease-stopped.ts",
+      "src/app/lease-releases.ts",
+      "src/app/lease-reporting.ts",
+    ],
+  };
+}
+
+/** The `cancel-stops` shard (split from `cancel-leases`, #1609: stops, interrupts, deferred ends). */
+export function cancelStopsShard() {
+  return {
+    configFile: "vitest.mutation-cancel-stops.config.ts",
     mutate: [
       "src/app/stop-requests.ts",
       "src/app/stop-thread.ts",
@@ -49,12 +64,6 @@ export function cancelLeasesShard() {
       "src/app/interrupt-mode.ts",
       "src/app/request-checks.ts",
       "src/app/lease-marks.ts",
-      "src/app/take-end.ts",
-      "src/app/lease-guard.ts",
-      "src/app/lease-lost.ts",
-      "src/app/lease-stopped.ts",
-      "src/app/lease-releases.ts",
-      "src/app/lease-reporting.ts",
       "src/core/step-local.ts",
       "src/flow/runtime/outside-step.ts",
       "src/application/app-door.ts",

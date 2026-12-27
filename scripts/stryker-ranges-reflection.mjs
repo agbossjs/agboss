@@ -21,19 +21,31 @@ export function reflectionRollupShard() {
   };
 }
 
-/** The `reflection-policy` shard (split from `reflection`). */
+/** The `reflection-policy` shard (split from `reflection`, #1609: policy, service, instance). */
 export function reflectionPolicyShard() {
   return {
     configFile: "vitest.mutation-reflection-policy.config.ts",
     mutate: [
       "src/reflection/service.ts",
-      "src/reflection/service-reads.ts",
       "src/reflection/policy.ts",
-      "src/reflection/hotspot-detector.ts",
-      "src/reflection/hotspot-rules.ts",
-      "src/reflection/hotspot-advice.ts",
       "src/application/instance-reflection.ts",
     ],
+  };
+}
+
+/** The `reflection-hotspots` shard (split from `reflection-policy`, #1609). */
+export function reflectionHotspotsShard() {
+  return {
+    configFile: "vitest.mutation-reflection-hotspots.config.ts",
+    mutate: ["src/reflection/hotspot-rules.ts", "src/reflection/hotspot-advice.ts"],
+  };
+}
+
+/** The `reflection-reads` shard (split from `reflection-policy`, #1609). */
+export function reflectionReadsShard() {
+  return {
+    configFile: "vitest.mutation-reflection-reads.config.ts",
+    mutate: ["src/reflection/service-reads.ts", "src/reflection/hotspot-detector.ts"],
   };
 }
 

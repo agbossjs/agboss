@@ -63,7 +63,7 @@
     "reason": "some() instead of every() makes a policy that sets a limit throw its 'needs maxConcurrentCalls or perMinute' error while a test file loads (rate-limit-429.test.ts), outside any test: counted as an error, not a kill; run alone: the same"
   },
   {
-    "shard": "spend",
+    "shard": "spend-budgets",
     "file": "src/budgets/budget.ts",
     "mutator": "BlockStatement",
     "replacement": "{}",
