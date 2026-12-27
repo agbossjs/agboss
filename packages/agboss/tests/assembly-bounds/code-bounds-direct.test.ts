@@ -2,7 +2,7 @@
  * #1462 — the bound of the code a read-only component runs, each part on its own: the site, the race against the
  * clock, a pause target's hooks, a channel selector, and what a judge's failure becomes.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChannelSelector } from "../../src/channels/channel-selector.js";
 import { ExternalTask } from "../../src/channels/pause-targets.js";
 import type { Class } from "../../src/components/injection.js";
@@ -10,6 +10,7 @@ import { hookOf, selectOf } from "../../src/components/pause-code.js";
 import { LimitError } from "../../src/core/error-families/limit-errors.js";
 import { StepError } from "../../src/core/error-families/step-errors.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { judgeFailureOf } from "../../src/graph/agent-loop/judge-failure.js";
 import { boundedCode, codeSite } from "../../src/infrastructure/code-timeout.js";
@@ -246,5 +247,27 @@ describe("what a judge's failure fails its agent's step with", () => {
     expect(failure.cause).toBe(cause);
     expect(failure).toMatchObject({ agent: "a-agent", usage: [{ costUsd: 1 }] });
     expect(asFixture<{ usage: unknown[] }>(failure).usage).not.toBe(usage);
+  });
+  it("reports judged usage to the active frame only for a code timeout", async () => {
+    const judged = [{ costUsd: 2 }] as never;
+    const budget = Object.create(LimitError.Budget.prototype) as Error;
+    const timeout = Object.create(StepError.CodeTimeout.prototype) as Error;
+    const cause = new Error("judge broke");
+    const reportUsage = vi.fn();
+    const frame = {
+      execution: { executionId: "e-1", signal: new AbortController().signal },
+      step: { component: "a-agent" },
+      services: { reportUsage },
+    } as never;
+
+    await runInFrame(frame, () => {
+      judgeFailureOf("a-agent", usage, budget, judged);
+      judgeFailureOf("a-agent", usage, cause, judged);
+      expect(reportUsage).not.toHaveBeenCalled();
+      judgeFailureOf("a-agent", usage, timeout, judged);
+      return Promise.resolve();
+    });
+
+    expect(reportUsage).toHaveBeenCalledExactlyOnceWith({ costUsd: 2 });
   });
 });

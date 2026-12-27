@@ -12,7 +12,10 @@ import {
   type CompensationFinding,
 } from "../../../src/flow/analyse/compensation-walk.js";
 import { EdgeKind, type FlowGraph } from "../../../src/flow/analyse/flow-graph.js";
-import { tooLargeViolation } from "../../../src/flow/analyse/rules/compensation-findings.js";
+import {
+  findingViolations,
+  tooLargeViolation,
+} from "../../../src/flow/analyse/rules/compensation-findings.js";
 import type { ComponentName } from "../../../src/flow/registry.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 
@@ -143,6 +146,35 @@ describe("#1749 the limits of the parts", () => {
     expect(enough.isTooLarge).toBe(false);
     expect(tooFew.isTooLarge).toBe(true);
     expect(sharingOf(tooFew)).toEqual([]);
+
+    // rest starts at 12: first group consumes 9 (leaving 3 < 9), so second group fails;
+    // with `rest += walked.states`, rest would grow to 21 and wrongly succeed.
+    const restShrinks = walkParts(TURNS, SHARED, { each: 100, total: 12 });
+    expect(restShrinks.isTooLarge).toBe(true);
+  });
+
+  it("skips pair walks once a single group hits the state limit", () => {
+    // x has an early out-of-order with y (s -> x -> y -> ux -> uy), then blows up at each: 10.
+    // y alone finishes well under each: 10. Walking the pair would emit `x before y`.
+    const graph = graphOf(
+      "s x",
+      "s y",
+      "x y",
+      "y ux",
+      "ux uy",
+      "uy f",
+      "x a",
+      "a b",
+      "b c",
+      "c d",
+      "d e",
+      "e g",
+      "g h",
+      "h x",
+    );
+    const check = walkParts(graph, undoablesOf({ x: {}, y: {} }), { each: 9, total: 1_000 });
+    expect(check.isTooLarge).toBe(true);
+    expect(check.findings.filter((f) => f.kind === CompensationFindingKind.OutOfOrder)).toEqual([]);
   });
 });
 
@@ -167,15 +199,70 @@ describe("#1756 [flow.analysis-too-large] of the undo", () => {
       nodes: ["x", "y"],
       message: `the undo of its actions cannot be checked — more than 20000 combinations of open actions that share one undo action: u (compensates x, y). Give each an undo action of its own, c${WAYS}`,
     });
+
+    const twoGroups = new Map([
+      [name("u1"), undoablesOf({ x: { undo: "u1" }, y: { undo: "u1" } })],
+      [name("u2"), undoablesOf({ a: { undo: "u2" }, b: { undo: "u2" } })],
+    ]);
+    expect(
+      tooLargeViolation(
+        undoablesOf({ x: { undo: "u1" }, y: { undo: "u1" }, a: { undo: "u2" }, b: { undo: "u2" } }),
+        twoGroups,
+      ).message,
+    ).toContain("u1 (compensates x, y) and u2 (compensates a, b)");
   });
 
   it("names every action when none shares: five of them, then the number of the rest", () => {
+    const five = undoablesOf({ a: {}, b: {}, c: {}, d: {}, e: {} });
     const six = undoablesOf({ a: {}, b: {}, c: {}, d: {}, e: {}, g: {} });
 
     expect(tooLargeViolation(undoables, new Map())).toMatchObject({
       nodes: ["x", "y", "z"],
       message: `the undo of its actions cannot be checked — more than 20000 combinations of open actions (x, y, z). C${WAYS}`,
     });
+    expect(tooLargeViolation(five, new Map()).message).toContain("(a, b, c, d, e). Commit");
     expect(tooLargeViolation(six, new Map()).message).toContain("(a, b, c, d, e, … 1 more)");
+  });
+
+  it("reports repeated uncompensated and uncommitted findings with full guidance and nodes", () => {
+    const withCommitter = undoablesOf({ x: { undo: "ux", committer: "cx" } });
+
+    const uncomp = findingViolations(
+      {
+        kind: CompensationFindingKind.Uncompensated,
+        sidePath: { label: "side path after m", node: name("m"), owed: [name("x")] },
+        finish: name("f"),
+        isRepeated: true,
+        missing: [name("x")],
+      },
+      withCommitter,
+    );
+    expect(uncomp).toHaveLength(1);
+    expect(uncomp[0]).toMatchObject({
+      code: "flow.uncompensated-action",
+      nodes: ["m", "x", "f"],
+    });
+    expect(uncomp[0]?.message).toBe(
+      "the side path after m can reach f with a run of x still open — x can be open several times, and one visit of ux undoes only the newest. Run x in a child workflow of its own, or leave out this .onError: the framework then undoes every run. In a loop, committedBy before the next run also works",
+    );
+
+    const uncomm = findingViolations(
+      {
+        kind: CompensationFindingKind.Uncommitted,
+        action: name("x"),
+        finish: name("f"),
+        isRepeated: true,
+        path: [name("s"), name("x"), name("f")],
+      },
+      withCommitter,
+    );
+    expect(uncomm).toHaveLength(1);
+    expect(uncomm[0]).toMatchObject({
+      code: "flow.uncommitted-action",
+      nodes: ["x", "f"],
+    });
+    expect(uncomm[0]?.message).toBe(
+      "x is committed by cx, but the path s → x → f reaches f with a run of x still open — x can be open several times, and one visit of ux undoes only the newest. Run x in a child workflow of its own, or run cx before the next run of x",
+    );
   });
 });

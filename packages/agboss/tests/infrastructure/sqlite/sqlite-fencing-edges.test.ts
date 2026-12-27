@@ -8,7 +8,8 @@ import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
  * intent has no `ended_at`; a result whose `then` is no function is a result, not a promise; a
  * replay of the same step names no other; the async-work error has its name.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { BudgetScope } from "../../../src/budgets/budget.js";
 import { applicationContextOf } from "../../../src/flow/context/application-context.js";
 import {} from "../../../src/app/lease-lost.js";
 import { IdempotencyRunStatus } from "../../../src/infrastructure/fenced-effect.repository.js";
@@ -23,6 +24,7 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteFencedEffectRepository } from "../../../src/infrastructure/sqlite/sqlite-fenced-effect.repository.js";
 import { SqliteOutboundCallRepository } from "../../../src/infrastructure/sqlite/sqlite-outbound-call.repository.js";
+import { pendingByCountersInFile } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-settle.js";
 import { keyOf } from "../../../src/testing/contracts/fenced-effect-data.js";
 import { intentOf } from "../../../src/testing/contracts/outbound-call-data.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
@@ -195,5 +197,37 @@ describe("#626: a pending intent, a thenable that is none, a replay, the async-w
       new Error("unreachable: 0 rows changed by a write of a row read first"),
     );
     expect(() => oneRowChanged(2n)).toThrow(/2 rows/);
+  });
+
+  it("pendingByCountersInFile returns [] without querying when counters is empty and skips unreadable rows without cost", () => {
+    const stores = storesOn();
+    const db = stores.connection.database;
+    const prepareSpy = vi.spyOn(db, "prepare");
+
+    expect(pendingByCountersInFile(db, [])).toEqual([]);
+    expect(prepareSpy).not.toHaveBeenCalled();
+
+    // JSON with a $.cost object that fails StoredRecord so listedRecordOf marks it unreadable (cost: undefined)
+    db.prepare(
+      "INSERT INTO outbound_calls (scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, record, business_key, owner_id, thread_id, erased) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      "default:root-bad",
+      "bad-key",
+      "charge",
+      "default",
+      "root-bad",
+      "pending",
+      null,
+      '{"cost":{}}',
+      null,
+      null,
+      null,
+      0,
+    );
+    expect(
+      pendingByCountersInFile(db, [
+        { budget: "app-daily", scope: BudgetScope.Application, key: "app", period: "2026-01-01" },
+      ]),
+    ).toEqual([]);
   });
 });

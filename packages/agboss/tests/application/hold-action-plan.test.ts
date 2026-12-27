@@ -59,6 +59,7 @@ describe("#786: when a hold's policy acts next", () => {
     const owed = { ttl: TtlOutcome.Held, isNoticeOwed: true };
     const retry = HELD_AT + 5 + NOTICE_RETRY_AFTER;
     expect(nextHoldActionAt(lookedAt(5, policy, { nextActionAt: HELD_AT }), owed)).toBe(retry);
+    expect(nextHoldActionAt(lookedAt(5, policy, { nextActionAt: HELD_AT + 5 }), owed)).toBe(retry);
     expect(nextHoldActionAt(lookedAt(6, policy, { nextActionAt: retry }), owed)).toBe(retry);
     // what comes earlier still comes first
     expect(nextHoldActionAt(lookedAt(hours(2) - 1, policy), owed)).toBe(HELD_AT + hours(2));

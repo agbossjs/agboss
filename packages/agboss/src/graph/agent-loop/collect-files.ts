@@ -11,6 +11,7 @@ import {
   filePiecesOf,
   type FileBatch,
   type FilePieces,
+  type FileRuntime,
   type FileTally,
   type SeenFile,
 } from "../../files/visit-files.js";
@@ -66,25 +67,24 @@ function checkedTally(deps: AgentLoopDeps, before: FileTally, files: StoredToolF
 /** The files of one call read again — the guarded path — and pinned to the digests the tool task saw. */
 const shownFilesOf = (
   deps: AgentLoopDeps,
+  runtime: FileRuntime,
   state: AgentLoopStateType,
   files: StoredToolFiles,
   given: Pick<FileBatch, "first" | "mask" | "onFailedSpend">,
-): Promise<FilePieces> | undefined =>
-  deps.fileRuntime === undefined
-    ? undefined
-    : filePiecesOf({
-        runtime: deps.fileRuntime,
-        files: files.sources,
-        tally: NO_FILES,
-        cache: state.fileTranscripts,
-        pins: files.digests,
-        // the copies were made where the tools ran: a call here is one the cache lost, checked and counted too
-        beforeModelCall: () => {
-          deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
-        },
-        tallySpend: (records) => deps.budgets.tally(records, state.flowPath),
-        ...given,
-      });
+): Promise<FilePieces> =>
+  filePiecesOf({
+    runtime,
+    files: files.sources,
+    tally: NO_FILES,
+    cache: state.fileTranscripts,
+    pins: files.digests,
+    // the copies were made where the tools ran: a call here is one the cache lost, checked and counted too
+    beforeModelCall: () => {
+      deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
+    },
+    tallySpend: (records) => deps.budgets.tally(records, state.flowPath),
+    ...given,
+  });
 
 /** Tells the log that a call's files are not shown: the tool and the error's name, never its text. */
 function reportNotShown(deps: AgentLoopDeps, tool: string, cause: unknown): void {
@@ -113,6 +113,7 @@ interface Collected {
 /** One call's files added to `into`, all of them or none. */
 async function addFiles(
   deps: AgentLoopDeps,
+  runtime: FileRuntime,
   state: AgentLoopStateType,
   files: StoredToolFiles,
   into: Collected,
@@ -120,11 +121,10 @@ async function addFiles(
   const own = fileMaskOf(loopPoliciesOf(state, deps), state.piiTokens);
   const mask = own === undefined ? undefined : { ...own, known: { ...own.known, ...into.tokens } };
   const tally = checkedTally(deps, into.tally, files);
-  const built = await shownFilesOf(deps, state, files, {
+  const built = await shownFilesOf(deps, runtime, state, files, {
     ...{ first: into.tally.count + 1, mask },
     onFailedSpend: (records) => into.usage.push(...records),
   });
-  if (built === undefined) return;
   into.usage.push(...built.usage);
   into.tally = tally;
   into.messages.push(new HumanMessage({ content: contentWithPieces("", built.pieces) }));
@@ -166,9 +166,12 @@ export async function fileMessagesOf(
   const add = async (): Promise<void> => {
     for (const call of calls) {
       const files = state.results[call.callId]?.files;
-      if (files === undefined || deps.fileRuntime === undefined) continue;
+      const runtime = deps.fileRuntime;
+      if (files === undefined || runtime === undefined) continue;
       try {
-        await onAnswer(ToolAnswerWithheldReason.Files, () => addFiles(deps, state, files, into));
+        await onAnswer(ToolAnswerWithheldReason.Files, () =>
+          addFiles(deps, runtime, state, files, into),
+        );
       } catch (error) {
         if (!(error instanceof AnswerUnreadError || error instanceof PiiError.Refused)) throw error;
         sayNotShown(deps, state, call, error, into);

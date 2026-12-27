@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CancelBound } from "../../src/app/cancel-bound.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { CallOutcomeUnknownError } from "../../src/flow/runtime/hold-errors.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds, type Milliseconds } from "../../src/units/index.js";
 
@@ -126,6 +127,36 @@ describe("#1850: the bound of a cancel", () => {
   it("a tree that is left makes the answer pending", () => {
     const { bound } = boundOf(seconds(30));
     bound.leave();
+    expect(bound.isPending).toBe(true);
+  });
+
+  it("a held-for-calls error returns late and marks the bound pending", async () => {
+    const { bound } = boundOf(seconds(30));
+    const held = new ExecutionError.HoldUndoBlocked({
+      message: "held",
+      cause: new CallOutcomeUnknownError([]),
+    });
+
+    expect(await bound.within(TREE, () => Promise.reject(held), "late")).toBe("late");
+    expect(bound.isPending).toBe(true);
+  });
+
+  it("a compensation config without a log still handles a late failure", async () => {
+    const clock = new VirtualClock();
+    const moving = vi.fn(<T>(move: Promise<T>): Promise<T> => move);
+    const bound = new CancelBound({
+      clock,
+      live: { moving },
+      deps: { compensation: { timeout: seconds(1) } },
+    } as never);
+    const { end, failed } = endOf<string>();
+    const answers = seen(bound.within(TREE, end, "late"));
+
+    await clock.advance(seconds(1));
+    failed(new Error("late"));
+    await clock.advance(seconds(1));
+
+    expect(answers).toEqual(["late"]);
     expect(bound.isPending).toBe(true);
   });
 });

@@ -168,9 +168,24 @@ describe("what was cut short", () => {
 });
 
 describe("a forwarded resume map", () => {
-  it("is the texts of its JSON object, and empty for anything else", () => {
+  it("is the texts of its JSON object, and empty for anything else, and names itself when JSON is invalid", () => {
     expect(resumeMapOf('{"a":"1","b":2}')).toEqual({ a: "1" });
-    for (const other of [undefined, 1, "null", "1"]) expect(resumeMapOf(other)).toEqual({});
+    for (const other of [undefined, 1, "null", "1", '"abc"'])
+      expect(resumeMapOf(other)).toEqual({});
+    expect(() => resumeMapOf("{bad")).toThrow("forwarded resume map");
+  });
+
+  it("ignores non-string pauseIds without querying pause history and treats non-object/null interrupt values as unowned", async () => {
+    const pauses = new InMemoryPausedExecutionRepository();
+    const graph = graphOf({
+      nonStr: [{ id: ID, value: { pauseId: 123 } }],
+      nullVal: [{ id: ID, value: null }],
+      strVal: [{ id: ID, value: "not-an-object" }],
+    });
+
+    expect(await answersThread(graph, CONFIG, "nonStr", { [ID]: "p-1" }, pauses)).toBe(false);
+    expect(await answersThread(graph, CONFIG, "nullVal", { [ID]: "p-1" })).toBe(true);
+    expect(await answersThread(graph, CONFIG, "strVal", { [ID]: "p-1" })).toBe(true);
   });
 
   it("in a whole tree at rest, from its root's own thread: below a child on any instance too", async () => {

@@ -19,6 +19,7 @@ import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/exe
 import type { OutboundCallRecord } from "../../../src/infrastructure/outbound-call-record.js";
 import { OutboundCallStatus } from "../../../src/infrastructure/outbound-call-status.js";
 import { entryOf } from "../../flow/runtime/fixtures/compensation-entries.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 const mocks = vi.hoisted(() => ({
   recordedCallsListed: vi.fn(),
@@ -120,17 +121,28 @@ beforeEach(() => {
 });
 
 describe("openedUndos (#1843)", () => {
-  it("returns empty when compensation trees are absent", async () => {
+  it("returns empty when compensation or compensation trees are absent", async () => {
     const { sites } = sitesOf([callOf()], { trees: undefined });
+    expect(await openedUndos(sites, [], [])).toEqual({ entries: [], byHand: [], usage: [] });
 
-    const opened = await openedUndos(sites, [], []);
-
-    expect(opened).toEqual({ entries: [], byHand: [], usage: [] });
+    const noComp = sitesOf([callOf()]);
+    (noComp.sites.deps as { compensation: unknown }).compensation = undefined;
+    expect(await openedUndos(noComp.sites, [], [])).toEqual({ entries: [], byHand: [], usage: [] });
     expect(mocks.recordedCallsListed).not.toHaveBeenCalled();
   });
 
+  it("returns empty when outboundCalls store is absent despite owed effects", async () => {
+    const { sites, trees } = sitesOf([callOf()], { outboundCalls: false });
+    await keepUnknownEffects({ trees, tree: TREE }, "root-1", [
+      { name: "charge", callId: "call-1", undoOf: "s-1" },
+    ]);
+
+    expect(await openedUndos(sites, [], [])).toEqual({ entries: [], byHand: [], usage: [] });
+    expect(mocks.cutOffStepsOf).not.toHaveBeenCalled();
+  });
+
   it("skips effects already known, undo keys, passed unknown, missing undoOf, or needsUndoByHand", async () => {
-    const { sites, trees } = sitesOf([callOf()]);
+    const { sites, trees } = sitesOf([callOf({ idempotencyKey: "c-no-undo" })]);
     mocks.recordedCallsListed.mockResolvedValue([
       { name: "manual", callId: "m-1", executionId: "root-1", needsUndoByHand: true },
     ]);
@@ -149,6 +161,19 @@ describe("openedUndos (#1843)", () => {
       byHand: [{ name: "manual", callId: "m-1", executionId: "root-1", needsUndoByHand: true }],
       usage: [],
     });
+    expect(
+      sites.deps.compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId,
+    ).not.toHaveBeenCalled();
+    expect(mocks.cutOffStepsOf).not.toHaveBeenCalled();
+  });
+
+  it("does not match an effect without callId against a completed call", async () => {
+    const { sites, trees } = sitesOf([callOf({ idempotencyKey: "Stryker was here!" })]);
+    await keepUnknownEffects({ trees, tree: TREE }, "root-1", [
+      { name: "charge", undoOf: "s-no-call" },
+    ]);
+
+    expect(await openedUndos(sites, [], [])).toEqual({ entries: [], byHand: [], usage: [] });
     expect(mocks.cutOffStepsOf).not.toHaveBeenCalled();
   });
 
@@ -196,11 +221,34 @@ describe("openedUndos (#1843)", () => {
       },
     );
 
+    const findByIdSpy = vi.spyOn(trees, "findByIdInTree");
+
     const opened = await openedUndos(sites, [], []);
 
     expect(opened).toEqual({ entries: [entry], byHand: [], usage: [cost] });
     expect(registry.entriesOf(TREE, () => true)).toEqual([entry]);
     expect(mocks.keptEntries).toHaveBeenCalledOnce();
+    expect(mocks.undoSiteOf).toHaveBeenCalledWith(sites, { executionId: "exec-1" });
+    // only owedSteps reads unknown effects (2 keys: effects/0 and effects/1); keepUnknownEffects is not called when byHand is empty
+    expect(findByIdSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips unread-effect check if outboundCalls returns undefined on the second read", async () => {
+    const { sites, trees } = sitesOf([]);
+    const outboundCalls = sites.deps.compensation?.outboundCalls;
+    if (outboundCalls === undefined) throw new Error("expected outboundCalls");
+    vi.spyOn(outboundCalls, "findAllByTenantIdAndRootExecutionId")
+      .mockResolvedValueOnce([callOf({ idempotencyKey: "call-1" })])
+      .mockResolvedValueOnce(asFixture<readonly OutboundCallRecord[]>(undefined));
+    await keepUnknownEffects({ trees, tree: TREE }, "root-1", [
+      { name: "charge", callId: "call-1", executionId: "root-1", undoOf: "step-1" },
+    ]);
+    const entry = entryOf("step-1");
+    mocks.cutOffStepsOf.mockResolvedValue(new Map([["step-1", { nodeId: "pay", visitNumber: 1 }]]));
+    mocks.completedForUndo.mockResolvedValue(entry);
+
+    const opened = await openedUndos(sites, [], []);
+    expect(opened).toEqual({ entries: [entry], byHand: [], usage: [] });
   });
 
   it("returns undefined entry when step disappeared from checkpoint", async () => {
@@ -324,7 +372,7 @@ describe("openedUndos (#1843)", () => {
     mocks.undoSiteOf.mockReturnValue({
       execution: { fingerprintKeys: { current: "curr" } },
     });
-    const { sites, trees } = sitesOf([
+    const { sites, trees, warn } = sitesOf([
       callOf({ idempotencyKey: digestA, name: "charge" }),
       callOf({ idempotencyKey: "biz-key", name: "charge" }),
     ]);
@@ -347,6 +395,97 @@ describe("openedUndos (#1843)", () => {
     expect(opened.entries).toEqual([]);
     expect(opened.byHand).toHaveLength(1);
     expect(opened.byHand[0]?.needsUndoByHand).toBe(true);
+    expect(warn.mock.calls[0]?.[1]).toContain(": Error.");
+  });
+
+  it("flags an unread effect matching stepKey even when a sibling shares the same node and visit", async () => {
+    const keyA = "step-a";
+    const keyB = "step-b";
+    const digestA = callKeyDigestUnder("curr", {
+      tenantId: "acme",
+      name: "charge",
+      idempotencyKey: keyA,
+    });
+    const digestB = callKeyDigestUnder("curr", {
+      tenantId: "acme",
+      name: "charge",
+      idempotencyKey: keyB,
+    });
+    mocks.undoSiteOf.mockReturnValue({
+      execution: { fingerprintKeys: { current: "curr" } },
+    });
+    const { sites, trees, warn } = sitesOf([
+      callOf({ idempotencyKey: digestB, name: "charge" }),
+      callOf({ idempotencyKey: digestA, name: "charge" }),
+    ]);
+    await keepUnknownEffects({ trees, tree: TREE }, "root-1", [
+      { name: "charge", callId: digestB, executionId: "root-1", undoOf: keyA },
+    ]);
+    mocks.cutOffStepsOf.mockResolvedValue(
+      new Map([
+        [keyA, { nodeId: "pay", visitNumber: 1 }],
+        [keyB, { nodeId: "pay", visitNumber: 1 }],
+      ]),
+    );
+    mocks.completedForUndo.mockImplementation((site: { onReadCalls: (keys: string[]) => void }) => {
+      site.onReadCalls([digestB]);
+      return Promise.resolve(entryOf(keyA));
+    });
+
+    const opened = await openedUndos(sites, [], []);
+
+    expect(opened.entries).toEqual([]);
+    expect(opened.byHand).toHaveLength(1);
+    expect(opened.byHand[0]?.needsUndoByHand).toBe(true);
+    expect(warn.mock.calls[0]?.[1]).toContain(": Error.");
+  });
+
+  it("excludes steps of other nodes or visits from nearKeys when checking unread effects", async () => {
+    const keyA = "step-a";
+    const otherNodeKey = "other-node";
+    const otherVisitKey = "other-visit";
+    const digestOtherNode = callKeyDigestUnder("curr", {
+      tenantId: "acme",
+      name: "charge",
+      idempotencyKey: otherNodeKey,
+    });
+    const digestOtherVisit = callKeyDigestUnder("curr", {
+      tenantId: "acme",
+      name: "charge",
+      idempotencyKey: otherVisitKey,
+    });
+    mocks.undoSiteOf.mockReturnValue({
+      execution: { fingerprintKeys: { current: "curr" } },
+    });
+
+    for (const unreadDigest of [digestOtherNode, digestOtherVisit]) {
+      const { sites, trees, warn } = sitesOf([
+        callOf({ idempotencyKey: "read-1", name: "charge" }),
+        callOf({ idempotencyKey: unreadDigest, name: "charge" }),
+      ]);
+      await keepUnknownEffects({ trees, tree: TREE }, "root-1", [
+        { name: "charge", callId: "read-1", executionId: "root-1", undoOf: keyA },
+      ]);
+      mocks.cutOffStepsOf.mockResolvedValue(
+        new Map([
+          [keyA, { nodeId: "pay", visitNumber: 1 }],
+          [otherNodeKey, { nodeId: "other", visitNumber: 1 }],
+          [otherVisitKey, { nodeId: "pay", visitNumber: 2 }],
+        ]),
+      );
+      mocks.completedForUndo.mockImplementation(
+        (site: { onReadCalls: (keys: string[]) => void }) => {
+          site.onReadCalls(["read-1"]);
+          return Promise.resolve(entryOf(keyA));
+        },
+      );
+
+      const opened = await openedUndos(sites, [], []);
+
+      expect(opened.entries).toEqual([]);
+      expect(opened.byHand).toHaveLength(1);
+      expect(warn.mock.calls[0]?.[1]).toContain(": Error.");
+    }
   });
 
   it("rethrows handover errors instead of marking needsUndoByHand", async () => {

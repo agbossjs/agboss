@@ -10,6 +10,9 @@ import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { DetectionMode } from "../../src/pii/runtime-policy.js";
 import { PiiActionKind } from "../../src/pii/actions.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
+import { searchedBy } from "../../src/pii/policy-searches.js";
+import { testFrame } from "../helpers/frame.js";
 
 const record = (costUsd: number, caller = "pii"): UsageRecord => ({
   provider: "test-provider",
@@ -98,5 +101,56 @@ describe("#1366: the refusal of a blocked finding", () => {
     expect(
       await set.refusalError([finding("a-pii-policy", { kind: PiiActionKind.Mask })], []),
     ).toBeUndefined();
+  });
+
+  it("reports only unkept spend when making the refusal text throws", async () => {
+    const policy = policyOf("a-pii-policy", []);
+    policy.refusalOf.mockRejectedValueOnce(new Error("refusal failed"));
+    const unkept = record(0.5, "unkept");
+    const reported: UsageRecord[] = [];
+    const base = testFrame();
+    const frame = {
+      ...base,
+      services: { ...base.services, reportUsage: (r: UsageRecord) => reported.push(r) },
+    };
+
+    await expect(
+      runInFrame(frame, () =>
+        setOf(policy).refusalError([finding("a-pii-policy")], [record(0.25, "kept")], [unkept]),
+      ),
+    ).rejects.toThrow("refusal failed");
+    expect(reported).toEqual([unkept]);
+  });
+
+  it("searchedBy reports fulfilled usage and secondary paid-error usage, ignoring plain secondary errors", async () => {
+    const okUsage = record(0.1, "ok");
+    const lostUsage = record(0.2, "paid-fail");
+    const ok = policyOf("ok-pii-policy", [okUsage]);
+    const firstFail = {
+      ...policyOf("fail-1-pii-policy", []),
+      find: () => Promise.reject(new Error("first failure")),
+    };
+    const paidFail = {
+      ...policyOf("fail-2-pii-policy", []),
+      find: () =>
+        Promise.reject(new PiiError.DetectionFailed({ message: "paid", usage: [lostUsage] })),
+    };
+    const plainFail = {
+      ...policyOf("fail-3-pii-policy", []),
+      find: () => Promise.reject(new Error("plain failure")),
+    };
+    const reported: UsageRecord[] = [];
+    const base = testFrame();
+    const frame = {
+      ...base,
+      services: { ...base.services, reportUsage: (r: UsageRecord) => reported.push(r) },
+    };
+
+    await expect(
+      runInFrame(frame, () =>
+        searchedBy([ok, firstFail, paidFail, plainFail] as never, "hello", DetectionMode.WithModel),
+      ),
+    ).rejects.toThrow("first failure");
+    expect(reported).toEqual([okUsage, lostUsage]);
   });
 });

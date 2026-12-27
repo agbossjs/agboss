@@ -42,7 +42,10 @@ function failAll(error: Error): void {
 
 function started(): Worker {
   if (worker !== undefined) return worker;
-  const thread = new Worker(new URL("./lint-worker.mjs", import.meta.url));
+  // the typed program of the whole repo does not fit a worker's default old space
+  const thread = new Worker(new URL("./lint-worker.mjs", import.meta.url), {
+    resourceLimits: { maxOldGenerationSizeMb: 8192 },
+  });
   thread.on("message", ({ id, messages, error }: LintReply) => {
     const request = pending.get(id);
     pending.delete(id);

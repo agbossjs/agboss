@@ -175,6 +175,11 @@ describe("#1843: onUnknownOf", () => {
       pureTool,
       asFixture<ComponentMeta>({ kind: "tool", meta: { name: "t", effect: "read-only" } }),
     );
+    const nonFunctionAgent = { tag: "not-a-function" };
+    recordComponent(
+      nonFunctionAgent,
+      asFixture<ComponentMeta>({ kind: "a2a-agent", meta: { name: "obj", effect: "pure" } }),
+    );
 
     expect(onUnknownOf(agentWith("pure"))).toBe("fail");
     expect(onUnknownOf(agentWith("reads"))).toBe("fail");
@@ -182,6 +187,7 @@ describe("#1843: onUnknownOf", () => {
     expect(onUnknownOf(agentWith("writes-external"))).toBe("hold");
     expect(onUnknownOf(agentWith(undefined))).toBe("hold");
     expect(onUnknownOf(pureTool)).toBe("hold");
+    expect(onUnknownOf(nonFunctionAgent)).toBe("hold");
     expect(
       onUnknownOf(
         class {

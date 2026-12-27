@@ -86,12 +86,13 @@ export function callCostOf<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
 ): OutboundCallCost | undefined {
   const price = run.options.costPerCall;
-  if (price === undefined || !Number.isFinite(price) || price <= 0) return undefined;
+  const amount = price ?? Number.NaN;
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const counters = run.frame.services.countersNow?.(run.parts.clock.now()) ?? [];
   const ledgerId =
     run.options.priceLedgerId?.(run.idempotencyKey) ?? defaultPriceLedgerId(run.idempotencyKey);
   const service = run.options.priceService ?? `outbound:${run.options.target}`;
-  return { usd: price, ledgerId, service, counters };
+  return { usd: usd(amount), ledgerId, service, counters };
 }
 
 /** Reserves `cost` locally before `saveIfAbsent`; returns a release callback if it reserved. */

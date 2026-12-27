@@ -20,6 +20,7 @@ import {
   CompensationStatus,
 } from "../../../src/flow/compensation.js";
 import { NO_UNDO } from "../../../src/flow/runtime/compensation/entry-status.js";
+import { undoOf, UndoKind } from "../../../src/flow/runtime/compensation/undo-names.js";
 import { CompensationRegistry } from "../../../src/flow/runtime/compensation/registry.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { systemClock } from "../../../src/infrastructure/clock.js";
@@ -205,12 +206,28 @@ describe("withoutFinish (finish-reversed.ts)", () => {
   });
 
   it("returns entries untouched when nothing is finish-committed or compensation is absent", async () => {
-    const { deps } = depsOf();
+    const { deps, registry } = depsOf();
     const open = entryOf("open");
+    const kept = { ...entryOf("kept"), status: CompensationEntryStatus.Committed };
     expect(
       await withoutFinish({ compensation: undefined, turns: deps.turns }, TREE, [open]),
     ).toEqual([open]);
     expect(deps.turns.findByTenantIdAndRunId).not.toHaveBeenCalled();
+
+    // checkpoint-only kept entry (empty registry) must still reopen
+    const reopenedOnly = await withoutFinish({ compensation: undefined, turns: deps.turns }, TREE, [
+      kept,
+    ]);
+    expect(reopenedOnly).toEqual([{ ...kept, status: CompensationEntryStatus.Open }]);
+    expect(deps.turns.findByTenantIdAndRunId).toHaveBeenCalledTimes(1);
+
+    // registry-only kept entry (checkpoint has only open) must still reopen in registry
+    registry.write(TREE, [kept]);
+    const reopenSpy = vi.spyOn(registry, "reopen");
+    expect(await withoutFinish(deps, TREE, [open])).toEqual([open]);
+    expect(reopenSpy).toHaveBeenCalledWith(TREE, [
+      { ...kept, status: CompensationEntryStatus.Open },
+    ]);
   });
 });
 
@@ -228,6 +245,43 @@ describe("assertNothingLeft (finish-check.ts)", () => {
       expect.objectContaining({ tree: TREE }),
       [],
     );
+
+    mocks.assertNoneLost.mockClear();
+    mocks.canUnwind.mockReturnValue(false);
+    await assertNothingLeft(deps, STATE, {
+      kept: [],
+      signal: new AbortController().signal,
+      lease: {} as never,
+    });
+    expect(mocks.assertNoneLost).not.toHaveBeenCalled();
+  });
+
+  it("checks canLeaveEntries with mixed action and workflow nodes and reads mirrored registry entries", async () => {
+    const { deps, registry } = depsOf();
+    const nodes = new Map([
+      ["act", { id: "act", kind: ComponentKind.Action }],
+      ["child", { id: "child", kind: ComponentKind.Workflow }],
+    ]);
+    (deps.graph as { nodes: unknown }).nodes = nodes;
+    const regOpen = { ...entryOf("reg-open"), executionId: "child-1" };
+    registry.write(TREE, [regOpen]);
+    await assertNothingLeft(deps, STATE, {
+      kept: [],
+      signal: new AbortController().signal,
+      lease: {} as never,
+    });
+    expect(mocks.settledChildrenOf).toHaveBeenCalledOnce();
+    expect((mocks.unwound.mock.calls[0]?.[0] as { known: (typeof regOpen)[] }).known).toEqual([
+      regOpen,
+    ]);
+
+    mocks.withUndoneMarks.mockClear();
+    await assertNothingLeft({ ...deps, compensation: undefined }, STATE, {
+      kept: [],
+      signal: new AbortController().signal,
+      lease: {} as never,
+    });
+    expect(mocks.withUndoneMarks).toHaveBeenCalledWith(expect.anything(), []);
   });
 
   it("throws interrupted or fenced error when entries are left open", async () => {
@@ -262,14 +316,19 @@ describe("assertNothingLeft (finish-check.ts)", () => {
   it("undoes left entries excluding root kept entries, calls callbacks, and throws treeErrorOf when different", async () => {
     const { deps } = depsOf();
     const rootKept = entryOf("root-k");
-    const childOpen = { ...entryOf("child-k"), executionId: "child-1" };
+    const childB = { ...entryOf("child-b"), executionId: "child-1" };
+    const childA = { ...entryOf("child-a"), executionId: "child-1" };
+    const lease = { tag: "l-1" } as never;
+    const signal = new AbortController().signal;
     const finish = vi.fn().mockResolvedValue(undefined);
     const record = vi.fn().mockResolvedValue(undefined);
     mocks.undoLedgerOf.mockReturnValue({ record, tally: (u: readonly unknown[]) => u });
+    const namespaces = new Map([["child-1", "child"]]);
+    const children = new Map([["child-1", { id: "child-1" }]]);
     mocks.checkpointOf.mockResolvedValue({
-      entries: [rootKept, childOpen],
-      namespaces: new Map([["child-1", "child"]]),
-      children: new Map(),
+      entries: [rootKept, childB, childA],
+      namespaces,
+      children,
     });
     mocks.unwound.mockResolvedValue({ failures: [{ f: 1 }], usage: [{ u: 1 }], finish });
     const raised = new Error("comp-failed");
@@ -278,35 +337,63 @@ describe("assertNothingLeft (finish-check.ts)", () => {
     await expect(
       assertNothingLeft(deps, STATE, {
         kept: [rootKept],
-        signal: new AbortController().signal,
-        lease: {} as never,
+        signal,
+        lease,
       }),
     ).rejects.toBe(raised);
 
     const arg = mocks.unwound.mock.calls[0]?.[0] as {
-      covers: (e: typeof childOpen) => boolean;
-      runs: (e: typeof childOpen) => boolean;
-      known: (typeof childOpen)[];
-      others: (typeof childOpen)[];
+      covers: (e: typeof childA) => boolean;
+      runs: (e: typeof childA) => boolean;
+      known: (typeof childA)[];
+      others: (typeof childA)[];
       goesOn: string;
       clock: unknown;
       timeout: number;
       isSealing: boolean;
-      undoSiteOf: (e: typeof childOpen) => unknown;
-      onUndone: (e: typeof childOpen) => unknown;
-      beginning: { undo: { scope: string } };
+      undoSiteOf: (e: typeof childA) => unknown;
+      onUndone: (e: typeof childA) => unknown;
+      beginning: {
+        undo: { undoId: string; scope: string };
+        lease: unknown;
+        cause: Error;
+        reason: CompensationReason;
+      };
     };
-    expect(arg.known).toEqual([childOpen]);
-    expect(arg.others).toEqual([childOpen, rootKept]);
+    expect(arg.known).toEqual([childB, childA]);
+    expect(arg.others).toEqual([childB, childA, rootKept]);
     expect(arg.goesOn).toBe("root-1");
-    expect(arg.covers(childOpen)).toBe(true);
+    expect(arg.covers(childA)).toBe(true);
     expect(arg.covers(rootKept)).toBe(false);
-    expect(arg.runs(childOpen)).toBe(true);
+    expect(arg.runs(childA)).toBe(true);
     expect(arg.runs(rootKept)).toBe(false);
+    expect(arg.clock).toBe(deps.clock);
     expect(arg.timeout).toBe(COMPENSATION_TIMEOUT);
     expect(arg.isSealing).toBe(false);
-    expect(arg.undoSiteOf(childOpen)).toEqual({ site: true });
-    arg.onUndone(childOpen);
+    expect(arg.beginning.lease).toBe(lease);
+    expect(arg.beginning.reason).toBe(CompensationReason.ExecutionCancelled);
+    expect(arg.beginning.undo).toEqual(undoOf(UndoKind.Left, "root-1", "child-a", "child-b"));
+    expect(arg.beginning.cause.message).toBe(
+      "a child of execution root-1 ended without a finish and left what it had done",
+    );
+    expect(mocks.treeErrorOf.mock.calls[0]?.[0]).toMatchObject({
+      message: "a child of execution root-1 ended without a finish and left what it had done",
+    });
+    expect(arg.undoSiteOf(childA)).toEqual({ site: true });
+    expect(mocks.undoSiteOf).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deps,
+        state: STATE,
+        ownerId: "alice",
+        signal,
+        lease,
+        namespaces,
+        children,
+        reason: CompensationReason.ExecutionCancelled,
+      }),
+      childA,
+    );
+    arg.onUndone(childA);
     expect(mocks.markUndone).toHaveBeenCalledOnce();
     expect(record).toHaveBeenCalledWith([{ u: 1 }]);
     expect(finish).toHaveBeenCalledOnce();
@@ -316,14 +403,21 @@ describe("assertNothingLeft (finish-check.ts)", () => {
 describe("root-unwind-site.ts", () => {
   it("formats recordsOf with root entries before end, closed entries, and skipped records", () => {
     const e1 = { ...closedOf(entryOf("k1")), executionId: "root-1" };
-    const e2 = { ...entryOf("k2"), executionId: "root-1" };
-    const eOther = { ...entryOf("k3"), executionId: "child-1" };
-    const closed2 = closedOf(e2);
+    const e2 = { ...closedOf(entryOf("k2"), CompensationStatus.Failed), executionId: "root-1" };
+    const eOther = { ...closedOf(entryOf("k3")), executionId: "child-1" };
+    const closed2 = closedOf(entryOf("k2"), CompensationStatus.Compensated);
     const skippedRec = closedOf(entryOf("skip"), CompensationStatus.Failed).undo;
     if (skippedRec === undefined) throw new Error("expected undo record");
 
     const records = recordsOf(STATE, [e1, e2, eOther], [closed2], [skippedRec]);
-    expect(records.map((r) => r.compensated.idempotencyKey)).toEqual(["k1", "k2", "skip"]);
+    expect(records.map((r) => [r.compensated.idempotencyKey, r.status])).toEqual([
+      ["k1", CompensationStatus.Compensated],
+      ["k2", CompensationStatus.Compensated],
+      ["skip", CompensationStatus.Failed],
+    ]);
+
+    const noSkipped = recordsOf(STATE, [e1, e2, eOther], [closed2]);
+    expect(noSkipped.map((r) => r.compensated.idempotencyKey)).toEqual(["k1", "k2"]);
   });
 
   it("maps heldStopStatusOf to exact messages", async () => {
@@ -362,6 +456,9 @@ describe("root-unwind-site.ts", () => {
     const site = buildUnwindSite(deps, ctx);
     expect(site.clock).toBe(systemClock);
     expect(site.timeout).toBe(COMPENSATION_TIMEOUT);
+    expect(buildUnwindSite({ ...deps, compensation: undefined }, ctx).timeout).toBe(
+      COMPENSATION_TIMEOUT,
+    );
     expect(site.isSealing).toBe(false);
     expect(site.isWholeTree).toBe(true);
     expect(await site.isWholeRoot?.()).toBe(true);
@@ -374,7 +471,7 @@ describe("root-unwind-site.ts", () => {
     await site.stopReasonBeforeUndo?.();
     expect(mocks.heldStopStatusOf).toHaveBeenCalledOnce();
 
-    await settleTreeBodies(deps, TREE, {});
+    await settleTreeBodies({ ...deps, compensation: undefined }, TREE, {});
     const bArg = mocks.bodiesSettled.mock.calls[0]?.[0] as {
       covers: (e: unknown) => boolean;
       runs: (e: unknown) => boolean;
@@ -384,9 +481,11 @@ describe("root-unwind-site.ts", () => {
       isSealing: boolean;
       timeout: number;
       clock: unknown;
-      beginning: { undo: { scope: string } };
+      known: unknown[];
+      beginning: { undo: { undoId: string; scope: string } };
     };
-    expect(bArg.beginning.undo.scope).toBe(UndoScope.Tree);
+    expect(bArg.beginning.undo).toEqual({ undoId: "", scope: UndoScope.Tree });
+    expect(bArg.known).toEqual([]);
     expect(bArg.covers({})).toBe(true);
     expect(bArg.runs({})).toBe(true);
     expect(() => bArg.undoSiteOf()).toThrow(/unreachable/);

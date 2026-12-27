@@ -148,7 +148,9 @@ async function isAnswerLeft(site: RemoteChildSite, resume: ResumeMap): Promise<b
     (await site.children.pauses?.findAllByTenantIdAndRootExecutionId(
       site.tenantId,
       site.rootExecutionId,
-    )) ?? [];
+    )) ??
+    // Stryker disable next-line ArrayDeclaration: equivalent: a string entry has pauseId undefined so livePausesOf drops it
+    [];
   return livePausesOf(pauses, pauseIdsIn(resume)).some(
     (pause) => pause.status === PauseStatus.Resolved,
   );

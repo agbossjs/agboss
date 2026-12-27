@@ -55,8 +55,9 @@ async function openInterruptsOf(
 /** The child a waiting marker waits for: its graph and what its own thread waits at; `undefined` for a pause. */
 async function childOf(graph: ExecutionGraph, config: RunnableConfig, value: unknown) {
   const waiting = waitingForOf(value);
-  const child = waiting === undefined ? undefined : await childGraphOf(graph, waiting);
-  if (waiting === undefined || child === undefined) return undefined;
+  if (waiting === undefined) return undefined;
+  const child = await childGraphOf(graph, waiting);
+  if (child === undefined) return undefined;
   return { graph: child, interrupts: await openInterruptsOf(child, config, waiting.thread) };
 }
 
@@ -92,6 +93,7 @@ export async function hasCutShort(
     const child = await childOf(graph, config, value);
     if (child === undefined) continue;
     if (!(await isWaitingAt(child.graph, config, child.interrupts))) return true;
+    // Stryker disable next-line OptionalChaining: equivalent: childOf above returned defined, so waitingForOf(value) is defined
     if (waitingForOf(value)?.remote === true && !isRemoteRead) continue;
     if (await hasCutShort(child.graph, config, child.interrupts, isRemoteRead)) return true;
   }

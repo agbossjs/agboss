@@ -393,4 +393,59 @@ describe("#1366: the reader of a tree's pauses", () => {
       `pause ${pauseKeyOf("acme", "p9")}: pause target tg has no channelInterpreter`,
     );
   });
+
+  it("preserves existing frame services when attaching reportUsage for a model reading", async () => {
+    const report = vi.fn();
+    const { call } = callOf({ frame: { frame: true, services: { existing: "kept" } }, report });
+    vi.mocked(readByModel).mockResolvedValue({ kind: "answered", answer: 1, usage: [] });
+
+    await readReplyBy(interpreterOf("m") as never, call, parts as never);
+
+    expect(vi.mocked(runInFrame).mock.calls[0]?.[0]).toEqual({
+      frame: true,
+      services: { existing: "kept", reportUsage: report },
+    });
+  });
+
+  it("skips an interpreter bound to another workflow and returns unreadAsk with reason and empty usage for missing inputs", async () => {
+    const { Text } = await import("../../src/dto/decorators.js");
+    const { listOf } = await import("../../src/flow/dto-wrappers.js");
+    class A {
+      @Text()
+      a!: string;
+    }
+    class B {
+      @Text()
+      b!: string;
+    }
+    const { call } = callOf({ missing: [{ name: "x", shape: listOf(A, B) }] });
+    const reader = replyReaderOf({
+      ...parts,
+      interpreters: [
+        { ...interpreterOf(undefined), workflow: "other" },
+        { ...interpreterOf("m"), workflow: "mine" },
+      ],
+    } as never);
+
+    const out = await reader({
+      ...(call as object),
+      pause: {
+        pauseId: "p9",
+        tenantId: "acme",
+        target: "tg",
+        workflow: "mine",
+        channel: "ch",
+        input: {},
+      },
+    } as never);
+
+    expect(out.kind).toBe("unreadable");
+    expect(out.usage).toStrictEqual([]);
+    const error = (out as { error: PauseError.UninterpretableReply }).error;
+    expect(error).toBeInstanceOf(PauseError.UninterpretableReply);
+    expect(error.reason).toBe("the reply is not what the ask waits for");
+    expect(error.message).toContain(
+      `pause ${pauseKeyOf("acme", "p9")}: the reply is not what the ask waits for — `,
+    );
+  });
 });

@@ -140,7 +140,7 @@ interface Setup {
 
 const started: ChildWorkers[] = [];
 
-function setup(options: { capacity?: unknown; held?: unknown[] } = {}) {
+function setup(options: { capacity?: unknown; held?: unknown[]; fairness?: unknown } = {}) {
   const rows: QueuedChildExecution[] = [];
   const queue = {
     claimFirstByStatusQueuedOrderByDepthDesc: vi.fn(() => Promise.resolve(rows.shift())),
@@ -168,6 +168,7 @@ function setup(options: { capacity?: unknown; held?: unknown[] } = {}) {
     log,
     interruption: interruption.signal,
     capacity: options.capacity,
+    ...(options.fairness === undefined ? {} : { fairness: options.fairness }),
   };
   const start = (): ChildWorkers => {
     const workers = startChildWorkers(parts as never);
@@ -1058,9 +1059,10 @@ describe("#1366: the pace of the looks, and what a worker leaves behind", () => 
   const REFUSED_BACKOFF = 1000;
 
   it("the queue's and the reclaimers' hints are listened to until the worker stops, and no longer", async () => {
-    const stops = { queued: vi.fn(), running: vi.fn() };
+    const stops = { queued: vi.fn(), running: vi.fn(), parentWaits: vi.fn() };
     const queued = vi.spyOn(remoteChildSignals, "onQueued");
     const running = vi.spyOn(remoteChildSignals, "onRunning");
+    const parentWaits = vi.spyOn(remoteChildSignals, "onParentWaits");
     const heard = {
       queued: [] as (() => void)[],
       running: [] as ((row: QueuedChildExecution, isAnew: boolean) => void)[],
@@ -1073,11 +1075,15 @@ describe("#1366: the pace of the looks, and what a worker leaves behind", () => 
       heard.running.push(reclaim);
       return stops.running;
     });
-    const s = setup();
+    parentWaits.mockReturnValue(stops.parentWaits);
+    const s = setup({
+      capacity: { maxConcurrentSteps: 1, freeSlots: () => 1, holdsSlot: () => false },
+    });
     const workers = s.start();
     await until(() => s.sleeps.length === 1);
     expect(stops.queued).not.toHaveBeenCalled();
     expect(stops.running).not.toHaveBeenCalled();
+    expect(stops.parentWaits).not.toHaveBeenCalled();
 
     await workers.stop();
 
@@ -1085,8 +1091,111 @@ describe("#1366: the pace of the looks, and what a worker leaves behind", () => 
     expect(heard.running).toHaveLength(1);
     expect(stops.queued).toHaveBeenCalledOnce();
     expect(stops.running).toHaveBeenCalledOnce();
+    expect(stops.parentWaits).toHaveBeenCalledOnce();
     queued.mockRestore();
     running.mockRestore();
+    parentWaits.mockRestore();
+  });
+
+  it("reports 'child' to fairness.putBack when a claimed row is left to others, and still starts a pre-held reclaim at full depth", async () => {
+    const firstLease = lease();
+    const reclaimedLease = lease();
+    let releaseFirst: () => void = () => undefined;
+    const putBack = vi.fn();
+    const fairness = {
+      putBack,
+      entered: vi.fn(),
+      left: vi.fn(),
+      whenPlaceFreed: () => () => undefined,
+      claim: () => undefined,
+      claimed: (_kind: string, fn: () => Promise<QueuedChildExecution | undefined>) => fn(),
+      skippedWhileWaiting: () => Promise.resolve(),
+    };
+    const capacity = { maxConcurrentSteps: 1, freeSlots: () => 1, holdsSlot: () => false };
+    const s = setup({ capacity, held: [firstLease, reclaimedLease], fairness });
+    const first = row("child-1", { depth: 2 });
+    const second = row("child-2", { depth: 2 });
+    const third = row("child-3", { depth: 2, claimedAt: new Date(1) });
+    mocks.completedChild.mockImplementation((_p: unknown, claimed: QueuedChildExecution) =>
+      claimed.executionId === "child-1"
+        ? new Promise((resolve) => {
+            releaseFirst = () => {
+              resolve({ pass: { end: { status: ExecutionRecordStatus.Answered } }, done: true });
+            };
+          })
+        : Promise.resolve({
+            pass: { end: { status: ExecutionRecordStatus.Answered } },
+            done: true,
+          }),
+    );
+    s.rows.push(first);
+    const workers = s.start();
+    await until(() => mocks.completedChild.mock.calls.length === 1);
+
+    const holder = {};
+    remoteChildSignals.parentWaits(treeKeyOf("acme", "child-1"), holder, true);
+    try {
+      // non-pre-held row at full depth is put back under "child"
+      s.rows.push(second);
+      remoteChildSignals.queued();
+      await until(() => putBack.mock.calls.length === 1);
+      expect(putBack).toHaveBeenCalledWith("child", second);
+
+      // pre-held reclaimed row at the same full depth is started instead of put back
+      s.queue.findByTenantIdAndExecutionId.mockResolvedValue(third);
+      s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mockResolvedValueOnce(third);
+      remoteChildSignals.running(third, true);
+      await until(() => mocks.completedChild.mock.calls.length === 2);
+      expect(mocks.completedChild.mock.calls[1]?.[1]).toMatchObject({ executionId: "child-3" });
+      expect(mocks.completedChild.mock.calls[1]?.[2]).toBe(reclaimedLease);
+    } finally {
+      remoteChildSignals.parentWaits(treeKeyOf("acme", "child-1"), holder, false);
+      releaseFirst();
+      await workers.stop();
+    }
+  });
+
+  it("forces a look immediately during refused backoff when room is left or a claimed child ends", async () => {
+    const runningLease = lease();
+    let releaseRunning: () => void = () => undefined;
+    const capacity = { maxConcurrentSteps: 2, freeSlots: () => 2, holdsSlot: () => false };
+    const s = setup({ capacity, held: [runningLease, undefined] });
+    const first = row("child-1", { depth: 2 });
+    mocks.completedChild.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseRunning = () => {
+            resolve({ pass: { end: { status: ExecutionRecordStatus.Answered } }, done: true });
+          };
+        }),
+    );
+    s.rows.push(first);
+    const workers = s.start();
+    await until(() => mocks.completedChild.mock.calls.length === 1);
+
+    // cause a refused take so backoff is active
+    s.rows.push(row("child-refused", { depth: 3 }));
+    remoteChildSignals.queued();
+    await until(() => mocks.requeueIfStillClaimed.mock.calls.length === 1);
+    await until(() => s.sleeps.some((one) => one.delay === REFUSED_BACKOFF));
+
+    const claimsBeforeRoom = s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mock.calls.length;
+    const holder = {};
+    remoteChildSignals.parentWaits(treeKeyOf("acme", "child-1"), holder, true);
+    try {
+      await until(
+        () => s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mock.calls.length > claimsBeforeRoom,
+      );
+    } finally {
+      remoteChildSignals.parentWaits(treeKeyOf("acme", "child-1"), holder, false);
+    }
+
+    const claimsBeforeEnd = s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mock.calls.length;
+    releaseRunning();
+    await until(
+      () => s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mock.calls.length > claimsBeforeEnd,
+    );
+    await workers.stop();
   });
 
   it("a wake-up within the backoff of a refused take is held, never dropped: the look is made when the backoff has passed", async () => {

@@ -160,13 +160,29 @@ describe("a listener that looks its pause up by the channel's new name", () => {
         expect((refused as Error).message).not.toContain(pauseId);
         expect(channelRefusalOf(refused, JUST_NOW)).toEqual(NOT_NOW);
       }
+      // a string channel name is reported as given too
+      const byName = await errorOf(
+        findChannelPauses(other, { channel: "review-desk-channel", allTenants: true, pauseId }),
+      );
+      expect(byName).toBeInstanceOf(PauseError.PermissionDenied);
+      // another pause's id or ref never hits the gone-channel pause
+      expect((await findChannelPauses(other, { ...query, externalRef: "OTHER:99" })).items).toEqual(
+        [],
+      );
+      expect((await findChannelPauses(other, { ...query, pauseId: "f".repeat(32) })).items).toEqual(
+        [],
+      );
 
       const entries = warned.mock.calls.map(([entry]) => entry);
       expect(entries.map(({ code }) => code)).toEqual([
         "pause.channel-not-found",
         "pause.channel-not-found",
+        "pause.channel-not-found",
       ]);
       expect(entries[0]?.message).toMatch(
+        /listener of channel review-desk-channel.*channel review-channel/,
+      );
+      expect(entries[2]?.message).toMatch(
         /listener of channel review-desk-channel.*channel review-channel/,
       );
       expect(JSON.stringify(entries)).not.toContain(pauseId);

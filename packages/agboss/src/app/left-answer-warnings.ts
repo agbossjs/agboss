@@ -28,7 +28,7 @@ export class LeftAnswerWarnings {
     const now = this.clock.now().getTime();
     const { pauseId, rootExecutionId: executionId, tenantId, step, resolvedAt } = pause;
     const last = this.#toldAt.get(pauseId);
-    if (last !== undefined && now - last < TOLD_EVERY) return;
+    if (now - (last ?? NaN) < TOLD_EVERY) return;
     this.#toldAt.delete(pauseId);
     this.#forgetOld(now);
     this.#toldAt.set(pauseId, now);

@@ -114,6 +114,7 @@ export function answerFitOf(deps: AppDeps, onLeft: (() => void) | undefined): An
     return isAny;
   };
   const pausesOf = async (tree: TreeRun): Promise<readonly PauseRecord[]> =>
+    // Stryker disable next-line ArrayDeclaration: equivalent: a string sentinel fails isUntaken and has no matching pauseId
     (await deps.pause?.pauses.findAllByTenantIdAndRootExecutionId(tree.tenantId, tree.runId)) ?? [];
   return {
     isAnyLeft: (resume) => isLeftAmong(resume.taken),

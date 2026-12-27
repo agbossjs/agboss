@@ -13,6 +13,8 @@ import { piiRuntimeOf } from "../../src/pii/runtime.js";
 import { HIDDEN_TEXT } from "../../src/pii/text-reading.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
+import { Text } from "../../src/dto/decorators.js";
+import { PiiAction } from "../../src/pii/actions.js";
 import { TenantContext } from "../../src/flow/context/tenant-context.js";
 import { answerOf, execute } from "../helpers/flow.js";
 import { testFrame } from "../helpers/frame.js";
@@ -232,6 +234,84 @@ describe("the mask of an execution's events", () => {
 
     expect(await maskOf(PlainContext)(event)).toMatchObject({ output: event.output });
     expect(await maskOf(DeskExecutionContext)(rejected)).toEqual(rejected);
+  });
+
+  it("keeps all framework metadata keys in a sealed event, omits symbol when contexts undefined, masks non-walkable values, uses tenant fields in stepContextsOf, and reuses observability when no sensitive values", async () => {
+    expect(eventContextsOf(undefined)).toStrictEqual({});
+    const keptKeys = [
+      "executionId",
+      "parentExecutionId",
+      "rootExecutionId",
+      "threadId",
+      "tenantId",
+      "workflow",
+      "step",
+      "origin",
+      "name",
+      "finish",
+      "spend",
+      "start",
+      "dimension",
+      "basis",
+      "holdReason",
+      "steerId",
+      "outcome",
+      "targetAgent",
+      "consumedBy",
+      "consumedByExecutionId",
+      "target",
+      "previousTarget",
+      "channel",
+      "previousChannel",
+      "expiresAt",
+      "previousExpiresAt",
+    ] as const;
+    const sealedInput: Record<string, unknown> = { extra: "secret" };
+    for (const key of keptKeys) sealedInput[key] = `v-${key}`;
+    const sealedShown = (await maskOf(DeskExecutionContext)(sealedInput)) as Record<
+      string,
+      unknown
+    >;
+    for (const key of keptKeys) expect(sealedShown[key]).toBe(`v-${key}`);
+    expect(sealedShown.extra).toBe(HIDDEN_TEXT);
+
+    // non-walkable events pass straight through
+    const mask = maskOf(DeskExecutionContext);
+    expect(await mask("plain")).toBe("plain");
+    expect(await mask(null)).toBeNull();
+    expect(await mask(42)).toBe(42);
+
+    // stepContextsOf includes sensitive fields from execution.tenant
+    class SecretTenantContext extends TenantContext {
+      @Text({ optional: true, sensitive: PiiAction.mask() })
+      orgSecret?: string;
+    }
+    const tenantMask = executionEventMaskOf(
+      piiRuntimeOf(undefined, {
+        ...partsOf(PlainContext),
+        contexts: { tenantContext: SecretTenantContext, executionContext: PlainContext } as never,
+      }),
+    );
+    const frame = testFrame();
+    const execution = {
+      ...frame.execution,
+      tenant: { tenantId: "acme", weight: 1, orgSecret: "TOP-SECRET-ORG" },
+      values: {},
+    } as never;
+    const tenantShown = await runInFrame({ ...frame, execution }, () =>
+      tenantMask({
+        ...event,
+        rootExecutionId: frame.execution.executionId,
+        output: { note: "leak TOP-SECRET-ORG" },
+      }),
+    );
+    expect(tenantShown).toMatchObject({ output: { note: "leak <org-secret>" } });
+
+    // observabilityOf returns the base observability mask when no sensitive values are present
+    const runtime = piiRuntimeOf(undefined, partsOf(DeskExecutionContext));
+    expect(runtime.observabilityOf({ tenant: { tenantId: "acme" }, execution: {} } as never)).toBe(
+      runtime.observability,
+    );
   });
 });
 

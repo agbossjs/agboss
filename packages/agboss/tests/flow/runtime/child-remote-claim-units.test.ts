@@ -13,9 +13,11 @@ import type {
   RemoteChildren,
   RemoteChildSite,
 } from "../../../src/flow/runtime/remote/remote-child.js";
+import { recordToolCost } from "../../../src/finops/usage.js";
 import {
   assertNotResting,
   BegunChildLeft,
+  isWithdrawn,
   lostToClaim,
   savedChild,
 } from "../../../src/flow/runtime/remote/remote-claim.js";
@@ -135,7 +137,7 @@ describe("#1286 D9: the claim timeout of an OtherWorker child", () => {
       bound: {
         deadline: { at: new Date(NOW.getTime() + ms).toISOString(), deadline: 60_000 },
         path: ["start", "vendor-check"],
-        usage: [],
+        usage: [recordToolCost("tool", 3)],
       },
     });
     const wait = (ms: number, waited: number) =>
@@ -145,7 +147,12 @@ describe("#1286 D9: the claim timeout of an OtherWorker child", () => {
     expect(withdraw).not.toHaveBeenCalled();
     const error = await failureOf(wait(0, 3000));
     expect(error).toBeInstanceOf(LimitError.Deadline);
-    expect(error).toMatchObject({ deadline: 60_000, deadlineAt: NOW, spentUsd: 0 });
+    expect(error).toMatchObject({
+      deadline: 60_000,
+      deadlineAt: NOW,
+      path: ["start", "vendor-check"],
+      spentUsd: 3,
+    });
     // both passed since the last look: the one that came first is told
     expect(await failureOf(wait(-2000, 6000))).toBeInstanceOf(LimitError.Deadline);
     expect(await failureOf(wait(-500, 6000))).toBeInstanceOf(StepError.ChildWorkerUnavailable);
@@ -238,6 +245,46 @@ describe("#1286 D9: the claim timeout of an OtherWorker child", () => {
 
       expect(await failureOf(lostOf(site, rowOf(), ago(6000)))).toBe(down);
       expect(tokens()).toEqual([3]);
+      expect(confirmHeld).toHaveBeenCalledOnce();
+    });
+
+    it("a fenced refusal when leases are not beside the queue or cannot be reconfirmed is rethrown", async () => {
+      const withdraw = vi.fn(() => Promise.reject(refusal));
+      const confirmHeld = vi.fn(() => Promise.resolve(undefined));
+      const lease = { leaseExecutionId: "root-1", token: 3 };
+
+      const separate = siteOf(withdraw, {
+        children: {
+          clock: { now: () => NOW },
+          claimTimeout: 5000,
+          queue: { withdrawByTenantIdAndExecutionIdIfQueued: withdraw },
+          confirmHeld,
+          areLeasesBesideQueue: false,
+        },
+      });
+      expect(await failureOf(isWithdrawn(separate, lease))).toBe(refusal);
+      expect(confirmHeld).not.toHaveBeenCalled();
+
+      const noConfirm = siteOf(withdraw, {
+        children: {
+          clock: { now: () => NOW },
+          claimTimeout: 5000,
+          queue: { withdrawByTenantIdAndExecutionIdIfQueued: withdraw },
+          areLeasesBesideQueue: true,
+        },
+      });
+      expect(await failureOf(isWithdrawn(noConfirm, lease))).toBe(refusal);
+
+      const lostLease = siteOf(withdraw, {
+        children: {
+          clock: { now: () => NOW },
+          claimTimeout: 5000,
+          queue: { withdrawByTenantIdAndExecutionIdIfQueued: withdraw },
+          confirmHeld,
+          areLeasesBesideQueue: true,
+        },
+      });
+      expect(await failureOf(isWithdrawn(lostLease, lease))).toBe(refusal);
       expect(confirmHeld).toHaveBeenCalledOnce();
     });
   });

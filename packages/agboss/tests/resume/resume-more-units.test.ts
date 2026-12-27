@@ -86,7 +86,12 @@ function makeOwn(overrides: {
 
 describe("ChildEligibility: canary pin filtering", () => {
   it("keeps only entries from own snapshot when pinning to own buildId (isCanary: true)", async () => {
-    const own = makeOwn({});
+    const own = makeOwn({
+      builds: [
+        { buildId: "b-own", snapshotHash: "h-own", buildSequence: 2 },
+        { buildId: "b-old", snapshotHash: "h-old", buildSequence: 1 },
+      ],
+    });
     await own.register({});
     const eligibility = new ChildEligibility(own, { isCanary: true });
     const result = await eligibility.current();
@@ -94,6 +99,7 @@ describe("ChildEligibility: canary pin filtering", () => {
     expect(result.entries.length).toBeGreaterThan(0);
     expect(result.entries.every((e) => e.snapshotHash === "h-own")).toBe(true);
     expect(result.entries.some((e) => e.entryKey.includes("b-own"))).toBe(true);
+    expect(result.entries.some((e) => e.snapshotHash === "h-old")).toBe(false);
   });
 });
 
@@ -126,24 +132,104 @@ describe("answerFitOf: LeftBelow clears at 10,000 entries and forgets after pend
     try {
       for (let i = 0; i < 10_000; i += 1)
         await fit.leftBelow({ tenantId: "acme", runId: `r-${String(i)}` });
-      // r-0 is still remembered at size 10,000
+      // r-0 is still remembered at size 10,000; warns and checks untakenNow with isWaiting = true
       expect(await fit.isLeft({ tenantId: "acme", runId: "r-0" })).toBe(true);
-      // adding r-10000 clears map first, so r-0 is no longer remembered
-      await fit.leftBelow({ tenantId: "acme", runId: "r-10000" });
+      expect(spy).toHaveBeenLastCalledWith(
+        expect.anything(),
+        { tenantId: "acme", runId: "r-0" },
+        true,
+      );
+      expect(warn).toHaveBeenCalled();
+
+      // a Resolved pause whose expiresAt has passed is NOT pending due: still unchanged
+      findAll.mockResolvedValueOnce([
+        asFixture({ ...pause, status: PauseStatus.Resolved, expiresAt: new Date(now - 1000) }),
+      ]);
+      expect(await fit.isLeft({ tenantId: "acme", runId: "r-0" })).toBe(true);
+
+      // resume includes a pauseId in kept.pauseIds that was NOT in left: not unchanged -> false
+      spy.mockResolvedValueOnce({
+        resume: { pauseIds: ["p-1", "p-new"], taken: [], values: {} } as never,
+        kept: { pauseIds: new Set(["p-1", "p-new"]), pauses: [asFixture<PauseRecord>(pause)] },
+        hasWorkBelow: true,
+      });
       expect(await fit.isLeft({ tenantId: "acme", runId: "r-0" })).toBe(false);
-      // r-10000 IS remembered; when a pending pause is due it forgets and returns false
+
+      // adding r-10000 after re-adding r-0 (size 10,000) clears map first, so r-1 is no longer remembered
+      await fit.leftBelow({ tenantId: "acme", runId: "r-0" });
+      await fit.leftBelow({ tenantId: "acme", runId: "r-10000" });
+      expect(await fit.isLeft({ tenantId: "acme", runId: "r-1" })).toBe(false);
+
+      // r-10000 IS remembered; when resume is undefined it forgets and returns false
+      spy.mockResolvedValueOnce({
+        resume: undefined,
+        kept: { pauseIds: new Set(), pauses: [] },
+        hasWorkBelow: false,
+      });
+      expect(await fit.isLeft({ tenantId: "acme", runId: "r-10000" })).toBe(false);
+      // forgotten: even with matching resume now, returns false
+      expect(await fit.isLeft({ tenantId: "acme", runId: "r-10000" })).toBe(false);
+
+      // re-add r-10000; when a pending pause is due it forgets and returns false
+      await fit.leftBelow({ tenantId: "acme", runId: "r-10000" });
       findAll.mockResolvedValueOnce([
         asFixture({ ...pause, status: PauseStatus.Pending, expiresAt: new Date(now) }),
       ]);
       expect(await fit.isLeft({ tenantId: "acme", runId: "r-10000" })).toBe(false);
-      // empty kept pauses returns early without adding
+      expect(await fit.isLeft({ tenantId: "acme", runId: "r-10000" })).toBe(false);
+
+      // empty kept pauses returns early without adding or warning
+      warn.mockClear();
       spy.mockResolvedValueOnce({
         resume: undefined,
         kept: { pauseIds: new Set(), pauses: [] },
         hasWorkBelow: false,
       });
       await fit.leftBelow({ tenantId: "acme", runId: "r-empty" });
+      expect(warn).not.toHaveBeenCalled();
       expect(await fit.isLeft({ tenantId: "acme", runId: "r-empty" })).toBe(false);
+
+      // businessClock takes precedence over clock and systemClock
+      const bizFit = answerFitOf(
+        asFixture<AppDeps>({
+          log: { warn },
+          businessClock: { now: () => new Date(Date.UTC(2100, 0, 1)) },
+          clock: { now: () => new Date(0) },
+          pause: { pauses: { findAllByTenantIdAndRootExecutionId: findAll } },
+          graph: { nodes: new Map(), dtos: new Map() },
+        }),
+        undefined,
+      );
+      await bizFit.leftBelow({ tenantId: "acme", runId: "r-biz" });
+      findAll.mockResolvedValueOnce([
+        asFixture({
+          ...pause,
+          status: PauseStatus.Pending,
+          expiresAt: new Date(Date.UTC(2099, 0, 1)),
+        }),
+      ]);
+      expect(await bizFit.isLeft({ tenantId: "acme", runId: "r-biz" })).toBe(false);
+
+      // clock is used when businessClock is undefined
+      const sysFit = answerFitOf(
+        asFixture<AppDeps>({
+          log: { warn },
+          businessClock: undefined,
+          clock: undefined,
+          pause: { pauses: { findAllByTenantIdAndRootExecutionId: findAll } },
+          graph: { nodes: new Map(), dtos: new Map() },
+        }),
+        undefined,
+      );
+      await sysFit.leftBelow({ tenantId: "acme", runId: "r-sys" });
+      findAll.mockResolvedValueOnce([
+        asFixture({
+          ...pause,
+          status: PauseStatus.Pending,
+          expiresAt: new Date(Date.now() - 1000),
+        }),
+      ]);
+      expect(await sysFit.isLeft({ tenantId: "acme", runId: "r-sys" })).toBe(false);
     } finally {
       spy.mockRestore();
     }
@@ -201,6 +287,10 @@ describe("build-look: canary protects only trees pinned to its buildId", () => {
       const kept = await holdStranded(own, infra, asFixture<FrameworkLog>({ warn: vi.fn() }));
       expect(kept.held).toBe(0);
       expect(raiseFrameworkHold).not.toHaveBeenCalled();
+      expect(pinSpy).toHaveBeenCalledWith(infra.executionTrees, infra.rootQueue, {
+        tenantId: "acme",
+        rootExecutionId: "run-canary",
+      });
 
       const held = await holdStranded(own, infra, asFixture<FrameworkLog>({ warn: vi.fn() }));
       expect(held.held).toBe(1);

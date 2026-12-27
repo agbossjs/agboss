@@ -8,6 +8,7 @@ import { usd } from "../../src/units/index.js";
  * the budgets' exhausted one too and is released when the call ends, whatever way; a cancelled run starts none.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { newRunContext } from "../../src/core/run-context.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
@@ -311,12 +312,27 @@ describe("#1366: a call that never starts", () => {
     expect(withValues).toHaveBeenCalledWith([]);
     const closing = vi.mocked(closedResult).mock.calls[0];
     expect(closing?.[0]).toBeUndefined();
+    expect(closing?.[4]).toEqual({});
     const services = vi.mocked(inToolCallFrame).mock.calls[0]?.[1] as { held: () => unknown };
     expect(services.held()).toEqual({ q: 1 });
+  });
 
-    vi.mocked(afterCall).mockRejectedValueOnce(new Error("boom"));
-    const failed = await node(taskOf(), undefined);
-    expect(failed.results).toBeDefined();
+  it("reports no searches and tolerates undefined config when a call fails before starting search collection", async () => {
+    const boom = new Error("signal exploded");
+    const broken = makeToolNode({
+      agent: { name: "alpha", tools: [toolOf()] },
+      budgets: {
+        get exhausted(): AbortSignal {
+          throw boom;
+        },
+        tally: (r: UsageRecord[]) => r,
+      },
+    } as never);
+
+    const failed = await broken(taskOf(), undefined);
+    const entry = asFixture<Record<string, Record<string, unknown>>>(failed.results).c1;
+    expect(entry).toMatchObject({ failure: { message: "signal exploded" } });
+    expect("searches" in (entry ?? {})).toBe(false);
   });
 });
 

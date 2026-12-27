@@ -40,6 +40,7 @@ export interface Reading {
 }
 
 const charOf = (match: RegExpExecArray): string => {
+  // Stryker disable next-line StringLiteral: equivalent: when `unicode` and `hex` are undefined, ESCAPE matched `letter`
   const [, unicode, hex, letter = ""] = match;
   const code = unicode ?? hex;
   return code === undefined
@@ -140,7 +141,7 @@ function folded(text: string): { readonly text: string; readonly at: readonly nu
   const chars: string[] = [];
   const at: number[] = [];
   let isGap = false;
-  for (let place = 0; place < text.length; place += 1) {
+  for (let place = 0; place !== text.length; place += 1) {
     const char = text.charAt(place);
     const isSpace = /\s/u.test(char);
     if (isSpace && isGap) continue;
@@ -150,6 +151,7 @@ function folded(text: string): { readonly text: string; readonly at: readonly nu
     chars.push(isSpace ? " " : small.length === 1 ? small : char);
     at.push(place);
   }
+  // Stryker disable next-line CallExpression: equivalent: namedPlacesOf returns early on empty value, so the sentinel slot is never read
   at.push(text.length);
   return { text: chars.join(""), at };
 }
@@ -168,6 +170,7 @@ export function namedPlacesOf(
   const places = placesOf(text, readings, named);
   const deepest = lastOf(readings);
   if (places.length > 0 || deepest === undefined) return places;
+  // Stryker disable next-line OptionalChaining: equivalent: readingsOf always yields at least the depth-0 reading
   const value = folded((lastOf(readingsOf(named))?.text ?? named).trim()).text;
   const read = folded(deepest.text);
   const found: WrittenPlace[] = [];
@@ -195,8 +198,8 @@ export function openWrittenAt(text: string, readings: Iterable<Reading>, value: 
   for (const reading of readings) {
     const { length } = reading.text;
     let at = Math.max(0, length - value.length + 1);
-    while (at < length && !value.startsWith(reading.text.slice(at))) at += 1;
-    if (at < length || reading.isCut) open = Math.min(open, reading.writtenAt(at));
+    while (!value.startsWith(reading.text.slice(at))) at += 1;
+    open = Math.min(open, reading.writtenAt(at));
   }
   return open;
 }

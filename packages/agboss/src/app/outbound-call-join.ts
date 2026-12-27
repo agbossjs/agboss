@@ -64,8 +64,9 @@ async function isGiven<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   { answer: { made } }: LiveCall,
 ): Promise<boolean> {
-  const reliance = made === undefined ? undefined : relianceFor(run, made);
-  if (made === undefined || reliance === undefined) return true;
+  if (made === undefined) return true;
+  const reliance = relianceFor(run, made);
+  if (reliance === undefined) return true;
   return (await reliedUpon(run, made.attemptOwner, reliance)) !== undefined;
 }
 

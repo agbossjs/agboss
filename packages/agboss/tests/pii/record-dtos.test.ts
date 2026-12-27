@@ -175,11 +175,14 @@ describe("B2: the DTOs a kept record is masked by", () => {
     const graph = graphOf([PathDto]);
     rememberPeerDtos(graph, [
       { agent: "plain", input: AskDto, output: ReplyDto },
+      { agent: "no-io" },
+      { agent: "secret-in", input: AskDto, output: ReplyDto },
       { agent: "secret-in", input: SecretDto, output: ReplyDto },
       { agent: "secret-out", input: AskDto, output: SecretDto },
     ]);
     expect(mayQuoteContract(graph, "unknown")).toBe(true);
     expect(mayQuoteContract(graph, "plain")).toBe(false);
+    expect(mayQuoteContract(graph, "no-io")).toBe(false);
     expect(mayQuoteContract(graph, "secret-in")).toBe(true);
     expect(mayQuoteContract(graph, "secret-out")).toBe(true);
   });

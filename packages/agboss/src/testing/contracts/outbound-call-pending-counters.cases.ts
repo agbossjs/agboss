@@ -91,6 +91,14 @@ const pendingByCountersMatchesEveryTenantOnce: OutboundCallCase = {
         { tenantId: "tenant-b", idempotencyKey: "same-key", cost: costB },
       ]),
     );
+    // matches when at least one counter of a call overlaps the queried counters (not every)
+    const partial = await second.calls.findAllPendingByCounters([APP_COUNTER]);
+    expect(byTenantAndKey(partial)).toEqual(
+      byTenantAndKey([
+        { tenantId: "tenant-a", idempotencyKey: "same-key", cost: costA },
+        { tenantId: "tenant-b", idempotencyKey: "same-key", cost: costB },
+      ]),
+    );
   },
 };
 

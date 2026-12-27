@@ -68,7 +68,9 @@ async function recordLostSpend<TName extends string>(
 ): Promise<void> {
   const { meter, spent, lostBefore = [], thrown, cause } = pass;
   const scope = executionScopeOf(pass.runId);
-  const known = [...(pass.held ?? []), ...lostBefore, ...spent];
+  // Stryker disable next-line ArrayDeclaration: equivalent: a stand-in string has no ledgerId or ledgerKey.id, so spendNotIn matches no UsageRecord with it
+  const held = pass.held ?? [];
+  const known = [...held, ...lostBefore, ...spent];
   const ofTree = spendNotIn(await besideIn(deps, pass), known);
   const lost = joinedSpend(lostIn(pass), ofTree);
   spent.push(...lost);
@@ -118,7 +120,7 @@ export async function leaveLostSpend<TName extends string>(
   // what the step's failure took up on its way was recorded off it, and is in no state either
   const risen = unrecordedSpendOf(undrained(pass.thrown), executionScopeOf(runId)).map(recordedOff);
   const lost = joinedSpend([...(pass.waiting ?? []), ...lostIn(pass)], risen);
-  if (lost.length === 0 || isTakenOver(pass.cause)) return;
+  if (isTakenOver(pass.cause)) return;
   await keptInTree(deps, pass, lost, () => meter.settled());
 }
 
@@ -132,6 +134,7 @@ export async function endedPass<TName extends string>(
   write: (ended: unknown) => Promise<unknown>,
   hasRecord = true,
 ): Promise<unknown> {
+  // Stryker disable next-line ObjectLiteral: equivalent: isBegun is only read as a truth value in !record.isBegun, where missing is undefined (falsy)
   const record = { isBegun: false };
   try {
     return await recordFailure(

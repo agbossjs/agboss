@@ -204,4 +204,89 @@ describe("#1850: a child taken over from a lost worker", () => {
       { executionId: ROOT, tenantId: "acme" },
     );
   });
+
+  it("heldChildTree returns false when claimed or root is missing", async () => {
+    const raiseFrameworkHold = vi.fn(() => Promise.resolve({ reason: "checkpoint-unreadable" }));
+    const hold = new CheckpointUnsealError({ reason: UnsealReason.KeyLost });
+    const signal = new AbortController().signal;
+    const parts = { registry: { rootOf: () => undefined }, leases: { raiseFrameworkHold } };
+    const claimed = {
+      row: ROW,
+      run: { threadId: "t-1" },
+    };
+
+    expect(await heldChildTree(parts as never, hold, signal, undefined)).toBe(false);
+    expect(await heldChildTree(parts as never, hold, signal, claimed as never)).toBe(false);
+    expect(raiseFrameworkHold).not.toHaveBeenCalled();
+  });
+
+  it("thrownPassOf skips childEffectsKept without rootDeps, skips namedUnread when claimed, returns undefined on aborted lease or hold", async () => {
+    const { deps, registry } = await setup();
+    const { log, parts, trees } = await afterLoss();
+    const signal = new AbortController().signal;
+    const claimed = {
+      deps: { graph: { nodes: new Map() } },
+      row: ROW,
+      run: { threadId: "t-1" },
+    };
+
+    // claimed with rootDeps === undefined does NOT call namedUnread or childEffectsKept
+    const passNoRootDeps = await thrownPassOf(
+      parts as never,
+      {
+        row: ROW,
+        error: new Error("plain boom"),
+        signal,
+        lease: { signal: new AbortController().signal },
+        claimed,
+        rootDeps: undefined,
+      } as never,
+    );
+    expect(passNoRootDeps?.end.status).toBe(ExecutionRecordStatus.Failed);
+    expect(log.error).not.toHaveBeenCalled();
+
+    // lease.signal aborted after childEffectsKept returns undefined
+    const abortedLease = new AbortController();
+    abortedLease.abort();
+    const passAborted = await thrownPassOf(
+      parts as never,
+      {
+        row: ROW,
+        error: new Error("plain boom"),
+        signal,
+        lease: {
+          renewNow: () => Promise.resolve(),
+          signal: abortedLease.signal,
+          scopeKey: "child",
+        },
+        claimed,
+        rootDeps: { ...(deps as object), compensation: { registry, trees } },
+      } as never,
+    );
+    expect(passAborted).toBeUndefined();
+
+    // hold error with valid root raises hold and returns undefined
+    const raiseFrameworkHold = vi.fn(() => Promise.resolve({ reason: "checkpoint-unreadable" }));
+    const passHeld = await thrownPassOf(
+      {
+        ...parts,
+        registry: { rootOf: () => ({ deps }), depsOf: () => undefined },
+        leases: { raiseFrameworkHold },
+      } as never,
+      {
+        row: ROW,
+        error: new CheckpointUnsealError({ reason: UnsealReason.KeyLost }),
+        signal,
+        lease: {
+          renewNow: () => Promise.resolve(),
+          signal: new AbortController().signal,
+          scopeKey: "child",
+        },
+        claimed,
+        rootDeps: { ...(deps as object), compensation: { registry, trees } },
+      } as never,
+    );
+    expect(passHeld).toBeUndefined();
+    expect(raiseFrameworkHold).toHaveBeenCalledOnce();
+  });
 });

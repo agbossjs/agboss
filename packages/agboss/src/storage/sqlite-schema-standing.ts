@@ -10,6 +10,7 @@ import {
   EFFECT_UNDO_STAMP,
   EXPERIMENTS_STAMP,
   holdsAgbossTables,
+  isStopRequired,
   LIVE_FORK_STAMP,
   MIGRATED_FROM,
   minReaderOf,
@@ -192,7 +193,7 @@ export function standingOf(database: DatabaseSync, applied: number): SchemaStand
     };
   if (applied >= MIGRATED_FROM)
     return {
-      rollout: applied >= SQLITE_MIN_READER_VERSION ? "online-safe" : "stop-required",
+      rollout: isStopRequired(applied) ? "stop-required" : "online-safe",
       pending: STEPS.filter((step) => step.version > applied),
     };
   const isNew = applied === 0 && !holdsAgbossTables(database);

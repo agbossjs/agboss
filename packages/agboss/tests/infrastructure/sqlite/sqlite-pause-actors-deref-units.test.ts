@@ -108,6 +108,20 @@ describe("#1471: sqlite-pause-notice-actors", () => {
     );
     expect("status" in kept).toBe(false);
     expect("answer" in kept).toBe(false);
+
+    const withoutAnswer = rewrittenPause(
+      conn.database,
+      {
+        tenant_id: "default",
+        pause_id: "p-2",
+        status: PauseStatus.Pending,
+        answer: undefined,
+        pause: JSON.stringify({ ...pauseOf("p-2"), externalRef: "ref-2", assignees: ["alice"] }),
+      },
+      map,
+    );
+    expect("status" in withoutAnswer).toBe(false);
+    expect("answer" in withoutAnswer).toBe(false);
     conn.onDestroy();
   });
 

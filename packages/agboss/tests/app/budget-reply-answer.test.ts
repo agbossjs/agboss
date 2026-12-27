@@ -222,4 +222,45 @@ describe("#1366: what the reading is given", () => {
 
     expect(reader).toHaveBeenCalledWith(expect.objectContaining({ callbacks: [] }));
   });
+
+  it("reads a plain missing-input reply without calling the interpreter and with empty usage", async () => {
+    const { answering, reader } = setup();
+    const { Text } = await import("../../src/dto/decorators.js");
+    class NoteDto {
+      @Text()
+      note!: string;
+    }
+    const plainParts = {
+      workflow: "bundle",
+      budgets: { name: "application" },
+      missingOf: () => [{ name: "n", shape: NoteDto }],
+      treeStateOf: vi.fn(),
+      frameOf: vi.fn(),
+      piiOf: vi.fn(),
+    };
+    const plainAnswering = replyAnsweringOf(plainParts as never, reader);
+
+    const out = await plainAnswering(pause as never, "note: hello", undefined, (d) => d);
+
+    expect(out).toStrictEqual({ decision: { n: { note: "hello" } }, usage: [] });
+    expect(reader).not.toHaveBeenCalled();
+  });
+
+  it("a failed reading that reported usage still rejects cleanly when the application has no budgets", async () => {
+    const boom = new Error("provider failed");
+    const reader = vi.fn((call: { report?: (r: UsageRecord) => void }) => {
+      call.report?.(record(0.3));
+      return Promise.reject(boom);
+    });
+    const parts = {
+      workflow: "bundle",
+      budgets: undefined,
+      treeStateOf: vi.fn(() => Promise.resolve({})),
+      frameOf: vi.fn(() => Promise.resolve({ frame: true })),
+      piiOf: vi.fn(() => ({ pii: true })),
+    };
+    const answering = replyAnsweringOf(parts as never, reader);
+
+    await expect(answering(pause as never, "yes", undefined, (d) => d)).rejects.toBe(boom);
+  });
 });

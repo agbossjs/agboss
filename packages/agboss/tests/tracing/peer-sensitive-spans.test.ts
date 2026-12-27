@@ -38,6 +38,8 @@ import { placedSecretOf } from "../pii/support/placed-secret.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { treeRulesOf } from "../../src/pii/tree-rules.js";
 import { AppTrace, MASK_FAILED } from "../../src/tracing/app-trace.js";
+import { endSpan } from "../../src/tracing/span-end.js";
+import { heldHidden, knownIn } from "../../src/tracing/span-known.js";
 import { OtelCallbackHandler } from "../../src/tracing/otel-handler.js";
 import type { TraceContext, TraceMask } from "../../src/tracing/types.js";
 import { call } from "./callbacks.js";
@@ -373,17 +375,25 @@ describe("#1763: an A2A peer's sensitive fields in what leaves the run", () => {
   }
   const failing = () => Promise.reject(new Error("the detector is down"));
   it.each([
-    ["the mask fails", failing, new CardRefused("refused"), "CardRefused (card.refused)"],
+    [
+      "the mask fails",
+      failing,
+      new CardRefused("refused"),
+      "CardRefused (card.refused)",
+      "CardRefused",
+    ],
     [
       "the mask gives up in time",
       () => Promise.resolve(MASK_FAILED),
       new CardRefused("refused"),
       "CardRefused (card.refused)",
+      "CardRefused",
     ],
-    ["its class has no code", failing, new TypeError("refused"), "TypeError"],
-    ["it is no error", failing, "refused", "a thrown value that is no Error"],
+    ["its class has no code", failing, new TypeError("refused"), "TypeError", "TypeError"],
+    ["a plain Error has no code", failing, new Error("refused"), "Error", "Error"],
+    ["it is no error", failing, "refused", "a thrown value that is no Error", MASK_FAILED],
   ])("where %s an error is told by its class and its class's code", async (...one) => {
-    const [, traceData, thrown, message] = one;
+    const [, traceData, thrown, message, expectedType] = one;
     const { app, handler } = handlerOf([ChargeAskDto], traceData);
 
     call(handler, "handleChainStart", {}, {}, "run-1");
@@ -393,6 +403,8 @@ describe("#1763: an A2A peer's sensitive fields in what leaves the run", () => {
     const [span] = exporter.getFinishedSpans();
     expect(span?.status.message).toBe(message);
     expect(span?.events[0]?.attributes?.["exception.message"]).toBe(message);
+    expect(span?.events[0]?.attributes?.["exception.type"]).toBe(expectedType);
+    expect("output.value" in (span?.attributes ?? {})).toBe(false);
     expect(leaking()).toEqual([]);
   });
 
@@ -428,5 +440,93 @@ describe("#1763: an A2A peer's sensitive fields in what leaves the run", () => {
     await app.leave();
 
     expect(exporter.getFinishedSpans()[0]?.status.message).toBe("no such order");
+  });
+
+  it("uses exception.type 'Error' for a thrown non-Error value", async () => {
+    const { app, handler } = handlerOf();
+
+    call(handler, "handleChainStart", {}, {}, "run-1");
+    call(handler, "handleChainError", "plain failure", "run-1");
+    await app.leave();
+
+    expect(exporter.getFinishedSpans()[0]?.events[0]?.attributes?.["exception.type"]).toBe("Error");
+  });
+
+  it("does not emit exception events on a clean finish, sets numeric end attributes, tracks readiness, and clears live spans", async () => {
+    let releaseMask: (text: string) => void = () => undefined;
+    const { app } = handlerOf(
+      [],
+      () =>
+        new Promise<string>((resolve) => {
+          releaseMask = resolve;
+        }),
+    );
+    const span = app.provider.getTracer("test").startSpan("numeric-span");
+    const spanId = span.spanContext().spanId;
+    const open = {
+      span,
+      ready: Promise.resolve(),
+      masks: [
+        {
+          traceData: () =>
+            new Promise<string>((resolve) => {
+              releaseMask = resolve;
+            }),
+        },
+      ],
+      known: (v: unknown) => v,
+    };
+    app.live.set(spanId, open);
+
+    endSpan(app, open, { numbers: { "gen_ai.usage.input_tokens": 12 }, output: "done" });
+    expect(app.live.has(spanId)).toBe(false);
+
+    let left = false;
+    const leaving = app.leave().then(() => {
+      left = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(left).toBe(false);
+    releaseMask("done");
+    await leaving;
+
+    const finished = exporter.getFinishedSpans()[0];
+    expect(finished?.attributes["gen_ai.usage.input_tokens"]).toBe(12);
+    expect(finished?.attributes["output.value"]).toBe("done");
+    expect(finished?.events).toEqual([]);
+  });
+
+  it("does not set undefined numbers or invoke setAttributes when numbers is absent", async () => {
+    const app = new AppTrace(
+      new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
+    );
+    const span = app.provider.getTracer("test").startSpan("no-numbers");
+    let calls = 0;
+    const original = span.setAttributes.bind(span);
+    span.setAttributes = (attrs) => {
+      calls += 1;
+      return original(attrs);
+    };
+    endSpan(app, { span, ready: Promise.resolve(), masks: [], known: (v) => v }, {});
+    await app.leave();
+
+    expect(calls).toBe(0);
+  });
+
+  it("heldHidden ignores masks without rules and knownIn composes with parent span known", () => {
+    expect(heldHidden([{ traceData: (d) => Promise.resolve(d) }], { cardNumber: CARD })("hi")).toBe(
+      "hi",
+    );
+    const app = new AppTrace(
+      new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
+    );
+    const parent = {
+      span: app.provider.getTracer("test").startSpan("parent"),
+      ready: Promise.resolve(),
+      masks: [],
+      known: (v: unknown) => (typeof v === "string" ? v.replace("PARENT", "<p>") : v),
+    };
+    expect(knownIn(parent, [], {})("saw PARENT")).toBe("saw <p>");
+    parent.span.end();
   });
 });

@@ -68,6 +68,7 @@ describe("#1621: a fork's own cap", () => {
 
   for (const [what, cap] of [
     ["maxSpendUsd NaN", { maxSpendUsd: Number.NaN as Usd }],
+    ["maxSpendUsd 0", { maxSpendUsd: 0 as Usd }],
     ["maxSpendUsd -1", { maxSpendUsd: -1 as Usd }],
     ["maxTokens NaN", { maxTokens: Number.NaN }],
     ["maxTokens 1.5", { maxTokens: 1.5 }],

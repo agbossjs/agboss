@@ -60,10 +60,11 @@ describe("outbound-call-late edge cases", () => {
     vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey").mockResolvedValueOnce(undefined);
     expect(await failedAfterSettlement(run, { attempt: 2, owner: "owner-2" })).toBe(false);
 
+    // attempt differs while owner matches and row IS settled -> still returns false
     vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey").mockResolvedValueOnce({
       ...record,
       attempt: 1,
-      settlement: undefined,
+      attemptOwner: "owner-2",
     });
     vi.spyOn(frame.store, "findAllByTenantIdAndRootExecutionId").mockResolvedValueOnce([
       { ...record, attempt: 1, attemptOwner: "owner-2" },
@@ -100,7 +101,9 @@ describe("outbound-call-late edge cases", () => {
       leaseExecutionId: "exec-1",
     });
     vi.spyOn(frame.store, "markCompleted").mockRejectedValueOnce(fenced);
-    vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey").mockResolvedValueOnce(record);
+    const findSpy = vi
+      .spyOn(frame.store, "findByTenantIdAndIdempotencyKey")
+      .mockResolvedValue(record);
     const settleSpy = vi
       .spyOn(frame.store, "settle")
       .mockRejectedValueOnce(new Error("store down"));
@@ -108,6 +111,7 @@ describe("outbound-call-late edge cases", () => {
     await expect(answerKept(run, { attempt: 2, owner: "owner-2" }, '{"ok":true}')).rejects.toBe(
       fenced,
     );
+    expect(findSpy).toHaveBeenCalledTimes(1);
     expect(settleSpy).toHaveBeenCalledTimes(1);
 
     // Non-fenced error does not attempt replacesSettlement
@@ -116,6 +120,7 @@ describe("outbound-call-late edge cases", () => {
     await expect(answerKept(run, { attempt: 2, owner: "owner-2" }, '{"ok":true}')).rejects.toBe(
       other,
     );
+    expect(findSpy).toHaveBeenCalledTimes(1);
     expect(settleSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -129,7 +134,9 @@ describe("outbound-call-late edge cases", () => {
       leaseExecutionId: "exec-1",
     });
     vi.spyOn(frame.store, "markCompleted").mockRejectedValueOnce(fenced);
-    vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey").mockResolvedValueOnce(record);
+    const findSpy = vi
+      .spyOn(frame.store, "findByTenantIdAndIdempotencyKey")
+      .mockResolvedValue(record);
     const settleSpy = vi
       .spyOn(frame.store, "settle")
       .mockRejectedValueOnce(new Error("store down"));
@@ -137,6 +144,7 @@ describe("outbound-call-late edge cases", () => {
     await expect(lookupKept(run, { attempt: 2, owner: "owner-2" }, '{"ok":true}')).rejects.toBe(
       fenced,
     );
+    expect(findSpy).toHaveBeenCalledTimes(1);
     expect(settleSpy).toHaveBeenCalledTimes(1);
 
     const other = new Error("boom");
@@ -144,6 +152,7 @@ describe("outbound-call-late edge cases", () => {
     await expect(lookupKept(run, { attempt: 2, owner: "owner-2" }, '{"ok":true}')).rejects.toBe(
       other,
     );
+    expect(findSpy).toHaveBeenCalledTimes(1);
     expect(settleSpy).toHaveBeenCalledTimes(1);
   });
 

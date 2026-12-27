@@ -38,6 +38,7 @@ const isA2ACall = (call: OutboundCallRecord): boolean => {
 
 /** Whether a contract `deps`' workflow knows names the agent an A2A call went to. */
 const knowsAgent = ({ graph }: TreeDeps, call: OutboundCallRecord): boolean =>
+  // Stryker disable next-line StringLiteral: equivalent: contractDtosOf returns undefined iff no peer contract matches call.target, regardless of side
   contractDtosOf(graph, call.target, "input") !== undefined;
 
 /** `text`, the JSON of a list of parts or of a message that holds one, through `hide`; anything else is hidden whole. */
@@ -74,6 +75,7 @@ function hiddenText(
 /** Whether the text of `call`'s error may quote a field `deps`' workflow declares sensitive: one its request or result holds, or it names itself. */
 const mayQuoteSensitive = (deps: TreeDeps, call: OutboundCallRecord): boolean =>
   (isA2ACall(call) && mayQuoteContract(deps.graph, call.target)) ||
+  // Stryker disable next-line OptionalChaining: equivalent: only called from hiddenFailure after returning when failure is undefined
   holdsNamed(recordNamesOf(deps), [call.request, call.result, call.failure?.message]);
 
 /** The error of a failed call: its text hidden whole when it may quote what `callers` declare sensitive. */

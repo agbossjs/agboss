@@ -33,15 +33,15 @@ export async function answerFilesViewed(
   context: AnswerGuardContext & { readonly mask: FileMask | undefined },
 ): Promise<{ readonly files: readonly GuardedFile[]; readonly usage: readonly UsageRecord[] }> {
   const { reading } = context;
-  const runtime = reading?.runtime;
+  if (reading === undefined) return { files: [], usage: [] };
+  const { runtime } = reading;
   const unique = new Map(
     result.answerFiles.map((file) => [
       `${file.fileId ?? ""}|${file.url ?? ""}|${file.sha256 ?? ""}`,
       file,
     ]),
   );
-  if (reading === undefined || runtime === undefined || unique.size === 0)
-    return { files: [], usage: [] };
+  if (runtime === undefined || unique.size === 0) return { files: [], usage: [] };
   const sources = [...unique.values()].map((descriptor, index) => ({
     descriptor,
     field: `answer file ${String(index + 1)}`,

@@ -44,7 +44,8 @@ vi.mock("../../../src/flow/runtime/visit-failure.js", () => ({
   risenFromStep: vi.fn((_frame: unknown, _error: unknown, raised: unknown) => raised),
   visited: vi.fn(() => ({ path: ["n"] })),
 }));
-vi.mock("../../../src/flow/compensation.js", () => ({
+vi.mock("../../../src/flow/compensation.js", async (original) => ({
+  ...(await original<typeof import("../../../src/flow/compensation.js")>()),
   compensationsOfVisit: vi.fn(() => Promise.resolve({})),
   compensationsOfHeldVisit: vi.fn(() => Promise.resolve({})),
 }));
@@ -72,7 +73,8 @@ vi.mock("../../../src/flow/runtime/scope.js", () => ({
   assertInputPresent: vi.fn(),
 }));
 vi.mock("../../../src/flow/runtime/lost-pass-records.js", () => ({ recordLostPasses: vi.fn() }));
-vi.mock("../../../src/flow/context/frame.js", () => ({
+vi.mock("../../../src/flow/context/frame.js", async (original) => ({
+  ...(await original<typeof import("../../../src/flow/context/frame.js")>()),
   currentFrame: vi.fn(),
   runInFrame: vi.fn((_frame: unknown, work: () => unknown) => work()),
 }));
@@ -736,6 +738,48 @@ describe("#1366: the way out of a visit, and what the visit writes", () => {
 
     expect(vi.mocked(sidePathAfter).mock.calls[0]?.[2]).toBeUndefined();
   });
+
+  it("checks the bound dispatch failure when launching with an open undo entry", async () => {
+    const { deps } = setup();
+    const boundErr = new Error("earlier launch undid");
+    const openEntry = {
+      key: "k-1",
+      node: "n",
+      executionId: "e1",
+      childPath: ["child"],
+      status: "open",
+      compensator: "u",
+      openedAt: new Date(0),
+    };
+    const trees = {
+      findByIdInTree: vi.fn(() =>
+        Promise.resolve({
+          failure: { kind: "error", name: "Error", message: boundErr.message },
+          failedAt: "dispatch",
+          isHeldBack: false,
+        }),
+      ),
+    };
+    vi.mocked(launchFor).mockReturnValue({ launch: { maxItems: 1 } } as never);
+    vi.mocked(launchEdgeOf).mockReturnValue({ to: "x" } as never);
+    vi.mocked(launchTicketOf).mockReturnValue({ launchId: "L" } as never);
+    vi.mocked(nextOfLaunch).mockReturnValue("<launch>");
+    vi.mocked(launchAttemptOf).mockResolvedValue(undefined);
+    vi.mocked(caught).mockReturnValue({ usage: [] });
+    vi.mocked(stepFrameOf).mockReturnValue({
+      execution: { executionId: "e1", tenant: { tenantId: "t1" }, rootExecutionId: "r1" },
+      step: { component: "component", idempotencyKey: "k" },
+    } as never);
+
+    await visitNode(
+      { ...node, declaration: { kind: "action", options: {} } } as never,
+      (() => Promise.resolve({ read: [], compensations: [openEntry] })) as never,
+      { ...deps, compensation: { trees } } as never,
+    )(stateOf(), undefined);
+
+    expect(vi.mocked(caught).mock.calls).toEqual([]);
+    expect(trees.findByIdInTree).toHaveBeenCalled();
+  });
 });
 
 describe("#1356: what a visit tells its launch, its undo and its interrupted cleanups", () => {
@@ -913,6 +957,18 @@ describe("#1356: what a visit tells its launch, its undo and its interrupted cle
     expect(framed()?.services?.executionSignal).toBe(execSig);
     expect(framed()?.services?.interruptBound?.now?.()).toBe(99);
     expect(enter).toHaveBeenCalledWith(framed(), { isUndoable: false });
+
+    vi.mocked(extractRunContext).mockReturnValue({
+      run: { runId: "run-1", signal: undefined, executionSignal: undefined },
+      clock: { now: () => new Date("2026-11-21T12:00:00.000Z"), monotonicNow, sleep: vi.fn() },
+    } as never);
+    vi.mocked(runInFrame).mockClear();
+    await visitNode(
+      node as never,
+      (() => Promise.resolve({ read: [] })) as never,
+      deps as never,
+    )(stateOf(), undefined);
+    expect("executionSignal" in (framed()?.services ?? {})).toBe(false);
 
     const closedErr = new Error("pass closing");
     expect(passWaitOf(undefined)).toBeUndefined();

@@ -262,6 +262,22 @@ describe("effect-undo pure rules", () => {
       relianceOn(reliant, { undoState: EffectUndoState.Begun, isCleared: false }, {}),
     ).toStrictEqual({ isGiven: false });
 
+    expect(
+      relianceOn(
+        reliant,
+        {
+          undoState: EffectUndoState.Begun,
+          reliedBy: {
+            executions: [
+              { executionId: reliant.executionId, rootExecutionId: reliant.rootExecutionId },
+            ],
+          },
+          isCleared: false,
+        },
+        {},
+      ),
+    ).toStrictEqual({ isGiven: false });
+
     expect(relianceOn(reliant, { undoState: undefined, isCleared: true }, {})).toStrictEqual({
       isGiven: false,
     });
@@ -530,6 +546,19 @@ describe("fenced-effect-writer", () => {
     expect(caught).toBeInstanceOf(IdempotencyError.EffectUndone);
     expect(effectUndoTargetOf(caught)).toStrictEqual({ kind: "fenced", key });
 
+    let clearedUnmarked: unknown;
+    try {
+      replayWriterOf(key, {
+        fingerprint: key.fingerprint,
+        origin: { executionId: "other-exec", nodeId: "pay", visitNumber: 1 },
+        result: "",
+        undoState: undefined,
+      });
+    } catch (error) {
+      clearedUnmarked = error;
+    }
+    expect(clearedUnmarked).toBeInstanceOf(IdempotencyError.EffectUndone);
+
     let noOriginUndone: unknown;
     try {
       replayWriterOf(key, {
@@ -596,6 +625,20 @@ describe("fenced-effect-writer", () => {
       },
     });
     expect(noFrame).toStrictEqual({ token: 1 });
+    expect(relyCalls).toBe(0);
+
+    const noFrameBiz = await givenInStep(bizKey(), undefined, {
+      run: () =>
+        Promise.resolve({
+          token: 1,
+          replayedFrom: { executionId: "exec-1", nodeId: "pay", visitNumber: 1 },
+        }),
+      relyOn: () => {
+        relyCalls += 1;
+        return Promise.resolve({ reliance: Reliance.Missing });
+      },
+    });
+    expect(noFrameBiz.token).toBe(1);
     expect(relyCalls).toBe(0);
 
     const noBizUnknown = await givenInStep(ownKey, frameOf("exec-1"), {

@@ -3,9 +3,12 @@
  * hidden, wherever it stands and whatever the value looks like; the text of an error that may quote the request never.
  */
 import { describe, expect, it } from "vitest";
-import { Text } from "../../src/dto/index.js";
+import { Nested, Text } from "../../src/dto/index.js";
+import { recordField } from "../../src/dto/metadata.js";
+import { METADATA_KEY } from "../../src/polyfills/symbol-metadata.js";
 import type { DtoClass } from "../../src/dto/types.js";
 import { maskedA2ACallOf } from "../../src/pii/a2a-call-mask.js";
+import { NOT_HIDDEN } from "../../src/pii/hidden-on-failure.js";
 import { PiiAction } from "../../src/pii/index.js";
 import { HIDDEN_CALL, rememberPeerDtos } from "../../src/pii/record-dtos.js";
 import { HIDDEN_ERROR_TEXT } from "../../src/pii/sensitive-names.js";
@@ -142,5 +145,74 @@ describe("#1763: a kept A2A call", () => {
     const stranger = mask({ agent: "stranger-agent", input: {}, error });
     expect(stranger.input).toBe(HIDDEN_CALL);
     expect(JSON.stringify(stranger)).not.toContain(CARD);
+  });
+
+  it("caches summary fields per DTO map, handles cyclic and nested summary DTOs, empty error messages, no cause, and thrown-value fallback", () => {
+    class ChildSummaryDto {
+      @Text({ optional: true, observability: "summary" })
+      big?: string;
+    }
+    class CyclicSummaryDto {
+      @Nested(ChildSummaryDto, { optional: true })
+      child?: ChildSummaryDto;
+      next?: CyclicSummaryDto;
+    }
+    const cyclicMeta = Reflect.get(CyclicSummaryDto, METADATA_KEY) as
+      DecoratorMetadataObject | undefined;
+    if (cyclicMeta !== undefined)
+      recordField(cyclicMeta, {
+        name: "next",
+        kind: "nested",
+        optional: true,
+        settings: {},
+        element: { kind: "dto", dto: CyclicSummaryDto },
+        isPrivate: false,
+      });
+    let valuesReads = 0;
+    const base = new Map<string, DtoClass>([["CyclicSummaryDto", CyclicSummaryDto]]);
+    const origValues = base.values.bind(base);
+    base.values = () => {
+      valuesReads += 1;
+      return origValues();
+    };
+    const deps = { graph: { nodes: new Map(), dtos: base } };
+    const mask1 = maskedA2ACallOf(deps, "default");
+    const readsAfterFirst = valuesReads;
+    const mask2 = maskedA2ACallOf(deps, "default");
+    // summaryFieldsOf cached on the second call (no extra dtos.values() read)
+    expect(valuesReads).toBe(readsAfterFirst);
+    const out = mask1({ agent: "desk-agent", input: { big: "hello world" } });
+    expect(out.input).toMatchObject({ big: { $summary: "text" } });
+    expect(mask2({ agent: "desk-agent", input: { big: "hello world" } }).input).toMatchObject({
+      big: { $summary: "text" },
+    });
+
+    // empty error message stays empty; absent cause is omitted
+    const emptyErr = { name: "E", code: "e", lineage: ["e"], message: "" };
+    const keptEmpty = mask1({ agent: "stranger", input: {}, error: emptyErr });
+    expect(keptEmpty.error.message).toBe("");
+    expect(keptEmpty.error).not.toHaveProperty("cause");
+
+    // fallback when reading call throws: preserves absence/presence of output and error
+    const hostileInput = Object.defineProperty({}, "x", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    const noExtra = mask1({ agent: "desk-agent", input: hostileInput });
+    expect(noExtra.input).toBe(NOT_HIDDEN);
+    expect(noExtra).not.toHaveProperty("output");
+    expect(noExtra).not.toHaveProperty("error");
+
+    const withAll = mask1({
+      agent: "desk-agent",
+      input: hostileInput,
+      output: "y",
+      error,
+    });
+    expect(withAll.input).toBe(NOT_HIDDEN);
+    expect(withAll.output).toBe(NOT_HIDDEN);
+    expect(withAll.error.message).toBe(HIDDEN_ERROR_TEXT);
   });
 });

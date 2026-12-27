@@ -5,13 +5,11 @@ import {
 } from "../../flow/context/runtime-contexts.js";
 import { parentOfRecord, type RemoteChildRun } from "../../flow/runtime/remote/remote-child-run.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
-import { NO_OBSERVABILITY_MASK } from "../../pii/observability-mask.js";
 import { piiKeysOf } from "../../run/stream-config.js";
-import { RunStream } from "../../run/stream/run-stream.js";
 import { claimedPassTraceOf, emitterOf } from "../../tracing/queued-child-link.js";
 import type { AppDeps } from "../app-deps.js";
 import type { ChildRegistry } from "./child-registry.js";
-import type { ChildRunSite } from "./queued-child-stream-config.js";
+import { childStreamOf, type ChildRunSite } from "./queued-child-stream-config.js";
 
 /** Rebuilds a queued child's `RunContext` (parents, lease, PII keys, trace, stream) on the worker. */
 export function runContextOf(
@@ -48,23 +46,6 @@ export function runContextOf(
     trace: claimedPassTraceOf(run, row, deps.clock),
     ...emitterOf(deps),
     // the text of a child on another instance is recorded in its tree's stream like its parent's (#1613): the tree's root, not its own id
-    ...(deps.streamRecording === undefined
-      ? {}
-      : {
-          stream: new RunStream(
-            () => undefined,
-            deps.log,
-            {},
-            deps.streamRecording.tapOf(
-              {
-                tenantId: row.tenantId,
-                rootExecutionId: row.rootExecutionId,
-                threadId: run.threadId,
-                workflow: row.rootWorkflow,
-              },
-              pii?.observability ?? NO_OBSERVABILITY_MASK,
-            ),
-          ),
-        }),
+    ...childStreamOf(deps, run, row, pii?.observability),
   };
 }

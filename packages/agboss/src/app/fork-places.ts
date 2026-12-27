@@ -42,7 +42,7 @@ export function placesBefore(
   { visits, isOne = () => false }: Sought,
 ): readonly string[] {
   const sought = new Set(
-    visits.flatMap((visit) => (visit === undefined ? [] : [targetText(visit)])),
+    visits.filter((visit): visit is Visit => visit !== undefined).map(targetText),
   );
   const ended = new Set(record.steps.map(({ step }) => targetText(step)));
   // a visit of the main path that never ended is where the source rests: after every step that did

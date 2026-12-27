@@ -22,7 +22,11 @@ import { recordBranchLostPasses } from "../../../src/flow/runtime/lost-pass-reco
 import { checkVisit } from "../../../src/flow/runtime/limits.js";
 import { failedVisitOf, visitStepsOf } from "../../../src/flow/runtime/visit-step.js";
 import { reportBranch } from "../../../src/flow/runtime/launch/launch-report.js";
-import { branchVisitOf, withQuorumDeadline } from "../../../src/flow/runtime/launch/branch-view.js";
+import {
+  branchFrameOf,
+  branchVisitOf,
+  withQuorumDeadline,
+} from "../../../src/flow/runtime/launch/branch-view.js";
 import { failedEntriesOf, markedAnswer } from "../../../src/flow/runtime/launch/branch-answer.js";
 import { carrySpend, unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
 import { stepScopeOf } from "../../../src/flow/runtime/carried-scope.js";
@@ -709,5 +713,51 @@ describe("#1281: a branch whose arbiter failed it after its node answered keeps 
     expect(closingInside.branchRecords).toMatchObject({
       add: [{ status: BranchStatus.Failed }],
     });
+
+    // a pass closing while waiting for a tree slot fails the branch before calling a resolving runner
+    const closingOnly = { isClosing: false };
+    const closingConfig = {
+      configurable: {
+        agbossPassWait: {
+          get isClosing() {
+            return closingOnly.isClosing;
+          },
+          settle: () => Promise.resolve(),
+          closedError: () => closed,
+        },
+      },
+    };
+    vi.mocked(branchFrameOf).mockReturnValueOnce({
+      config: closingConfig,
+      frame: { step: { component: "component" }, execution: {} },
+      signal: "signal",
+      budgetStop: "stop",
+    } as never);
+    vi.mocked(inTreeSlot).mockImplementationOnce(((_s: unknown, work: () => unknown) => {
+      closingOnly.isClosing = true;
+      return work();
+    }) as never);
+    const resolving = setup({ runner: () => Promise.resolve({ value: { x: 1 }, read: ["r"] }) });
+    const closingInsideResolved = await resolving.node(stateOf() as never, closingConfig as never);
+    expect(resolving.runner).not.toHaveBeenCalled();
+    expect(resolving.keep).toHaveBeenCalledWith("L1", 2, closed);
+    expect(closingInsideResolved.branchRecords).toMatchObject({
+      add: [{ status: BranchStatus.Failed }],
+    });
+  });
+
+  it("tallies carried spend when a branch fails after the execution signal was aborted", async () => {
+    const scope = stepScopeOf(SITE.frame as never);
+    const stoppedErr = new Error("stopped");
+    const carried = record(0.4, "carried");
+    carrySpend(stoppedErr, [carried], scope);
+    const aborted = new AbortController();
+    aborted.abort();
+    const made = setup({ runner: () => Promise.reject(stoppedErr) });
+
+    await made.node(stateOf() as never, { signal: aborted.signal } as never);
+
+    expect(made.tally).toHaveBeenCalledWith([carried]);
+    expect(unrecordedSpendOf(stoppedErr, scope)).toEqual([]);
   });
 });

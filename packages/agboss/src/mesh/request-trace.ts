@@ -37,6 +37,10 @@ const connectErrors = new WeakSet();
 
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
+/** `WeakMap.has` / `WeakSet.has` accept any value and return `false` for non-objects (incl. `undefined`). */
+const isKnown = (set: WeakMap<object, unknown> | WeakSet<object>, key: unknown): key is object =>
+  set.has(key as object);
+
 /** The object `of` has as its `field`. */
 const objectOf = (of: unknown, field: "request" | "error" | "cause"): object | undefined => {
   const value: unknown = isObject(of) ? Reflect.get(of, field) : undefined;
@@ -58,7 +62,7 @@ const onWritten =
   (channel: string) =>
   (message: unknown): void => {
     const request = objectOf(message, "request");
-    if (request === undefined || !requests.has(request)) return;
+    if (!isKnown(requests, request)) return;
     const channels = heard.get(request.constructor) ?? new Set<string>();
     heard.set(request.constructor, channels.add(channel));
     const trace = requests.get(request);
@@ -97,7 +101,7 @@ function isUnsent({ made, hasLeft }: Trace, error: unknown): boolean {
   if (heard.get(request.constructor)?.size !== WRITTEN.length) return false;
   // `fetch` wraps what its request failed with: the `cause` of its TypeError
   const failure = objectOf(error, "cause");
-  return failure !== undefined && connectErrors.has(failure) && failures.get(request) === failure;
+  return isKnown(connectErrors, failure) && failures.get(request) === failure;
 }
 
 /**

@@ -78,6 +78,7 @@ describe("#1872: lost-spend-store", () => {
     const all = await lostSpendOf(trees, TREE);
     expect(all.map((r) => r.caller)).toEqual(["written", "keyed", "plain", "other"]);
     expect(all[0]?.ledger).toEqual({ state: LedgerState.Written, ledgerId: "l:0", madeAt: NOW });
+    expect(all[0]?.ledgerKey).toBeUndefined();
     expect(all[1]?.ledgerKey).toEqual({ id: "k:0", madeAt: NOW });
     expect(all[2]?.ledgerKey).toEqual({ id: "lost:root-1:0:2", madeAt: NOW });
 
@@ -86,10 +87,11 @@ describe("#1872: lost-spend-store", () => {
   });
 
   it("readLostSpend returns empty without tree keys, and logs and returns empty when reading fails", async () => {
-    expect(await readLostSpend({}, TREE)).toEqual([]);
-    expect(await readLostSpend({ compensation: {} }, TREE)).toEqual([]);
-
     const warn = vi.fn();
+    expect(await readLostSpend({ log: { warn } }, TREE)).toEqual([]);
+    expect(await readLostSpend({ compensation: {}, log: { warn } }, TREE)).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+
     const failing = {
       findByIdInTree: vi.fn().mockRejectedValue(new Error("store down")),
     };
@@ -142,18 +144,18 @@ describe("#1872: src/run/lost-spend", () => {
   const makeMeter = (made: readonly UsageRecord[] = []) => {
     const settled = vi.fn(() => Promise.resolve());
     const record = vi.fn(() => Promise.resolve());
+    const notIn = vi.fn((held: readonly UsageRecord[]) => {
+      const set = new Set(held);
+      return made.filter((r) => !set.has(r));
+    });
     return {
       settled,
       record,
+      notIn,
       meter: asFixture<EndingPass["meter"]>({
         settled,
         record,
-        made: {
-          notIn: (held: readonly UsageRecord[]) => {
-            const set = new Set(held);
-            return made.filter((r) => !set.has(r));
-          },
-        },
+        made: { notIn },
       }),
     };
   };
@@ -207,6 +209,16 @@ describe("#1872: src/run/lost-spend", () => {
       expect.stringContaining("execution r-1"),
       { executionId: "r-1", tenantId: "t-1" },
     );
+
+    // Works without a logger when keeping fails
+    await expect(
+      keptInTree(
+        { compensation: { trees } } as never,
+        { runId: "r-1", tenantId: "t-1" },
+        [u],
+        failWrite,
+      ),
+    ).resolves.toBeUndefined();
   });
 
   it("leaveLostSpend marks unmarked risen spend as RecordedElsewhere, skips empty or taken-over passes, and settles before keeping", async () => {
@@ -323,11 +335,12 @@ describe("#1872: src/run/lost-spend", () => {
       "lost",
     ]);
 
-    // Same thrown === cause does not duplicate carried spend via takeSpend
+    // Same thrown === cause does not drain and reorder its own carried spend before newly lost spend
     const same = new Error("same");
     const sameCarried = usage(9, "same-carried");
+    const sameLost = usage(10, "same-lost");
     carrySpend(same, [sameCarried], executionScopeOf("r-2"));
-    const m2 = makeMeter([]);
+    const m2 = makeMeter([sameLost]);
     await endedPass(
       { graph: { checkpointer: undefined } } as never,
       {
@@ -341,7 +354,9 @@ describe("#1872: src/run/lost-spend", () => {
       write,
       false,
     );
+    expect(m2.notIn).toHaveBeenCalledWith([]);
     expect(unrecordedSpendOf(same, executionScopeOf("r-2")).map((r) => r.caller)).toEqual([
+      "same-lost",
       "same-carried",
     ]);
   });

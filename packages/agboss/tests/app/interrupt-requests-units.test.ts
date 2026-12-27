@@ -6,10 +6,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   CANCEL_REQUEST_KEY,
+  HELD_STOP_KEY,
   InterruptKind,
   interruptCauseOf,
   interruptErrorOf,
   interruptOf,
+  interruptOfMarks,
   isStop,
   markedInterruptOf,
   markedInterruptStrictOf,
@@ -18,7 +20,9 @@ import {
   requestValueOf,
   STOPPED_STOP_REASON,
   stopModeOf,
+  withReasonAsked,
 } from "../../src/app/interrupt-requests.js";
+import { pausedErrorOf } from "../../src/app/paused-tree.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
@@ -505,5 +509,77 @@ describe("the stop request", () => {
     };
     expect(await kindAfter({ hold: { reason: "checkpoint-unreadable" } })).toContain("was stopped");
     expect(await kindAfter({})).toContain("was cancelled");
+  });
+});
+
+describe("interruptOfMarks, HELD_STOP_KEY, outranked fallback, withReasonAsked, and deep isStop", () => {
+  it("interruptOfMarks handles held stops with and without a stop mode", () => {
+    expect(HELD_STOP_KEY).toBe("@agboss/held-stop");
+    expect(
+      interruptOfMarks({
+        isCancelRequested: true,
+        isHeldStop: true,
+        stop: { mode: InterruptMode.Immediate },
+      }),
+    ).toStrictEqual({ kind: InterruptKind.Stop, mode: InterruptMode.Immediate });
+    expect(interruptOfMarks({ isCancelRequested: true, isHeldStop: true })).toStrictEqual({
+      kind: InterruptKind.Stop,
+      mode: InterruptMode.AfterStep,
+    });
+    expect(interruptOfMarks({ isCancelRequested: true })).toStrictEqual({
+      kind: InterruptKind.Cancel,
+      mode: InterruptMode.Immediate,
+    });
+  });
+
+  it("interruptCauseOf treats a held-stop mark without its key as a stop", async () => {
+    const trees = await holding({ requestedAt: "s", ownerId: null });
+    const leases = {
+      markedOf: () => Promise.resolve({ isCancelRequested: true, isHeldStop: true }),
+      isCancelRequested: () => Promise.resolve(true),
+    } as never;
+
+    const cause = await interruptCauseOf({ leases, trees }, TREE, "t-1");
+    expect(cause).toBeInstanceOf(ExecutionStoppedError);
+  });
+
+  it("withReasonAsked enriches only unreasoned non-pause cancel/stop errors of the same kind", async () => {
+    const plain = new Error("plain");
+    const asked = vi.fn(() =>
+      Promise.resolve(new ExecutionCancelledError({ message: "c", details: { reason: "why" } })),
+    );
+    expect(await withReasonAsked(plain, asked)).toBe(plain);
+    const pauseErr = pausedErrorOf("t-1");
+    expect(await withReasonAsked(pauseErr, asked)).toBe(pauseErr);
+
+    const already = new ExecutionCancelledError({ message: "c", details: { reason: "kept" } });
+    expect(await withReasonAsked(already, asked)).toBe(already);
+    expect(asked).not.toHaveBeenCalled();
+
+    const bareCancel = new ExecutionCancelledError({ message: "c" });
+    expect(await withReasonAsked(bareCancel, undefined)).toBe(bareCancel);
+    const enriched = await withReasonAsked(bareCancel, asked);
+    expect(reasonOfError(enriched)).toBe("why");
+
+    const stopWithReason = new ExecutionStoppedError({
+      message: "s",
+      details: { reason: "op-stop" },
+    });
+    // mismatched kind: stop reason must not replace a cancel error
+    expect(await withReasonAsked(bareCancel, () => Promise.resolve(stopWithReason))).toBe(
+      bareCancel,
+    );
+    // matched kind: stop reason replaces a bare stop error
+    const bareStop = new ExecutionStoppedError({ message: "s" });
+    expect(await withReasonAsked(bareStop, () => Promise.resolve(stopWithReason))).toBe(
+      stopWithReason,
+    );
+  });
+
+  it("isStop traverses arbitrarily deep error chains", () => {
+    let err: Error = new ExecutionStoppedError({ message: "stopped" });
+    // MAX_ERROR_WALK is 4096; exceed it to require limit: Number.POSITIVE_INFINITY
+    for (let i = 0; i < 4100; i += 1) err = new Error(`wrap-${String(i)}`, { cause: err });
+    expect(isStop(err)).toBe(true);
   });
 });

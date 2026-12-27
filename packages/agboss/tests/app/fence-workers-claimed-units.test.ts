@@ -91,6 +91,7 @@ function setup(
     whenCancelFound: vi.fn(),
     release,
   });
+  const interruption = new AbortController();
   const parts = asFixture<ChildWorkerParts>({
     clock: new VirtualClock(),
     queue: {},
@@ -100,10 +101,10 @@ function setup(
       pauseOf: overrides.pauseOf ?? vi.fn(() => Promise.resolve({})),
     },
     log: { warn },
-    interruption: new AbortController().signal,
+    interruption: interruption.signal,
     registry: {},
   });
-  return { parts, lease, warn, release, saveIfAbsentInTree };
+  return { parts, lease, warn, release, saveIfAbsentInTree, interruption };
 }
 
 beforeEach(() => {
@@ -129,12 +130,23 @@ describe("claimed-child-run: preStartBlockerOf", () => {
     const reqStop = { kind: InterruptKind.Stop, mode: InterruptMode.Immediate };
 
     mocks.interruptStrictOf.mockResolvedValueOnce(reqStop);
-    const escalated = await preStartBlockerOf(
-      setup({ markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: true })) }).parts,
-      ROW,
-      calm,
-    );
+    const sEscalated = setup({
+      markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: true })),
+    });
+    const escalated = await preStartBlockerOf(sEscalated.parts, ROW, calm);
     expect(escalated).toMatchObject({ req: { ...reqStop, kind: InterruptKind.Cancel } });
+    expect(mocks.interruptStrictOf).toHaveBeenLastCalledWith(sEscalated.parts.trees, {
+      tenantId: "acme",
+      rootExecutionId: "root-1",
+    });
+    expect(sEscalated.parts.leases.markedOf).toHaveBeenLastCalledWith({
+      tenantId: "acme",
+      rootExecutionId: "root-1",
+    });
+    expect(sEscalated.parts.leases.pauseOf).toHaveBeenLastCalledWith({
+      tenantId: "acme",
+      rootExecutionId: "root-1",
+    });
 
     mocks.interruptStrictOf.mockResolvedValueOnce(reqStop);
     const keptStop = await preStartBlockerOf(setup().parts, ROW, calm);
@@ -175,7 +187,13 @@ describe("claimed-child-run: preStartBlockerOf", () => {
     );
     expect(held).toBeInstanceOf(ExecutionPausedError);
 
-    expect(await preStartBlockerOf(setup().parts, ROW, AbortSignal.abort())).toBeUndefined();
+    expect(
+      await preStartBlockerOf(
+        setup({ pauseOf: vi.fn(() => Promise.resolve({ pause: { mode: "after-step" } })) }).parts,
+        ROW,
+        AbortSignal.abort(),
+      ),
+    ).toBeUndefined();
 
     mocks.within.mockResolvedValueOnce(undefined);
     await expect(preStartBlockerOf(setup().parts, ROW, calm)).rejects.toThrow("unread-tree");
@@ -264,5 +282,36 @@ describe("claimed-child-run: isBarred and ranUnderLease", () => {
     });
     await executeClaimed(notLeft.parts, ROW, notLeft.lease);
     expect(mocks.requeueIfStillClaimed).not.toHaveBeenCalled();
+  });
+
+  it("wires interruption into executionSignal and skips pre-start reads when stopIfRootEnded aborts", async () => {
+    const sAbort = setup();
+    mocks.stopIfRootEnded.mockImplementationOnce(
+      (_parts: unknown, _row: unknown, treeStop: AbortController) => {
+        treeStop.abort(new Error("root ended"));
+        return Promise.resolve();
+      },
+    );
+    await executeClaimed(sAbort.parts, ROW, sAbort.lease);
+    expect(mocks.interruptStrictOf).not.toHaveBeenCalled();
+    expect(mocks.completedChild).not.toHaveBeenCalled();
+
+    const sSignal = setup();
+    let seenExecutionSignal: AbortSignal | undefined;
+    mocks.completedChild.mockImplementationOnce(
+      (
+        _parts: unknown,
+        _row: unknown,
+        _lease: unknown,
+        _signal: AbortSignal,
+        executionSignal: AbortSignal,
+      ) => {
+        seenExecutionSignal = executionSignal;
+        sSignal.interruption.abort(new Error("shutdown"));
+        return Promise.resolve(undefined);
+      },
+    );
+    await executeClaimed(sSignal.parts, ROW, sSignal.lease);
+    expect(seenExecutionSignal?.aborted).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { PiiAction, type AnyPiiAction } from "../../src/pii/actions.js";
 import { PiiKind } from "../../src/pii/kinds.js";
 import { maskedText, type PiiFinding } from "../../src/pii/masking.js";
+import { withSafeParts } from "../../src/pii/overlap-actions.js";
 import { withoutOverlaps } from "../../src/pii/overlaps.js";
 import { revealedText } from "../../src/pii/tokens.js";
 
@@ -102,6 +103,54 @@ describe("overlapping values", () => {
 
   it("a finding of no length is none", () => {
     expect(withoutOverlaps([found(3, 3, "none")])).toEqual([]);
+    // zero-length finding inside a MaskPart does not downgrade it to full Mask
+    const kept = withoutOverlaps([
+      found(0, 10, "a", PiiAction.mask({ keepLast: 4 })),
+      found(5, 5, "zero"),
+    ]);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.action.kind).toBe(PiiAction.mask({ keepLast: 4 }).kind);
+  });
+
+  it("orders by start/rank, keeps distinct findings sharing an end, upgrades overlapped trailing/nested MaskPart, and breaks ties by rank then start", () => {
+    // withSafeParts sorts by start (not start+start) and keeps distinct findings with same end
+    const ordered = withSafeParts([found(10, 12, "c"), found(2, 10, "b"), found(0, 10, "a")]);
+    expect(spans(ordered)).toEqual(["a:0-10", "b:2-10", "c:10-12"]);
+    // trailing MaskPart overlapped only by earlier finding upgrades to Mask
+    const trailing = withSafeParts([
+      found(0, 10, "a"),
+      found(5, 8, "b", PiiAction.mask({ keepLast: 2 })),
+    ]);
+    expect(trailing[1]?.action).toEqual(PiiAction.mask());
+    // end tracks max, not min, so a later finding inside the first is still overlapped
+    const nested = withSafeParts([
+      found(0, 20, "a"),
+      found(2, 5, "b"),
+      found(10, 15, "c", PiiAction.mask({ keepLast: 2 })),
+    ]);
+    expect(nested[2]?.action).toEqual(PiiAction.mask());
+    // same length: lower rank wins; same length and rank: earlier start wins
+    expect(
+      spans(
+        withoutOverlaps([
+          found(0, 10, "late", PiiAction.mask(), 2),
+          found(5, 15, "early", PiiAction.mask(), 1),
+        ]),
+      ),
+    ).toEqual(["late:0-5", "early:5-15"]);
+    expect(
+      spans(
+        withoutOverlaps([
+          found(5, 15, "second", PiiAction.mask(), 0),
+          found(0, 10, "first", PiiAction.mask(), 0),
+        ]),
+      ),
+    ).toEqual(["first:0-10", "second:10-15"]);
+    // adjacent touching ranges do not overlap
+    expect(spans(withoutOverlaps([found(0, 5, "a"), found(5, 10, "b")]))).toEqual([
+      "a:0-5",
+      "b:5-10",
+    ]);
   });
 
   it("every character any detector found is covered, once", () => {

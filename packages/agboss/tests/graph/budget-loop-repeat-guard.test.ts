@@ -69,14 +69,20 @@ describe("#1843: repeatGuardChecked", () => {
     expect(await repeatGuardChecked(stateWith([]), {} as never, invalid)).toBe(invalid);
     expect(
       await repeatGuardChecked(
-        stateWith([{ tool: "pay", argsDigest: "d", why: "withheld" }]),
+        stateWith([{ tool: "pay", argsDigest: argsDigestOf({}), why: "withheld" }]),
         {} as never,
         invalid,
       ),
     ).toBe(invalid);
 
+    const safeParse = vi.fn();
     const ready = readyOf({ a: 1 });
-    expect(await repeatGuardChecked(stateWith([]), {} as never, ready)).toBe(ready);
+    expect(
+      await repeatGuardChecked(stateWith([]), {} as never, ready, {
+        input: { safeParse },
+      } as never),
+    ).toBe(ready);
+    expect(safeParse).not.toHaveBeenCalled();
   });
 
   it("skips entries for a different tool or different canonical args digest", async () => {
@@ -88,20 +94,23 @@ describe("#1843: repeatGuardChecked", () => {
     expect(await repeatGuardChecked(stateWith(entries), {} as never, ready)).toBe(ready);
   });
 
-  it("refuses repeating a withheld call, preserving remote and omitting callId when absent", async () => {
+  it("refuses repeating a withheld call even with callId and isCallNotExecuted, preserving remote", async () => {
     const remote = { application: "peer", executionId: "e-1" };
     const ready = readyOf({ a: 1 }, remote);
+    const isCallNotExecuted = vi.fn(() => Promise.resolve(true));
     const out = await repeatGuardChecked(
-      stateWith([{ tool: "pay", argsDigest: argsDigestOf({ a: 1 }), why: "withheld" }]),
-      { isCallNotExecuted: vi.fn(() => Promise.resolve(true)) } as never,
+      stateWith([
+        { tool: "pay", argsDigest: argsDigestOf({ a: 1 }), why: "withheld", callId: "k-w" },
+      ]),
+      { isCallNotExecuted } as never,
       ready,
     );
     expect(out).toMatchObject({
       kind: "replied",
       remote,
-      repeatRefusal: { code: "tool.repeat-withheld", why: "withheld" },
+      repeatRefusal: { code: "tool.repeat-withheld", why: "withheld", callId: "k-w" },
     });
-    expect("callId" in (out as { repeatRefusal: object }).repeatRefusal).toBe(false);
+    expect(isCallNotExecuted).not.toHaveBeenCalled();
     expect((out as { message: string }).message).toContain("pay");
   });
 
@@ -127,10 +136,10 @@ describe("#1843: repeatGuardChecked", () => {
     expect((out as { message: string }).message).toContain("k-1");
   });
 
-  it("refuses an unknown-outcome call with no call ids even when isCallNotExecuted is provided", async () => {
+  it("falls back to callId when callIds is empty, and refuses when neither is present", async () => {
     const isCallNotExecuted = vi.fn(() => Promise.resolve(true));
     const ready = readyOf({ a: 1 });
-    const out = await repeatGuardChecked(
+    const refused = await repeatGuardChecked(
       stateWith([
         {
           tool: "pay",
@@ -142,11 +151,28 @@ describe("#1843: repeatGuardChecked", () => {
       { isCallNotExecuted } as never,
       ready,
     );
-    expect(out).toMatchObject({
+    expect(refused).toMatchObject({
       kind: "replied",
       repeatRefusal: { code: "tool.repeat-unknown-outcome", why: "unknown-outcome" },
     });
+    expect("callId" in (refused as { repeatRefusal: object }).repeatRefusal).toBe(false);
     expect(isCallNotExecuted).not.toHaveBeenCalled();
+
+    const allowed = await repeatGuardChecked(
+      stateWith([
+        {
+          tool: "pay",
+          argsDigest: argsDigestOf({ a: 1 }),
+          why: "unknown-outcome",
+          callId: "k-fallback",
+          callIds: [],
+        },
+      ]),
+      { isCallNotExecuted } as never,
+      ready,
+    );
+    expect(allowed).toBe(ready);
+    expect(isCallNotExecuted).toHaveBeenCalledExactlyOnceWith("k-fallback");
   });
 
   it("allows retry when all callIds are settled not executed, and refuses if any is not", async () => {

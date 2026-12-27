@@ -514,6 +514,22 @@ describe("#1843: one winner", () => {
       const error = await rejectionOf(settle({ id, outcome: "executed", result: { paid: "p-1" } }));
       expect(error).toBeInstanceOf(OutboundCallError.NotPending);
     });
+
+    it("not when status moved to Completed even if result is still undefined: NotPending", async () => {
+      const { frame, id } = await pendingCall();
+      const { settle } = operatorOf(frame);
+      await settle({ id, outcome: "not-executed" });
+      const [[row, stored] = []] = [...frame.database.outboundCalls];
+      if (row !== undefined && stored !== undefined) {
+        const next = { ...stored, status: OutboundCallStatus.Completed };
+        Reflect.deleteProperty(next, "result");
+        frame.database.outboundCalls.set(row, next);
+      }
+
+      const error = await rejectionOf(settle({ id, outcome: "not-executed" }));
+      expect(error).toBeInstanceOf(OutboundCallError.NotPending);
+      expect(error).toMatchObject({ status: OutboundCallStatus.Completed });
+    });
   });
 
   it("a reconciliation that was first wins; the settlement changes nothing", async () => {
@@ -667,7 +683,7 @@ describe("#1843: the other system answers after the settlement", () => {
         isDefiniteFailure: (error) => error instanceof RangeError,
       }),
     );
-    while (frame.reports.length === 0) await Promise.resolve();
+    await expect.poll(() => frame.reports.length).toBeGreaterThan(0);
     await frame.clock.advance(seconds(16));
     await call;
     return { frame, answer, fail, id: (await onlyCall(frame)).idempotencyKey };

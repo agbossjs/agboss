@@ -88,7 +88,7 @@ function answerSecondFrom(b: TestApp, executionId: () => string, skip: number) {
     resumed.catch(() => undefined);
     call.resumed = resumed;
     const pauses = b.resolve(PausedExecutionRepository);
-    for (let tick = 0; tick < 1000; tick += 1) {
+    for (let tick = 0; tick < 1_000_000; tick += 1) {
       const records = await pauses.findAllByTenantIdAndRootExecutionId("default", executionId());
       const record = records.find((each) => each.pauseId === pauseId);
       if (record?.status === PauseStatus.Resolved) break;

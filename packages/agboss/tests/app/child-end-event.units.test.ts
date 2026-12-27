@@ -18,6 +18,15 @@ import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { recordToolCost } from "../../src/finops/usage.js";
 import type { ChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import { asFixture } from "../helpers/as-fixture.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import {
+  markUnwinding,
+  UNWINDING_KEY,
+  unwindingMarkOf,
+} from "../../src/flow/runtime/compensation/unwinding-marks.js";
 
 vi.mock("../../src/flow/runtime/workflow-keys.js", () => ({
   workflowIdentityOf: () => ({ name: "child-workflow", version: "v2", configHash: "hash-1" }),
@@ -209,13 +218,127 @@ describe("#1366: a child cancelled with its tree is announced by the worker that
   it("is announced to no one when its workflow has no observer", async () => {
     const { claimed } = claimedOf();
     const bare: ClaimedChild = { ...claimed, deps: {} as GraphDeps<string> };
-    const { queue } = queueOf(() => Promise.resolve(undefined));
+    const { queue, finds } = queueOf(() => Promise.resolve(undefined));
     const pass = {
       end: { status: ExecutionRecordStatus.Failed },
       cancelled: cancelledOf(bare, cancelled),
     };
 
     await expect(announcePass(queue, pass as never, false)).resolves.toBeUndefined();
+    expect(finds).toEqual([]);
+  });
+
+  it("when its row is gone and trees are present, claims once and suppresses duplicates or store errors", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const { observer, claimed } = claimedOf();
+    const withTrees: ClaimedChild = {
+      ...claimed,
+      deps: asFixture<GraphDeps<string>>({ ...claimed.deps, compensation: { trees } }),
+    };
+    const { queue } = queueOf(() => Promise.resolve(undefined));
+    const pass = {
+      end: { status: ExecutionRecordStatus.Failed },
+      cancelled: cancelledOf(withTrees, cancelled),
+    };
+
+    await announcePass(queue, pass as never, false);
+    await announcePass(queue, pass as never, false);
+    expect(observer.onExecutionError).toHaveBeenCalledTimes(1);
+
+    const errTrees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    vi.spyOn(errTrees, "saveIfAbsentInTree").mockRejectedValueOnce(new Error("down"));
+    const errChild: ClaimedChild = {
+      ...claimed,
+      deps: asFixture<GraphDeps<string>>({ ...claimed.deps, compensation: { trees: errTrees } }),
+    };
+    await announcePass(
+      queue,
+      {
+        end: { status: ExecutionRecordStatus.Failed },
+        cancelled: cancelledOf(errChild, cancelled),
+      } as never,
+      false,
+    );
+    expect(observer.onExecutionError).toHaveBeenCalledTimes(1);
+  });
+
+  it("when completion won with trees present, announces only if non-undoable or unwinding, and claims once", async () => {
+    const undoableNode = {
+      declaration: { kind: ComponentKind.Action, options: { compensateWith: Date } },
+    };
+    const plainGraph = { nodes: new Map() };
+    const undoGraph = { nodes: new Map([["pay", undoableNode]]) };
+    const tree = { tenantId: "acme", rootExecutionId: "root-1" };
+
+    // Non-undoable child announces even when tree is not unwinding, and only once
+    const plainTrees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const sPlain = claimedOf();
+    const plainChild: ClaimedChild = {
+      ...sPlain.claimed,
+      deps: asFixture<GraphDeps<string>>({
+        ...sPlain.claimed.deps,
+        graph: plainGraph,
+        compensation: { trees: plainTrees },
+      }),
+    };
+    const plainPass = {
+      end: { status: ExecutionRecordStatus.Failed },
+      cancelled: cancelledOf(plainChild, cancelled),
+    };
+    await announcePass(noQueue.queue, plainPass as never, true);
+    await announcePass(noQueue.queue, plainPass as never, true);
+    expect(sPlain.observer.onExecutionError).toHaveBeenCalledTimes(1);
+
+    // Undoable child does NOT announce when tree is not unwinding (or when reading unwind fails)
+    const undoTrees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const sUndo = claimedOf();
+    const undoChild: ClaimedChild = {
+      ...sUndo.claimed,
+      deps: asFixture<GraphDeps<string>>({
+        ...sUndo.claimed.deps,
+        graph: undoGraph,
+        compensation: { trees: undoTrees },
+      }),
+    };
+    const undoPass = {
+      end: { status: ExecutionRecordStatus.Failed },
+      cancelled: cancelledOf(undoChild, cancelled),
+    };
+    await announcePass(noQueue.queue, undoPass as never, true);
+    expect(sUndo.observer.onExecutionError).not.toHaveBeenCalled();
+
+    const findSpy = vi.spyOn(undoTrees, "findByIdInTree").mockRejectedValueOnce(new Error("down"));
+    await announcePass(noQueue.queue, undoPass as never, true);
+    expect(sUndo.observer.onExecutionError).not.toHaveBeenCalled();
+    findSpy.mockRestore();
+
+    // Once tree is marked unwinding, undoable child announces once
+    await markUnwinding({ trees: undoTrees, tree, key: UNWINDING_KEY }, unwindingMarkOf(cancelled));
+    await announcePass(noQueue.queue, undoPass as never, true);
+    expect(sUndo.observer.onExecutionError).toHaveBeenCalledTimes(1);
+
+    // Claim write failure suppresses announcement
+    const failTrees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    await markUnwinding({ trees: failTrees, tree, key: UNWINDING_KEY }, unwindingMarkOf(cancelled));
+    vi.spyOn(failTrees, "saveIfAbsentInTree").mockRejectedValueOnce(new Error("write down"));
+    const sFail = claimedOf();
+    const failChild: ClaimedChild = {
+      ...sFail.claimed,
+      deps: asFixture<GraphDeps<string>>({
+        ...sFail.claimed.deps,
+        graph: undoGraph,
+        compensation: { trees: failTrees },
+      }),
+    };
+    await announcePass(
+      noQueue.queue,
+      {
+        end: { status: ExecutionRecordStatus.Failed },
+        cancelled: cancelledOf(failChild, cancelled),
+      } as never,
+      true,
+    );
+    expect(sFail.observer.onExecutionError).not.toHaveBeenCalled();
   });
 });
 

@@ -37,8 +37,12 @@ export class ChildOffers {
 
   async look(row: QueuedChildExecution): Promise<void> {
     const { tree } = this;
-    const refusal = await tree?.seenRefusalOf(row);
-    if (tree === undefined || refusal === undefined) {
+    if (tree === undefined) {
+      this.#offer(row);
+      return;
+    }
+    const refusal = await tree.seenRefusalOf(row);
+    if (refusal === undefined) {
       this.#offer(row);
       return;
     }

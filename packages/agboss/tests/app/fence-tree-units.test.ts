@@ -8,6 +8,8 @@ import { usd } from "../../src/units/index.js";
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
+import { Text } from "../../src/dto/index.js";
+import { PiiAction } from "../../src/pii/index.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { damagedCall } from "../../src/app/hold-reason.js";
 import { orphanEndsOf } from "../../src/app/orphan-tree.js";
@@ -586,10 +588,11 @@ describe("#1366: failedChild", () => {
     const spend = [{ costUsd: usd(3) }] as never;
     const undoFailed = new ExecutionError.CompensationFailed({ failures: [], cause: undefined });
     const recorded = new RecordedError(errorRecordOf(undoFailed));
-    for (const [error, isReported] of [
-      [undoFailed, true],
-      [recorded, true],
-      [new Error("other"), false],
+    for (const [error, isReported, isTaken] of [
+      [undoFailed, true, true],
+      [recorded, true, true],
+      [new ExecutionCancelledError({ message: "cancelled" }), true, false],
+      [new Error("other"), false, false],
     ] as const) {
       const { frame, services } = frameOf({ assertHeld: vi.fn() });
       const { parent, record } = parentOf(frame);
@@ -599,20 +602,43 @@ describe("#1366: failedChild", () => {
       await failed(parent, error, false, stateOf(spend)).catch(() => undefined);
 
       expect(services.reportUsage.mock.calls).toEqual(isReported ? [[{ costUsd: usd(3) }]] : []);
-      expect(unrecordedSpendOf(error, stepScopeOf(frame))).toEqual(isReported ? [] : carried);
+      expect(unrecordedSpendOf(error, stepScopeOf(frame))).toEqual(isTaken ? [] : carried);
       expect(record).not.toHaveBeenCalled();
     }
   });
 
   it("remembers the child's hidden values on the error before unwinding", async () => {
-    const error = new Error("declined with secret");
-    const { frame } = frameOf({ assertHeld: vi.fn() });
+    const CARD = "4111-1111-1111-1111";
+    class CardDto {
+      @Text({ prompt: "card", sensitive: PiiAction.mask() })
+      cardNumber!: string;
+    }
+    const childEnded = {
+      ...ENDED,
+      records: {
+        components: new Map(),
+        graph: { nodes: new Map(), dtos: new Map([[CardDto.name, CardDto]]) },
+      },
+    };
+    const error = new Error(`declined with ${CARD}`);
+    const last = { ...(stateOf() as object), startInput: { cardNumber: CARD } } as never;
+    const held = damagedCall(new Error("the row is damaged"));
+    mocks.hasUndoableActions.mockReturnValue(true);
+    mocks.unwoundChild.mockRejectedValue(held);
+    const { frame, services } = frameOf({ assertHeld: vi.fn() });
     const { parent } = parentOf(frame);
 
-    await failed(parent, error, false, stateOf()).catch(() => undefined);
+    const thrown = await failedChild(
+      parent,
+      childEnded as never,
+      { error, last, announces: false },
+      {},
+    ).catch((caught: unknown) => caught);
 
-    expect(quotedValuesHidden(error)).not.toBe(quotedValuesHidden(new Error("unseen")));
-    expect(quotedErrorRecordOf(error).message).toBe("declined with secret");
+    expect(thrown).toBe(held);
+    expect(services.recordChild).not.toHaveBeenCalled();
+    expect(quotedValuesHidden(error)("seen " + CARD)).toBe("seen <card-number>");
+    expect(quotedErrorRecordOf(error).message).toBe("declined with <card-number>");
   });
 
   it("a child whose workflow declares an undo: undone first, its closed entries kept, its error and records the parent gets", async () => {

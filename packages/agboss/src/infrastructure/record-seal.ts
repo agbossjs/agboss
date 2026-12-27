@@ -47,8 +47,9 @@ function canonicalOf(
     const text = sortedJson(jsonOf({ record: read, environment, ownerId: ownerId ?? null }));
     return { record: read, text };
   } catch {
-    return undefined;
+    // not a whole record
   }
+  return undefined;
 }
 
 const digestOf = (text: string, key: string): string =>

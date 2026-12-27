@@ -55,9 +55,12 @@ describe("#1843: MCP arguments that the server's schema forbids", () => {
       "the call was not sent: its arguments do not match the inputSchema of bank.pay: ",
     );
     expect(refusal).toContain("amount must be <= 100");
-    expect(refusal).toContain("to.iban must NOT have more than 4 characters");
+    expect(refusal).not.toContain('amount must be <= 100: "undefined"');
+    expect(refusal).toContain(" to.iban must NOT have more than 4 characters");
+    expect(refusal).not.toContain(".to.iban");
     expect(refusal).toContain("the arguments must have required property 'reference'");
     expect(refusal).toContain('the arguments must NOT have additional properties: "note"');
+    expect(refusal).not.toContain("Stryker was here");
     expect(refusal).not.toMatch(/4711|FR-secret|hello/u);
     expect(warned).toEqual([]);
   });
@@ -328,7 +331,7 @@ describe("#1843: a check never holds up the process", () => {
     expect(warned).toHaveLength(1);
   });
 
-  it("the steps of one call are not counted against the next", () => {
+  it("the steps of one call are not counted against the next, and exactly MOST_STEPS is still checked", () => {
     // two steps for each item
     const items = { type: "array", items: { type: "number", allOf: [{}] } };
     const check = checkOf(amount(items));
@@ -336,21 +339,35 @@ describe("#1843: a check never holds up the process", () => {
 
     check("pay", { amount: many });
     check("pay", { amount: many });
+    expect(warned).toEqual([]);
 
+    // 3 steps per item: 2 (root + array) + 6666 * 3 = 20_000 steps exactly (~13.3k chars < MOST_CHARACTERS)
+    const exact = checkOf({
+      type: "object",
+      properties: {
+        amount: { type: "array", items: { type: "number", allOf: [{ allOf: [{}] }] } },
+      },
+    });
+    exact("pay", { amount: Array.from({ length: 6666 }, () => 1) });
     expect(warned).toEqual([]);
   });
 
   it("compiles a tool schema once, checks args at exact MOST_CHARACTERS, and rejects # in mid-dialect URI", () => {
     let reads = 0;
+    let schemaReads = 0;
+    const schema = {
+      get $schema() {
+        schemaReads += 1;
+        return "https://json-schema.org/draft/2020-12/schema";
+      },
+      type: "object",
+      properties: { x: { type: "string", maxLength: 5 } },
+    };
     const tool = {
       name: "pay",
       get inputSchema() {
         reads += 1;
-        return {
-          $schema: "https://json-schema.org/draft/2020-12/schema",
-          type: "object",
-          properties: { x: { type: "string", maxLength: 5 } },
-        };
+        return schema;
       },
     };
     const check = argumentsCheckOf("bank", [tool], log);
@@ -359,16 +376,19 @@ describe("#1843: a check never holds up the process", () => {
     expect(() => {
       check("pay", { x: "a".repeat(pad) });
     }).toThrow(McpArgumentsRefused);
+    const readsAfterCompile = schemaReads;
+    expect(readsAfterCompile).toBeGreaterThan(0);
     expect(() => {
       check("pay", { x: "a".repeat(pad + 1) });
     }).not.toThrow();
+    expect(schemaReads).toBe(readsAfterCompile);
 
     expect(warned[0]?.message).toContain(
       "such calls are sent without a check of their arguments, and one that the server refuses is of unknown outcome",
     );
 
     warned.length = 0;
-    checkOf({ $schema: "https://json-schema.org/draft/2020-12/schema#extra", type: "object" })(
+    checkOf({ $schema: "https://json-schema.org/draft/2020-12/schem#a", type: "object" })(
       "pay",
       {},
     );
@@ -492,6 +512,18 @@ describe("checkableOf keyword preservation and loose-condition stripping", () =>
     // non-array allOf with loose oneOf still wraps into allOf
     expect(keep({ oneOf: [{ pattern: "^a" }] })).toStrictEqual({
       allOf: [{ anyOf: [{ [STEP]: true }], [STEP]: true }],
+      [STEP]: true,
+    });
+
+    // null schema returns null; null property inside not is not loose and does not throw;
+    // numeric string > MAX_SAFE_INTEGER is not rounded
+    expect(checkableOf(null, reading)).toBeNull();
+    expect(keep({ not: { properties: { x: null } } })).toStrictEqual({
+      not: { properties: { x: null }, [STEP]: true },
+      [STEP]: true,
+    });
+    expect(keep({ not: { const: "9007199254740993" } })).toStrictEqual({
+      not: { const: "9007199254740993", [STEP]: true },
       [STEP]: true,
     });
   });

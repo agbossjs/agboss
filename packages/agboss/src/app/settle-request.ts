@@ -30,13 +30,14 @@ const idIssue = (id: unknown): readonly DtoIssue[] =>
 
 /** Whether `value` has a JSON text: no function, no cycle, no bigint. */
 const isJson = (value: unknown): boolean => {
+  // typed as a string, but none for a function or a symbol
+  let text: unknown;
   try {
-    // typed as a string, but none for a function or a symbol
-    const text: unknown = JSON.stringify(value);
-    return typeof text === "string";
+    text = JSON.stringify(value);
   } catch {
-    return false;
+    // a cycle or a bigint: no text
   }
+  return typeof text === "string";
 };
 
 const outcomeIssue = ({ outcome, result }: SettleOutboundCallRequest): readonly DtoIssue[] => {

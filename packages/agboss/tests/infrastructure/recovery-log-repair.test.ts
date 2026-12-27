@@ -4,6 +4,7 @@
  * record; one already there is left as it is; a backlog over one listing is still logged and removed.
  */
 import { describe, expect, it } from "vitest";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
@@ -248,5 +249,66 @@ describe("#946: a reassigned pause writes no entry of its own", () => {
     await removeClosedPauses(store, answers, new Date(CLOSED.getTime() + hours(24)));
 
     expect(await logOf()).toEqual([]);
+  });
+});
+
+describe("#1689: removeClosedPauses refusal handling and cutoff narrowing", () => {
+  it("keeps cutoff on refused pause without resolvedAt, keeps earliest when a later pause is also refused, and rethrows non-Erased errors", async () => {
+    const cutoff = new Date(CLOSED.getTime() + hours(24));
+    const earlier = new Date(CLOSED.getTime() + hours(1));
+    const later = new Date(CLOSED.getTime() + hours(2));
+    let removedBefore: Date | undefined;
+
+    const store = (pauses: readonly object[]) => ({
+      findClosedByResolvedAtBefore: () => Promise.resolve({ pauses } as never),
+      deleteByResolvedAtBefore: (at: Date) => {
+        removedBefore = at;
+        return Promise.resolve();
+      },
+    });
+    const eraseRefusing = {
+      savePauseAnswer: () => Promise.reject(new ExecutionError.Erased({ message: "erased" })),
+      markPauseAnswerNotTaken: () => Promise.resolve(),
+      findPauseAnswersByTenantIdAndRootExecutionId: () => Promise.resolve([]),
+    };
+    const closed = (id: string, resolvedAt?: Date) => ({
+      ...pauseOf(id),
+      status: PauseStatus.Resolved,
+      resolution: PauseResolution.Replied,
+      answer: APPROVED_BY_MANAGER,
+      ...(resolvedAt === undefined ? {} : { resolvedAt }),
+    });
+
+    await removeClosedPauses(store([closed("p-no-date")]), eraseRefusing, cutoff);
+    expect(removedBefore).toEqual(cutoff);
+
+    await removeClosedPauses(
+      store([closed("p-at-cutoff", new Date(cutoff.getTime()))]),
+      eraseRefusing,
+      cutoff,
+    );
+    expect(removedBefore).toBe(cutoff);
+
+    await removeClosedPauses(
+      store([closed("p-early", earlier), closed("p-late", later)]),
+      eraseRefusing,
+      cutoff,
+    );
+    expect(removedBefore).toEqual(earlier);
+
+    const boom = new Error("disk down");
+    removedBefore = undefined;
+    await expect(
+      removeClosedPauses(
+        store([closed("p-boom", earlier)]),
+        {
+          savePauseAnswer: () => Promise.reject(boom),
+          markPauseAnswerNotTaken: () => Promise.resolve(),
+          findPauseAnswersByTenantIdAndRootExecutionId: () => Promise.resolve([]),
+        },
+        cutoff,
+      ),
+    ).rejects.toBe(boom);
+    expect(removedBefore).toBeUndefined();
   });
 });

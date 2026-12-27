@@ -516,6 +516,50 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
     );
   });
 
+  it("AC1: a user value carrying $agboss-compressed is escaped even with compression off, and unmarked values skip serialisation when off", async () => {
+    const marked = { "$agboss-compressed": 1, d: "not-an-envelope" };
+    const plain = { note: "hello", nested: { ok: true } };
+
+    const compressedInner = new MemorySaver();
+    const onSaver = new CompressingCheckpointSaver(
+      compressedInner,
+      new PayloadCodec(Compression.zstd()),
+    );
+    await onSaver.put(config(), checkpoint("c-1", { marked }), META, { marked: 1 });
+    expect(
+      (await compressedInner.getTuple(config()))?.checkpoint.channel_values.marked,
+    ).not.toEqual(marked);
+    expect((await onSaver.getTuple(config()))?.checkpoint.channel_values.marked).toEqual(marked);
+
+    const offInner = new MemorySaver();
+    const dumped: unknown[] = [];
+    const origDumps = offInner.serde.dumpsTyped.bind(offInner.serde);
+    offInner.serde.dumpsTyped = (...args: Parameters<typeof origDumps>) => {
+      dumped.push(args[0]);
+      return origDumps(...args);
+    };
+    const offSaver = new CompressingCheckpointSaver(offInner, new PayloadCodec());
+
+    await offSaver.put(config("plain"), checkpoint("c-p", { plain, text: "hi" }), META, {
+      plain: 1,
+      text: 1,
+    });
+    expect(dumped).not.toContain(plain);
+    expect(dumped).not.toContain("hi");
+    expect((await offInner.getTuple(config("plain")))?.checkpoint.channel_values.plain).toEqual(
+      plain,
+    );
+
+    await offSaver.put(config("marked"), checkpoint("c-m", { marked }), META, { marked: 1 });
+    expect(dumped).toContain(marked);
+    expect(
+      (await offInner.getTuple(config("marked")))?.checkpoint.channel_values.marked,
+    ).not.toEqual(marked);
+    expect((await offSaver.getTuple(config("marked")))?.checkpoint.channel_values.marked).toEqual(
+      marked,
+    );
+  });
+
   it("AC1: a row written before compression existed reads unchanged, and a value that is null stays null", async () => {
     const inner: BaseCheckpointSaver = new MemorySaver();
     await inner.put(config(), checkpoint("c-1", { bars: candles(), none: null }), META, {

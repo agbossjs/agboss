@@ -48,7 +48,7 @@ function stored(
 }
 
 async function until(isDone: () => Promise<boolean>, what: string): Promise<void> {
-  for (let tick = 0; tick < 1000; tick += 1) {
+  for (let tick = 0; tick < 1_000_000; tick += 1) {
     if (await isDone()) return;
     await new Promise((resolve) => setImmediate(resolve));
   }

@@ -35,8 +35,9 @@ export function snapshotGuardOf(
 ): ((response: AIMessageChunk) => ModelSnapshotMismatchError | undefined) | undefined {
   if (build?.status !== BuildStatus.Attested) return undefined;
   const model = build.models?.[slot];
-  const own = model?.modelSnapshot;
-  if (model === undefined || own === undefined) return undefined;
+  if (model === undefined) return undefined;
+  const own = model.modelSnapshot;
+  if (own === undefined) return undefined;
   const heldTo = (sealed: string | undefined, served: string | undefined) =>
     sealed === undefined || served === undefined || served === sealed
       ? undefined

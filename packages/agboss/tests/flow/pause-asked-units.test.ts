@@ -66,4 +66,20 @@ describe("#1492 markAsked", () => {
       undefined,
     );
   });
+
+  it("succeeds without throwing when notices has no tally", async () => {
+    const mark = vi.fn(() => Promise.resolve(true));
+    const delivered = vi.fn();
+    const recipients = { channel: "c", listeners: ["l"] };
+    const noTally = asFixture<PauseStepSite>({
+      pauses: { markSentByTenantIdAndPauseId: mark },
+      clock: { now: () => NOW },
+      notices: { recipientsOf: () => recipients, delivered },
+    });
+
+    await markAsked(noTally, pauseOf("p1"), undefined);
+
+    expect(mark).toHaveBeenCalledOnce();
+    expect(delivered).toHaveBeenCalledOnce();
+  });
 });

@@ -12,7 +12,13 @@ import { JudgeReading } from "../../src/graph/agent-loop/judge-reading.js";
 import { argumentsRefusalOf, screenedArguments } from "../../src/graph/agent-loop/tool-pii.js";
 import { AIMessage, HumanMessage } from "../../src/langchain-adapter/messages.js";
 import { maskForModel } from "../../src/pii/model-boundary.js";
-import { freeKeysOf, namesOfDtos, namesOfSchema } from "../../src/pii/object-keys.js";
+import { recordField } from "../../src/dto/metadata.js";
+import { METADATA_KEY } from "../../src/polyfills/symbol-metadata.js";
+import { freeKeysOf, namesOfDtos, namesOfSchema, searchedKeys } from "../../src/pii/object-keys.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
+import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
+import { usd } from "../../src/units/index.js";
+import { testFrame } from "../helpers/frame.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
 import { asFixture } from "../helpers/as-fixture.js";
@@ -169,6 +175,19 @@ describe("the names a schema declares", () => {
       "d",
     ]);
     expect([...declaredNamesOfTool(undefined)]).toEqual([]);
+    const piped = z
+      .object({ rawField: z.string(), when: z.date() })
+      .transform(({ rawField }) => ({ outField: rawField }));
+    expect([...declaredNamesOfTool(asFixture<ToolSchema>({ input: piped }))].sort()).toEqual([
+      "rawField",
+      "when",
+    ]);
+
+    const cached = z.object({ cachedField: z.string() });
+    const first = declaredNamesOfTool(asFixture<ToolSchema>({ input: cached }));
+    const second = declaredNamesOfTool(asFixture<ToolSchema>({ input: cached }));
+    expect([...first]).toEqual(["cachedField"]);
+    expect(second).toBe(first);
     const definition = { parameters: z.toJSONSchema(z.object({ answer: z.string() })) };
     const names = declaredNamesOf(
       asFixture<Parameters<typeof declaredNamesOf>[0]>({
@@ -182,5 +201,72 @@ describe("the names a schema declares", () => {
   it("are left out of the keys to search, at any depth, each key once", () => {
     const value = [{ a: { x: 1 } }, { x: { y: 2 } }, "text", null];
     expect([...freeKeysOf(value, new Set(["a"]))]).toEqual(["x", "y"]);
+  });
+
+  it("handles cyclic DTOs and null schema records without looping or throwing", () => {
+    class NodeDto {
+      @Text({ prompt: "value" })
+      value!: string;
+    }
+    const meta = Reflect.get(NodeDto, METADATA_KEY) as DecoratorMetadataObject;
+    recordField(
+      meta,
+      asFixture<Parameters<typeof recordField>[1]>({
+        name: "self",
+        element: { kind: "dto", dto: NodeDto },
+      }),
+    );
+    expect([...namesOfDtos([NodeDto])]).toEqual(["value", "self"]);
+    expect([...namesOfSchema(null)]).toEqual([]);
+    expect([...namesOfSchema({ properties: null })]).toEqual([]);
+  });
+});
+
+describe("searchedKeys spend and empty sets", () => {
+  const spent = (caller: string): UsageRecord => ({
+    ...ZERO_USAGE,
+    provider: "test-provider",
+    caller,
+    model: "m",
+    costUsd: usd(0.1),
+    costSource: CostSource.Api,
+  });
+
+  it("returns empty immediately when the policy set is empty", async () => {
+    const empty = new PiiPolicySet([], "field-key");
+    const result = await searchedKeys(empty, { [EMAIL]: 1 }, new Set());
+    expect(result).toEqual({ findings: [], usage: [] });
+  });
+
+  it("accumulates usage across searched keys and reports prior spend if a later search throws", async () => {
+    const first = spent("key-1");
+    const second = spent("key-2");
+    const calls: string[] = [];
+    const policy = {
+      name: "costly-pii-policy",
+      meta: { name: "costly-pii-policy", action: PiiAction.mask(), deps: [] },
+      actions: new Map(),
+      find: (text: string) => {
+        calls.push(text);
+        if (text === "a") return Promise.resolve({ findings: [], usage: [first] });
+        if (text === "b") return Promise.resolve({ findings: [], usage: [second] });
+        return Promise.reject(new Error("boom"));
+      },
+      findNow: () => [],
+      refusalOf: () => Promise.resolve(""),
+    };
+    const set = new PiiPolicySet([policy as never], "field-key");
+    expect((await searchedKeys(set, { a: 1, b: 2 }, new Set())).usage).toEqual([first, second]);
+
+    const reported: UsageRecord[] = [];
+    const base = testFrame();
+    const frame = {
+      ...base,
+      services: { ...base.services, reportUsage: (r: UsageRecord) => reported.push(r) },
+    };
+    await expect(
+      runInFrame(frame, () => searchedKeys(set, { a: 1, fail: 2 }, new Set())),
+    ).rejects.toThrow("boom");
+    expect(reported).toEqual([first]);
   });
 });

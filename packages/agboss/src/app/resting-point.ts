@@ -11,7 +11,7 @@ export type PausePoint = Pick<PauseRecord, "workflow" | "nodeId">;
 
 /** Distinct `(workflow, nodeId)` resting points named by `pauses`, in first-seen order. */
 export function pausePointsOf(pauses: readonly PausePoint[] | undefined): readonly RestingPoint[] {
-  if (pauses === undefined || pauses.length === 0) return [];
+  if (pauses === undefined) return [];
   const byKey = new Map<string, RestingPoint>();
   for (const { workflow, nodeId } of pauses)
     byKey.set(`${workflow}\0${nodeId}`, { workflow, node: nodeId });

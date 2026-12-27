@@ -1,12 +1,26 @@
 /** What a reply to the ask for missing inputs is read as without a model, and what the person is told it waits for. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
+import {
+  askInterpretersOf,
+  askInterpreterViolations,
+} from "../../src/channels/ask-interpreters.js";
+import * as pauseTargets from "../../src/channels/pause-targets.js";
 import {
   descriptionOf,
   expectedReplyOf,
+  isBareValue,
+  scalarAnswerOf,
   type MissingInputField,
 } from "../../src/channels/missing-input-format.js";
 import { missingInputsDtoOf } from "../../src/channels/missing-input-dto.js";
 import { readPlainReply } from "../../src/channels/missing-input-reply.js";
+import { exactJsonOf, exactNumberOf, isGrouped } from "../../src/channels/spelled-reply.js";
+import { PromptLoader } from "../../src/components/prompt-render.js";
+import { fieldsOf, recordField } from "../../src/dto/metadata.js";
+import { METADATA_KEY } from "../../src/polyfills/symbol-metadata.js";
+import { Workflow } from "../../src/flow/decorators/workflow.js";
+import { Wrapper } from "../../src/flow/dto-wrappers.js";
 import { ValidationError } from "../../src/core/error-families/effect-errors.js";
 import {
   Bool,
@@ -121,11 +135,14 @@ describe("one plain value", () => {
   it.each([
     [CountDto, "12 items"],
     [CountDto, "1.5"],
+    [CountDto, "1.0"],
     [CountDto, "1e3"],
     [CountDto, "0x10"],
     [CountDto, "-1"],
     [CountDto, "9007199254740993"],
     [RateDto, "0,5"],
+    [RateDto, ".5"],
+    [RateDto, "1.5e2"],
     [RateDto, "Infinity"],
     // one thousand to half the world
     [RateDto, "1.000"],
@@ -300,5 +317,153 @@ describe("the answer a model interpreter is asked for", () => {
 
   it("is none for a list of several classes", () => {
     expect(missingInputsDtoOf([field("a", listOf(CountDto, NoteDto))])).toBeUndefined();
+    expect(
+      missingInputsDtoOf([
+        {
+          name: "a",
+          shape: asFixture<MissingInputField["shape"]>({ kind: Wrapper.List, variants: [] }),
+        },
+      ]),
+    ).toBeUndefined();
+  });
+});
+
+class EmptyDto {
+  readonly marker = "empty";
+}
+class EnumListDto {
+  @List(["red", "blue"])
+  colors!: ("red" | "blue")[];
+}
+class MissingElementDto {
+  readonly marker = "missing-element";
+}
+{
+  const meta = Object.create(null) as DecoratorMetadataObject;
+  Object.defineProperty(MissingElementDto, METADATA_KEY, { value: meta });
+  recordField(meta, {
+    name: "raw",
+    kind: "list-of",
+    optional: false,
+    settings: {},
+    isPrivate: false,
+  });
+}
+class MissingEnumValuesDto {
+  readonly marker = "missing-enum";
+}
+{
+  const meta = Object.create(null) as DecoratorMetadataObject;
+  Object.defineProperty(MissingEnumValuesDto, METADATA_KEY, { value: meta });
+  recordField(meta, {
+    name: "choice",
+    kind: "one-of",
+    optional: false,
+    settings: {},
+    isPrivate: false,
+  });
+}
+
+describe("spelled replies, format corners, and ask interpreters", () => {
+  it("spelled-reply checks signed safe integers, grouped length, exponent precision, and error messages", () => {
+    expect(exactNumberOf("+9007199254740991")).toBe(9007199254740991);
+    expect(exactNumberOf("-9007199254740991")).toBe(-9007199254740991);
+    expect(isGrouped("1.2345")).toBe(false);
+    expect(exactNumberOf("1.2345")).toBe(1.2345);
+    expect(exactNumberOf("1.23456789012345e2")).toBe(123.456789012345);
+    expect(exactNumberOf("0.00123456789012345")).toBe(0.00123456789012345);
+    expect(exactNumberOf("12345678901234500.0")).toBe(12345678901234500);
+    expect(exactNumberOf("0.123456789012345")).toBe(0.123456789012345);
+    expect(exactNumberOf("1e-400")).toBeUndefined();
+    expect(exactNumberOf("0.0")).toBe(0);
+    expect(exactJsonOf('{"a":"a"}')).toEqual({ a: "a" });
+    expect(() => exactJsonOf('{"a":1.000}')).toThrow(
+      "a number of the reply can be read in two ways, or is not kept exactly",
+    );
+    expect(() => exactJsonOf('{"a":1,"a":2}')).toThrow("a key of the reply is given twice");
+  });
+
+  it("missing-input-reply reports exact SyntaxError messages and rejects non-JSON multi-field replies as SyntaxError", () => {
+    const grouped = read([field("in", PriceDto)], "1.000");
+    expect(grouped.kind).toBe("unread");
+    expect((grouped as { cause: Error }).cause.message).toBe("the number can be read in two ways");
+    const badText = read([field("in", NoteDto)], "wait");
+    expect(badText.kind).toBe("unread");
+    expect((badText as { cause: Error }).cause.message).toBe("the reply does not say what note is");
+    const multi = read([field("a", CountDto), field("b", NoteDto)], "not-json");
+    expect(multi.kind).toBe("unread");
+    expect((multi as { cause: unknown }).cause).toBeInstanceOf(SyntaxError);
+  });
+
+  it("missing-input-format handles empty asks, list/empty DTOs, enum lists, defaults, and unpatterned text", () => {
+    expect(scalarAnswerOf([])).toBeUndefined();
+    expect(scalarAnswerOf([field("a", EmptyDto)])).toBeUndefined();
+    expect(expectedReplyOf([field("a", listOf(CountDto))])).toBe(
+      'a JSON object: {"a": [{"count": <whole number>}]}',
+    );
+    expect(expectedReplyOf([field("a", PaymentDto)])).toBe(
+      'a JSON object: {"a": {"amount": <whole number>, "currency" (optional): "USD" or "JPY", "cap" (optional): {"count": <whole number>}}}',
+    );
+    expect(expectedReplyOf([field("a", EnumListDto)])).toBe(
+      'a JSON object: {"a": {"colors": ["red" or "blue"]}}',
+    );
+    expect(expectedReplyOf([field("a", MissingElementDto)])).toBe(
+      'a JSON object: {"a": {"raw": [<value>]}}',
+    );
+    expect(expectedReplyOf([field("a", MissingEnumValuesDto)])).toBe("a plain value: ");
+    expect(expectedReplyOf([field("a", MissingEnumValuesDto), field("b", NoteDto)])).toBe(
+      'a JSON object: {"a": {"choice": }, "b": {"note": <text>}}',
+    );
+    const [noteSpec] = fieldsOf(NoteDto);
+    if (noteSpec === undefined) throw new Error("expected note spec");
+    expect(isBareValue(noteSpec, "ORD-17")).toBe(false);
+  });
+
+  it("askInterpreterViolations and askInterpretersOf return empty when task missing, non-workflow, disabled, or no interpreter", async () => {
+    class NotAWorkflow {
+      readonly marker = "not-workflow";
+    }
+    @Workflow({
+      name: "ask-no-interpreter-wf",
+      flow: [],
+      holdPolicy: { "required-input-missing": { ask: { channel: "c" } } },
+    } as never)
+    class AskNoInterpreterWf {}
+    @Workflow({
+      name: "ask-disabled-wf",
+      flow: [],
+      holdPolicy: { "required-input-missing": { ask: false } },
+    } as never)
+    class AskDisabledWf {}
+
+    expect(askInterpreterViolations(NotAWorkflow, undefined)).toEqual([]);
+    expect(askInterpreterViolations(AskNoInterpreterWf, undefined)).toEqual([]);
+    expect(askInterpreterViolations(AskDisabledWf, undefined)).toEqual([]);
+    expect(await askInterpretersOf(AskNoInterpreterWf, undefined, new PromptLoader())).toEqual([]);
+    expect(
+      askInterpreterViolations(AskNoInterpreterWf, {
+        "required-input-missing": {
+          ask: { channel: "c", channelInterpreter: () => ({}) },
+        },
+      } as never),
+    ).toEqual([
+      expect.objectContaining({
+        code: "channel-interpreter.not-an-interpreter",
+      }),
+    ]);
+
+    const spy = vi.spyOn(pauseTargets, "findPauseTarget").mockReturnValueOnce(undefined);
+    try {
+      expect(askInterpreterViolations(AskNoInterpreterWf, undefined)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(
+      askInterpreterViolations(AskDisabledWf, {
+        "required-input-missing": {
+          ask: { channel: "c", channelInterpreter: () => ({}) },
+        },
+      } as never),
+    ).toEqual([]);
   });
 });

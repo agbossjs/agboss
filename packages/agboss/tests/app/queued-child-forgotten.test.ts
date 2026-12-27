@@ -72,11 +72,14 @@ describe("#1872: what a worker kept of a child whose tree ended", () => {
   it.each(["compensation", "pause", "remoteChildren"])(
     "without %s nothing is looked up",
     async (part) => {
-      const { deps, deleteAllInTree } = depsWith({});
+      const { deps, findRow, getTuple, deleteAllInTree, warn } = depsWith({});
 
       await forgottenIfTreeEnded(asFixture<AppDeps>({ ...deps, [part]: undefined }), ROW);
 
+      expect(findRow).not.toHaveBeenCalled();
+      expect(getTuple).not.toHaveBeenCalled();
       expect(deleteAllInTree).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
     },
   );
 

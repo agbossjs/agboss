@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { FencedHolders } from "../../../src/app/handed-over.js";
 import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
 import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
@@ -125,17 +126,27 @@ describe("#899: a tool call whose failure fails the step", () => {
     } as never);
     const held = new RequiredInputMissingError({ node: "n", field: "f", producers: [] });
     const wrappedFenced = new Error("wrapped", { cause: fenced });
-    for (const [error, signal] of [
-      [new Error("aborted"), aborted],
-      [lost, undefined],
-      [wrappedFenced, undefined],
-      [cancelFenced, undefined],
-      [held, undefined],
-    ] as const) {
-      expect(() =>
-        failedTaskOf(meter().deps, TASK, error, newCall({ usage: [own], signal })),
-      ).toThrow(error);
-      expect(unrecordedSpendOf(error)).toEqual([...LOOP, own]);
+    const wrappedCancelFenced = new Error("wrapped-cancel", { cause: cancelFenced });
+    const stopHolder = vi.fn();
+    const holders = new FencedHolders("s", stopHolder);
+    holders.hold(1);
+    try {
+      for (const [error, signal] of [
+        [new Error("aborted"), aborted],
+        [lost, undefined],
+        [wrappedFenced, undefined],
+        [cancelFenced, undefined],
+        [wrappedCancelFenced, undefined],
+        [held, undefined],
+      ] as const) {
+        expect(() =>
+          failedTaskOf(meter().deps, TASK, error, newCall({ usage: [own], signal })),
+        ).toThrow(error);
+        expect(unrecordedSpendOf(error)).toEqual([...LOOP, own]);
+      }
+      expect(stopHolder).toHaveBeenCalledWith(fenced);
+    } finally {
+      holders.forget();
     }
 
     const interrupt = new GraphInterrupt([]);
@@ -157,5 +168,16 @@ describe("#899: a tool call whose failure fails the step", () => {
       newCall({ usage: [own] }),
     );
     expect(update.usage).toEqual([own]);
+
+    const stoppedNoBudget = new Error("aborted-no-budget");
+    expect(() =>
+      failedTaskOf(
+        meter().deps,
+        noBudgetTask,
+        stoppedNoBudget,
+        newCall({ usage: [own], signal: aborted }),
+      ),
+    ).toThrow(stoppedNoBudget);
+    expect(unrecordedSpendOf(stoppedNoBudget)).toEqual([own]);
   });
 });

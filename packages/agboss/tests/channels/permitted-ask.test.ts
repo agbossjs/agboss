@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { assertAnswerPermitted } from "../../src/app/answer-permit.js";
 import type { HoldPolicy } from "../../src/application/hold-policy.js";
 import { resolvedAskMissingInput } from "../../src/application/hold-policy-ask.js";
-import { permittedAsk } from "../../src/components/permitted-ask.js";
+import { codeBoundOf, permittedAsk } from "../../src/components/permitted-ask.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import type { PauseTarget } from "../../src/flow/runtime/pause-channel.js";
 import { HoldMissingInputTask, HoldReason } from "../../src/index.js";
@@ -73,5 +73,18 @@ describe("ask.permitAnswer", () => {
     expect(permittedAsk(other, ask, BOUND)).toBe(other);
     expect(targetWith(undefined)).toBe(TARGET);
     expect(permittedAsk(TARGET, undefined, BOUND)).toBe(TARGET);
+  });
+});
+
+describe("codeBoundOf", () => {
+  it("carries the workflow defaults.actions.timeout and the services clock", () => {
+    const clock = new VirtualClock();
+    expect(
+      codeBoundOf({ defaults: { actions: { timeout: seconds(7) } } } as never, { clock } as never),
+    ).toStrictEqual({ timeout: seconds(7), clock });
+    expect(codeBoundOf({ defaults: {} } as never, { clock } as never)).toStrictEqual({
+      timeout: undefined,
+      clock,
+    });
   });
 });

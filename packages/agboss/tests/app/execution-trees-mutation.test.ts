@@ -21,6 +21,7 @@ import {
 } from "../../src/app/execution-trees.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import { CallOutcomeUnknownError } from "../../src/flow/runtime/hold-errors.js";
 import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -171,6 +172,16 @@ describe("execution-trees: queued shadow, cancel request, parked/other-workflow,
     vi.spyOn(unbegunRoot, "hasCheckpoint").mockResolvedValue(false);
     const bare = { tenantId: "default", rootExecutionId: "r-1", threadId: undefined };
 
+    const queuedRow = baseParts({
+      rootQueue: {
+        findByTenantIdAndExecutionId: () =>
+          Promise.resolve({ status: ExecutionRecordStatus.Queued }),
+      },
+    });
+    expect(await executionStateOf(queuedRow, bare)).toEqual({
+      status: DurableExecutionStatus.Running,
+    });
+
     const nonShadow = baseParts({
       rootQueue: {
         findByTenantIdAndExecutionId: () =>
@@ -210,8 +221,33 @@ describe("execution-trees: queued shadow, cancel request, parked/other-workflow,
 
   it("cancelExecution records threadId only when present and returns Requested for another workflow or Ingress role", async () => {
     const transitions: unknown[] = [];
+    const savedValues: unknown[] = [];
+    const abortExecution = vi.fn(() => false);
+    const findRecord = vi.fn(() =>
+      Promise.resolve({
+        id: "r",
+        runId: "r-1",
+        threadId: "t-1",
+        tenantId: "default",
+        workflow: "orders-workflow",
+        status: ExecutionRecordStatus.Paused,
+        route: [],
+      }),
+    );
     const parts = baseParts({
       role: ExecutionRole.Ingress,
+      live: { abortExecution },
+      trees: {
+        saveInTree: (_t: unknown, _k: unknown, v: unknown) => {
+          savedValues.push(v);
+          return Promise.resolve();
+        },
+        saveIfAbsentInTree: (_t: unknown, _k: unknown, v: unknown) => {
+          savedValues.push(v);
+          return Promise.resolve(v);
+        },
+        deleteAllInTree: () => Promise.resolve(),
+      },
       leases: {
         find: () => Promise.resolve(undefined),
         tryHold: () => Promise.resolve({ release: () => Promise.resolve() }),
@@ -222,6 +258,158 @@ describe("execution-trees: queued shadow, cancel request, parked/other-workflow,
       },
       rootQueue: {
         findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+      },
+      deps: {
+        config: { name: "orders-workflow", version: "1.0.0" },
+        turns: {
+          findByTenantIdAndRunId: findRecord,
+        },
+        checkpointer: { getTuple: () => Promise.resolve(undefined) },
+      },
+    });
+
+    vi.spyOn(unbegunRoot, "hasCheckpoint").mockResolvedValue(false);
+    vi.spyOn(currentOutputModule, "currentOutputOf").mockRejectedValue(
+      new NotPausedError({ message: "not paused" }),
+    );
+    expect(
+      await cancelExecution(parts, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: undefined,
+      }),
+    ).toBe(ExecutionCancelOutcome.AwaitingStart);
+    expect(transitions[0]).toBeUndefined();
+    expect(savedValues[0]).not.toHaveProperty("threadId");
+    expect(abortExecution).not.toHaveBeenCalled();
+
+    // threadId undefined with a begun/queued tree returns Requested without entering cancelledAtRest
+    findRecord.mockClear();
+    vi.spyOn(unbegunRoot, "hasCheckpoint").mockResolvedValueOnce(true);
+    const findPausedForBare = vi.fn(() => Promise.resolve(undefined));
+    expect(
+      await cancelExecution(
+        {
+          ...parts,
+          paused: {
+            ...parts.paused,
+            find: findPausedForBare,
+          },
+        },
+        {
+          tenantId: "default",
+          rootExecutionId: "r-1",
+          threadId: undefined,
+        },
+      ),
+    ).toBe(ExecutionCancelOutcome.Requested);
+    // withdrawnRoot calls findRecord once; cancelledAtRest would call findRecord a second time and touch paused
+    expect(findRecord).toHaveBeenCalledTimes(1);
+    expect(findPausedForBare).not.toHaveBeenCalled();
+
+    // Ingress leaves a parked tree as Requested
+    expect(
+      await cancelExecution(parts, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: "t-1",
+      }),
+    ).toBe(ExecutionCancelOutcome.Requested);
+    expect(transitions[2]).toBeDefined();
+    expect(abortExecution).toHaveBeenCalledWith(
+      { tenantId: "default", rootExecutionId: "r-1" },
+      "t-1",
+    );
+
+    // Non-ingress with no record (running checkpoint only) returns Requested instead of throwing
+    vi.spyOn(unbegunRoot, "hasCheckpoint").mockResolvedValueOnce(true);
+    const noRecordParts = baseParts({
+      deps: {
+        config: { name: "orders-workflow", version: "1.0.0" },
+        turns: {
+          findByTenantIdAndRunId: () => Promise.resolve(undefined),
+        },
+        checkpointer: { getTuple: () => Promise.resolve(undefined) },
+      },
+    });
+    expect(
+      await cancelExecution(noRecordParts, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: "t-1",
+      }),
+    ).toBe(ExecutionCancelOutcome.Requested);
+
+    // Paused run whose paused row disappears before cancelledPaused returns Requested (not Ended)
+    vi.spyOn(currentOutputModule, "currentOutputOf").mockResolvedValueOnce({
+      status: "paused",
+      pending: [],
+    } as never);
+    const vanishedPauseParts = baseParts({
+      deps: {
+        config: { name: "orders-workflow", version: "1.0.0" },
+        turns: {
+          findByTenantIdAndRunId: () =>
+            Promise.resolve({
+              id: "r",
+              runId: "r-1",
+              threadId: "t-1",
+              tenantId: "default",
+              workflow: "orders-workflow",
+              status: ExecutionRecordStatus.Paused,
+              route: [],
+            }),
+        },
+        checkpointer: { getTuple: () => Promise.resolve(undefined) },
+      },
+    });
+    expect(
+      await cancelExecution(vanishedPauseParts, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: "t-1",
+      }),
+    ).toBe(ExecutionCancelOutcome.Requested);
+
+    // Paused run whose cancel hits a held-for-calls error keeps its bound pending and returns Requested
+    vi.spyOn(currentOutputModule, "currentOutputOf").mockResolvedValueOnce({
+      status: "paused",
+      pending: [],
+    } as never);
+    const heldPauseParts = baseParts({
+      live: {
+        abortExecution: vi.fn(() => false),
+        moving: <T>(p: Promise<T>) => p,
+      },
+      trees: {
+        findByIdInTree: () => Promise.resolve(undefined),
+        saveInTree: () => Promise.resolve(),
+        saveIfAbsentInTree: (_t: unknown, _k: unknown, v: unknown) => Promise.resolve(v),
+        deleteAllInTree: () => Promise.resolve(),
+      },
+      paused: {
+        find: () =>
+          Promise.resolve({
+            run: {
+              runId: "r-1",
+              threadId: "t-1",
+              tenantId: "default",
+              startedVersion: "1.0.0",
+            },
+          }),
+        findByTenantIdAndThreadId: () => Promise.resolve(undefined),
+      },
+      leases: {
+        find: () => Promise.resolve(undefined),
+        hold: () =>
+          Promise.reject(
+            new ExecutionError.HoldUndoBlocked({
+              message: "held",
+              cause: new CallOutcomeUnknownError([]),
+            }),
+          ),
+        tryHold: () => Promise.resolve({ release: () => Promise.resolve() }),
+        requestCancel: () => Promise.resolve(true),
       },
       deps: {
         config: { name: "orders-workflow", version: "1.0.0" },
@@ -240,29 +428,13 @@ describe("execution-trees: queued shadow, cancel request, parked/other-workflow,
         checkpointer: { getTuple: () => Promise.resolve(undefined) },
       },
     });
-
-    vi.spyOn(unbegunRoot, "hasCheckpoint").mockResolvedValue(false);
-    vi.spyOn(currentOutputModule, "currentOutputOf").mockRejectedValue(
-      new NotPausedError({ message: "not paused" }),
-    );
     expect(
-      await cancelExecution(parts, {
-        tenantId: "default",
-        rootExecutionId: "r-1",
-        threadId: undefined,
-      }),
-    ).toBe(ExecutionCancelOutcome.AwaitingStart);
-    expect(transitions[0]).toBeUndefined();
-
-    // Ingress leaves a parked tree as Requested
-    expect(
-      await cancelExecution(parts, {
+      await cancelExecution(heldPauseParts, {
         tenantId: "default",
         rootExecutionId: "r-1",
         threadId: "t-1",
       }),
     ).toBe(ExecutionCancelOutcome.Requested);
-    expect(transitions[1]).toBeDefined();
 
     // Another workflow's record is left as Requested
     const otherWf = baseParts({

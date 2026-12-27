@@ -3,8 +3,9 @@ export const parsedJson = (text: string): { readonly value: unknown } | undefine
   try {
     return { value: JSON.parse(text) as unknown };
   } catch {
-    return undefined;
+    // not JSON
   }
+  return undefined;
 };
 
 /**
@@ -13,8 +14,7 @@ export const parsedJson = (text: string): { readonly value: unknown } | undefine
  */
 export function jsonCopyOf(value: unknown): unknown {
   try {
-    const text = JSON.stringify(value) as string | undefined;
-    return text === undefined ? value : (JSON.parse(text) as unknown);
+    return JSON.parse(JSON.stringify(value)) as unknown;
   } catch {
     return value;
   }

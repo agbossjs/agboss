@@ -296,11 +296,37 @@ it("ignores malformed diagnostics channel payloads and multiple requests or non-
   expect(() => {
     made.publish(null);
     made.publish({ request: null });
+    made.publish({ request: "not-an-object" });
     headers.publish({ request: undefined });
     headers.publish({ request: {} });
+    channel("undici:request:bodySent").publish({ request: {} });
     errorCh.publish({ request: undefined });
     connectErr.publish({ error: undefined });
   }).not.toThrow();
+
+  // an untracked plain object published on written channels must not mark Object as heard
+  await expect(
+    tracedFetch(() => {
+      const plain = {};
+      const err = new Error("connect ECONNREFUSED");
+      made.publish({ request: plain });
+      connectErr.publish({ error: err });
+      errorCh.publish({ request: plain, error: err });
+      return Promise.reject(new TypeError("fetch failed", { cause: err }));
+    }, vi.fn()),
+  ).rejects.toThrow("fetch failed");
+  const plainUnsent = vi.fn();
+  await expect(
+    tracedFetch(() => {
+      const plain = {};
+      const err = new Error("connect ECONNREFUSED");
+      made.publish({ request: plain });
+      connectErr.publish({ error: err });
+      errorCh.publish({ request: plain, error: err });
+      return Promise.reject(new TypeError("fetch failed", { cause: err }));
+    }, plainUnsent),
+  ).rejects.toThrow("fetch failed");
+  expect(plainUnsent).not.toHaveBeenCalled();
 
   // two requests created in one tracedFetch -> never proven unsent
   const unsent = vi.fn();

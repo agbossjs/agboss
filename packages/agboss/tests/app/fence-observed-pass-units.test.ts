@@ -28,6 +28,12 @@ const mocks = vi.hoisted(() => ({
   interruptErrorOf: vi.fn(),
   raisedHold: vi.fn(),
   heldOutputOf: vi.fn(),
+  reasonOfError: vi.fn<(...args: unknown[]) => unknown>(),
+  keptEntries:
+    vi.fn<(...args: unknown[]) => Promise<readonly { action: string; executionId: string }[]>>(),
+  markUndoHeld: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  keepUnknownEffects: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  passWaitHasUnstored: false,
 }));
 vi.mock("../../src/app/cancelled-output.js", () => ({
   cancelledOutputOf: mocks.cancelledOutputOf,
@@ -55,7 +61,26 @@ vi.mock("../../src/app/interrupt-requests.js", () => ({
   interruptOf: mocks.interruptOf,
   markedInterruptStrictOf: mocks.markedInterruptStrictOf,
   interruptErrorOf: mocks.interruptErrorOf,
-  reasonOfError: () => undefined,
+  reasonOfError: mocks.reasonOfError,
+}));
+vi.mock("../../src/app/compensation/kept-entries.js", () => ({
+  keptEntries: mocks.keptEntries,
+}));
+vi.mock("../../src/app/held-undo.js", () => ({
+  markUndoHeld: mocks.markUndoHeld,
+}));
+vi.mock("../../src/flow/runtime/compensation/unknown-effects.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/flow/runtime/compensation/unknown-effects.js")
+  >()),
+  keepUnknownEffects: mocks.keepUnknownEffects,
+}));
+vi.mock("../../src/app/observed-pass-wait.js", () => ({
+  passWaitOfRun: () => ({
+    get hasUnstored() {
+      return mocks.passWaitHasUnstored;
+    },
+  }),
 }));
 vi.mock("../../src/app/run-events.js", () => ({
   observeLeg: mocks.observeLeg,
@@ -149,6 +174,11 @@ beforeEach(() => {
   mocks.runResultOf.mockReturnValue("the result");
   mocks.maskedRecordOf.mockReturnValue("the masked output");
   mocks.maskedPendingOf.mockReturnValue("masked pending");
+  mocks.reasonOfError.mockReturnValue(undefined);
+  mocks.keptEntries.mockResolvedValue([]);
+  mocks.markUndoHeld.mockResolvedValue(undefined);
+  mocks.keepUnknownEffects.mockResolvedValue(undefined);
+  mocks.passWaitHasUnstored = false;
   // observeLeg runs the leg it is given, as the real one does
   mocks.observeLeg.mockImplementation(
     (_observer: unknown, _event: unknown, leg: () => Promise<unknown>) => leg(),
@@ -512,5 +542,80 @@ describe("#1458: a pass that meets a step that must not run", () => {
 
     expect(mocks.raisedHold).not.toHaveBeenCalled();
     expect(mocks.heldOutputOf).not.toHaveBeenCalled();
+  });
+
+  it("includes the record when onPassEnded is set and records passWait.hasUnstored on undo", async () => {
+    const s = setup({ record: false });
+    const onPassEnded = vi.fn();
+    (s.parts as { onPassEnded?: typeof onPassEnded }).onPassEnded = onPassEnded;
+    mocks.passWaitHasUnstored = true;
+
+    await run(s);
+
+    expect(mocks.runResultOf).toHaveBeenCalledWith(RUN, true, expect.any(Function));
+    expect(onPassEnded).toHaveBeenCalledWith("the masked output");
+    expect((s.held.undo as { hasUnstoredWrites?: boolean }).hasUnstoredWrites).toBe(true);
+  });
+
+  it("returns the original cancel error when it already carries a reason", async () => {
+    const s = setup();
+    const err = new ExecutionCancelledError({ message: "has reason" });
+    mocks.reasonOfError.mockReturnValue("user-cancelled");
+    mocks.cancelledOutputOf.mockReturnValue("cancelled");
+    failingWith(s, err);
+
+    expect(await run(s)).toBe("cancelled");
+    expect(mocks.interruptOf).not.toHaveBeenCalled();
+  });
+
+  it("escalates hold to EffectOutcomeUnknown when keptEntries are missing and marks undo held only on cancel", async () => {
+    const s = setup();
+    const hold = { reason: HoldReason.EffectOutcomeUnknown };
+    mocks.raisedHold.mockResolvedValue(hold);
+    mocks.heldOutputOf.mockReturnValue("held");
+    mocks.keptEntries.mockResolvedValue([{ action: "pay", executionId: "e-1" }]);
+    const trees = { id: "trees" };
+    (s.parts.deps as { compensation?: { trees: unknown } }).compensation = { trees };
+    const error = new HeldStepError(HoldReason.RequiredInputMissing, "held");
+    s.pass.mockImplementation((_deps: unknown, signal: AbortSignal) => {
+      s.lease.abort(new ExecutionCancelledError({ message: "cancelled" }));
+      expect(signal.aborted).toBe(true);
+      return Promise.reject(error);
+    });
+
+    expect(await run(s)).toBe("held");
+    expect((s.held.undo as { hasUnstoredWrites?: boolean }).hasUnstoredWrites).toBe(true);
+    expect(mocks.keepUnknownEffects).toHaveBeenCalledWith(
+      { trees, tree: { tenantId: "acme", rootExecutionId: "root-1" } },
+      "root-1",
+      [{ name: "pay", executionId: "e-1" }],
+    );
+    expect(mocks.raisedHold).toHaveBeenCalledWith(
+      s.parts,
+      STATE,
+      HoldReason.EffectOutcomeUnknown,
+      error,
+    );
+    expect(mocks.markUndoHeld).toHaveBeenCalledWith(
+      s.parts,
+      STATE,
+      HoldReason.EffectOutcomeUnknown,
+    );
+  });
+
+  it("does not mark undo held when aborted by a pause, and handles missing compensation.trees", async () => {
+    const s = setup();
+    mocks.raisedHold.mockResolvedValue({ reason: HoldReason.EffectOutcomeUnknown });
+    mocks.heldOutputOf.mockReturnValue("held");
+    mocks.keptEntries.mockResolvedValue([{ action: "pay", executionId: "e-1" }]);
+    const error = new HeldStepError(HoldReason.RequiredInputMissing, "held");
+    s.pass.mockImplementation(() => {
+      s.lease.abort(new ExecutionPausedError({ message: "paused" }));
+      return Promise.reject(error);
+    });
+
+    expect(await run(s)).toBe("held");
+    expect(mocks.keepUnknownEffects).not.toHaveBeenCalled();
+    expect(mocks.markUndoHeld).not.toHaveBeenCalled();
   });
 });

@@ -89,6 +89,16 @@ describe("whether no worker runs a claimed child (#1882)", () => {
     expect(taken()).toEqual([]);
   });
 
+  it("takes the lease with isReclaim=false (never as a takeover)", async () => {
+    const childTake = await import("../../src/app/remote/child-take.js");
+    const spy = vi.spyOn(childTake, "takeChildLease");
+    const { isIdle, row } = await claimed();
+
+    await isIdle(row);
+    expect(spy).toHaveBeenCalledWith(expect.anything(), row, false);
+    spy.mockRestore();
+  });
+
   it("yes once the worker gave the lease back: it is free again, and nobody was lost", async () => {
     const { isIdle, row, worker, lease, taken } = await claimed();
     await worker.release(lease);

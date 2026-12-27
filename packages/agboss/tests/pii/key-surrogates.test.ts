@@ -30,8 +30,14 @@ import { outgoingMove } from "../../src/graph/agent-loop/model-pii.js";
 import { argumentsRefusalOf, screenedArguments } from "../../src/graph/agent-loop/tool-pii.js";
 import { AIMessage, HumanMessage } from "../../src/langchain-adapter/messages.js";
 import { actionReadingOf } from "../../src/pii/action-reading.js";
-import { KeySurrogates } from "../../src/pii/key-surrogates.js";
-import { PiiKeyPurpose, purposeDigestOf } from "../../src/pii/key-hierarchy.js";
+import {
+  hasSurrogateKey,
+  KeySurrogates,
+  type KeySurrogateResults,
+} from "../../src/pii/key-surrogates.js";
+import { keyRefusalOf, surrogateKeyRefusalOf } from "../../src/pii/key-refusal.js";
+import { PiiKeyPurpose, purposeDigestOf, tenantDigestOf } from "../../src/pii/key-hierarchy.js";
+import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { maskForModel, modelReadingMaskOf } from "../../src/pii/model-boundary.js";
 import type { ModelReadingMask } from "../../src/pii/model-boundary.js";
 import type {
@@ -589,5 +595,190 @@ describe("an agent whose call and whose answer had such a key", () => {
 
     expect(paid).toEqual([]);
     expect(JSON.stringify(generate.mock.calls.at(-1)?.[0])).toContain("stands for a hidden value");
+  });
+});
+
+describe("key surrogates and refusals edge contracts", () => {
+  const spent = (caller: string): UsageRecord => ({
+    ...ZERO_USAGE,
+    provider: "test-provider",
+    caller,
+    model: "m",
+    costUsd: 0.1 as never,
+    costSource: CostSource.Api,
+  });
+
+  const emptyResults = (): KeySurrogateResults => ({
+    tokens: {},
+    blocked: [],
+    usage: [],
+    cached: {},
+  });
+
+  it("surrogateKeyRefusalOf uses the surrogate-key kind and keyRefusalOf keeps the finding label", () => {
+    expect(surrogateKeyRefusalOf([]).piiKind).toBe("surrogate-key");
+    const refusal = keyRefusalOf(
+      {
+        label: "email",
+        policy: "mail-pii-policy",
+        start: 0,
+        end: 1,
+        action: PiiAction.mask(),
+        key: "k",
+        kind: PiiKind.Email,
+        rank: 0,
+      },
+      [],
+      true,
+    );
+    expect(refusal.piiKind).toBe("email");
+  });
+
+  it("uses the matching policy's own secret for the surrogate digest, not the first policy's", async () => {
+    const first = runtimePolicyOf({
+      meta: { name: "phones-pii-policy", rules: [PiiKind.Phone.mask()], deps: [] },
+      instance: {},
+      key: "phone-key",
+    });
+    const second = runtimePolicyOf({
+      meta: {
+        name: "mail-pii-policy",
+        rules: [PiiKind.Email.mask()],
+        secret: secret("KEYS_PII_KEY"),
+        deps: [],
+      },
+      instance: {},
+      key: "mail-own-key",
+    });
+    const set = new PiiPolicySet([first, second], "field-key");
+    const results = emptyResults();
+    const out = await new KeySurrogates(set, results, {}).shown({ [ALICE]: 1 });
+    const digest = tenantDigestOf("mail-own-key", PiiKeyPurpose.KeySurrogate, "", ALICE).slice(
+      0,
+      8,
+    );
+    expect(Object.keys(out as Record<string, unknown>)).toEqual([`<email>#${digest}`]);
+  });
+
+  it("tokenizes keys with surrounding uppercase or whitespace without adding a digest, while escaped values keep a digest", async () => {
+    const set = setOf(PiiKind.Email.tokenize());
+    const spaced = `  ${ALICE}`;
+    const results = emptyResults();
+    const out = await new KeySurrogates(set, results, {}).shown({ [spaced]: 1 });
+    const [spacedKey] = Object.keys(out as Record<string, unknown>);
+    expect(spacedKey).toMatch(/^ {2}<email:[0-9a-f]{16}>$/);
+    expect(Object.keys(results.tokens)).toHaveLength(1);
+
+    const escaped = "alice\\u0040example.com";
+    const escapedResults = emptyResults();
+    const escapedOut = await new KeySurrogates(set, escapedResults, {}).shown({ [escaped]: 1 });
+    const [escapedKey] = Object.keys(escapedOut as Record<string, unknown>);
+    expect(escapedKey).toMatch(/^<email:[0-9a-f]{16}>#[0-9a-f]{8}$/);
+  });
+
+  it("reuses known tokens from context, returns the original object when nothing changes, records usage, and does not cache refused keys", async () => {
+    const set = setOf(PiiKind.Email.tokenize(), "new-root", "old-root");
+    const oldTokens = emptyResults();
+    const oldSet = setOf(PiiKind.Email.tokenize(), "old-root");
+    const oldShown = await new KeySurrogates(oldSet, oldTokens, {}).shown({ [ALICE]: 1 });
+    const [oldToken] = Object.keys(oldShown as Record<string, unknown>);
+
+    const rotatedResults = emptyResults();
+    const rotatedShown = await new KeySurrogates(set, rotatedResults, {
+      known: oldTokens.tokens,
+    }).shown({ [ALICE]: 1 });
+    expect(Object.keys(rotatedShown as Record<string, unknown>)).toEqual([oldToken]);
+
+    const clean = { city: "Haifa" };
+    const cleanResults = emptyResults();
+    const cleanOut = await new KeySurrogates(set, cleanResults, {}).shown(clean);
+    expect(cleanOut).toBe(clean);
+
+    const key = set.maskCacheKeyOf(ALICE, false);
+    const pollutedCache = { [key]: "value-cache-entry", "key:undefined": "bogus-entry" };
+    const noPrevSet = setOf(PiiKind.Email.mask(), "field-key");
+    const uncachedResults = emptyResults();
+    const uncached = await new KeySurrogates(noPrevSet, uncachedResults, {
+      cache: pollutedCache,
+    }).shown({ [ALICE]: 1 });
+    expect(Object.keys(uncached as Record<string, unknown>)[0]).toMatch(/^<email>#[0-9a-f]{8}$/);
+
+    const usagePolicy = runtimePolicyOf({
+      meta: { name: "billable-pii-policy", action: PiiAction.mask(), deps: [] },
+      instance: {
+        findMatches: (text: string) => (text.includes("secret") ? [{ start: 0, end: 6 }] : []),
+      },
+      key: "k",
+    });
+    const spyFind = vi.spyOn(usagePolicy, "find").mockResolvedValue({
+      findings: [
+        {
+          start: 0,
+          end: 6,
+          label: "billable",
+          policy: "billable-pii-policy",
+          action: PiiAction.mask(),
+          key: "k",
+          kind: PiiKind.Email,
+          rank: 0,
+        },
+      ],
+      usage: [spent("key-search")],
+    });
+    const usageResults = emptyResults();
+    await new KeySurrogates(new PiiPolicySet([usagePolicy], "field-key"), usageResults, {}).shown({
+      secret: 1,
+    });
+    expect(usageResults.usage.map((u) => u.caller)).toEqual(["key-search"]);
+    spyFind.mockRestore();
+
+    const blockResults = emptyResults();
+    await new KeySurrogates(setOf(PiiKind.Email.block()), blockResults, {}).shown({ [ALICE]: 1 });
+    expect(blockResults.blocked).toHaveLength(1);
+    expect(blockResults.cached).toEqual({});
+  });
+
+  it("does not reserve a key that is itself being replaced when renaming colliding surrogates", async () => {
+    const firstKey = "first-secret";
+    const digest = tenantDigestOf("field-key", PiiKeyPurpose.KeySurrogate, "", firstKey).slice(
+      0,
+      8,
+    );
+    const collidingKey = `<pair>#${digest}`;
+    const set = new PiiPolicySet(
+      [
+        runtimePolicyOf({
+          meta: { name: "pair-pii-policy", action: PiiAction.mask(), deps: [] },
+          instance: {
+            findMatches: (text: string) =>
+              text === firstKey || text === collidingKey ? [{ start: 0, end: text.length }] : [],
+          },
+          key: "k",
+        }),
+      ],
+      "field-key",
+    );
+    const out = await new KeySurrogates(set, emptyResults(), {}).shown({
+      [firstKey]: 1,
+      [collidingKey]: 2,
+    });
+    const keys = Object.keys(out as Record<string, unknown>);
+    expect(keys[0]).toBe(collidingKey);
+    expect(keys[1]).not.toBe(collidingKey);
+  });
+
+  it("hasSurrogateKey ignores bare declarative policy names", () => {
+    const set = new PiiPolicySet(
+      [
+        runtimePolicyOf({
+          meta: { name: "orders-pii-policy", rules: [PiiKind.Email.mask()], deps: [] },
+          instance: {},
+          key: "k",
+        }),
+      ],
+      "field-key",
+    );
+    expect(hasSurrogateKey({ "<orders>": 1 }, new Set(), set)).toBe(false);
+    expect(hasSurrogateKey({ "<email>": 1 }, new Set(), set)).toBe(true);
   });
 });

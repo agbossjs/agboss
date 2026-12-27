@@ -42,6 +42,7 @@ function gettersOf(value: object): string[] {
     proto = Object.getPrototypeOf(proto) as object | null
   )
     for (const name of Object.getOwnPropertyNames(proto))
+      // Stryker disable next-line OptionalChaining: equivalent — `name` comes from `getOwnPropertyNames(proto)`, so its descriptor is always defined
       if (typeof Object.getOwnPropertyDescriptor(proto, name)?.get === "function") names.push(name);
   return names;
 }

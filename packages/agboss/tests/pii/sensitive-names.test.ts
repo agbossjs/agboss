@@ -4,16 +4,25 @@
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { FileDto } from "../../src/dto/standard/file.js";
 import { Text } from "../../src/dto/index.js";
+import { recordField } from "../../src/dto/metadata.js";
+import { METADATA_KEY } from "../../src/polyfills/symbol-metadata.js";
+import { Tool } from "../../src/components/decorators.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { displayMask } from "../../src/dto/redact.js";
 import { PiiAction } from "../../src/pii/index.js";
 import {
   HIDDEN_TEXT,
   hiddenByName,
   holdsNamed,
+  recordNamesOf,
   sensitiveNamesOf,
+  toolDtoMapOf,
+  toolDtosOf,
   type SensitiveNames,
 } from "../../src/pii/sensitive-names.js";
+import { MAX_LEVELS } from "../../src/pii/text-reading.js";
 import { namedIn, nameKeyOf } from "../../src/pii/spoken-names.js";
 
 const CARD = "4111-1111-1111-1111";
@@ -209,5 +218,123 @@ describe("#1763: a text made to be slow", () => {
 
     expect(hiddenByName(sensitiveNamesOf([]), text, displayMask)).toBe(text);
     expect(holdsNamed(sensitiveNamesOf([]), text)).toBe(false);
+  });
+
+  it("covers toolDtosOf, caching, FileDto exclusion, cyclic DTOs, summary-only walks, and depth/level bounds", () => {
+    class ToolIn {
+      @Text()
+      q!: string;
+    }
+    class ToolOut {
+      @Text({ sensitive: PiiAction.mask() })
+      card!: string;
+    }
+    @Tool({
+      name: "my-tool",
+      description: "d",
+      input: ToolIn,
+      output: ToolOut,
+      effect: "at-least-once",
+      reason: "test",
+    })
+    class MyTool {
+      execute(): Promise<ToolOut> {
+        return Promise.resolve({ card: "" });
+      }
+    }
+    class NotATool {
+      readonly marker = "not-tool";
+    }
+    const graph = {
+      nodes: new Map([
+        ["t", { declaration: { kind: ComponentKind.WorkflowStart, options: { tools: [MyTool] } } }],
+        ["a1", { declaration: { kind: ComponentKind.Agent, options: {} } }],
+        [
+          "a2",
+          { declaration: { kind: ComponentKind.Agent, options: { tools: [NotATool, MyTool] } } },
+        ],
+      ]),
+      dtos: new Map(),
+    };
+    expect(toolDtosOf(graph as never)).toEqual([ToolIn, ToolOut]);
+    const map1 = toolDtoMapOf(graph as never);
+    expect(toolDtoMapOf(graph as never)).toBe(map1);
+    const rn1 = recordNamesOf({ graph: graph as never });
+    expect(recordNamesOf({ graph: graph as never })).toBe(rn1);
+    const ctx = { tenantContext: CardDto, executionContext: ToolIn } as never;
+    const rn2 = recordNamesOf({ graph: graph as never, contexts: ctx });
+    expect(recordNamesOf({ graph: graph as never, contexts: ctx })).toBe(rn2);
+    expect(rn2).not.toBe(rn1);
+
+    // spoken starts empty
+    expect(sensitiveNamesOf([ToolIn]).isNamedIn("Stryker was here")).toBe(false);
+    // FileDto is skipped even though it has a sensitive field
+    expect(sensitiveNamesOf([FileDto]).actions.size).toBe(0);
+    // cyclic DTO does not overflow
+    class CyclicDto {
+      @Text({ sensitive: PiiAction.mask() })
+      card!: string;
+      next?: CyclicDto;
+    }
+    const cyclicMeta = Reflect.get(CyclicDto, METADATA_KEY) as DecoratorMetadataObject | undefined;
+    if (cyclicMeta !== undefined)
+      recordField(cyclicMeta, {
+        name: "next",
+        kind: "nested",
+        optional: true,
+        settings: {},
+        element: { kind: "dto", dto: CyclicDto },
+        isPrivate: false,
+      });
+    expect(sensitiveNamesOf([CyclicDto]).actions.has("card")).toBe(true);
+
+    // raw argument passed to mask for non-string value is JSON stringified
+    let seenRaw: unknown;
+    hiddenByName(names, { card: 4111 }, (_a, _l, raw) => {
+      seenRaw = raw;
+      return "X";
+    });
+    expect(seenRaw).toBe("4111");
+
+    // summaryOf runs even when actions is empty
+    const summarized = hiddenByName(sensitiveNamesOf([]), { big: "hello" }, displayMask, (name) =>
+      name === "big" ? () => "SUM" : undefined,
+    );
+    expect(summarized).toEqual({ big: "SUM" });
+
+    // JSON-in-JSON text depth exceeds MAX_NESTED_TEXTS (8)
+    let deepJson = '{"note":"x"}';
+    for (let i = 0; i < 9; i += 1) deepJson = JSON.stringify({ w: deepJson });
+    expect(hiddenByName(names, deepJson, displayMask)).toContain(HIDDEN_TEXT);
+    expect(holdsNamed(names, deepJson)).toBe(true);
+
+    // MAX_LEVELS boundary for hiddenByName and holdsNamed (object and array)
+    const wrap = (leaf: unknown, levels: number): unknown => {
+      let cur = leaf;
+      for (let i = 0; i < levels; i += 1) cur = { a: cur };
+      return cur;
+    };
+    const atLimit = wrap({ leaf: "ok" }, MAX_LEVELS);
+    const beforeLimit = wrap({ leaf: "ok" }, MAX_LEVELS - 1);
+    expect(JSON.stringify(hiddenByName(names, atLimit, displayMask))).toContain(HIDDEN_TEXT);
+    expect(JSON.stringify(hiddenByName(names, beforeLimit, displayMask))).not.toContain(
+      HIDDEN_TEXT,
+    );
+    expect(holdsNamed(names, atLimit)).toBe(true);
+    expect(holdsNamed(names, beforeLimit)).toBe(false);
+    const arrAtLimit = Array.from({ length: MAX_LEVELS }).reduce<unknown>((acc) => [acc], {
+      leaf: "ok",
+    });
+    expect(holdsNamed(names, arrAtLimit)).toBe(true);
+
+    // null and undefined under sensitive key hold nothing
+    expect(holdsNamed(names, { card: null })).toBe(false);
+    expect(holdsNamed(names, { card: undefined })).toBe(false);
+    // array index "0" is not treated as a sensitive field named "0"
+    class ZeroDto {
+      @Text({ sensitive: PiiAction.mask() })
+      "0"!: string;
+    }
+    expect(holdsNamed(sensitiveNamesOf([ZeroDto]), ["safe"])).toBe(false);
   });
 });

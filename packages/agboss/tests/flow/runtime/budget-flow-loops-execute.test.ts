@@ -75,6 +75,23 @@ describe("build-loops agentLoops", () => {
     expect(entry).toEqual({ loop: { compiled: true }, files: "reading" });
     expect("lastLevel" in (entry ?? {})).toBe(false);
   });
+
+  it("builds a lastLevel loop when the agent is a recursive branch", () => {
+    vi.mocked(agentDefinitions).mockReturnValue(
+      new Map([["alpha", { name: "alpha", answerTools: { tools: [] } }]]) as never,
+    );
+    vi.mocked(recursiveBranchOf).mockReturnValue({ name: "branch" } as never);
+    const budgets = { id: "b" } as never;
+
+    const loops = agentLoops(
+      { config: { name: "app" }, graph: { analysis: { recursion: {} } } } as never,
+      { budgets },
+    );
+
+    expect(agentLoopGraph).toHaveBeenCalledTimes(2);
+    const entry = loops.get("alpha");
+    expect(entry).toMatchObject({ loop: { compiled: true }, lastLevel: { compiled: true } });
+  });
 });
 
 describe("visit-execute completedVisit and failedVisit", () => {

@@ -191,7 +191,7 @@ export async function cancelExecution(
     await writeCancelRequest(parts, tree, {
       requestedAt: clock.now().toISOString(),
       ownerId: request.ownerId ?? null,
-      ...(threadId === undefined ? {} : { threadId }),
+      threadId,
     });
     if (threadId !== undefined && live.abortExecution(tree, threadId)) return Out.Aborted;
     if (await withdrawnRoot(parts, tree, { ownerId: request.ownerId })) return Out.Ended;

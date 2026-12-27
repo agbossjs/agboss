@@ -30,6 +30,15 @@ export default defineConfig({
       "tests/application/sealed-infrastructure.test.ts",
       // #1852: late-write flush retries and error classification (src/run/late-write-errors.ts)
       "tests/app/{pass-wait,late-write-failures}.test.ts",
+      "tests/app/{lease-retake.units,lease-units,lease-yields-units}.test.ts",
+      "tests/app/{late-pause-above-fence,late-pause-keeps-lease,late-pause-same-saver-chain}.test.ts",
+      "tests/langchain-adapter/late-writes.test.ts",
+      // #1843: calls of unknown outcome asked again and cancelled
+      "tests/app/{recorded-calls-units,unknown-call-asked}.test.ts",
+      // direct unit tests covering fence-checkpoint shard survivors (#1852, #1843)
+      "tests/app/fence-checkpoint-run-units.test.ts",
+      "tests/app/fence-checkpoint-lease-units.test.ts",
+      "tests/app/fence-checkpoint-hold-units.test.ts",
     ],
   },
 });

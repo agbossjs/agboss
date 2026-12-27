@@ -9,7 +9,7 @@ import {
   InMemoryExecutionStreamRepository,
 } from "../../src/infrastructure/execution-stream.repository.js";
 import { SqliteExecutionStreamRepository } from "../../src/infrastructure/sqlite/sqlite-execution-stream.repository.js";
-import { streamsExpiry } from "../../src/infrastructure/retention-streams.js";
+import { auditLogExpiry, streamsExpiry } from "../../src/infrastructure/retention-streams.js";
 import type { Infrastructure } from "../../src/infrastructure/contracts.js";
 import { capped, deltas, TREE } from "../../src/testing/contracts/execution-stream-data.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -159,5 +159,36 @@ describe("the sweep of the streams that ended (#1613)", () => {
     expect(removed).toBe(1);
     expect(streamsExpiry({ executionStreams: streams }).remove).toBeUndefined();
     expect(streamsExpiry({ treeRecords: records }).remove).toBeUndefined();
+  });
+
+  it("auditLogExpiry removes expired rows when both auditLog and treeRecords are present", async () => {
+    const calls: Date[] = [];
+    const clock = new VirtualClock();
+    const auditLog = {
+      deleteExpired: (cutoff: Date) => {
+        calls.push(cutoff);
+        return Promise.resolve(3);
+      },
+    };
+    const treeRecords = { findByTenantIdAndRunId: () => Promise.resolve({ status: "answered" }) };
+    const cutoff = clock.now();
+
+    const expiry = auditLogExpiry({
+      auditLog,
+      treeRecords,
+      auditLogRetention: hours(2),
+      clock,
+    } as never);
+    expect(expiry.what).toBe("the audit log's old rows");
+    expect(expiry.retention).toBe(hours(2));
+    expect(await expiry.remove?.(cutoff)).toBe(3);
+    expect(calls).toEqual([cutoff]);
+
+    expect(
+      auditLogExpiry({ auditLog, auditLogRetention: hours(2), clock } as never).remove,
+    ).toBeUndefined();
+    expect(
+      auditLogExpiry({ treeRecords, auditLogRetention: hours(2), clock } as never).remove,
+    ).toBeUndefined();
   });
 });

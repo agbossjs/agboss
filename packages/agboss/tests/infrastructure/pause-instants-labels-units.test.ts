@@ -260,4 +260,21 @@ describe("#1307: the in-memory book refuses an Invalid Date, naming it and the r
       b.insert({ ...PAUSE, pauseId: "p-3", askedAt: BAD });
     }, "askedAt");
   });
+
+  it("mailboxes() returns the stored mailboxes once a notice is written", () => {
+    const b = book();
+    b.insert({ ...PAUSE, isSent: true });
+    expect(b.mailboxes()).toEqual([]);
+
+    const wrote = b.noticeOnce(PAUSE.tenantId, PAUSE.pauseId, {
+      kind: PauseNoticeKind.Closed,
+      facts: { closedAt: GOOD },
+      at: GOOD,
+      recipients: RECIPIENTS,
+    });
+
+    expect(wrote).toBe(true);
+    expect(b.mailboxes()).toHaveLength(3);
+    expect(b.mailboxes().every((box) => box.pauseId === PAUSE.pauseId)).toBe(true);
+  });
 });
