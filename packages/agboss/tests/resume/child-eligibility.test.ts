@@ -340,13 +340,26 @@ describe("#1665: the children of a pinned tree", () => {
 
   it("are its build's own, and of each profile it knows and can build now", async () => {
     let without: readonly string[] = [];
-    const pins = await pinsOf({
+    builds = [listing("old", "h-old", 1), listing("mine", "h-mine", 4)];
+    rows["h-old"] = stored(snapshot(launching()));
+    const eligibility = eligibilityOf(await own(), {
       profiles: () => Promise.resolve(["economy"]),
       builtProfiles: () => ["economy", "terse"],
       withoutProfiles: () => without,
     });
+    const read = async () => {
+      const found = (await eligibility?.())?.entries ?? [];
+      return {
+        old: found.filter(({ snapshotHash }) => snapshotHash === "h-old").map((e) => e.entryKey),
+        mine: found
+          .filter(({ snapshotHash }) => snapshotHash === "h-mine")
+          .map(({ entryKey }) => entryKey.replace(KEY, "")),
+      };
+    };
 
-    expect(await pins()).toEqual([
+    const first = await read();
+    expect(first.old).toEqual([KEY, `${KEY}@profile:economy`, `${KEY}@profile:terse`]);
+    expect(first.mine).toEqual([
       "",
       "!own-snapshot",
       "@profile:economy",
@@ -362,7 +375,7 @@ describe("#1665: the children of a pinned tree", () => {
     ]);
     // at once, not at the next read of the builds
     without = ["economy"];
-    expect(await pins()).toEqual([
+    expect((await read()).mine).toEqual([
       "",
       "!own-snapshot",
       "@profile:terse",

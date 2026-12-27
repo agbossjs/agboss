@@ -26,9 +26,11 @@ function readersOf(
 ): readonly string[] {
   const edges = outgoingEdges(graph.analysis.graph);
   const readers: string[] = [];
+  // Stryker disable next-line ArrayDeclaration: equivalent: seeding seen with first only avoids re-enqueuing first once on a cycle (readers already continue before traversing edges)
   const seen = new Set([first]);
   const queue = [first];
   for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    // Stryker disable next-line ArrayDeclaration: equivalent: a string sentinel has no slot property matching any SlotKey
     const fields = graph.nodes.get(id)?.fields ?? [];
     if (fields.some((field) => field.slot === slot && (field.isRequired || hasEarlier))) {
       readers.push(id);

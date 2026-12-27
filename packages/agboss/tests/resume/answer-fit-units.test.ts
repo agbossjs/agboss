@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { answerFitOf } from "../../src/app/answer-fit.js";
 import type { AppDeps } from "../../src/app/app-deps.js";
+import * as keptAnswers from "../../src/app/kept-answers.js";
 import { untakenNow } from "../../src/app/kept-answers.js";
 import * as treeResume from "../../src/app/tree-resume.js";
 import * as runBudgets from "../../src/run/run-budgets.js";
@@ -297,6 +298,52 @@ describe("answerFitOf", () => {
       liveSpy.mockRestore();
     }
   });
+
+  it("leftBelow ignores empty kept answers and warns plus remembers when answers wait below", async () => {
+    const warn = vi.fn();
+    const onLeft = vi.fn();
+    const findAll = vi.fn(() => Promise.resolve([pauseRow({ pauseId: "p-1" })]));
+    const fit = answerFitOf(
+      asFixture<AppDeps>({
+        log: { warn },
+        clock: { now: () => new Date(1000) },
+        pause: { pauses: { findAllByTenantIdAndRootExecutionId: findAll } },
+        graph: { nodes: new Map(), dtos: new Map() },
+      }),
+      onLeft,
+    );
+    const untakenSpy = vi.spyOn(keptAnswers, "untakenNow");
+    try {
+      const emptyTree = { tenantId: "acme", runId: "run-empty" };
+      untakenSpy.mockResolvedValueOnce({
+        resume: undefined,
+        kept: { pauseIds: new Set(), pauses: [] },
+        hasWorkBelow: false,
+      });
+      await fit.leftBelow(emptyTree);
+      expect(warn).not.toHaveBeenCalled();
+      expect(onLeft).not.toHaveBeenCalled();
+      expect(await fit.isLeft(emptyTree)).toBe(false);
+      // not remembered: isLeft never queried untakenNow
+      expect(untakenSpy).toHaveBeenCalledTimes(1);
+
+      const waitingTree = { tenantId: "acme", runId: "run-waiting" };
+      const keptPause = pauseRow({ pauseId: "p-kept" });
+      untakenSpy.mockResolvedValueOnce({
+        resume: undefined,
+        kept: { pauseIds: new Set(["p-kept"]), pauses: [keptPause] },
+        hasWorkBelow: true,
+      });
+      await fit.leftBelow(waitingTree);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[1]).toContain(
+        "is taken by no worker: its child waits in the queue for a worker of this build, whose form takes the answer",
+      );
+      expect(onLeft).toHaveBeenCalledTimes(1);
+    } finally {
+      untakenSpy.mockRestore();
+    }
+  });
 });
 
 describe("kept-answers: childrenBelow statuses and own-snapshot check", () => {
@@ -387,16 +434,12 @@ describe("kept-answers: childrenBelow statuses and own-snapshot check", () => {
       expect(mixed.hasWorkBelow).toBe(true);
       expect([...mixed.kept.pauseIds]).toEqual(["p-q-own"]);
 
-      // Running own snapshot: kept when isWaiting = false, NOT kept when isWaiting = true
+      // Running own snapshot: kept by default (isWaiting defaults to false), NOT kept when isWaiting = true
       pointsSpy.mockResolvedValueOnce({
         remoteChildren: new Set(["r-own"]),
         interrupts: [{ interruptId: "i1", via: [], pauseId: "p-q-own", remote: ["r-own"] }],
       });
-      const notWaiting = await untakenNow(
-        makeDeps(lookup),
-        { tenantId: "acme", runId: "r" },
-        false,
-      );
+      const notWaiting = await untakenNow(makeDeps(lookup), { tenantId: "acme", runId: "r" });
       expect([...notWaiting.kept.pauseIds]).toEqual(["p-q-own"]);
       expect(notWaiting.hasWorkBelow).toBe(true);
 

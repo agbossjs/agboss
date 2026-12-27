@@ -54,6 +54,7 @@ async function carriedOutIn(
     tenantId,
     rootExecutionId,
   );
+  // Stryker disable next-line ArrayDeclaration: equivalent: a string sentinel has no status matching OutboundCallStatus.Completed
   const ended = (calls ?? []).filter(({ status }) => status === OutboundCallStatus.Completed);
   return new Set(ended.map(({ idempotencyKey }) => idempotencyKey));
 }
@@ -135,6 +136,7 @@ async function assertNoUnreadEffects(
       !readCalls.has(call.idempotencyKey),
   );
   if (unread !== undefined)
+    // Stryker disable next-line StringLiteral: equivalent: leftToPerson only logs errorRecordOf(error).code ("Error"), never the message
     throw new Error(`step ${stepKey} has effect "${unread.name}" not read by its undo re-run`);
 }
 
@@ -145,6 +147,7 @@ async function openedFor(
   spent: (record: UsageRecord) => void,
 ): Promise<CompensationEntry | undefined> {
   const { deps, state, lease } = sites;
+  // Stryker disable next-line OptionalChaining: equivalent: owedSteps only creates entries with at least one call
   const executionId = calls[0]?.executionId ?? state.runId;
   const steps = await cutOffStepsOf(sites, executionId);
   if (steps === undefined) throw new TypeError(`execution ${executionId} has no checkpoint`);
@@ -167,6 +170,7 @@ async function openedFor(
     .filter(([, each]) => each.nodeId === step.nodeId && each.visitNumber === step.visitNumber)
     .map(([each]) => each);
   await assertNoUnreadEffects(sites, executionId, key, step, readCalls, nearKeys);
+  // Stryker disable next-line OptionalChaining: equivalent: owedSteps already returned empty when deps.compensation is undefined
   parts?.registry.write(treeOf(state), [entry]);
   await keptEntries(deps, state, lease);
   return entry;

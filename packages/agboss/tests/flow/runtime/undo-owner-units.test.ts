@@ -95,9 +95,11 @@ describe("ownerOf", () => {
       given(2, { businessKey: "first" }),
       given(3, { businessKey: "second", previousBusinessKey: "second-old" }),
       given(4, { businessKey: "second" }),
+      given(5, { businessKey: "second-old" }),
     ] as const;
     expect(ownerIn(entries, entries[2])).toBeUndefined();
     expect(ownerIn(entries, entries[3])).toBe(3);
+    expect(ownerIn(entries, entries[4])).toBe(3);
   });
 
   it("the maker's action declares no undo: it stands when it succeeded, and names no undo; it passes the effect on when it failed", () => {
@@ -541,6 +543,7 @@ describe("undo-asks, undo-choice, undo-left, undo-marks, undo-person, undo-verdi
         }),
       )?.about.key,
     ).toBe("full");
+    expect(undoChoiceOf([full, partial], UNDO, {})?.about.key).toBe("partial");
 
     const settledForeign = visitOf(1, undefined, {
       undoSkipped: { own: [], others: [{ name: "c", executionId: "e" }] },

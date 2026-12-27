@@ -145,7 +145,11 @@ describe("restingRunOf: unseal errors and pins fallback", () => {
     expect(res).toBeUndefined();
 
     // mismatched runId from paused.find is ignored for both resting and waiting lookups
-    const otherRun = { run: { runId: "other-run" }, workflowVersion: "1.0.0", configHash: "h" };
+    const otherRun = {
+      run: { runId: "other-run" },
+      workflowVersion: "1.0.0",
+      configHash: "other-hash",
+    };
     const findOther = vi.fn().mockResolvedValueOnce(otherRun).mockResolvedValueOnce(otherRun);
     expect(
       await restingRunOf(
@@ -302,6 +306,7 @@ describe("root-build-gate: answeredRootGateOf", () => {
       { workflow: "wf", nodeId: "b" },
     ]).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ExecutionError.IncompatibleResume);
+    expect(Object.hasOwn(err as object, "problems")).toBe(false);
     expect(err).toMatchObject({
       isAnswerRecorded: true,
       paused: { workflowVersion: "1.0.0", configHash: "old-hash" },
@@ -337,6 +342,11 @@ describe("root-build-gate: answeredRootGateOf", () => {
     const state = { runId: "run-1", threadId: "t-1", tenantId: "acme", startedVersion: "1.0.0" };
     const { gate } = makeGate({ configVersion: "1.0.0", configHash: "old-hash" });
     const problems = [{ kind: "node-removed", workflow: "wf", node: "a" }];
+    const graphSpy = vi.spyOn(runBudgets, "readingGraphOf").mockReturnValue(
+      asFixture<ReturnType<typeof runBudgets.readingGraphOf>>({
+        getState: vi.fn(() => Promise.resolve({ values: { next: "from-checkpoint", path: [] } })),
+      }),
+    );
     const decideSpy = vi
       .spyOn(resumeGate, "decideResume")
       .mockResolvedValueOnce(undefined)
@@ -365,15 +375,16 @@ describe("root-build-gate: answeredRootGateOf", () => {
       expect(firstCall?.[2]).toStrictEqual({ lease });
       expect(await firstCall?.[1].point()).toStrictEqual({ workflow: "wf", node: "first" });
 
-      // third call rejects with problems attached
+      // third call rejects with problems attached; without pauses, point resolves from checkpoint
       const probErr = await gate(state, undefined, []).catch((e: unknown) => e);
       expect(probErr).toBeInstanceOf(ExecutionError.IncompatibleResume);
       expect(probErr).toMatchObject({ isAnswerRecorded: true, problems });
       const noFirstCall = decideSpy.mock.calls[2];
       expect(noFirstCall?.[2]).toStrictEqual({});
-      expect(noFirstCall?.[1].point).toBeDefined();
+      expect(await noFirstCall?.[1].point()).toEqual({ workflow: "wf", node: "from-checkpoint" });
     } finally {
       decideSpy.mockRestore();
+      graphSpy.mockRestore();
     }
   });
 

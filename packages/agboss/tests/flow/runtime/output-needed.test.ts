@@ -291,6 +291,7 @@ describe("needingOutputOf", () => {
         graph: {
           nodes: new Map([
             ["src", { id: "src", declaration: actionDecl }],
+            ["no-edges", { id: "no-edges", declaration: actionDecl }],
             ["branch-a", { id: "branch-a", declaration: actionDecl }],
             [
               "missing-out",
@@ -376,6 +377,13 @@ describe("needingOutputOf", () => {
       needingOutputOf(
         fakeGraph,
         asFixture<Parameters<typeof needingOutputOf>[1]>({ id: "missing-out" }),
+        NOTHING,
+      ),
+    ).toStrictEqual([]);
+    expect(
+      needingOutputOf(
+        fakeGraph,
+        asFixture<Parameters<typeof needingOutputOf>[1]>({ id: "no-edges" }),
         NOTHING,
       ),
     ).toStrictEqual([]);

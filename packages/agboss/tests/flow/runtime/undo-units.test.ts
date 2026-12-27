@@ -8,9 +8,12 @@ import { fencedRefusalOf } from "../../../src/app/lease-lost.js";
  * listener) left once the undo returned.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Action } from "../../../src/index.js";
+import { Action, PiiAction } from "../../../src/index.js";
+import { Text } from "../../../src/dto/index.js";
 import { ExecutionCancelledError } from "../../../src/core/errors.js";
 import { ExecutionLeaseLostError, scopeKeyOf } from "../../../src/app/lease-lost.js";
+import { InterruptReason } from "../../../src/app/interrupt-types.js";
+import { keepStepHold } from "../../../src/flow/context/step-hold.js";
 import {
   CompensationEntryStatus,
   CompensationReason,
@@ -29,7 +32,7 @@ import {
 import { currentFrame } from "../../../src/flow/context/frame.js";
 import { HandOverSite } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { VirtualClock } from "../../../src/testing/index.js";
-import { seconds, type Milliseconds } from "../../../src/units/index.js";
+import { ms, seconds, type Milliseconds } from "../../../src/units/index.js";
 import { entryOf } from "./fixtures/compensation-entries.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
@@ -152,6 +155,42 @@ class InheritingBookAction {
   }
 }
 
+class RefDto {
+  @Text({ prompt: "booking reference" }) ref!: string;
+}
+
+class SecretRefDto {
+  @Text({ prompt: "card secret", sensitive: PiiAction.mask() }) cardNumber!: string;
+}
+
+@Action({
+  timeout: seconds(30),
+  name: "ref-cancel-action",
+  description: "Cancels a booking by reference",
+  effect: "idempotent",
+  input: { ref: RefDto },
+})
+class RefCancelAction {
+  execute(): Promise<unknown> {
+    return Promise.resolve();
+  }
+}
+
+@Action({
+  timeout: seconds(30),
+  name: "ref-book-action",
+  description: "Books with a reference",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  input: {},
+  compensateWith: RefCancelAction,
+})
+class RefBookAction {
+  execute(): Promise<unknown> {
+    return Promise.resolve();
+  }
+}
+
 @Action({
   timeout: seconds(30),
   name: "plain-action",
@@ -205,11 +244,14 @@ interface SiteOptions {
   readonly signal?: AbortSignal;
   readonly lease?: UndoSite["execution"]["lease"];
   readonly clock?: VirtualClock;
+  readonly interruptTimeout?: Milliseconds;
+  readonly dtos?: ReadonlyMap<string, unknown>;
 }
 
 function siteOf(options: SiteOptions = {}): UndoSite {
   const undoable: readonly (readonly [string, unknown])[] = [
     ["book-action", BookAction],
+    ["ref-book-action", RefBookAction],
     ["slow-book-action", SlowBookAction],
     ["long-book-action", LongBookAction],
     ["inheriting-book-action", InheritingBookAction],
@@ -218,10 +260,13 @@ function siteOf(options: SiteOptions = {}): UndoSite {
     ["not-an-action", Object],
   ];
   const declaration = { kind: ComponentKind.Action };
-  const nodes = new Map(undoable.map(([name, component]) => [name, { component, declaration }]));
+  const exits = { next: undefined, cases: new Map(), routes: new Map(), errors: [] };
+  const nodes = new Map(
+    undoable.map(([name, component]) => [name, { component, declaration, exits }]),
+  );
   const instance = "instance" in options ? options.instance : runningUndo;
   const site: UndoSite = {
-    graph: { nodes, dtos: new Map() } as never,
+    graph: { nodes, dtos: options.dtos ?? new Map() } as never,
     container: { get: () => instance as never },
     components: new Map(),
     observer: options.observer,
@@ -238,6 +283,7 @@ function siteOf(options: SiteOptions = {}): UndoSite {
     } as never,
     clock: options.clock ?? new VirtualClock(),
     timeout: seconds(15),
+    interruptTimeout: options.interruptTimeout,
     stepEntries: undefined,
     reason: CompensationReason.ExecutionFailed,
   };
@@ -646,5 +692,113 @@ describe("#1462: racedWith — an undo against its own timeout", () => {
     expired.abort(new Error("late"));
 
     expect(outcome).toBe("refunded");
+  });
+});
+
+describe("undo: missing input, caught hold, interrupt services, held input, and hidden quoted values", () => {
+  it("refuses to run an undo when a required input value is missing", async () => {
+    const entry = entryOf("root-1:ref-book-action:1", {
+      action: "ref-book-action",
+      compensator: "ref-cancel-action",
+      input: {},
+    });
+    const execute = vi.fn(() => Promise.resolve());
+    await expect(undoneBy(entry, siteOf({ instance: { execute } }))).rejects.toThrow(/ref/);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("rethrows a hold that the undo action caught and returned from", async () => {
+    const held = damagedCall(new Error("caught hold"));
+    behaviour.run = () => {
+      keepStepHold(held);
+      return Promise.resolve({ ok: true });
+    };
+    await expect(undoneBy(BOOKED, siteOf())).rejects.toBe(held);
+  });
+
+  it("wires interruptBound (with interruptTimeout override or fallback, sleep, now), interruptCleanupFailed, and held()", async () => {
+    const clock = new RecordingClock();
+    const startNow = clock.monotonicNow();
+    const cleanupErr = new Error("cleanup failed");
+    const onInterruptCleanupError = vi.fn(() => Promise.resolve());
+    const seenHeld: unknown[] = [];
+    const seenTimeouts: (number | undefined)[] = [];
+    const seenNow: (number | undefined)[] = [];
+    const sleepSignal = new AbortController().signal;
+    const entry = entryOf("root-1:book-action:1", {
+      action: "book-action",
+      compensator: "cancel-booking-action",
+      input: {
+        ref: {
+          valueId: "v-1",
+          slot: "RefDto",
+          producer: "book-action",
+          value: { ref: "abc" },
+          builtFrom: [],
+        },
+      },
+    });
+    behaviour.run = async () => {
+      const frame = currentFrame();
+      if (frame === undefined) throw new Error("expected frame");
+      const { services } = frame;
+      const bound = services.interruptBound;
+      if (bound === undefined) throw new Error("expected interruptBound");
+      seenHeld.push(services.held?.());
+      seenTimeouts.push(bound.timeout);
+      const waiting = bound.sleep(ms(10), sleepSignal);
+      await clock.advance(ms(10));
+      await waiting;
+      seenNow.push(bound.now?.());
+      const cleanupFailed = services.interruptCleanupFailed;
+      if (cleanupFailed === undefined) throw new Error("expected interruptCleanupFailed");
+      await cleanupFailed(InterruptReason.HandedOver, cleanupErr);
+    };
+
+    const obs = observerOf().observer;
+    const siteWithOverride = {
+      ...siteOf({ clock, observer: obs, interruptTimeout: seconds(3) }),
+    };
+    await undoneBy(
+      entry,
+      Object.assign(siteWithOverride, {
+        observer: Object.assign(obs, { onInterruptCleanupError }),
+      }),
+    );
+
+    const siteWithFallback = siteOf({ clock, observer: undefined });
+    await undoneBy(entry, siteWithFallback);
+
+    expect(seenHeld).toStrictEqual([entry.input, entry.input]);
+    expect(seenTimeouts).toStrictEqual([seconds(3), seconds(15)]);
+    expect(clock.signals).toContain(sleepSignal);
+    expect(seenNow).toStrictEqual([startNow + 10, startNow + 20]);
+    expect(onInterruptCleanupError).toHaveBeenCalledTimes(1);
+    expect(onInterruptCleanupError).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: InterruptReason.HandedOver, error: cleanupErr }),
+    );
+  });
+
+  it("masks sensitive values from entry.input when quoted in the undo error message", async () => {
+    const secret = "4111-SECRET-CARD-9999";
+    const entry = entryOf("root-1:book-action:1", {
+      action: "book-action",
+      compensator: "cancel-booking-action",
+      input: {
+        card: {
+          valueId: "v-card",
+          slot: "SecretRefDto",
+          producer: "book-action",
+          value: { cardNumber: secret },
+          builtFrom: [],
+        },
+      },
+    });
+    behaviour.run = () => Promise.reject(new Error(`declined card ${secret}`));
+
+    const ran = await undoneBy(entry, siteOf({ dtos: new Map([["SecretRefDto", SecretRefDto]]) }));
+
+    expect(ran.record.status).toBe(CompensationStatus.Failed);
+    expect(ran.record.error?.message).not.toContain(secret);
   });
 });

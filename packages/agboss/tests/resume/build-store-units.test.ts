@@ -150,6 +150,7 @@ describe("builds-forget and builds-stamp", () => {
       const insert = db.prepare(
         "INSERT INTO agboss_execution_builds VALUES (?, ?, 'app', 'b', 'h', 1, 'b', 'h', 1, NULL)",
       );
+      insert.run("", "0");
       insert.run("0", "0");
       insert.run("A", "1");
       insert.run("a", "r1");
@@ -159,11 +160,11 @@ describe("builds-forget and builds-stamp", () => {
       const p1 = await store.unrecordedBuilds?.({ application: "app", limit: 3 });
       expect(p1).toStrictEqual({
         items: [
+          { tenantId: "", rootExecutionId: "0" },
           { tenantId: "0", rootExecutionId: "0" },
           { tenantId: "A", rootExecutionId: "1" },
-          { tenantId: "a", rootExecutionId: "r1" },
         ],
-        next: JSON.stringify(["a", "r1"]),
+        next: JSON.stringify(["A", "1"]),
       });
       const p2 = await store.unrecordedBuilds?.({
         application: "app",
@@ -171,7 +172,10 @@ describe("builds-forget and builds-stamp", () => {
         after: p1?.next,
       });
       expect(p2).toStrictEqual({
-        items: [{ tenantId: "a", rootExecutionId: "r2" }],
+        items: [
+          { tenantId: "a", rootExecutionId: "r1" },
+          { tenantId: "a", rootExecutionId: "r2" },
+        ],
       });
     } finally {
       db.close();
