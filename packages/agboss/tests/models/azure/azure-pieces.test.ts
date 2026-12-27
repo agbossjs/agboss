@@ -11,6 +11,9 @@ import { transportOf } from "../../../src/models/azure/azure-handler.js";
 import { ENDPOINT, apiError, chatOn, completion, fakeConnection } from "./azure.fixture.js";
 import { AzureAuth } from "../../../src/cloud/auth-descriptors.js";
 import { secret } from "../../../src/environments/index.js";
+import { PromptCaching, Reasoning, ReasoningEffort } from "../../../src/models/index.js";
+import { LazyAzureHandler } from "../../../src/models/azure/azure-lazy.js";
+import { partialSpendOf } from "../../../src/models/transport/stream-partial.js";
 
 const tool = (name: string) => ({
   type: "function" as const,
@@ -28,6 +31,43 @@ describe("#1618 AC2: the chat model", () => {
       ls_model_name: "gpt-4.1",
       ls_temperature: 0.2,
       ls_max_tokens: 321,
+    });
+    const reasoningModel = chatOn(connection, {
+      maxTokens: 321,
+      reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+    });
+    expect(reasoningModel.getLsParams({}).ls_temperature).toBeUndefined();
+    const lazyModel = new LazyAzureHandler({
+      auth: AzureAuth.apiKey(secret("AZURE_OPENAI_API_KEY")),
+      mode: "deployments",
+      apiVersion: "2025-04-01-preview",
+    }).chat({
+      settings: { model: "gpt-4.1", maxTokens: 321, temperature: 0.2 },
+      reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+      promptCaching: PromptCaching.off(),
+      connection,
+    });
+    expect(lazyModel.getLsParams({}).ls_temperature).toBeUndefined();
+  });
+
+  it("carries the usage reported by a malformed 200 completion as partial spend", async () => {
+    const { connection } = fakeConnection([
+      Response.json({
+        choices: [],
+        usage: {
+          prompt_tokens: 11,
+          completion_tokens: 7,
+          prompt_tokens_details: { cached_tokens: 3 },
+        },
+      }),
+    ]);
+
+    const failure = await chatOn(connection)
+      ._generate([new HumanMessage("hi")], {})
+      .catch((error: unknown) => error);
+
+    expect(partialSpendOf(failure)).toEqual({
+      usage: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 3, cacheWriteTokens: 0 },
     });
   });
 
@@ -127,6 +167,16 @@ describe("#1618 AC2: the transport", () => {
         { ...connection, apiKey: undefined },
       ),
     ).toBeInstanceOf(AzureTransport);
+    expect(() =>
+      transportOf(
+        {
+          auth: AzureAuth.apiKey(secret("AZURE_OPENAI_API_KEY")),
+          mode: "deployments",
+          apiVersion: "v",
+        },
+        { ...connection, apiKey: undefined },
+      ),
+    ).toThrow(/AzureAuth\.apiKey is not set/);
   });
 
   it("an Entra transport without Entra's settings fails closed naming the setting, and sends nothing", async () => {

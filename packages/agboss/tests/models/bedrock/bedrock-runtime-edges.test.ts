@@ -19,7 +19,7 @@ import { BedrockTransport } from "../../../src/models/bedrock/bedrock-transport.
 import { AwsSignalScanner } from "../../../src/models/calls/aws-event-stream-signals.js";
 import { blockOfPart } from "../../../src/models/content.js";
 import type { ProviderConnection } from "../../../src/models/handler.js";
-import { PromptCaching, Reasoning } from "../../../src/models/index.js";
+import { PromptCaching, Reasoning, ReasoningEffort } from "../../../src/models/index.js";
 import { env } from "../../../src/environments/index.js";
 import { failureOfStatus } from "../../../src/models/model-failure.js";
 import { partialSpendOf } from "../../../src/models/transport/stream-partial.js";
@@ -66,6 +66,39 @@ describe("#1618 AC1: the chat model tells what it is and what it spent", () => {
       ls_max_tokens: 2000,
     });
     expect(model.bindTools([])).toBeInstanceOf(BedrockChatModel);
+    const reasoningModel = chatOn(connection, {
+      reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+    });
+    expect(reasoningModel.getLsParams({}).ls_temperature).toBeUndefined();
+    const lazyModel = new LazyBedrockHandler({ auth: KEYS_AUTH }).chat({
+      settings: { model: MODEL, temperature: 0.2, maxTokens: 2000 },
+      reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+      promptCaching: PromptCaching.off(),
+      connection,
+    });
+    expect(lazyModel.getLsParams({}).ls_temperature).toBeUndefined();
+  });
+
+  it("carries the usage reported by a malformed 200 Converse response as partial spend", async () => {
+    const { connection } = fakeConnection([
+      Response.json({
+        output: {},
+        usage: {
+          inputTokens: 12,
+          outputTokens: 6,
+          cacheReadInputTokens: 3,
+          cacheWriteInputTokens: 2,
+        },
+      }),
+    ]);
+
+    const failure = await chatOn(connection)
+      ._generate(hi, {})
+      .catch((error: unknown) => error);
+
+    expect(partialSpendOf(failure)).toEqual({
+      usage: { inputTokens: 17, outputTokens: 6, cacheReadTokens: 3, cacheWriteTokens: 2 },
+    });
   });
 
   it("an input the model cannot take names the provider and the model", async () => {
