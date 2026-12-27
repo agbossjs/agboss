@@ -639,3 +639,170 @@ describe("taskFilesOf: a file read before the PII key was rotated", () => {
     },
   );
 });
+
+describe("tool-files: known tokens, spend reporting, and refused/withheld shortcuts", () => {
+  it("reuses task.piiTokens and given.piiTokens when masking a tool file and its guardrail view", async () => {
+    const seenKnown: Readonly<Record<string, string>>[] = [];
+    const set = new PiiPolicySet([], "k");
+    const spySet = Object.assign(Object.create(set) as PiiPolicySet, {
+      withValues: () => spySet,
+      withFieldKey: () => spySet,
+      mask: (text: string, known: Readonly<Record<string, string>>) => {
+        seenKnown.push(known);
+        return Promise.resolve({
+          masked: {
+            text,
+            tokens: seenKnown.length === 1 ? { "<built>": "bob" } : {},
+            blocked: [],
+          },
+          usage: [],
+        });
+      },
+    });
+    Object.defineProperty(spySet, "isEmpty", { value: false });
+
+    await withFiles(
+      depsOf({
+        fileRuntime: runtimeOf({ views: [FileView.Transcription], guard: true }),
+        pii: spySet,
+        guardrails: [guardrailOf([])],
+      }),
+      scanTool,
+      taskOf({ piiTokens: { "<task>": "alice" } }),
+      {
+        closed: {
+          content: "the result",
+          piiTokens: { "<given>": "carol" },
+          piiMasked: {},
+          usage: [],
+          isTruncated: false,
+        },
+        output: okOf({ file: PDF }),
+      },
+    );
+    expect(seenKnown[0]).toEqual({ "<task>": "alice", "<given>": "carol" });
+    expect(seenKnown[1]).toEqual({ "<task>": "alice", "<given>": "carol", "<built>": "bob" });
+  });
+
+  it("reports already-spent usage when a non-withheld error aborts taskFilesOf, and keeps spent usage on PiiError.Refused", async () => {
+    const { runInFrame } = await import("../../src/flow/context/frame.js");
+    const { testFrame } = await import("../helpers/frame.js");
+    const { ExecutionCancelledError } = await import("../../src/core/errors.js");
+    const cancel = new ExecutionCancelledError({ message: "stop" });
+    const failingGuard: RuntimeGuardrail = {
+      ...guardrailOf([]),
+      decide: () => Promise.reject(cancel),
+    };
+    const baseFrame = testFrame();
+    const frameSpent: UsageRecord[] = [];
+    const frame = {
+      ...baseFrame,
+      services: {
+        ...baseFrame.services,
+        reportUsage: (record: UsageRecord) => {
+          frameSpent.push(record);
+        },
+      },
+    };
+    const deps = depsOf({
+      fileRuntime: runtimeOf({ views: [FileView.Transcription], guard: true }),
+      guardrails: [failingGuard],
+    });
+    await expect(
+      runInFrame(frame, () => taskFilesOf(deps, scanTool, taskOf(), okOf({ file: PDF }))),
+    ).rejects.toBe(cancel);
+    expect(callersOf(frameSpent)).toEqual(["tallied:transcriber"]);
+
+    const refusingPolicy: PiiPolicyMeta = {
+      name: "block-cards-spent",
+      description: "blocks cards",
+      rules: [PiiKind.CardNumber.block("No cards.")],
+      deps: [],
+    };
+    const pii = new PiiPolicySet(
+      [runtimePolicyOf({ meta: refusingPolicy, instance: {}, key: "k" })],
+      "k",
+    );
+    const refused = await taskFilesOf(
+      depsOf({
+        fileRuntime: runtimeOf({ views: [FileView.Transcription], guard: true }),
+        pii,
+        guardrails: [guardrailOf([])],
+      }),
+      scanTool,
+      taskOf(),
+      okOf({ file: inline(PDF_BYTES, "application/pdf", "4242 4242 4242 4242.pdf") }),
+    );
+    expect(refused.refused?.error.name).toBe("PiiError.Refused");
+    expect(callersOf(refused.usage)).toEqual(["tallied:transcriber"]);
+  });
+
+  it("returns empty usage without reading files when an answer is already withheld or refused", async () => {
+    const withheld = await withFiles(depsOf(), scanTool, taskOf(), {
+      closed: {
+        content: "w",
+        piiTokens: {},
+        piiMasked: {},
+        usage: [usageOf("tool")],
+        isTruncated: false,
+        isWithheld: true,
+      },
+      output: okOf({ file: PDF }),
+    });
+    expect(withheld.usage).toEqual([]);
+    expect(callersOf(withheld.closed.usage)).toEqual(["tallied:tool"]);
+
+    const refused = await withFiles(depsOf(), scanTool, taskOf(), {
+      closed: {
+        content: "r",
+        piiTokens: {},
+        piiMasked: {},
+        usage: [usageOf("tool")],
+        isTruncated: false,
+        refusal: errorRecordOf(new Error("blocked")),
+      },
+      output: okOf({ file: PDF }),
+    });
+    expect(refused.usage).toEqual([]);
+    expect(callersOf(refused.closed.usage)).toEqual(["tallied:tool"]);
+  });
+
+  it("records usage spent while masking a guarded file heading before a guardrail fails", async () => {
+    let calls = 0;
+    const set = new PiiPolicySet([], "k");
+    const slowFail = Object.assign(Object.create(set) as PiiPolicySet, {
+      withValues: () => slowFail,
+      withFieldKey: () => slowFail,
+      mask: (text: string) => {
+        calls += 1;
+        // First call masks transcription; second call masks guarded file heading and spends before failing on the third (filename)
+        if (calls === 2) {
+          return Promise.resolve({
+            masked: { text, tokens: {}, blocked: [] },
+            usage: [usageOf("guard-mask")],
+          });
+        }
+        if (calls === 3) return Promise.reject(new Error("mask-down"));
+        return Promise.resolve({
+          masked: { text, tokens: {}, blocked: [] },
+          usage: [],
+        });
+      },
+    });
+    Object.defineProperty(slowFail, "isEmpty", { value: false });
+    const deps = depsOf({
+      fileRuntime: runtimeOf({ views: [FileView.Transcription], guard: true }),
+      pii: slowFail,
+      guardrails: [guardrailOf([])],
+    });
+
+    const failure = await taskFilesOf(deps, scanTool, taskOf(), okOf({ file: PDF })).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(AnswerUnreadError);
+    expect(callersOf((failure as AnswerUnreadError).usage)).toEqual([
+      "tallied:transcriber",
+      "guard-mask",
+    ]);
+  });
+});

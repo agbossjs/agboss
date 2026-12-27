@@ -69,6 +69,7 @@ const ENDED_EARLY = new Set<ExecutionHistoryStatus>([
  */
 export function addressableVisits(source: ForkSource, graph: ForkGraph): readonly ForkVisit[] {
   const counts = new Map<string, number>();
+  // Stryker disable next-line ArrayDeclaration: equivalent: the final filter rejects entries whose index is not <= known
   const visits: ForkVisit[] = [];
   for (const [index, { step }] of source.steps.entries()) {
     counts.set(step.nodeId, step.visitNumber);

@@ -78,6 +78,7 @@ const builtOf = (
   more: {
     readonly bundle?: Record<string, unknown>;
     readonly hasTool?: (name: string) => boolean;
+    readonly onOver?: () => void;
   } = {},
 ): BuiltApp => {
   const captured: { bundle?: Record<string, unknown> } = {};
@@ -102,8 +103,10 @@ const builtOf = (
         return Promise.resolve({ overlaidBundle: bundle });
       },
     },
-    over: (bundle: Record<string, unknown>, deps: Record<string, unknown>) =>
-      asFixture<BuiltApp>({ bundle, deps, captured }),
+    over: (bundle: Record<string, unknown>, deps: Record<string, unknown>) => {
+      more.onOver?.();
+      return asFixture<BuiltApp>({ bundle, deps, captured });
+    },
     app: { hasTool: more.hasTool ?? (() => false) },
   });
 };
@@ -137,7 +140,11 @@ describe("overlaidWorkflowOf", () => {
       modelProvider: "unpriced-overlay-provider",
     };
     const codeGuard = { name: "cg", kind: "code" };
+    // collides with agent "writer": must stay untouched because it is a code guardrail
+    const collidingCodeGuard = { name: "writer", kind: "code" };
+    const childOver = vi.fn();
     const child = builtOf(RulesChildWf, {
+      onOver: childOver,
       bundle: {
         config: {
           agents: {
@@ -149,8 +156,10 @@ describe("overlaidWorkflowOf", () => {
         prompts: { writer: "p", bare: "b", priced: "r" },
         arbiters: [{ name: "arb", model: "a0" }],
         guardrails: {
-          guardrails: [modelGuard, codeGuard],
-          byElement: new Map([["writer", { input: [modelGuard], output: [codeGuard] }]]),
+          guardrails: [modelGuard, codeGuard, collidingCodeGuard],
+          byElement: new Map([
+            ["writer", { input: [modelGuard], output: [codeGuard, collidingCodeGuard] }],
+          ]),
         },
         providerOverlays: undefined,
         modelProviders: [TestModelProvider],
@@ -179,6 +188,7 @@ describe("overlaidWorkflowOf", () => {
     });
 
     expect(out.bundle.graph.type).toBe(RulesParentWf);
+    expect(childOver).not.toHaveBeenCalled();
     expect(out.bundle.arbiters).toBeUndefined();
     expect(out.bundle.guardrails).toBeUndefined();
 
@@ -208,10 +218,11 @@ describe("overlaidWorkflowOf", () => {
     expect(overlaidChild.guardrails?.guardrails).toEqual([
       { ...modelGuard, model: "g1", unpriced: true },
       codeGuard,
+      collidingCodeGuard,
     ]);
     expect(overlaidChild.guardrails?.byElement.get("writer")).toEqual({
       input: [{ ...modelGuard, model: "g1", unpriced: true }],
-      output: [codeGuard],
+      output: [codeGuard, collidingCodeGuard],
     });
     expect(overlaidChild.modelProviders).toContain(PricedOverlayProvider);
     expect(overlaidChild.modelProviders).toContain(UnpricedOverlayProvider);
@@ -249,6 +260,9 @@ describe("checkTargets", () => {
       checkTargets({ models: { cg: "z" } }, [wf]);
     }).toThrow(ForkError.UnknownOverrideTarget);
     expect(() => {
+      checkTargets({ models: { "Stryker was here": "z" } }, [wf]);
+    }).toThrow(ForkError.UnknownOverrideTarget);
+    expect(() => {
       checkTargets({ models: { arb: "x" } }, [bare]);
     }).toThrow(ForkError.UnknownOverrideTarget);
   });
@@ -264,6 +278,9 @@ describe("checkMockTargets", () => {
     }).not.toThrow();
     expect(() => {
       checkMockTargets({ actions: { start: 1 } }, parent, [parent]);
+    }).toThrow(ForkError.UnknownOverrideTarget);
+    expect(() => {
+      checkMockTargets({ actions: { "Stryker was here": 1 } }, parent, [parent]);
     }).toThrow(ForkError.UnknownOverrideTarget);
     expect(() => {
       checkMockTargets({ actions: { act: 1 } }, parent, [parent]);

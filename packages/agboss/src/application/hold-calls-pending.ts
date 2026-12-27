@@ -69,7 +69,9 @@ export async function pendingRowsOf(
   const extra = await Promise.all(
     missing.map((callId) => readableCallOf(outboundCalls, tree.tenantId, callId)),
   );
+  // Stryker disable next-line ArrowFunction: equivalent: line 76 still returns undefined when any missing callId is absent from pendingKeys
   if (extra.some((row) => row === undefined)) return undefined;
+  // Stryker disable next-line MethodExpression: equivalent: line 72 already returned undefined if any element of extra was undefined
   const all = [...matched, ...extra.filter((row) => row !== undefined)];
   const pending = all.filter((row) => row.status === OutboundCallStatus.Pending);
   const pendingKeys = new Set(pending.map(({ idempotencyKey }) => idempotencyKey));

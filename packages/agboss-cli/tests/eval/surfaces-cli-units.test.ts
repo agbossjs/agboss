@@ -222,6 +222,13 @@ describe("the surfaces of the project", () => {
 
     expect((outcome.result as { surfaces: unknown[] }).surfaces).toEqual([]);
     expect(said).toEqual([]);
+    expect(mocks.suiteSurfaces).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      "s",
+      expect.objectContaining({ withSourceProblems: false }),
+    );
   });
 
   it("still tell the project's policy hash, though the selection does not list it", async () => {

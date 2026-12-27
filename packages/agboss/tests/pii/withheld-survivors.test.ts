@@ -171,6 +171,40 @@ describe("staged-files", () => {
     expect(orphansSpy).toHaveBeenCalledTimes(1);
     expect(ownerSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("runtimeOver returns undefined when absent, wraps context store with staged files, and keys by tenant and fileId", async () => {
+    const db = new InMemoryDatabase();
+    const inner = new InMemoryFileRepository(db);
+    const staged = new StagedFiles();
+    expect(staged.runtimeOver(undefined)).toBeUndefined();
+
+    const baseRuntime = asFixture<Parameters<StagedFiles["runtimeOver"]>[0]>({
+      agent: "alpha",
+      context: () => ({ store: inner, tenantId: "t1", ownerId: "e1" }),
+    });
+    const wrapped = staged.runtimeOver(baseRuntime);
+    expect(wrapped).toBeDefined();
+    expect(wrapped?.agent).toBe("alpha");
+    const store = wrapped?.context().store;
+    expect(store).toBeDefined();
+
+    const meta = {
+      ownerId: "e1",
+      mediaType: "text/plain",
+      sha256: "c".repeat(64),
+      sizeBytes: bytes(1),
+      createdAt: new Date(0),
+    };
+    await store?.save({ ...meta, tenantId: "t1", fileId: "same", bytes: new Uint8Array([1]) });
+    await store?.save({ ...meta, tenantId: "t2", fileId: "same", bytes: new Uint8Array([2]) });
+    await store?.save({ ...meta, tenantId: "t1", fileId: "other", bytes: new Uint8Array([3]) });
+
+    expect(await store?.findBytes({ tenantId: "t1", fileId: "same" })).toEqual(new Uint8Array([1]));
+    expect(await store?.findBytes({ tenantId: "t2", fileId: "same" })).toEqual(new Uint8Array([2]));
+    expect(await store?.findBytes({ tenantId: "t1", fileId: "other" })).toEqual(
+      new Uint8Array([3]),
+    );
+  });
 });
 
 describe("ran-call", () => {

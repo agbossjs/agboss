@@ -15,6 +15,7 @@ const modelNamesOf = ({ config, routers, arbiters, guardrails }: AssembledWorkfl
   ...Object.keys(config.agents),
   ...Object.keys(config.judges ?? {}),
   ...routers.map((one) => one.name),
+  // Stryker disable next-line ArrayDeclaration: equivalent: ["Stryker was here"].map(one => one.name) yields [undefined], which never matches any string key in Object.keys
   ...(arbiters ?? []).map((one) => one.name),
   ...(guardrails?.guardrails ?? []).flatMap((one) => (one.kind === "model" ? [one.name] : [])),
 ];
