@@ -230,20 +230,30 @@ describe("#1843: a listener's own refusal goes through the same decision", () =>
     expect(await verdictOf(tooLarge, false)).toBe(false);
   });
 
-  it("handles JSON null request body and leading whitespace in event-stream content-type", async () => {
-    // json null hits requestIdOf's null check; two leading spaces only match /^\s*text\/event-stream\b/iu
-    // (not /^\s/ or /^\S*/), so the answer is treated as a stream and proves nothing (false)
+  it("handles JSON null request body and distinguishes anchored event-stream content-types", async () => {
+    // Returning the response directly ensures requestIdOf(null) returns undefined instead of throwing
+    // TypeError (verdictOf would catch a TypeError and mask it as false).
+    const nullRes = await withAnswerWatch(
+      false,
+      () => asked(refusal, mcp("null")),
+      () => new Error("unused"),
+    );
+    expect(nullRes).toBeInstanceOf(Response);
+
+    const sseBody = JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700 } });
     expect(
       await verdictOf(() =>
         asked(
-          () =>
-            Response.json(
-              { jsonrpc: "2.0", id: null, error: { code: -32700, message: "no" } },
-              { headers: { "content-type": "  text/event-stream" } },
-            ),
-          mcp("null"),
+          () => new Response(sseBody, { headers: { "content-type": "text/event-stream+json" } }),
         ),
       ),
     ).toBe(false);
+    expect(
+      await verdictOf(() =>
+        asked(
+          () => new Response(sseBody, { headers: { "content-type": "x-text/event-stream+json" } }),
+        ),
+      ),
+    ).toBe(true);
   });
 });

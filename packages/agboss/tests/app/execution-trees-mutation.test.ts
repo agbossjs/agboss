@@ -20,6 +20,7 @@ import {
   type ExecutionTreeParts,
 } from "../../src/app/execution-trees.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
+import { ExecutionStatus } from "../../src/app/types.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { CallOutcomeUnknownError } from "../../src/flow/runtime/hold-errors.js";
 import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
@@ -489,5 +490,95 @@ describe("execution-trees: queued shadow, cancel request, parked/other-workflow,
     await expect(
       cancelExecution(sealed, { tenantId: "default", rootExecutionId: "r-1", threadId: "t-1" }),
     ).rejects.toBeInstanceOf(ExecutionError.HoldUndoBlocked);
+  });
+
+  it("cancelExecution of a parked tree prefers record.configVersion over state.startedVersion and returns Requested when held for calls", async () => {
+    const cancelRequests = await import("../../src/app/cancel-requests.js");
+    vi.spyOn(currentOutputModule, "currentOutputOf").mockRejectedValue(
+      new NotPausedError({ message: "not paused" }),
+    );
+    const endHeldSpy = vi.spyOn(cancelRequests, "endHeld").mockResolvedValue(
+      asFixture<Awaited<ReturnType<typeof cancelRequests.endHeld>>>({
+        status: ExecutionStatus.Cancelled,
+      }),
+    );
+
+    const withVersion = baseParts({
+      deps: {
+        config: { name: "orders-workflow", version: "1.0.0" },
+        turns: {
+          findByTenantIdAndRunId: () =>
+            Promise.resolve({
+              id: "r",
+              runId: "r-1",
+              threadId: "t-1",
+              tenantId: "default",
+              workflow: "orders-workflow",
+              status: ExecutionRecordStatus.Paused,
+              configVersion: "2.0.0",
+              route: [],
+            }),
+        },
+        checkpointer: { getTuple: () => Promise.resolve(undefined) },
+      },
+      live: {
+        abortExecution: vi.fn(() => false),
+        moving: <T>(p: Promise<T>) => p,
+      },
+    });
+    expect(
+      await cancelExecution(withVersion, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: "t-1",
+      }),
+    ).toBe(ExecutionCancelOutcome.Ended);
+    expect(endHeldSpy.mock.calls[0]?.[1]?.startedVersion).toBe("2.0.0");
+
+    endHeldSpy.mockClear();
+    const withoutVersion = baseParts({
+      deps: {
+        config: { name: "orders-workflow", version: "1.0.0" },
+        turns: {
+          findByTenantIdAndRunId: () =>
+            Promise.resolve({
+              id: "r",
+              runId: "r-1",
+              threadId: "t-1",
+              tenantId: "default",
+              workflow: "orders-workflow",
+              status: ExecutionRecordStatus.Paused,
+              route: [],
+            }),
+        },
+        checkpointer: { getTuple: () => Promise.resolve(undefined) },
+      },
+      live: {
+        abortExecution: vi.fn(() => false),
+        moving: <T>(p: Promise<T>) => p,
+      },
+    });
+    expect(
+      await cancelExecution(withoutVersion, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: "t-1",
+      }),
+    ).toBe(ExecutionCancelOutcome.Ended);
+    expect(endHeldSpy.mock.calls[0]?.[1]?.startedVersion).toBe("1.0.0");
+
+    endHeldSpy.mockRejectedValueOnce(
+      new ExecutionError.HoldUndoBlocked({
+        message: "held",
+        cause: new CallOutcomeUnknownError([]),
+      }),
+    );
+    expect(
+      await cancelExecution(withoutVersion, {
+        tenantId: "default",
+        rootExecutionId: "r-1",
+        threadId: "t-1",
+      }),
+    ).toBe(ExecutionCancelOutcome.Requested);
   });
 });

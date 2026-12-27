@@ -78,6 +78,7 @@ function compiled(schema: unknown): Check {
   let steps = 0;
   ajv.addKeyword({
     keyword: STEP,
+    // Stryker disable next-line BooleanLiteral: equivalent: validateSchema is false and validate ignores its arguments
     schema: false,
     validate: () => {
       steps += 1;
