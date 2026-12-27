@@ -127,6 +127,12 @@ async function stored(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.interrupt.mockReset();
+  // guard against a loop (e.g. a mutated `isLeft` in pauseStep) blowing the worker heap instead of failing the test
+  mocks.interrupt.mockImplementation(() => {
+    if (mocks.interrupt.mock.calls.length > 10)
+      throw new Error("interrupt looped without a recorded decision");
+  });
 });
 
 describe("#1366: a channel's send", () => {

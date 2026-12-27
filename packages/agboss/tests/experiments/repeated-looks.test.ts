@@ -17,19 +17,34 @@ const DENSE: Traffic = { control: 200, variant: 200, variants: 1 };
 const FIVE: Traffic = { control: 120, variant: 40, variants: 5 };
 
 describe("336 hourly looks at a variant identical to control (#1665 B1, B2)", () => {
+  // split by rate and batch so each test finishes well under vitest's 20 s timeout under Stryker instrumentation
   it.each([
-    ["sparse, 95/5 an hour", SPARSE, 60],
-    ["dense, 200/200 an hour", DENSE, 60],
-    ["five variants, 120/40 an hour", FIVE, 20],
-  ])("%s: at most 5 %% of the experiments roll anything back", async (_name, traffic, count) => {
-    const rolled: number[] = [];
-    for (const [at, rate] of [0.02, 0.05, 0.1].entries()) {
-      const rates = { control: rate, variant: rate };
-      rolled.push((await simulated(1_665 + at, count, traffic, rates)).rolledBack);
-    }
+    ["sparse, 95/5 an hour, 2 % (batch 1)", SPARSE, 0.02, 1_665, 30],
+    ["sparse, 95/5 an hour, 2 % (batch 2)", SPARSE, 0.02, 1_765, 30],
+    ["sparse, 95/5 an hour, 5 % (batch 1)", SPARSE, 0.05, 1_666, 30],
+    ["sparse, 95/5 an hour, 5 % (batch 2)", SPARSE, 0.05, 1_766, 30],
+    ["sparse, 95/5 an hour, 10 % (batch 1)", SPARSE, 0.1, 1_667, 30],
+    ["sparse, 95/5 an hour, 10 % (batch 2)", SPARSE, 0.1, 1_767, 30],
+    ["dense, 200/200 an hour, 2 % (batch 1)", DENSE, 0.02, 1_665, 30],
+    ["dense, 200/200 an hour, 2 % (batch 2)", DENSE, 0.02, 1_765, 30],
+    ["dense, 200/200 an hour, 5 % (batch 1)", DENSE, 0.05, 1_666, 30],
+    ["dense, 200/200 an hour, 5 % (batch 2)", DENSE, 0.05, 1_766, 30],
+    ["dense, 200/200 an hour, 10 % (batch 1)", DENSE, 0.1, 1_667, 30],
+    ["dense, 200/200 an hour, 10 % (batch 2)", DENSE, 0.1, 1_767, 30],
+    ["five variants, 120/40 an hour, 2 %", FIVE, 0.02, 1_665, 20],
+    ["five variants, 120/40 an hour, 5 %", FIVE, 0.05, 1_666, 20],
+    ["five variants, 120/40 an hour, 10 %", FIVE, 0.1, 1_667, 20],
+  ])(
+    "%s: at most 5 %% of the experiments roll anything back",
+    async (_name, traffic, rate, seed, count) => {
+      const { rolledBack } = await simulated(seed, count, traffic, {
+        control: rate,
+        variant: rate,
+      });
 
-    expect(rolled.reduce((sum, share) => sum + share, 0) / rolled.length).toBeLessThanOrEqual(0.05);
-  });
+      expect(rolledBack).toBeLessThanOrEqual(0.05);
+    },
+  );
 
   it("the last look rolls back what any look did, and the first that did is found: every look made one by one", () => {
     const random = seededRandom(11);

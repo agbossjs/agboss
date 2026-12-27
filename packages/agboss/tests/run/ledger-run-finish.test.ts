@@ -237,17 +237,24 @@ describe("#1366: a finished run's turn", () => {
     const unnamed = setup();
     Object.assign(unnamed.raw.deps, { compensation: {} });
     unnamed.completeUnlessInterrupted.mockResolvedValueOnce(false);
+    const absent = setup();
+    absent.completeUnlessInterrupted.mockResolvedValueOnce(false);
 
     await expect(finishRun(marked.ctx, stateOf(), "turn-running")).rejects.toBe(mark);
     const refusal = await finishRun(unnamed.ctx, stateOf(), "turn-running").catch(
       (error: unknown) => error,
     );
+    const absentRefusal = await finishRun(absent.ctx, stateOf(), "turn-running").catch(
+      (error: unknown) => error,
+    );
 
     // handed over, never a failure: a failure would undo what a stop leaves as it is (#1152)
-    expect(refusal).toBeInstanceOf(ExecutionLeaseLostError);
-    expect(((refusal as Error).cause as Error).message).toBe(
-      "execution run-1 is being stopped or cancelled: its finish is not recorded over the request",
-    );
+    for (const one of [refusal, absentRefusal]) {
+      expect(one).toBeInstanceOf(ExecutionLeaseLostError);
+      expect(((one as Error).cause as Error).message).toBe(
+        "execution run-1 is being stopped or cancelled: its finish is not recorded over the request",
+      );
+    }
   });
 
   it("#1850: the write names the root's lease, so that a holder that lost it is refused; a run under no lease names none", async () => {

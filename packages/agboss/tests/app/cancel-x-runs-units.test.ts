@@ -538,6 +538,9 @@ describe("#1366: the stop of the instance", () => {
     expect(runs.cancelReasonOf(THREAD)).toBeUndefined();
     expect(runs.abort(THREAD, "operator cancelled")).toBe(true);
     expect(runs.cancelReasonOf(THREAD)).toBe("operator cancelled");
+    // a later abort without a reason keeps the earlier reason instead of clearing it
+    expect(runs.abort(THREAD)).toBe(true);
+    expect(runs.cancelReasonOf(THREAD)).toBe("operator cancelled");
     runs.forgetCancelReason(THREAD);
     expect(runs.cancelReasonOf(THREAD)).toBeUndefined();
 

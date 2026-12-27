@@ -397,7 +397,7 @@ describe("#1366: a new run records what it spends", () => {
     });
     expect(memoryBeforeRun).toHaveBeenCalledWith(
       deps,
-      expect.objectContaining({ inFrame: "frame" }),
+      expect.objectContaining({ inFrame: "frame", sensitive: [] }),
     );
   });
 
@@ -696,6 +696,7 @@ describe("#1366: a continued pass does not record the spend before it", () => {
     );
 
     const warn = vi.fn();
+    findByIdInTree.mockClear();
     findByIdInTree.mockRejectedValue(new Error("tree down"));
     const failingDeps = {
       ...raw,
@@ -707,6 +708,11 @@ describe("#1366: a continued pass does not record the spend before it", () => {
       continueRun(run, failingDeps, {}, () => Promise.reject(new Error("boom"))),
     ).rejects.toThrow("boom");
 
+    // both prepareContinue and endedPass (using ids from prepareContinue) read lost spend under the tree
+    expect(findByIdInTree.mock.calls).toEqual([
+      [{ tenantId: "tenant-1", rootExecutionId: "run-1" }, "@agboss/lost-spend/0"],
+      [{ tenantId: "tenant-1", rootExecutionId: "run-1" }, "@agboss/lost-spend/0"],
+    ]);
     expect(warn).toHaveBeenCalledWith("cost.lost-spend-unread", expect.stringContaining("run-1"), {
       executionId: "run-1",
       tenantId: "tenant-1",

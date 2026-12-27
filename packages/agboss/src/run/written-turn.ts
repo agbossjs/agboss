@@ -119,7 +119,10 @@ export const standingInterruptOf = async <TName extends string>(
 ): Promise<Error | undefined> => {
   // prettier-ignore
   try {
-    return await ctx.deps.compensation?.interrupted?.();
+    const compensation = ctx.deps.compensation;
+    if (compensation === undefined) return undefined;
+    // Stryker disable next-line OptionalChaining: equivalent: a TypeError when interrupted is undefined is caught below and returns undefined
+    return await compensation.interrupted?.();
   }
   // Stryker disable next-line BlockStatement: equivalent: an empty catch leaves the function with `undefined`, as its return does
   catch {
