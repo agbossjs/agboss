@@ -103,7 +103,13 @@ export const mcpFetchOf =
     const isCall = toolCallsIn(init?.body).length > 0;
     const url = input instanceof Request ? input.url : String(input);
     const isSigned = () =>
-      meshHeader?.({ url, method: init?.method ?? "GET", body: init?.body }) !== undefined;
+      meshHeader?.({
+        url,
+        // Stryker disable next-line OptionalChaining: equivalent: mayRepeatMcp only calls isSigned when toolCallsIn(init?.body) is non-empty, so init is defined
+        method: init?.method ?? "GET",
+        // Stryker disable next-line OptionalChaining: equivalent: mayRepeatMcp only calls isSigned when toolCallsIn(init?.body) is non-empty, so init is defined
+        body: init?.body,
+      }) !== undefined;
     return renewedOnce(
       async (refused) => {
         const { headers, sent } = await preparedApart(() => headersNow(refused));

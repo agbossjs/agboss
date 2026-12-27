@@ -21,6 +21,13 @@ import { cancelWatchOf, watchedBy } from "../../src/app/cancel-watch.js";
 import { remoteCancel } from "../../src/app/cancel-remote.js";
 import { WITHOUT_RECOVERY_KEY } from "../../src/app/tree-ends.js";
 import { ExecutionStatus } from "../../src/app/types.js";
+import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error.js";
+import { CallOutcomeUnknownError } from "../../src/flow/runtime/hold-errors.js";
+import { CancelBound } from "../../src/app/cancel-bound.js";
+import { cancelledPaused } from "../../src/app/cancel-paused.js";
+import { endRestingCancelled } from "../../src/app/cancel-resting.js";
+import { UNDO_HELD_KEY } from "../../src/app/held-undo.js";
+import { VirtualClock } from "../../src/testing/clock.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
@@ -760,5 +767,150 @@ describe("#1694: the pause a fenced holder parks with", () => {
     expect(parked.cause).toBe(cancel);
     expect(parked.message).toBe('thread "thread-1" was paused');
     expect(Object.hasOwn(plain, "cause")).toBe(false);
+  });
+});
+
+describe("cancel-requests, cancel-paused, cancel-resting, and cancel-watch survivor edges", () => {
+  it("endCancelled wraps interruptCauseOf errors in ExecutionLeaseLostError and forwards deferDropPause", async () => {
+    const { parts, trees, lease } = partsOf();
+    const readError = new Error("mark unreadable");
+    trees.findByIdInTree.mockRejectedValueOnce(readError);
+
+    await expect(endCancelled(parts, STATE, lease as never)).rejects.toMatchObject({
+      name: "ExecutionLeaseLostError",
+      rootExecutionId: "root-1",
+      cause: readError,
+    });
+
+    ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true });
+    await endCancelled(parts, STATE, lease as never, undefined, undefined, true);
+    const [, , end] = ended.end.mock.calls.at(-1) as [unknown, unknown, Record<string, unknown>];
+    expect(end.deferDropPause).toBe(true);
+  });
+
+  it("endedAtTake ends trees that carry only WITHOUT_RECOVERY_KEY", async () => {
+    const { parts, lease } = partsOf({ keys: [WITHOUT_RECOVERY_KEY] });
+    const output = { status: ExecutionStatus.Cancelled };
+    ended.end.mockResolvedValueOnce({ error: new Error("cancelled"), isEnded: true, output });
+
+    expect(await endedAtTake(parts, STATE, lease as never)).toBe(output);
+    expect(lease.release).toHaveBeenCalledOnce();
+  });
+
+  it("cancelledPaused handles pausedRunOf errors, bound pending returns, and undefined output", async () => {
+    const unseal = new CheckpointUnsealError({
+      reason: UnsealReason.KeyLost,
+      subject: "a checkpoint value",
+    });
+    const plain = new Error("db offline");
+    const base = partsOf({
+      keys: [],
+      record: { status: "paused", threadId: "thread-1" },
+    });
+    const findPaused = vi.fn().mockRejectedValueOnce(unseal);
+    const pausedParts = {
+      ...(base.parts as object),
+      paused: { find: findPaused },
+    } as never;
+
+    await expect(
+      cancelledPaused(pausedParts, { tenantId: "acme", threadId: "thread-1" }, "root-1"),
+    ).rejects.toMatchObject({
+      name: "ExecutionError.HoldUndoBlocked",
+      message: expect.stringContaining("root-1"),
+    });
+
+    findPaused.mockRejectedValueOnce(unseal);
+    await expect(
+      cancelledPaused(pausedParts, { tenantId: "acme", threadId: "thread-1" }, "root-1", {
+        kind: InterruptKind.Stop,
+      }),
+    ).rejects.toBe(unseal);
+
+    findPaused.mockRejectedValueOnce(plain);
+    await expect(
+      cancelledPaused(pausedParts, { tenantId: "acme", threadId: "thread-1" }, "root-1"),
+    ).rejects.toBe(plain);
+
+    // undefined output from endedWithoutPass returns false
+    const run = { runId: "root-1", threadId: "thread-1", tenantId: "acme", startedVersion: "1" };
+    findPaused.mockResolvedValue({ run });
+    const depsWithUndo = {
+      ...(base.deps as object),
+      checkpointer: { getTuple: () => Promise.resolve(undefined) },
+    };
+    const runParts = {
+      ...(base.parts as object),
+      deps: depsWithUndo,
+      paused: { find: findPaused },
+    } as never;
+    ended.end.mockResolvedValueOnce({
+      error: new Error("over"),
+      isEnded: false,
+      output: undefined,
+    });
+    expect(
+      await cancelledPaused(runParts, { tenantId: "acme", threadId: "thread-1" }, "root-1"),
+    ).toBe(false);
+
+    // bound catching CallOutcomeUnknownError marks pending and returns true
+    const bound = new CancelBound({
+      clock: new VirtualClock(),
+      live: { moving: <T>(p: Promise<T>) => p },
+      deps: { compensation: undefined },
+    });
+    ended.end.mockRejectedValueOnce(
+      new ExecutionError.HoldUndoBlocked({
+        message: "held",
+        cause: new CallOutcomeUnknownError([]),
+      }),
+    );
+    expect(
+      await cancelledPaused(runParts, { tenantId: "acme", threadId: "thread-1" }, "root-1", {
+        bound,
+      }),
+    ).toBe(true);
+    expect(bound.isPending).toBe(true);
+  });
+
+  it("endRestingCancelled skips held trees, sets isReading and isLook, and returns true on hand-over", async () => {
+    const heldParts = partsOf({
+      keys: [UNDO_HELD_KEY],
+      marked: true,
+      fence: { hold: { reason: "x" } } as never,
+    });
+    expect(await endRestingCancelled(heldParts.parts, { ...STATE, turnId: "t-1" })).toBe(false);
+    expect(heldParts.leases.tryHold).not.toHaveBeenCalled();
+
+    const active = partsOf({ marked: true });
+    let seenIsLook: boolean | undefined;
+    ended.end.mockImplementationOnce((p: { isLook?: boolean }) => {
+      seenIsLook = p.isLook;
+      return Promise.resolve({ error: new Error("ended"), isEnded: true });
+    });
+    expect(await endRestingCancelled(active.parts, { ...STATE, turnId: "t-1" })).toBe(true);
+    expect(active.leases.tryHold.mock.calls[0]?.[1]).toMatchObject({ isReading: true });
+    expect(seenIsLook).toBe(true);
+
+    const handed = partsOf({ marked: true });
+    ended.end.mockRejectedValueOnce(new ExecutionLeaseLostError({ rootExecutionId: "root-1" }));
+    expect(await endRestingCancelled(handed.parts, { ...STATE, turnId: "t-1" })).toBe(true);
+  });
+
+  it("cancelWatchOf does not read marks as a request when markedOf fails on a yielded lease", async () => {
+    const trees = treesHolding([]);
+    const leases = {
+      isCancelRequested: vi.fn(() => Promise.resolve(false)),
+      stopOf: vi.fn(() => Promise.resolve(undefined)),
+      markedOf: vi.fn(() => Promise.reject(new Error("store down"))),
+    };
+    const watch = cancelWatchOf(trees as never, STATE, leases);
+    watch.attach({
+      stopAfterStep: vi.fn(),
+      token: 1,
+      isYielded: true,
+    });
+    await expect(watch.check()).resolves.toBeUndefined();
+    expect(watch.signal.aborted).toBe(false);
   });
 });

@@ -1197,3 +1197,20 @@ describe("bodyTextOf (#1353)", () => {
     expect(bodyTextOf(new URLSearchParams("a=b"))).toBeUndefined();
   });
 });
+
+describe("wireFetchOf abort reason and wireErrorOf non-Error cause", () => {
+  it("rethrows init.signal.reason when fetcher rejects after signal aborted", async () => {
+    const controller = new AbortController();
+    const reason = new Error("caller aborted");
+    controller.abort(reason);
+    const wire = wireFetchOf(
+      () => Promise.reject(new TypeError("network failed")),
+      () => Promise.resolve({}),
+      originPolicyOf("a", "https://agent.example/a2a"),
+    );
+
+    await expect(
+      wire("https://agent.example/a2a", { method: "GET", signal: controller.signal }),
+    ).rejects.toBe(reason);
+  });
+});

@@ -13,15 +13,30 @@ import { confirmingRead } from "./lease-scope.js";
 
 /** The lease of a tree and its erasure (#1689): no take, renewal or reclaim counts once the tree is marked erased. */
 
+/** The outcome of one side of `besideMark`: a rejected promise has no `value`, only its `error`. */
+interface Settled<T> {
+  readonly value?: T;
+  readonly error?: unknown;
+  readonly isRejected: boolean;
+}
+
+const settled = <T>(work: Promise<T>): Promise<Settled<T>> =>
+  work.then(
+    (value) => ({ value, isRejected: false }),
+    (error: unknown) => ({ error, isRejected: true }),
+  );
+
 /** What `ask` and the read of the tree's mark, sent beside it, came to. */
 const besideMark = <T>(
   repository: Pick<ExecutionLeaseRepository, "treeGoneOf">,
   { tenantId, rootExecutionId }: ExecutionTree,
   ask: () => Promise<T>,
 ) =>
-  Promise.allSettled([
-    ask(),
-    confirmingRead(async () => repository.treeGoneOf({ tenantId, executionId: rootExecutionId })),
+  Promise.all([
+    settled(ask()),
+    settled(
+      confirmingRead(async () => repository.treeGoneOf({ tenantId, executionId: rootExecutionId })),
+    ),
   ]);
 
 /** A lease that is not used, back in the store: whoever waits for it here tries at once. */
@@ -42,8 +57,8 @@ export const freeNow = <T>(taking: Promise<T | undefined>): Promise<T | undefine
   });
 
 /** Whether a lease whose tree's mark was not read goes back: never one that tells of a lost holder (#1850). */
-const isLeftFree = (taken: ExecutionLease, gone: PromiseSettledResult<unknown>): boolean =>
-  gone.status === "rejected" && taken.takenOverFrom === undefined;
+const isLeftFree = (taken: ExecutionLease, gone: Settled<unknown>): boolean =>
+  gone.isRejected && taken.takenOverFrom === undefined;
 
 /**
  * A take of the tree's lease, unless the tree is erased (`ExecutionError.Erased`): whoever read its work before the mark and
@@ -59,13 +74,13 @@ export async function acquiredUnlessErased(
   const [answer, gone] = await besideMark(repository, tree, () =>
     repository.acquire(tree.tenantId, tree.rootExecutionId, length),
   );
-  const isErased = gone.status === "fulfilled" && gone.value === TreeGone.Erased;
-  const taken = answer.status === "fulfilled" ? answer.value : undefined;
+  const isErased = gone.value === TreeGone.Erased;
+  const taken = answer.value;
   if (taken !== undefined && (isErased || isLeftFree(taken, gone)))
     await givenBack(repository, tree, taken);
   if (isErased) throw erasedWriteOf(tree, "the take of its lease");
-  if (answer.status === "rejected") throw answer.reason;
-  if (taken !== undefined && gone.status === "rejected") throw gone.reason;
+  if (answer.isRejected) throw answer.error;
+  if (taken !== undefined && gone.isRejected) throw gone.error;
   return taken;
 }
 
@@ -81,8 +96,8 @@ export async function unlessErased<T>(
   ask: () => Promise<T | undefined>,
 ): Promise<T | undefined> {
   const [answer, gone] = await besideMark(repository, lease, ask);
-  if (gone.status === "fulfilled" && gone.value === TreeGone.Erased) return undefined;
-  if (answer.status === "rejected") throw answer.reason;
-  if (answer.value !== undefined && gone.status === "rejected") throw gone.reason;
+  if (gone.value === TreeGone.Erased) return undefined;
+  if (answer.isRejected) throw answer.error;
+  if (answer.value !== undefined && gone.isRejected) throw gone.error;
   return answer.value;
 }

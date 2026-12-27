@@ -397,4 +397,50 @@ describe("McpSessions: the idle clock", () => {
 
     expect(closes()).toBe(0);
   });
+
+  it("atWork and drainAt handle an unarmed session, an already-aborted signal, and fire abort once", async () => {
+    const clock = new VirtualClock();
+    const sessions = new McpSessions({ sessionIdleTimeout: seconds(10) }, clock);
+    let streamCloses = 0;
+    const session: TrackedSession = {
+      transport: {
+        close: () => Promise.resolve(),
+        closeStandaloneSSEStream: () => {
+          streamCloses += 1;
+        },
+      } as TrackedSession["transport"],
+      identity: {},
+      callerKey: "k",
+      inFlight: 1,
+    };
+    // Added busy so release is undefined when atWork and drainAt run
+    sessions.add("s-1", session);
+    expect(session.release).toBeUndefined();
+    await sessions.atWork(session, () => "ok");
+    expect(session.calls).toBe(0);
+
+    const alreadyAborted = AbortSignal.abort();
+    sessions.drainAt(alreadyAborted);
+    expect(streamCloses).toBe(1);
+    expect(sessions.refusalFor("k")).toBe(SESSION_LIMIT_REFUSALS.draining);
+
+    const second = new McpSessions({ sessionIdleTimeout: seconds(10) }, clock);
+    let secondCloses = 0;
+    second.add("s-2", {
+      transport: {
+        close: () => Promise.resolve(),
+        closeStandaloneSSEStream: () => {
+          secondCloses += 1;
+        },
+      } as TrackedSession["transport"],
+      identity: {},
+      callerKey: "k",
+      inFlight: 1,
+    });
+    const fakeSignal = Object.assign(new EventTarget(), { aborted: false });
+    second.drainAt(fakeSignal as unknown as AbortSignal);
+    fakeSignal.dispatchEvent(new Event("abort"));
+    fakeSignal.dispatchEvent(new Event("abort"));
+    expect(secondCloses).toBe(1);
+  });
 });

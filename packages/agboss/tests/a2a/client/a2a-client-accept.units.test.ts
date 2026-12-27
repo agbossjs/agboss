@@ -542,7 +542,7 @@ describe("inside an execution: through Idempotency.sendOnce", () => {
 
     expect(seen[0]?.options.name).toBe("a2a.desk-a2a-agent");
     expect(seen[0]?.options.onUnknown).toBe("hold");
-    expect(seen[0]?.options.costPerCall).toBeUndefined();
+    expect("costPerCall" in (seen[0]?.options ?? {})).toBe(false);
     expect(seen[0] === undefined ? undefined : pricePolicyOf(seen[0].options)).toBeUndefined();
     expect(seen[0]?.options).toMatchObject({
       target: "desk-a2a-agent",

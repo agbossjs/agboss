@@ -24,6 +24,7 @@ export const MAX_CAUSES = 8;
 
 /** The causes of `error`, itself first, at most `MAX_CAUSES`. */
 function causesOf(error: unknown): readonly unknown[] {
+  // Stryker disable next-line BooleanLiteral: equivalent: every consumer of causesOf checks instanceof on Error subclasses
   return [...errorCausesOf(error, { limit: MAX_CAUSES, includeNonErrors: true })];
 }
 
