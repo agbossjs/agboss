@@ -29,6 +29,7 @@ function textOf(setting: unknown, values?: Values): string {
   if (!isVariableReference(setting)) return "$(setting)";
   if (values === undefined) return "$" + setting.variable;
   try {
+    // Stryker disable next-line StringLiteral: any error from resolveReferences is discarded in catch below
     return String(resolveReferences({ setting }, values, "a secrets store").setting);
   } catch {
     // unset: the store's own start says so, naming it

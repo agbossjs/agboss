@@ -39,6 +39,7 @@ const AWS_HOST =
 
 /** The endpoint of AWS Secrets Manager: its own as one, another (a stand-in) by its origin. */
 const awsEndpointOf = (endpoint: string | undefined): string => {
+  // Stryker disable next-line StringLiteral: next line short-circuits on endpoint === undefined, never reading origin
   const origin = originOf(endpoint ?? "");
   return endpoint === undefined || AWS_HOST.test(origin) ? "aws" : origin;
 };

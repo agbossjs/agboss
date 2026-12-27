@@ -823,7 +823,7 @@
     "file": "src/models/embeddings/embeddings-drivers.ts",
     "mutator": "BlockStatement",
     "replacement": "{}",
-    "anchor": "): EmbeddingsModelDriver { const { project, location, credentials, tokenUrl, headers, maxBatchSize, knownModels } = options;",
+    "anchor": "): EmbeddingsModelDriver { const { project, location, headers, maxBatchSize, knownModels } = options;",
     "kind": "runtime-error",
     "reason": "VertexGeminiEmbeddingsDriver's body is removed: it returns `undefined` and the fixture's vertex-embeddings-provider is refused: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
   },

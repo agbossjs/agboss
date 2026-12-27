@@ -108,6 +108,7 @@ export class S3Client {
     this.#signer ??= lazyLoad(import("./s3-auth.js")).then((module) =>
       module.s3SignerOf({
         auth: this.location.auth,
+        // Stryker disable next-line ArrayDeclaration: sentOf catches errors from reveal() and drops invalid entries, yielding []
         secrets: this.location.secrets ?? [],
         region: this.location.region,
         environment: this.environment,

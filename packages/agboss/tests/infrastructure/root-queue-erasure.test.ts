@@ -499,4 +499,72 @@ describe("#1616, #1665, #1890: root queue metadata, erased slots, parking, and r
         .get(),
     ).toBeUndefined();
   });
+
+  it("refuses a shadow whose source fence row is blocked by owner or thread erasure, and queues one with no source fence row or ownerId", async () => {
+    const stack = inMemoryStack();
+    const database = new InMemoryDatabase();
+    const clock = storeClockOf(new VirtualClock());
+    const leases = new InMemoryExecutionLeaseRepository(clock, context, database);
+    const queue = new InMemoryRootExecutionQueueRepository(clock, context, database);
+
+    // seed a source tree whose fence carries ownerId and threadId
+    await leases.claimExecutionId({
+      executionId: "src-owner",
+      tenantId: "default",
+      ownerId: "blocked-owner",
+      threadId: "t-other",
+    });
+    await leases.openErasure({
+      jobId: "job-owner",
+      selector: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "blocked-owner" },
+      options: "{}",
+    });
+    expect(
+      await queue.enqueue(
+        queuedRoot("shadow-owner", {
+          sourceExecutionId: "src-owner",
+          ownerId: "unblocked-owner",
+          threadId: "unblocked-thread",
+        }),
+      ),
+    ).toStrictEqual({ kind: "erased" });
+
+    // also test blocking strictly by the fence's threadId
+    await leases.claimExecutionId({
+      executionId: "src-thread",
+      tenantId: "default",
+      ownerId: "unblocked-owner",
+      threadId: "blocked-thread",
+    });
+    await leases.openErasure({
+      jobId: "job-thread",
+      selector: { kind: ErasureKind.Thread, tenantId: "default", threadId: "blocked-thread" },
+      options: "{}",
+    });
+    expect(
+      await queue.enqueue(
+        queuedRoot("shadow-thread", {
+          sourceExecutionId: "src-thread",
+          ownerId: "unblocked-owner",
+          threadId: "unblocked-thread",
+        }),
+      ),
+    ).toStrictEqual({ kind: "erased" });
+
+    // shadow referencing a source with no fence row and no ownerId still queues cleanly
+    expect(
+      await queue.enqueue(
+        queuedRoot("shadow-no-fence", {
+          sourceExecutionId: "missing-source",
+          ownerId: undefined,
+          threadId: "unblocked-thread",
+        }),
+      ),
+    ).toMatchObject({
+      kind: "enqueued",
+      row: { executionId: "shadow-no-fence", ownerId: undefined },
+    });
+    // keep unused variable check clean
+    expect(stack.queue).toBeDefined();
+  });
 });
