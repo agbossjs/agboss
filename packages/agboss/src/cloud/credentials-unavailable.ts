@@ -27,6 +27,7 @@ const WORKLOAD_HINTS = [
 const CODE = "model-provider.credentials-unavailable";
 
 /** What this process has seen: a metadata service that answered once is a cloud host's, its silence an outage. */
+// Stryker disable next-line ObjectLiteral: both flags are only read as booleans, so undefined behaves like false
 const seen = { metadataAnswered: false, warned: false };
 
 /** What a credential chain's last link knows of its call. */
