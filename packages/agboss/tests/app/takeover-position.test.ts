@@ -87,6 +87,8 @@ describe("#1878: the digest of a position", () => {
     const second = await of({ threads: { root: one } });
 
     expect(first).toEqual(second);
+    expect(typeof first?.digest).toBe("string");
+    expect(first?.digest).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(first?.digest).toHaveLength(22);
     expect(first?.isIdle).toBe(false);
   });
@@ -108,14 +110,141 @@ describe("#1878: the digest of a position", () => {
     expect(digests).not.toContain(undefined);
   });
 
-  it("reads every one of many branches", async () => {
+  it("reads every one of many branches once in batches", async () => {
     const tasks = Array.from({ length: 40 }, (_, at) => task(`t${String(at)}`));
     const world = { threads: { root: { head: "1", tasks } } };
+    let tupleReads = 0;
+    const base = graphOf(world);
+    const counted = asFixture<ExecutionGraph>({
+      checkpointer: {
+        getTuple: (config: Config) => {
+          tupleReads += 1;
+          return base.checkpointer && typeof base.checkpointer === "object"
+            ? base.checkpointer.getTuple(config)
+            : Promise.resolve(undefined);
+        },
+      },
+      getState: (config: Config) => base.getState(config),
+      getSubgraphsAsync: (namespace?: string) => base.getSubgraphsAsync(namespace),
+    });
 
-    const before = await of(world);
+    const before = await positionOf(sources(), counted, "root");
+    expect(tupleReads).toBe(41); // 1 root + 40 tasks, each read once
     const after = await of({ ...world, under: { "root|step:t39": { id: "1" } } });
 
     expect(after?.digest).not.toBe(before?.digest);
+  });
+
+  it("produces the same digest regardless of finished write order and distinguishes missing vs empty pendingWrites", async () => {
+    const sorted = await of({
+      threads: {
+        root: {
+          head: "1",
+          tasks: [task("a"), task("b")],
+          writes: [
+            ["a", "result", 1],
+            ["b", "result", 2],
+          ],
+        },
+      },
+    });
+    const reversed = await of({
+      threads: {
+        root: {
+          head: "1",
+          tasks: [task("a"), task("b")],
+          writes: [
+            ["b", "result", 2],
+            ["a", "result", 1],
+          ],
+        },
+      },
+    });
+    expect(reversed?.digest).toBe(sorted?.digest);
+
+    const noWritesProp = asFixture<ExecutionGraph>({
+      checkpointer: {
+        getTuple: () => Promise.resolve({ checkpoint: { id: "1" } }),
+      },
+      getState: () => Promise.resolve({ tasks: [] }),
+    });
+    const emptyWrites = asFixture<ExecutionGraph>({
+      checkpointer: {
+        getTuple: () => Promise.resolve({ checkpoint: { id: "1" }, pendingWrites: [] }),
+      },
+      getState: () => Promise.resolve({ tasks: [] }),
+    });
+    expect((await positionOf(sources(), noWritesProp, "root"))?.digest).toBe(
+      (await positionOf(sources(), emptyWrites, "root"))?.digest,
+    );
+
+    const oneWrite = asFixture<ExecutionGraph>({
+      checkpointer: {
+        getTuple: () =>
+          Promise.resolve({ checkpoint: { id: "1" }, pendingWrites: [["a", "__resume__", 1]] }),
+      },
+      getState: () => Promise.resolve({ tasks: [task("a")] }),
+    });
+    const zeroWrite = asFixture<ExecutionGraph>({
+      checkpointer: {
+        getTuple: () => Promise.resolve({ checkpoint: { id: "1" }, pendingWrites: [] }),
+      },
+      getState: () => Promise.resolve({ tasks: [task("a")] }),
+    });
+    expect((await positionOf(sources(), oneWrite, "root"))?.digest).not.toBe(
+      (await positionOf(sources(), zeroWrite, "root"))?.digest,
+    );
+  });
+
+  it("uses the child subgraph returned for the task node and falls back to parent graph when none is yielded", async () => {
+    const childGraph = asFixture<ExecutionGraph>({
+      checkpointer: {
+        getTuple: () => Promise.resolve({ checkpoint: { id: "c-head" }, pendingWrites: [] }),
+      },
+      getState: () => Promise.resolve({ tasks: [task("c-task", "asked")] }),
+    });
+    const seenNodes: (string | undefined)[] = [];
+    const parentGraph = asFixture<ExecutionGraph>({
+      checkpointer: {
+        getTuple: ({ configurable: { thread_id: thread, checkpoint_ns: at } }: Config) => {
+          if (at !== undefined)
+            return Promise.resolve(
+              thread === "root"
+                ? { checkpoint: { id: "m", channel_values: { childThread: "child" } } }
+                : { checkpoint: { id: "c-sub", channel_values: {} } },
+            );
+          return Promise.resolve(
+            thread === "root"
+              ? { checkpoint: { id: "r-head" }, pendingWrites: [] }
+              : { checkpoint: { id: "fallback" }, pendingWrites: [] },
+          );
+        },
+      },
+      getState: ({ configurable: { thread_id: thread } }: Config) =>
+        Promise.resolve({
+          tasks: thread === "root" ? [task("t")] : [task("fallback-task")],
+        }),
+      getSubgraphsAsync: async function* (namespace?: string) {
+        seenNodes.push(namespace);
+        await Promise.resolve();
+        if (namespace === "step") yield ["step", childGraph];
+      },
+    });
+    const withSubgraph = await positionOf(sources(), parentGraph, "root");
+    expect(seenNodes).toEqual(["step"]);
+    expect(withSubgraph?.isIdle).toBe(true);
+
+    const noSubgraph = asFixture<ExecutionGraph>({
+      checkpointer: parentGraph.checkpointer,
+      getState: (config: Config) => parentGraph.getState(config),
+      getSubgraphsAsync: async function* () {
+        await Promise.resolve();
+        yield* [];
+      },
+    });
+    const fellBack = await positionOf(sources(), noSubgraph, "root");
+    expect(fellBack?.isIdle).toBe(false);
+    expect(fellBack?.steps).toEqual(["step"]);
   });
 });
 
@@ -162,6 +291,40 @@ describe("#1878: what only waits", () => {
     expect(await idle(ExecutionRecordStatus.Answered)).toBe(false);
     // no row: a child of this process, its own step works
     expect(await idle(undefined)).toBe(false);
+
+    // remote child status changes the digest and steps
+    const queued = await of(world, { queue: queueOf(ExecutionRecordStatus.Queued) });
+    const running = await of(world, { queue: queueOf(ExecutionRecordStatus.Running) });
+    const answered = await of(world, { queue: queueOf(ExecutionRecordStatus.Answered) });
+    expect(queued?.steps).toEqual([]);
+    expect(running?.steps).toEqual([]);
+    expect(answered?.steps).toEqual(["step"]);
+    expect(queued?.digest).not.toBe(running?.digest);
+  });
+
+  it("ignores null or non-string child executionId markers without querying the queue", async () => {
+    const looked: unknown[] = [];
+    const queue = asFixture<NonNullable<PositionSources["queue"]>>({
+      findByTenantIdAndExecutionId: (_tenant: string, id: string) => {
+        looked.push(id);
+        return Promise.resolve(undefined);
+      },
+    });
+    const child = { head: "1", tasks: [task("c", "asked")] };
+    const waiting = { waitingForChild: { thread: "child", node: "step", isRecursive: false } };
+    for (const values of [
+      null,
+      { childThread: "child", child: null },
+      { childThread: "child", child: { executionId: 123 } },
+      { childThread: "child" },
+    ]) {
+      const world: World = {
+        threads: { root: { head: "1", tasks: [task("t", waiting)] }, child },
+        under: { "root|step:t": { id: "m", values } },
+      };
+      expect((await of(world, { queue }))?.isIdle).toBe(true);
+    }
+    expect(looked).toEqual([]);
   });
 
   it("a child of the same process that waits, found by its marker or by the interrupt of its parent", async () => {

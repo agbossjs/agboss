@@ -174,6 +174,17 @@ describe("AC4: what a build may claim of the root queue", () => {
       entries: [],
       pinnedOnly: true,
     });
+    expect(await rootEligibilityOf(await own(), { withoutProfiles: () => ["gpu"] })?.()).toEqual({
+      selfBuildId: "mine",
+      buildSequence: 4,
+      entries: [{ snapshotHash: "h-mine", entryKey: KEY }],
+      withoutProfiles: ["gpu"],
+    });
+    expect(await rootEligibilityOf(await own(), { withoutProfiles: () => [] })?.()).toEqual({
+      selfBuildId: "mine",
+      buildSequence: 4,
+      entries: [{ snapshotHash: "h-mine", entryKey: KEY }],
+    });
   });
 
   it("AC4: has the build's own starts, with its rank now, for the snapshot it runs", async () => {

@@ -15,6 +15,7 @@ import { CheckpointUnsealError, UnsealReason } from "../../src/core/unseal-error
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { forgottenTakeovers } from "../../src/app/takeover-streak.js";
+import { lostText, READING } from "../../src/app/takeover-text.js";
 import { GivenUpWhy } from "../../src/app/lease-abandon.js";
 import { takeoverNotesIn } from "../../src/app/takeover-reading.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -41,7 +42,7 @@ const leaseOf = (token: number, previous?: number, executionId = "root-1"): Exec
 function rigOf({
   max = 3,
   isOutage = () => false,
-}: { readonly max?: number; readonly isOutage?: () => boolean } = {}) {
+}: { readonly max?: number; readonly isOutage?: (own: readonly string[]) => boolean } = {}) {
   const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
   const { noteReading: note, keepGivenUp } = takeoverNotesIn(trees, {
     max,
@@ -81,10 +82,11 @@ describe("#1878: a take that reads its tree", () => {
   });
 
   it("over a holder that had read counts none: it died of the work", async () => {
-    const { note } = rigOf();
+    const { note, trees } = rigOf();
     await note(leaseOf(2, 1), TAKE);
     await (await note(leaseOf(3, 2), TAKE))?.read();
 
+    expect(await trees.findByIdInTree(ROOT, "@agboss/takeover-read/root-1/3")).toBe(true);
     expect((await note(leaseOf(4, 3), TAKE))?.streak).toBeUndefined();
   });
 
@@ -114,6 +116,38 @@ describe("#1878: a take that reads its tree", () => {
     for (let token = 2; token < 15; token += 1) await note(leaseOf(token, token - 1), TAKE);
 
     expect((await note(leaseOf(15, 14), TAKE))?.streak).toEqual({ counted: 10, spared: 0 });
+
+    // mixed counted + spared stops at counted + spared === most (10), not counted - spared
+    const mixed = rigOf({ max: 1 });
+    for (let token = 1; token <= 12; token += 1) {
+      await mixed.trees.saveIfAbsentInTree(
+        ROOT,
+        `@agboss/takeover-reading/root-1/${String(token)}`,
+        {
+          after: token - 1,
+          lifts: 0,
+          isSpared: token >= 8, // tokens 8..12 spared (5), tokens 3..7 counted (5)
+        },
+      );
+    }
+    expect((await mixed.note(leaseOf(13, 12), TAKE))?.streak).toEqual({ counted: 5, spared: 5 });
+  });
+
+  it("passes both rootExecutionId and executionId to outage checks", async () => {
+    const seenOwn: (readonly string[])[] = [];
+    const { note } = rigOf({
+      isOutage: (own) => {
+        seenOwn.push(own);
+        return own.includes("root-1") && own.includes("child-1");
+      },
+    });
+    const take = { ...TAKE, rootExecutionId: "root-1" };
+    await note(leaseOf(2, 1, "child-1"), take);
+    expect((await note(leaseOf(3, 2, "child-1"), take))?.streak).toEqual({ counted: 0, spared: 2 });
+    expect(seenOwn).toEqual([
+      ["root-1", "child-1"],
+      ["root-1", "child-1"],
+    ]);
   });
 
   it("a child has a chain of its own, in the keys of its root's tree", async () => {
@@ -130,15 +164,18 @@ describe("#1878: a take that reads its tree", () => {
     });
   });
 
-  it.each<ExecutionTreeValue>([null, "text", { after: "2", lifts: 0 }, { after: 2 }])(
-    "a note nobody can read (%j) ends the chain",
-    async (damaged) => {
-      const { note, trees } = rigOf();
-      await trees.saveIfAbsentInTree(ROOT, "@agboss/takeover-reading/root-1/2", damaged);
+  it.each<ExecutionTreeValue>([
+    null,
+    "text",
+    { after: "2", lifts: 0 },
+    { after: 2 },
+    { after: 2, lifts: "0" },
+  ])("a note nobody can read (%j) ends the chain", async (damaged) => {
+    const { note, trees } = rigOf();
+    await trees.saveIfAbsentInTree(ROOT, "@agboss/takeover-reading/root-1/2", damaged);
 
-      expect((await note(leaseOf(3, 2), TAKE))?.streak).toBeUndefined();
-    },
-  );
+    expect((await note(leaseOf(3, 2), TAKE))?.streak).toBeUndefined();
+  });
 
   it("without a limit there is no note to write", () => {
     const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
@@ -285,6 +322,49 @@ describe("#1878: HolderWord", () => {
     expect(keepGivenUp).toHaveBeenCalledExactlyOnceWith(
       { tree: ROOT, executionId: "root-1", token: 5 },
       GivenUpWhy.Stopped,
+    );
+  });
+});
+
+describe("#1878: lostText formatting (takeover-text.ts)", () => {
+  it("formats step, undo, reading, overflow, spared, and slow takeover messages", () => {
+    expect(lostText("exec-1", { counted: 2, spared: 0 }, { kind: "step", steps: [] })).toBe(
+      "execution exec-1 lost its process 2 times before its first step, without finishing a step in between",
+    );
+    expect(
+      lostText("exec-1", { counted: 3, spared: 0 }, { kind: "step", steps: ["a", "b", "c"] }),
+    ).toBe(
+      "execution exec-1 lost its process 3 times in a, b, c, without finishing a step in between",
+    );
+    expect(
+      lostText(
+        "exec-1",
+        { counted: 3, spared: 0 },
+        { kind: "step", steps: ["a", "b", "c", "d", "e", "a"] },
+      ),
+    ).toBe(
+      "execution exec-1 lost its process 3 times in a, b, c and 2 more, without finishing a step in between",
+    );
+    expect(
+      lostText("exec-1", { counted: 2, spared: 1 }, { kind: "undo", steps: ["u1", "u2"] }),
+    ).toBe(
+      "execution exec-1 lost its process 3 times in the undo u1, u2, without finishing an undo in between, 1 of them while a store could not be reached",
+    );
+    const slow = lostText(
+      "exec-1",
+      { counted: 2, spared: 0, slow: 2 },
+      { kind: "step", steps: ["s"] },
+    );
+    expect(slow).toContain("2 of them because the work inside a fenced effect");
+    expect(slow).toContain("of its store call");
+    expect(
+      lostText("exec-1", { counted: 2, spared: 0 }, { kind: "step", steps: ["s"] }),
+    ).not.toContain("fenced effect");
+    expect(lostText("exec-1", { counted: 2, spared: 0 }, READING)).toBe(
+      "execution exec-1 lost its process 2 times, the last while its checkpoint or its payload was read",
+    );
+    expect(lostText("exec-1", { counted: 1, spared: 2 }, READING)).toBe(
+      "execution exec-1 lost its process 3 times, the last 2 while its checkpoint or its payload was read, 2 of them while a store could not be reached",
     );
   });
 });
