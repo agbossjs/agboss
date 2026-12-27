@@ -253,6 +253,9 @@ describe("#1927: undo inputs of launch branches", () => {
     expect(sibling.map((v) => v.nodes)).toEqual([["reads-sibling-action", "undo-sibling-action"]]);
     expect(sibling[0]?.message).toContain("reads-sibling-action");
     expect(sibling[0]?.message).toContain("launch branch");
+    expect(sibling[0]?.message).toContain(
+      "— an undo of a branch reads only what the launch gave it and what it returned; ",
+    );
     expect(sibling[0]?.message).toContain("sibling");
     expect(sibling[0]?.message).toContain("join");
 

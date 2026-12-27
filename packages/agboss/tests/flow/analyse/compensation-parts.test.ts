@@ -147,32 +147,31 @@ describe("#1749 the limits of the parts", () => {
     expect(tooFew.isTooLarge).toBe(true);
     expect(sharingOf(tooFew)).toEqual([]);
 
-    // rest starts at 12: first group consumes 9 (leaving 3 < 9), so second group fails;
-    // with `rest += walked.states`, rest would grow to 21 and wrongly succeed.
-    const restShrinks = walkParts(TURNS, SHARED, { each: 100, total: 12 });
+    // z runs first (7 states), leaving rest = 40 - 7 = 33 < 46 needed by (x, y) -> too large;
+    // with `rest += walked.states`, rest would grow to 47 >= 46 and wrongly succeed.
+    const sharedReversed = undoablesOf({ z: {}, x: { undo: "u" }, y: { undo: "u" } });
+    const restShrinks = walkParts(TURNS, sharedReversed, { each: 100, total: 40 });
     expect(restShrinks.isTooLarge).toBe(true);
   });
 
   it("skips pair walks once a single group hits the state limit", () => {
-    // x has an early out-of-order with y (s -> x -> y -> ux -> uy), then blows up at each: 10.
-    // y alone finishes well under each: 10. Walking the pair would emit `x before y`.
+    // x alone hits each: 12 (isTooLarge: true); y alone finishes in 9 states (isTooLarge: false).
+    // Walking the pair (x, y) would find `x before y` before hitting 12 states.
     const graph = graphOf(
       "s x",
-      "s y",
       "x y",
       "y ux",
       "ux uy",
       "uy f",
-      "x a",
-      "a b",
-      "b c",
-      "c d",
-      "d e",
-      "e g",
-      "g h",
-      "h x",
+      "x r1",
+      "r1 x",
+      "r1 r2",
+      "r2 x",
+      "r2 r3",
+      "r3 x",
+      "r3 f",
     );
-    const check = walkParts(graph, undoablesOf({ x: {}, y: {} }), { each: 9, total: 1_000 });
+    const check = walkParts(graph, undoablesOf({ x: {}, y: {} }), { each: 12, total: 1_000 });
     expect(check.isTooLarge).toBe(true);
     expect(check.findings.filter((f) => f.kind === CompensationFindingKind.OutOfOrder)).toEqual([]);
   });

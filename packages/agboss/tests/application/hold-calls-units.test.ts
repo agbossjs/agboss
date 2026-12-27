@@ -611,6 +611,7 @@ describe("hold-calls-asked units", () => {
     const lateCancelled = await callsAskedAgain(ctxLateCancel.sources, makeLooked());
     expect(lateCancelled.isLifted).toBe(false);
     expect(ctxLateCancel.clearFrameworkHold).not.toHaveBeenCalled();
+    expect(ctxLateCancel.statusHistory).not.toHaveBeenCalled();
 
     // beforeClear rejects when hold disappears, changes epoch, or is no longer left alone
     for (const [label, change] of [
@@ -779,6 +780,40 @@ describe("hold-policy-look edge branches", () => {
     expect(sent[0]?.recommendedAction).toContain(
       "After that the execution goes on from where it stopped",
     );
+
+    // with a pending cancel request, onLiftOf returns "cancels" instead of "continues" (undefined would fall through to continues)
+    const ctxCancel = makeSources();
+    await keepUnknownEffects({ trees: ctxCancel.trees, tree: TREE }, "root-1", [
+      { name: "charge", callId: "k-1", executionId: "root-1" },
+    ]);
+    await ctxCancel.trees.saveIfAbsentInTree(TREE, CANCEL_REQUEST_KEY, "cancel");
+    ctxCancel.findByKey.mockResolvedValue(callRow({ idempotencyKey: "k-1" }));
+    ctxCancel.findAllByTenantIdAndRootExecutionId.mockResolvedValue([
+      callRow({ idempotencyKey: "k-1" }),
+    ]);
+    const sentCancel: { recommendedAction?: string }[] = [];
+    const sendCancel = vi.fn((ask: { input: { recommendedAction?: string } }) => {
+      sentCancel.push(ask.input);
+      return Promise.resolve({ cancelled: true });
+    });
+    (ctxCancel.sources.workflows as Map<string, HoldPolicyWorkflow>).set(
+      "wf",
+      asFixture<HoldPolicyWorkflow>({
+        holdPolicy: {
+          [HoldReason.EffectOutcomeUnknown]: {
+            escalation: { enabled: true, channel: NoticeChannel },
+          },
+        },
+        probe: vi.fn(),
+        channelOf: () => ({ send: sendCancel }),
+        cancel: vi.fn(),
+      }),
+    );
+    await holdPolicyLookOf(ctxCancel.sources).run();
+    expect(sentCancel).toHaveLength(1);
+    expect(sentCancel[0]?.recommendedAction).not.toContain(
+      "After that the execution goes on from where it stopped",
+    );
   });
 
   it("postpones due failing trees, ignores future/unset ones, and logs when postponing fails", async () => {
@@ -790,7 +825,7 @@ describe("hold-policy-look edge branches", () => {
     const future: HeldTree = {
       ...TREE,
       rootExecutionId: "root-future",
-      nextActionAt: NOW + 1000,
+      nextActionAt: NOW + TTL_RETRY_AFTER + 1000,
       hold: { ...TREE.hold, reason: HoldReason.NoCompatibleBuild },
     };
     const unset: HeldTree = {
