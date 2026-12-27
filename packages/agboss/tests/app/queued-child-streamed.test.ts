@@ -14,6 +14,9 @@ import { ApplicationStoppingError, ExecutionCancelledError } from "../../src/cor
 import { BudgetScope } from "../../src/budgets/budget.js";
 import type { BudgetMeter, ExecutionBudgetRecord } from "../../src/budgets/execution-budgets.js";
 import { recordToolCost, type UsageRecord } from "../../src/finops/usage.js";
+import { executionScopeOf } from "../../src/flow/runtime/carried-scope.js";
+import { carrySpend, unrecordedSpendOf } from "../../src/flow/runtime/carried-spend.js";
+import { LOST_SPEND_KEY } from "../../src/flow/runtime/lost-spend-store.js";
 import type { FrameworkLog } from "../../src/infrastructure/logger.js";
 import type { ExecutionStateType } from "../../src/flow/runtime/state.js";
 import {
@@ -49,6 +52,12 @@ vi.mock("../../src/app/remote/queued-child-spend.js", async (importOriginal) => 
     return Promise.resolve([...(args[4] as readonly UsageRecord[]), ...script.replies]);
   },
 }));
+
+const endBegunChildParts = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("../../src/app/compensation/begun-parts.js", () => ({ endBegunChildParts }));
+
+const leaveLostSpend = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("../../src/run/lost-spend.js", () => ({ leaveLostSpend }));
 
 interface Seen {
   run: unknown;
@@ -376,6 +385,162 @@ describe("#1366: the spend of a queued child's pass, counted once", () => {
     expect(await pass().then(({ ended }) => ended)).toEqual({ rests: false, last: undefined });
   });
 
+  it("a child with an interrupt lacking an id recovers without resting, and handles missing rootDeps.pause", async () => {
+    const { running } = graphsOf(
+      {
+        before: { usage: [inherited, made] },
+        tasks: [{ id: "t1", name: "n", interrupts: [{ id: undefined, value: {} }] }],
+      },
+      { before: {}, streams: [[inherited, made, own]] },
+    );
+
+    const { warn } = await pass();
+    expect(running.stream.mock.calls[0]?.[0]).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    // Also pass undefined pause on rootDeps with a defined interrupt and resume map: does not throw
+    const ledger = new SeenLedger();
+    const rootDeps = {
+      config: { name: "root-workflow", version: "1" },
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      pause: undefined,
+      budgets: {
+        budgets: [],
+        applicationName: "app",
+        resolve: () => {
+          throw new Error("no budget handler is resolved");
+        },
+        ledger,
+        clock: new VirtualClock(NOW),
+      },
+    };
+    const run = {
+      thread: "root-thread/child/child-1",
+      threadId: "root-thread",
+      input: {},
+      parent: undefined,
+      piiPolicies: [],
+      resume: { "int-1": "yes" },
+      initial: {
+        usage: [inherited],
+        budgets: [BUDGET],
+        child: { parentExecutionId: "root-1", rootExecutionId: "root-1", inheritedUsage: 1 },
+      },
+    };
+    const context = {
+      runId: "child-1",
+      threadId: "root-thread",
+      tenantId: "default",
+      input: {},
+      signal: new AbortController().signal,
+    };
+    graphsOf(
+      { before: { usage: [inherited, made] }, tasks: waitingAt("int-1") },
+      { before: {}, streams: [[inherited, made, own]] },
+    );
+    const ended = await streamed(
+      { config: { name: "child-workflow", version: "1" } } as never,
+      rootDeps as never,
+      row,
+      { ...run, resume: { "int-1": "other" } } as never,
+      context as never,
+    );
+    expect(ended).toEqual({ rests: true });
+  });
+
+  it("budgetedPass passes the exact tree to lostBefore, leaves spent: [] on empty throw, forwards waiting on resume vs undefined on recovery, and checks forgottenIfTreeEnded only for non-handover errors", async () => {
+    const findByIdInTree = vi.fn(() => Promise.resolve(undefined));
+    const findRow = vi.fn(() => Promise.resolve(undefined));
+    const getTuple = vi.fn(() => Promise.resolve(undefined));
+    const deleteAllInTree = vi.fn(() => Promise.resolve());
+    const makeRootDeps = () => ({
+      config: { name: "root-workflow", version: "1" },
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      compensation: { trees: { findByIdInTree, deleteAllInTree } },
+      pause: { checkpointer: { getTuple } },
+      remoteChildren: { queue: { findByTenantIdAndExecutionId: findRow } },
+      budgets: {
+        budgets: [],
+        applicationName: "app",
+        resolve: () => {
+          throw new Error("no budget handler is resolved");
+        },
+        ledger: new SeenLedger(),
+        clock: new VirtualClock(NOW),
+      },
+    });
+    const baseRun = {
+      thread: "root-thread/child/child-1",
+      threadId: "root-thread",
+      input: {},
+      parent: undefined,
+      piiPolicies: [],
+      initial: {
+        usage: [inherited],
+        budgets: [BUDGET],
+        child: { parentExecutionId: "root-1", rootExecutionId: "root-1", inheritedUsage: 1 },
+      },
+    };
+    const context = {
+      runId: "child-1",
+      threadId: "root-thread",
+      tenantId: "default",
+      input: {},
+      signal: new AbortController().signal,
+    };
+
+    // Regular failure on recovery: waiting is undefined, spent is [], forgottenIfTreeEnded runs
+    leaveLostSpend.mockClear();
+    findByIdInTree.mockClear();
+    findRow.mockClear();
+    const gRec = graphsOf({ before: { usage: [inherited, made] }, tasks: WAITING });
+    gRec.running.stream.mockRejectedValueOnce(new Error("boom"));
+    await expect(
+      streamed(
+        { config: { name: "child-workflow", version: "1" } } as never,
+        makeRootDeps() as never,
+        row,
+        baseRun as never,
+        context as never,
+      ),
+    ).rejects.toThrow("boom");
+    expect(findByIdInTree).toHaveBeenCalledWith(
+      { tenantId: "default", rootExecutionId: "root-1" },
+      `${LOST_SPEND_KEY}0`,
+    );
+    expect(leaveLostSpend).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ spent: [], waiting: undefined }),
+    );
+    expect(findRow).toHaveBeenCalledOnce();
+
+    // Handover failure on resume: waiting is [reply], forgottenIfTreeEnded does NOT run
+    leaveLostSpend.mockClear();
+    findRow.mockClear();
+    const gRes = graphsOf({
+      before: { usage: [inherited, made] },
+      tasks: waitingAt("int-1"),
+    });
+    script.replies = [reply];
+    gRes.running.stream.mockRejectedValueOnce(
+      new ApplicationStoppingError({ message: "stopping" }),
+    );
+    await expect(
+      streamed(
+        { config: { name: "child-workflow", version: "1" } } as never,
+        makeRootDeps() as never,
+        row,
+        { ...baseRun, resume: { "int-1": "yes" } } as never,
+        context as never,
+      ),
+    ).rejects.toBeInstanceOf(ApplicationStoppingError);
+    expect(leaveLostSpend).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ spent: [], waiting: [reply] }),
+    );
+    expect(findRow).not.toHaveBeenCalled();
+  });
+
   it("streams the child on its own thread, as its own run, with its parent's and its root's ids", async () => {
     const { running } = graphsOf({ before: {} }, { before: {}, streams: [[inherited]] });
 
@@ -413,6 +578,7 @@ async function claimed(options: {
   readonly pii?: unknown;
   readonly graphs?: Scripted[];
   readonly signal?: AbortSignal;
+  readonly executionSignal?: AbortSignal;
   readonly failWith?: Error;
   readonly tapOf?: (...args: unknown[]) => unknown;
 }) {
@@ -498,6 +664,7 @@ async function claimed(options: {
     row,
     lease as never,
     signal,
+    options.executionSignal,
   );
   return { pass, graphs, run, lease, signal, registryCalls, ledger };
 }
@@ -535,11 +702,37 @@ describe("#1366: one claimed child's pass on its worker", () => {
   });
 
   it("a child that ran to its finish is answered, with the state it ended at and what claimed it", async () => {
+    endBegunChildParts.mockClear();
     const { pass, run } = await claimed({});
 
+    expect(endBegunChildParts).toHaveBeenCalledOnce();
     expect(pass?.end).toEqual({ status: ExecutionRecordStatus.Answered });
     expect(pass?.finished).toMatchObject({ row, run, last: { usage: [inherited] } });
     expect(pass?.finished?.deps).toMatchObject({ config: { name: "child-workflow" } });
+  });
+
+  it("marks carried spend as recorded on the child's scope when a pass throws, and forwards executionSignal when present", async () => {
+    const err = new Error("paid failure");
+    carrySpend(err, [own], executionScopeOf(row.executionId));
+    expect(unrecordedSpendOf(err, executionScopeOf(row.executionId))).toHaveLength(1);
+
+    const executionSignal = new AbortController().signal;
+    const ok = await claimed({ executionSignal });
+    const okRun = (
+      ok.graphs[1]?.stream.mock.calls[0]?.[1] as { configurable: { run: Record<string, unknown> } }
+    ).configurable.run;
+    expect(okRun.executionSignal).toBe(executionSignal);
+
+    const noExec = await claimed({});
+    const noExecRun = (
+      noExec.graphs[1]?.stream.mock.calls[0]?.[1] as {
+        configurable: { run: Record<string, unknown> };
+      }
+    ).configurable.run;
+    expect(noExecRun).not.toHaveProperty("executionSignal");
+
+    await claimed({ failWith: err });
+    expect(unrecordedSpendOf(err, executionScopeOf(row.executionId))).toEqual([]);
   });
 
   it("a child that ended with no state is answered, and nothing is announced", async () => {

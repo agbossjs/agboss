@@ -118,6 +118,7 @@ export async function announcePass(
   if (cancelled === undefined) return;
   if (!(await shouldAnnounceCancelled(queue, cancelled, isCompleted))) return;
   const event = { ...eventOf(cancelled), error: cancelled.error, compensations: [] };
+  // Stryker disable next-line OptionalChaining: equivalent: shouldAnnounceCancelled returns false when observer is undefined
   await cancelled.deps.observer?.onExecutionError(event);
 }
 

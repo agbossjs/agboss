@@ -214,6 +214,7 @@ export async function lossAt(
   holderId: string,
   place: string,
 ): Promise<LossAt | undefined> {
+  // Stryker disable next-line StringLiteral: equivalent: lossesOf only reads tenantId, rootExecutionId and executionId
   const holder = { tenantId, rootExecutionId, executionId: holderId, workflow: "" };
   const found = lossesAt((await lossesOf(trees, holder)).map(stepsIn), place);
   if (found.length === 0) return undefined;
