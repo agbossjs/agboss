@@ -189,4 +189,72 @@ describe("outbound-call-late edge cases", () => {
     );
     expect(frame.logger.entries.map((entry) => entry.code)).toContain("outbound-call.superseded");
   });
+
+  it("replacesSettlement does not tell or log when settle loses its compare-and-set", async () => {
+    const { frame, run, record } = await makeRun();
+    vi.spyOn(frame.store, "markCompleted").mockResolvedValueOnce(false);
+    vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey").mockResolvedValueOnce(record);
+    vi.spyOn(frame.store, "settle").mockResolvedValueOnce(false);
+
+    expect(await answerKept(run, { attempt: 2, owner: "owner-2" }, '{"ok":true}')).toBe(false);
+    expect(
+      frame.reports.filter(
+        (report) => report.outcome === OutboundCallEventOutcome.AnsweredAfterSettlement,
+      ),
+    ).toEqual([]);
+    expect(
+      frame.logger.entries.filter(
+        (entry) => entry.code === "outbound-call.answered-after-settlement",
+      ),
+    ).toEqual([]);
+  });
+
+  it("reports status and attempt and logs exact message when answer replaces settlement", async () => {
+    const { frame, run, record } = await makeRun();
+    vi.spyOn(frame.store, "markCompleted").mockResolvedValueOnce(false);
+    vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey").mockResolvedValueOnce(record);
+    vi.spyOn(frame.store, "settle").mockResolvedValueOnce(true);
+
+    expect(await answerKept(run, { attempt: 2, owner: "owner-2" }, '{"ok":true}')).toBe(true);
+    expect(frame.reports).toContainEqual(
+      expect.objectContaining({
+        outcome: OutboundCallEventOutcome.AnsweredAfterSettlement,
+        status: OutboundCallStatus.Completed,
+        attempt: 2,
+      }),
+    );
+    expect(frame.logger.entries).toContainEqual(
+      expect.objectContaining({
+        code: "outbound-call.answered-after-settlement",
+        level: "error",
+        message: `outbound call "${run.key.name}" (transfer on bank, key k-1) attempt 2 was answered after an operator had settled it as not-executed: bank says that it was carried out; the answer is kept — check what was done on the operator's word`,
+      }),
+    );
+  });
+
+  it("reports status and attempt and logs exact message when settled attempt fails for certain", async () => {
+    const { frame, run, record } = await makeRun();
+    const executedRecord: OutboundCallRecord = {
+      ...record,
+      status: OutboundCallStatus.Pending,
+      settlement: { outcome: "executed", settledAt: "2026-01-01T00:00:00.000Z" },
+    };
+    vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey").mockResolvedValueOnce(executedRecord);
+
+    expect(await failedAfterSettlement(run, { attempt: 2, owner: "owner-2" })).toBe(true);
+    expect(frame.reports).toContainEqual(
+      expect.objectContaining({
+        outcome: OutboundCallEventOutcome.AnsweredAfterSettlement,
+        status: OutboundCallStatus.Pending,
+        attempt: 2,
+      }),
+    );
+    expect(frame.logger.entries).toContainEqual(
+      expect.objectContaining({
+        code: "outbound-call.answered-after-settlement",
+        level: "error",
+        message: `outbound call "${run.key.name}" (transfer on bank, key k-1) attempt 2 was answered after an operator had settled it as executed: bank says that it was not carried out; the operator's word is kept — check what was done on the operator's word`,
+      }),
+    );
+  });
 });

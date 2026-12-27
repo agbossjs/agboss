@@ -20,7 +20,9 @@ import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { ForkError } from "../../../src/core/error-families/fork-errors.js";
 import { SimulationError } from "../../../src/core/error-families/simulation-errors.js";
 import { Text } from "../../../src/dto/index.js";
+import { currentShadowScope } from "../../../src/eval/shadow/shadow-scope.js";
 import { CostReport } from "../../../src/finops/usage.js";
+import { A2ACallOperation, A2ACallStatus } from "../../../src/flow/runtime/a2a-calls.js";
 import { ActionCallStatus } from "../../../src/flow/runtime/action-calls.js";
 import { ChildExecutionStatus } from "../../../src/flow/runtime/child-records.js";
 import type { RuntimeGraph } from "../../../src/flow/runtime/graph-model.js";
@@ -392,11 +394,17 @@ describe("fork-line edge cases", () => {
       ...BASE_RECORD,
       steps: [{ step: { nodeId: "act", visitNumber: 1 }, isReplayed: true }],
     });
+    const plainOrigin = asFixture<ExecutionHistoryRecord>({
+      ...BASE_RECORD,
+      executionId: "orig-1",
+      steps: [{ step: { nodeId: "act", visitNumber: 1 } }],
+    });
 
+    const missingFind = vi.fn(() => Promise.resolve(replayed));
     await expect(
       assertNotUndone(
         asFixture<ForkLine>({
-          history: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+          history: { findByTenantIdAndExecutionId: missingFind },
           outboundCalls: {},
           deps: undoableDeps(),
           record: replayed,
@@ -404,6 +412,7 @@ describe("fork-line edge cases", () => {
         }),
       ),
     ).rejects.toMatchObject({ code: "fork.untrusted-source", executionId: "exec-1" });
+    expect(missingFind).not.toHaveBeenCalled();
 
     const compactedDeps = {
       ...undoableDeps(),
@@ -414,7 +423,7 @@ describe("fork-line edge cases", () => {
         asFixture<ForkLine>({
           history: {
             findByTenantIdAndExecutionId: () =>
-              Promise.resolve({ ...replayed, executionId: "orig-1", payloadCompacted: true }),
+              Promise.resolve({ ...plainOrigin, payloadCompacted: true }),
           },
           outboundCalls: {},
           deps: compactedDeps,
@@ -423,6 +432,21 @@ describe("fork-line edge cases", () => {
         }),
       ),
     ).rejects.toMatchObject({ code: "fork.untrusted-source", executionId: "orig-1" });
+
+    await expect(
+      assertNotUndone(
+        asFixture<ForkLine>({
+          history: {
+            findByTenantIdAndExecutionId: () =>
+              Promise.resolve({ ...plainOrigin, payloadCompacted: false }),
+          },
+          outboundCalls: {},
+          deps: compactedDeps,
+          record: replayed,
+          index: 1,
+        }),
+      ),
+    ).resolves.toBeUndefined();
 
     const loopDeps = {
       ...undoableDeps(),
@@ -477,6 +501,18 @@ describe("fork-live edge cases", () => {
       assertLiveForkable(
         asFixture<LiveForkParts>({
           ...baseParts(),
+          contexts: { tenant: { tenantId: "tenant-other", weight: 5 }, execution: {} },
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "fork.caller-changed",
+      fields: ["tenant.tenantId"],
+    });
+
+    await expect(
+      assertLiveForkable(
+        asFixture<LiveForkParts>({
+          ...baseParts(),
           isRaw: false,
           state: {
             ...BASE_STATE,
@@ -507,17 +543,37 @@ describe("fork-live edge cases", () => {
       assertStillForkable(
         asFixture<LiveForkParts>({
           ...baseParts(),
+          index: 1,
           history: {
             findByTenantIdAndExecutionId: () =>
               Promise.resolve({
                 ...BASE_RECORD,
                 payloadCompacted: true,
+                steps: [{ step: { nodeId: "pay", visitNumber: 1 } }],
                 compensations: [{ compensated: { nodeId: "pay", visitNumber: 1 } }],
               }),
           },
         }),
       ),
     ).resolves.toBeUndefined();
+
+    await expect(
+      assertStillForkable(
+        asFixture<LiveForkParts>({
+          ...baseParts(),
+          index: 1,
+          history: {
+            findByTenantIdAndExecutionId: () =>
+              Promise.resolve({
+                ...BASE_RECORD,
+                payloadCompacted: false,
+                steps: [{ step: { nodeId: "pay", visitNumber: 1 } }],
+                compensations: [{ compensated: { nodeId: "pay", visitNumber: 1 } }],
+              }),
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "fork.compensated-source" });
   });
 });
 
@@ -537,6 +593,16 @@ describe("fork-profile edge cases", () => {
   });
 
   it("throws ConfigError.Option when withProfile is missing, and closes/throws SourceNotFound when workflow is absent", async () => {
+    await expect(
+      profileTargetOf(
+        asFixture<ForkSources>({ workflows: [workflow] }),
+        workflow,
+        "exec-1",
+        "strict",
+      ),
+    ).rejects.toMatchObject({
+      message: "overrides.profile is not supported on this instance",
+    });
     await expect(
       profileTargetOf(
         asFixture<ForkSources>({ workflows: [workflow] }),
@@ -645,9 +711,57 @@ describe("fork-replay edge cases", () => {
           action: "act-a",
         },
       ],
-      a2aCalls: undefined,
+      a2aCalls: [
+        {
+          step: { nodeId: "s", visitNumber: 1 },
+          agent: "peer",
+          operation: A2ACallOperation.Send,
+          input: { q: "old" },
+          status: A2ACallStatus.Succeeded,
+          output: "old-a2a",
+        },
+        {
+          step: { nodeId: "s", visitNumber: 2 },
+          agent: "peer",
+          operation: A2ACallOperation.Send,
+          input: { q: "new" },
+          status: A2ACallStatus.Succeeded,
+          output: "new-a2a",
+        },
+      ],
       children: [
-        { executionId: "c1", launchedBy: { nodeId: "s", visitNumber: 1 }, steps: [], children: [] },
+        {
+          executionId: "c1",
+          launchedBy: { nodeId: "s", visitNumber: 1 },
+          toolCalls: [
+            callAt(
+              "cs",
+              1,
+              "child-tool",
+              { q: "before" },
+              { status: ToolCallStatus.Succeeded, output: "c-old" },
+            ),
+          ],
+          retrievals: [],
+          steps: [],
+          children: [],
+        },
+        {
+          executionId: "c2",
+          launchedBy: { nodeId: "s", visitNumber: 2 },
+          toolCalls: [
+            callAt(
+              "cs",
+              1,
+              "child-tool",
+              { q: "after" },
+              { status: ToolCallStatus.Succeeded, output: "c-new" },
+            ),
+          ],
+          retrievals: [],
+          steps: [],
+          children: [],
+        },
       ],
     });
     const state = { ...BASE_STATE, target: { nodeId: "s", visitNumber: 2, index: 1 } };
@@ -659,6 +773,18 @@ describe("fork-replay edge cases", () => {
     expect(
       await replayLive.answerTo({ boundary: "tool", name: "tool-a", input: { q: "after" } }),
     ).toEqual({ value: "ok" });
+    expect(
+      await replayLive.answerTo({ boundary: "a2a", name: "peer.send", input: { q: "old" } }),
+    ).toBeUndefined();
+    expect(
+      await replayLive.answerTo({ boundary: "a2a", name: "peer.send", input: { q: "new" } }),
+    ).toEqual({ value: "new-a2a" });
+    expect(
+      await replayLive.answerTo({ boundary: "tool", name: "child-tool", input: { q: "before" } }),
+    ).toBeUndefined();
+    expect(
+      await replayLive.answerTo({ boundary: "tool", name: "child-tool", input: { q: "after" } }),
+    ).toEqual({ value: "c-new" });
     expect(
       await replayLive.answerTo({ boundary: "tool", name: "tool-refuse", input: { q: "r" } }),
     ).toEqual({
@@ -680,15 +806,29 @@ describe("fork-replay edge cases", () => {
     expect(
       await replayLive.answerTo({ boundary: "action", name: "act-a", input: { x: 1 } }),
     ).toEqual({ value: "new" });
-    expect(await replayLive.run(() => Promise.resolve("live-ok"))).toBe("live-ok");
+    expect(await replayLive.run(() => Promise.resolve(currentShadowScope()))).toBeUndefined();
 
     const frozen = new ForkReplay(record, state, true);
+    await expect(
+      frozen.run(() => {
+        const scope = currentShadowScope();
+        return Promise.resolve({
+          hasCassette: scope?.cassette !== undefined,
+          hasTripwire: scope?.tripwire !== undefined,
+        });
+      }),
+    ).resolves.toEqual({ hasCassette: true, hasTripwire: true });
     await expect(
       frozen.answerTo({ boundary: "tool", name: "tool-fail", input: { q: "f" } }),
     ).rejects.toThrow("the kept call failed (E_FAIL)");
     await expect(frozen.run(() => Promise.reject(new Error("unrelated")))).rejects.toThrow(
       "unrelated",
     );
+    await expect(
+      frozen.answerTo({ boundary: "tool", name: "missing", input: {} }),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('tool "missing"') as string,
+    });
     await expect(
       frozen.run(async () => {
         await frozen
@@ -832,13 +972,103 @@ describe("fork-skipped edge cases", () => {
 
     expect(guardsBefore(record, deps, 3)).toEqual(["check#2:1", "child:1", "self:1"]);
     expect(undoneBefore(record, deps, 3)).toEqual(["child:1"]);
+
+    // Child with no grandchildren distinguishes some() from every() and () => undefined
+    const childOnlyRecord = asFixture<ExecutionHistoryRecord>({
+      ...BASE_RECORD,
+      steps: [
+        { step: { nodeId: "child", visitNumber: 1 }, guardrailDecisions: [] },
+        { step: { nodeId: "end", visitNumber: 1 }, guardrailDecisions: [] },
+      ],
+      children: [
+        {
+          executionId: "c-some",
+          status: ChildExecutionStatus.Finished,
+          launchedBy: { nodeId: "child", visitNumber: 1 },
+          steps: [
+            { step: { nodeId: "kept", visitNumber: 1 }, guardrailDecisions: [] },
+            { step: { nodeId: "undone-step", visitNumber: 1 }, guardrailDecisions: [] },
+          ],
+          children: [],
+        },
+      ],
+      compensations: [{ compensated: { nodeId: "undone-step", visitNumber: 1 } }],
+    });
+    expect(undoneBefore(childOnlyRecord, deps, 2)).toEqual(["child:1"]);
+
+    const childNoneUndone = asFixture<ExecutionHistoryRecord>({
+      ...childOnlyRecord,
+      compensations: [],
+    });
+    expect(undoneBefore(childNoneUndone, deps, 2)).toEqual([]);
+
+    // Missing launcher node and non-Workflow launcher node both yield undefined deps cleanly
+    const cleanChildDeps = asFixture({
+      graph: { type: ChildWf, branchNodes: new Set(), launches: [], nodes: new Map() },
+      childDepsOf: undefined,
+    });
+    const nonWorkflowDeps = asFixture<BuiltApp["deps"]>({
+      graph: {
+        type: ParentWf,
+        branchNodes: new Set(),
+        launches: [],
+        nodes: new Map([
+          [
+            "not-wf",
+            {
+              id: "not-wf",
+              kind: ComponentKind.Action,
+              component: ChildWf,
+              declaration: { kind: ComponentKind.Action, options: { effect: "read-only" } },
+              exits: exitsOf(),
+            },
+          ],
+        ]),
+      },
+      childDepsOf: (t: unknown) => (t === ChildWf ? cleanChildDeps : undefined),
+    });
+    const nonWfChildRecord = asFixture<ExecutionHistoryRecord>({
+      ...BASE_RECORD,
+      steps: [
+        { step: { nodeId: "not-wf", visitNumber: 1 }, guardrailDecisions: [] },
+        { step: { nodeId: "end", visitNumber: 1 }, guardrailDecisions: [] },
+      ],
+      children: [
+        {
+          executionId: "c-not-wf",
+          status: ChildExecutionStatus.Finished,
+          launchedBy: { nodeId: "not-wf", visitNumber: 1 },
+          steps: [],
+          children: [],
+        },
+      ],
+    });
+    expect(guardsBefore(nonWfChildRecord, nonWorkflowDeps, 2)).toEqual(["not-wf:1"]);
+
+    const missingChildRecord = asFixture<ExecutionHistoryRecord>({
+      ...BASE_RECORD,
+      steps: [
+        { step: { nodeId: "missing-node", visitNumber: 1 }, guardrailDecisions: [] },
+        { step: { nodeId: "end", visitNumber: 1 }, guardrailDecisions: [] },
+      ],
+      children: [
+        {
+          executionId: "c-missing",
+          status: ChildExecutionStatus.Finished,
+          launchedBy: { nodeId: "missing-node", visitNumber: 1 },
+          steps: [],
+          children: [],
+        },
+      ],
+    });
+    expect(guardsBefore(missingChildRecord, nonWorkflowDeps, 2)).toEqual(["missing-node:1"]);
   });
 });
 
 describe("fork-surrogates edge cases", () => {
   class SecretDto {
-    @Text({ prompt: "email", sensitive: PiiAction.mask() })
-    email!: string;
+    @Text({ prompt: "note", sensitive: PiiAction.mask() })
+    note!: string;
   }
 
   it("strips only leading list: prefix and resolves start input DTOs safely", () => {
@@ -847,19 +1077,27 @@ describe("fork-surrogates edge cases", () => {
         ["start-dto", { declaration: { options: { input: SecretDto } } }],
         ["start-map", { declaration: { options: { input: { a: 1 } } } }],
         ["start-none", { declaration: { options: {} } }],
+        ["start-empty-key", { declaration: { options: { "": SecretDto } } }],
       ]),
-      dtos: new Map([["SecretDto", SecretDto]]),
+      dtos: new Map([
+        ["SecretDto", SecretDto],
+        ["prefix:SecretDto", SecretDto],
+      ]),
     });
     const record = asFixture<ExecutionHistoryRecord>({
       ...BASE_RECORD,
       start: { name: "start-dto", kind: ComponentKind.WorkflowStart },
-      input: { email: "<email>" },
-      scope: [{ slot: "list:SecretDto", value: [{ email: "<email>" }] }],
-      outdatedValues: [{ slot: "prefix:list:SecretDto", value: "plain" }],
+      input: { note: "<note>" },
+      scope: [{ slot: "list:SecretDto", value: [{ note: "<note>" }] }],
+      outdatedValues: [{ slot: "prefix:list:SecretDto", value: { note: "<note>" } }],
     });
     const out = surrogatedRecord(record, graph);
+    expect(out.record.input).not.toEqual({ note: "<note>" });
     expect(isOpaque(out.record.input)).toBe(false);
+    expect(out.record.scope[0]?.value).not.toEqual([{ note: "<note>" }]);
     expect(isOpaque(out.record.scope[0]?.value)).toBe(false);
+    // prefix:list:SecretDto must NOT match /^list:/ to hit prefix:SecretDto
+    expect(out.record.outdatedValues[0]?.value).toEqual({ note: "<note>" });
 
     expect(
       surrogatedRecord(
@@ -869,9 +1107,7 @@ describe("fork-surrogates edge cases", () => {
         }),
         graph,
       ).record.input,
-    ).toEqual({
-      email: expect.any(String) as unknown,
-    });
+    ).toEqual({ note: "<note>" });
     expect(
       surrogatedRecord(
         asFixture<ExecutionHistoryRecord>({
@@ -880,9 +1116,16 @@ describe("fork-surrogates edge cases", () => {
         }),
         graph,
       ).record.input,
-    ).toEqual({
-      email: expect.any(String) as unknown,
-    });
+    ).toEqual({ note: "<note>" });
+    expect(
+      surrogatedRecord(
+        asFixture<ExecutionHistoryRecord>({
+          ...record,
+          start: { name: "start-empty-key", kind: ComponentKind.WorkflowStart },
+        }),
+        graph,
+      ).record.input,
+    ).toEqual({ note: "<note>" });
     expect(
       surrogatedRecord(
         asFixture<ExecutionHistoryRecord>({
@@ -891,9 +1134,7 @@ describe("fork-surrogates edge cases", () => {
         }),
         graph,
       ).record.input,
-    ).toEqual({
-      email: expect.any(String) as unknown,
-    });
+    ).toEqual({ note: "<note>" });
   });
 
   it("detects opaque values in arrays/objects and handles mismatched shapes in maskedStateOf", () => {
@@ -905,16 +1146,22 @@ describe("fork-surrogates edge cases", () => {
       {
         startInput: ["a"],
         scope: { k: { value: { x: 1 } }, onlyKept: { value: "v" } } as never,
-        outdatedValues: [],
+        outdatedValues: [{ slot: "gone", value: "v" }] as never,
       },
       {
         startInput: "not-array",
         scope: { k: { value: 42 } } as never,
-        outdatedValues: [{ slot: "s", value: "<email>" }] as never,
+        outdatedValues: [],
       },
     );
-    expect(masked.maskedFields).toEqual(["input", "scope.k", "scope.onlyKept"]);
-    expect(masked.hasRedactedFields).toBe(true);
+    expect(masked.maskedFields).toEqual(["input", "scope.k", "scope.onlyKept", "outdated.gone"]);
+    expect(masked.hasRedactedFields).toBe(false);
+
+    const redactedOutdated = maskedStateOf(
+      { startInput: "a", scope: {}, outdatedValues: [] },
+      { startInput: "a", scope: {}, outdatedValues: [{ slot: "s", value: "<email>" }] as never },
+    );
+    expect(redactedOutdated.hasRedactedFields).toBe(true);
   });
 });
 
@@ -1047,6 +1294,28 @@ describe("forkIn edge cases", () => {
     expect(options.onStream).toBe(onStream);
     expect(options.ownerId).toBe("ann");
     expect("includeRecord" in options).toBe(false);
+    const firstRun = options.configurable?.[FORK_RUN_KEY];
+    expect(firstRun).toBeInstanceOf(ForkRun);
+    if (firstRun instanceof ForkRun) expect(firstRun.initialState().fileTranscripts).toEqual({});
+
+    // Raw record keeps its own fileTranscripts
+    execute.mockClear();
+    await forkIn(
+      makeSources(
+        asFixture<ExecutionHistoryRecord>({ ...withStart, fileTranscripts: { f1: "spoken" } }),
+      ),
+      {
+        tenantId: "tenant-1",
+        executionId: "exec-1",
+        fromStep: "start",
+        ownerId: "ann",
+      },
+    );
+    const rawOpts = execute.mock.calls[0]?.[2];
+    const rawRun = rawOpts?.configurable?.[FORK_RUN_KEY];
+    expect(rawRun).toBeInstanceOf(ForkRun);
+    if (rawRun instanceof ForkRun)
+      expect(rawRun.initialState().fileTranscripts).toEqual({ f1: "spoken" });
 
     // Also verify ownerId is omitted when the source thread has no owner (dry run on unowned exported record)
     const noOwnerWf = asFixture<BuiltApp>({
@@ -1079,6 +1348,8 @@ describe("forkIn edge cases", () => {
     if (secondCall === undefined) return;
     const [, , noOwnerOpts] = secondCall;
     expect("ownerId" in noOwnerOpts).toBe(false);
+    expect("signal" in noOwnerOpts).toBe(false);
+    expect("onStream" in noOwnerOpts).toBe(false);
   });
 });
 
