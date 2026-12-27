@@ -171,6 +171,7 @@ describe("#1756: committedBy that names the action itself or its undo action", (
     const errors = errorsWith(selfCommitted({ compensateWith: undoOf("undo-action") }));
 
     expect(errors.map(({ code }) => code)).toEqual(["action.self-compensation"]);
+    expect(errors[0]?.nodes).toEqual(["book-action"]);
     expect(errors[0]?.message).toContain(
       "book-action: committedBy names the action itself — name a later @Action that commits it, or leave committedBy out (a finish then commits it)",
     );
@@ -182,6 +183,7 @@ describe("#1756: committedBy that names the action itself or its undo action", (
     const errors = errorsWith(selfCommitted({ compensateWith: Undo, committedBy: Undo }));
 
     expect(errors.map(({ code }) => code)).toEqual(["action.self-compensation"]);
+    expect(errors[0]?.nodes).toEqual(["book-action"]);
     expect(errors[0]?.message).toContain(
       "book-action: committedBy names undo-action, its undo action: a visit of it undoes the newest run and commits every other — name a later @Action that commits it, or leave committedBy out (a finish then commits it)",
     );
@@ -203,5 +205,31 @@ describe("#1756: committedBy that names the action itself or its undo action", (
     expect(errorsWith(selfCommitted({})).map(({ code }) => code)).toEqual([
       "action.committer-without-compensator",
     ]);
+  });
+
+  it("checks path rules when only one of multiple undoable actions has a committer", () => {
+    const plainUndo = undoOf("plain-undo-action");
+    const committedUndo = undoOf("committed-undo-action");
+    const committer = actionOf("commit-action");
+    const plain = actionOf("plain-action", {
+      effect: "at-least-once",
+      reason: "test double",
+      compensateWith: plainUndo,
+    });
+    const committed = actionOf("committed-action", {
+      effect: "at-least-once",
+      reason: "test double",
+      compensateWith: committedUndo,
+      committedBy: committer,
+    });
+    const errors = errorsOf(
+      workflowOf("mixed-workflow", [
+        onStart(startOf("mixed-workflow-start"))
+          .toAction(plain)
+          .toAction(committed)
+          .toFinish(finishOf("ok-workflow-finish")),
+      ]),
+    );
+    expect(errors.map(({ code }) => code)).toContain("flow.uncommitted-action");
   });
 });

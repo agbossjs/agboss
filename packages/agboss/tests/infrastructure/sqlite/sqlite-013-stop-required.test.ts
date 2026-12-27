@@ -4,8 +4,10 @@
  * taken or renewed meanwhile refuses it at once. `agboss db migrate` is the same step by hand; `--online-only` refuses it, `--allow-live-leases` goes on.
  * A file of a build that reads what this one stamps is not asked.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtApplicationOf } from "../../../src/application/create-app.js";
@@ -280,11 +282,17 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
     expect(stateOf(path)).toEqual(UNTOUCHED);
   });
 
-  it("returns at once for a non-string path without touching the file system", async () => {
+  it("returns at once for a non-string path even when it points to an existing file", async () => {
+    const warned = warnings();
+    const path = fileOf(RELEASED_013, { endsAt: 30_000 });
     const clock = new VirtualClock(new Date(0));
     await expect(
-      sqliteLeasesLapsed({ kind: "sqlite", path: 123 }, { clock, storeClock: storeClockAt(0) }),
+      sqliteLeasesLapsed(
+        { kind: "sqlite", path: pathToFileURL(path) },
+        { clock, storeClock: storeClockAt(0) },
+      ),
     ).resolves.toBeUndefined();
+    expect(warned).not.toHaveBeenCalled();
   });
 
   it.each<[string, (path: string) => void]>([
@@ -523,12 +531,32 @@ describe("agboss db migrate on a SQLite file", () => {
     expect((await migrate(missing))?.applied).toEqual([]);
     expect(existsSync(missing)).toBe(false);
     expect((await migrate(":memory:"))?.applied).toEqual([]);
-    expect(await migratedSqlite(123, { allowLiveLeases: false })).toEqual({ applied: [] });
+    expect(await migratedSqlite(pathToFileURL(path), { allowLiveLeases: false })).toEqual({
+      applied: [],
+    });
+    expect(stateOf(path)).toEqual(UNTOUCHED);
+
+    const memDir = mkdtempSync(join(tmpdir(), "agboss-mem-"));
+    const prevCwd = process.cwd();
+    try {
+      const memFile = join(memDir, ":memory:");
+      const seed = openSqliteDatabase(fileOf(RELEASED_013, RELEASED));
+      seed.exec(`VACUUM INTO '${memFile.replaceAll("'", "''")}'`);
+      seed.close();
+      process.chdir(memDir);
+      expect(await migratedSqlite(":memory:", { allowLiveLeases: false })).toEqual({ applied: [] });
+      expect(stateOf(memFile)).toEqual(UNTOUCHED);
+    } finally {
+      process.chdir(prevCwd);
+      rmSync(memDir, { recursive: true, force: true });
+    }
+
     const closeSpy = vi.spyOn(DatabaseSync.prototype, "close");
     expect((await migratedSqlite(path, { allowLiveLeases: false })).applied).toContain(
       "root-execution-queue",
     );
-    expect(closeSpy).toHaveBeenCalled();
+    // inspectedSqliteSchema closes its connection and migratedSqlite closes its own
+    expect(closeSpy).toHaveBeenCalledTimes(2);
     closeSpy.mockRestore();
   });
 
@@ -536,13 +564,13 @@ describe("agboss db migrate on a SQLite file", () => {
     const path = fileOf(RELEASED_013, RELEASED);
     await migrate(path);
     const db = openSqliteDatabase(path);
-    // force a second migration step with user_version already current
-    db.exec("PRAGMA user_version = 999");
+    // user_version = 0 means no Turn tables yet: hasPendingTurnMigration is false
+    db.exec("PRAGMA user_version = 0");
     db.close();
 
     expect((await migratedSqlite(path, { allowLiveLeases: false })).applied).toEqual([]);
     const check = openSqliteDatabase(path);
-    expect(check.prepare("PRAGMA user_version").get()).toEqual({ user_version: 999 });
+    expect(check.prepare("PRAGMA user_version").get()).toEqual({ user_version: 0 });
     check.close();
   });
 });

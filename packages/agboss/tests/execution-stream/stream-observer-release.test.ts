@@ -95,6 +95,32 @@ describe("the recorder of a tree whose root runs elsewhere (#1613)", () => {
     expect(recorders()).toBe(1);
   });
 
+  it("lets the recorder go when the root ends even while a child is still active, clearing stale children", async () => {
+    const { observer, recorders } = world();
+
+    await observer.onExecutionStart(ev(base()));
+    await observer.onExecutionStart(ev(child("c1")));
+    await observer.onExecutionEnd(ev({ ...base(), finish: { name: "done" } }));
+    // c1 is still unfinished, yet root ending cleared active set & released recorder #1
+    await observer.onExecutionStart(ev(child("c2")));
+    await observer.onExecutionEnd(ev({ ...child("c2"), finish: { name: "done" } }));
+    // if stale c1 stayed in #active, c2 ending would not have released recorder #2
+    await observer.onActionStart(ev({ ...child("c3"), step: step() }));
+
+    expect(recorders()).toBe(3);
+  });
+
+  it("keeps the recorder active after onExecutionResume until that execution leaves", async () => {
+    const { observer, recorders } = world();
+
+    await observer.onExecutionResume(ev(child("c1")));
+    await observer.onExecutionStart(ev(child("c2")));
+    await observer.onExecutionEnd(ev({ ...child("c2"), finish: { name: "done" } }));
+    await observer.onActionStart(ev({ ...child("c1"), step: step() }));
+
+    expect(recorders()).toBe(1);
+  });
+
   it("is let go when a child pauses or is cancelled or fails on its worker, whatever way it stops", async () => {
     const { observer, recorders } = world();
 

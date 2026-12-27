@@ -57,6 +57,7 @@ export class StreamObservabilityMasker {
     // nothing to mask: the built-in mask of a workflow with no policy, or a mask that says so
     this.#mask = mask;
     this.#isEmpty = mask === NO_OBSERVABILITY_MASK || mask.isEmpty === true;
+    // Stryker disable next-line ConditionalExpression: equivalent: #isUnbounded is only read in #grown(), which is never called when isSyncOnly === true
     this.#isUnbounded = mask.isSyncOnly !== true && mask.maxMatchLength === undefined;
     this.#holdback = Math.max(LOOKAHEAD, mask.maxMatchLength ?? 0);
     this.#pace = this.#holdback;
@@ -130,6 +131,7 @@ export class StreamObservabilityMasker {
   #close(): void {
     this.#isFailed = true;
     this.#text = "";
+    // Stryker disable next-line CallExpression: equivalent: releases memory only; #shown is never read once #isFailed is true and #text is empty
     this.#shown.clear();
   }
 

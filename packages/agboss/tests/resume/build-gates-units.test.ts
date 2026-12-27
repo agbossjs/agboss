@@ -8,6 +8,7 @@ import type { AppDeps } from "../../src/app/app-deps.js";
 import { hashedProvidersOf } from "../../src/app/build-deps.js";
 import { OwnBuild } from "../../src/app/own-build.js";
 import { pausePointsOf, restingPointOfRoot } from "../../src/app/resting-point.js";
+import * as resumeGate from "../../src/app/resume-gate.js";
 import { restingRunOf } from "../../src/app/resting-run.js";
 import { decideResume } from "../../src/app/resume-gate.js";
 import { answeredRootGateOf } from "../../src/app/root-build-gate.js";
@@ -142,6 +143,22 @@ describe("restingRunOf: unseal errors and pins fallback", () => {
       asFixture<Parameters<typeof restingRunOf>[1]>(pause),
     );
     expect(res).toBeUndefined();
+
+    // mismatched runId from paused.find is ignored for both resting and waiting lookups
+    const otherRun = { run: { runId: "other-run" }, workflowVersion: "1.0.0", configHash: "h" };
+    const findOther = vi.fn().mockResolvedValueOnce(otherRun).mockResolvedValueOnce(otherRun);
+    expect(
+      await restingRunOf(
+        asFixture<Parameters<typeof restingRunOf>[0]>({
+          paused: { find: findOther },
+          ownBuild: undefined,
+          current: { workflowVersion: "1.0.0", configHash: "h" },
+          policy: undefined,
+          rootWorkflow: "wf",
+        }),
+        asFixture<Parameters<typeof restingRunOf>[1]>(pause),
+      ),
+    ).toBeUndefined();
 
     const findBoom = vi
       .fn()
@@ -314,6 +331,50 @@ describe("root-build-gate: answeredRootGateOf", () => {
       (_req, checks) => checks(),
     );
     await expect(badAdmit(state)).rejects.toBe(otherErr);
+  });
+
+  it("attaches problems when IncompatibleResume carries them, passes lease and rest points to decideResume", async () => {
+    const state = { runId: "run-1", threadId: "t-1", tenantId: "acme", startedVersion: "1.0.0" };
+    const { gate } = makeGate({ configVersion: "1.0.0", configHash: "old-hash" });
+    const problems = [{ kind: "node-removed", workflow: "wf", node: "a" }];
+    const decideSpy = vi
+      .spyOn(resumeGate, "decideResume")
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(
+        new ExecutionError.IncompatibleResume({
+          threadId: "t-1",
+          executionId: "run-1",
+          paused: { workflowVersion: "1.0.0", configHash: "old" },
+          current: { workflowVersion: "1.0.0", configHash: "new" },
+          problems: problems as never,
+        }),
+      );
+    try {
+      const lease = { leaseId: "l-1" } as never;
+      const withProblems = await gate(state, lease, [
+        { workflow: "wf", nodeId: "first" },
+        { workflow: "wf", nodeId: "second" },
+      ]).catch((e: unknown) => e);
+      expect(withProblems).toBeUndefined();
+      expect(decideSpy).toHaveBeenCalledTimes(2);
+      const restCall = decideSpy.mock.calls[0];
+      expect(restCall?.[2]).toStrictEqual({ stamps: false });
+      expect(await restCall?.[1].point()).toStrictEqual({ workflow: "wf", node: "second" });
+      const firstCall = decideSpy.mock.calls[1];
+      expect(firstCall?.[2]).toStrictEqual({ lease });
+      expect(await firstCall?.[1].point()).toStrictEqual({ workflow: "wf", node: "first" });
+
+      // third call rejects with problems attached
+      const probErr = await gate(state, undefined, []).catch((e: unknown) => e);
+      expect(probErr).toBeInstanceOf(ExecutionError.IncompatibleResume);
+      expect(probErr).toMatchObject({ isAnswerRecorded: true, problems });
+      const noFirstCall = decideSpy.mock.calls[2];
+      expect(noFirstCall?.[2]).toStrictEqual({});
+      expect(noFirstCall?.[1].point).toBeDefined();
+    } finally {
+      decideSpy.mockRestore();
+    }
   });
 
   it("isForOwnSnapshot returns false when entryKey is undefined, and stampStart handles undefined build", async () => {

@@ -353,4 +353,18 @@ describe("what each view shows (#1613)", () => {
     });
     expect(clientEventOf(plain)).toEqual(plain);
   });
+
+  it("wakes immediately on the first empty read when the store notifies a new event", async () => {
+    const { streams, watch } = world({ ownerId: "u1" });
+    const seen: SequencedExecutionEvent[] = [];
+    const reading = (async () => {
+      for await (const ev of watch()) seen.push(ev);
+    })();
+    await tick();
+    // append before any poll tick fires: only the store's wake-up ends the first wait
+    await streams.appendBatch(TREE, many(1), { ...ROOMY, isTerminal: true });
+    await tick();
+    await reading;
+    expect(seen).toHaveLength(1);
+  });
 });

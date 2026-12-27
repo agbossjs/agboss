@@ -491,23 +491,129 @@ describe("StreamObservabilityMasker failure, pacing, and backlog guards (#1613 A
     const huge = masker(
       maskOf({
         isSyncOnly: false,
-        maxMatchLength: 3000,
+        maxMatchLength: 8000,
         value: (t: string) => {
           longestSeen = Math.max(longestSeen, t.length);
           return Promise.resolve(t);
         },
       }),
     );
-    huge.masker.push(`One. ${"a".repeat(3000)}`);
+    huge.masker.push(`One. ${"a".repeat(9000)}`);
     await settle();
-    huge.masker.push(`Two. ${"b".repeat(3000)}`);
+    huge.masker.push(`Two. ${"b".repeat(9000)}`);
     await settle();
-    huge.masker.push(`Three. ${"c".repeat(3000)}`);
+    huge.masker.push(`Three. ${"c".repeat(9000)}`);
+    await settle();
+    huge.masker.push(`Four. ${"d".repeat(9000)}`);
     await settle();
     await huge.masker.end();
     expect(huge.out.join("")).toBe(
-      `One. ${"a".repeat(3000)}Two. ${"b".repeat(3000)}Three. ${"c".repeat(3000)}`,
+      `One. ${"a".repeat(9000)}Two. ${"b".repeat(9000)}Three. ${"c".repeat(9000)}Four. ${"d".repeat(9000)}`,
     );
-    expect(longestSeen).toBeGreaterThan(3000);
+    // 4 * 8000 = 32000, capped at WINDOW_CAP / 2 = 8192 (so max seen stays well below WINDOW_CAP * 2 = 32768)
+    expect(longestSeen).toBeLessThan(WINDOW_CAP * 2);
+  });
+
+  it("coalesces concurrent pushes, stays sticky on double failure, clears text after end, and handles window > WINDOW_CAP at end", async () => {
+    let calls = 0;
+    const coalesced = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 10,
+        value: (t: string) => {
+          calls += 1;
+          return Promise.resolve(t);
+        },
+      }),
+    );
+    coalesced.masker.push(`One. ${"a".repeat(LOOKAHEAD)}`);
+    coalesced.masker.push(`Two. ${"b".repeat(LOOKAHEAD)}`);
+    await settle();
+    // with #isScheduled disabled, two separate drain looks would run for the two synchronous pushes
+    expect(calls).toBeLessThanOrEqual(4);
+    await coalesced.masker.end();
+    const afterEnd = coalesced.out.length;
+    await coalesced.masker.end();
+    expect(coalesced.out).toHaveLength(afterEnd);
+
+    // double failure: window hits cap AND mask rejects -> MASK_FAILED emitted only once
+    const sticky = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 10,
+        value: (t: string) =>
+          t.length >= WINDOW_CAP ? Promise.resolve("NOPE") : Promise.reject(new Error("boom")),
+      }),
+    );
+    sticky.masker.push("z".repeat(WINDOW_CAP));
+    await settle();
+    await sticky.masker.end();
+    expect(sticky.out).toEqual([MASK_FAILED]);
+
+    // at end() with more than WINDOW_CAP queued and #drained(false) not yet run, must slice to WINDOW_CAP and fail closed
+    const largeEnd = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: WINDOW_CAP + 1000,
+        value: (t: string) => Promise.resolve(t),
+      }),
+    );
+    largeEnd.masker.push("x".repeat(WINDOW_CAP + 500));
+    await largeEnd.masker.end();
+    expect(largeEnd.out).toEqual([MASK_FAILED]);
+  });
+
+  it("spacesUpTo never repeats a space, wholeAt checks text.charAt(at), ShownContext handles size 0 and clear, and provenCutOf short-circuits", async () => {
+    const seen: string[] = [];
+    const oneSpace = `${"a".repeat(20)} ${"b".repeat(LOOKAHEAD + 5)}`;
+    settledOf(
+      oneSpace,
+      (t) => {
+        seen.push(t);
+        return t;
+      },
+      false,
+    );
+    // only one candidate space exists, so mask is called once for whole, once for prefix, once for suffix
+    expect(seen).toHaveLength(3);
+
+    // emoji earlier in text does not shift cut on a non-surrogate position
+    const emojiText = `😀${"a".repeat(10)}`;
+    expect([...placesUpTo(emojiText, 6)][0]).toBe(6);
+
+    const ctx = new ShownContext(0);
+    ctx.add({ raw: "ab", masked: "ab" });
+    expect(ctx.text).toEqual({ raw: "", masked: "" });
+    ctx.add({ raw: "cd", masked: "cd" });
+    ctx.clear();
+    expect(ctx.text).toEqual({ raw: "", masked: "" });
+
+    let cutCalls = 0;
+    const res1 = await provenCutOf(
+      `One. ${"x".repeat(LOOKAHEAD)}`,
+      () => {
+        cutCalls += 1;
+        return Promise.resolve("DIFFERENT");
+      },
+      { isLong: false, holdback: LOOKAHEAD, openAt: 999 },
+      { raw: "a", masked: "a" },
+    );
+    expect(res1).toBe(NoCut.Unproven);
+    expect(cutCalls).toBe(1);
+
+    const cutSeen: string[] = [];
+    const res2 = await provenCutOf(
+      `One. ${"x".repeat(LOOKAHEAD)}`,
+      (t) => {
+        cutSeen.push(t);
+        // whole matches shown ("a"), prefix contradicts shown ("Z")
+        return Promise.resolve(t.includes("x") ? t : "Z");
+      },
+      { isLong: false, holdback: LOOKAHEAD, openAt: 999 },
+      { raw: "a", masked: "a" },
+    );
+    expect(res2).toBe(NoCut.Unproven);
+    // suffix after cut is never asked when prefix contradicted shown
+    expect(cutSeen.some((t) => !t.startsWith("a"))).toBe(false);
   });
 });

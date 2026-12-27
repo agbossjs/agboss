@@ -81,6 +81,7 @@ export class ChildEligibility {
       });
     const mine = this.own.ref;
     // a child pinned to this build was queued by it, under its own snapshot
+    // Stryker disable next-line OptionalChaining: equivalent: #pinned is only called from #read when mine !== undefined
     const queuedHere = entries.filter((entry) => entry.snapshotHash === mine?.snapshotHash);
     const ownPins = pinnedTo(queuedHere, mine?.buildId);
     return this.claims.isCanary === true ? ownPins : [...pinnedTo(entries), ...ownPins];
