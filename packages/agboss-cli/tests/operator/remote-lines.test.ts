@@ -30,6 +30,16 @@ const collect = async (gen: AsyncGenerator<string>): Promise<string[]> => {
 };
 
 describe("IdleLimit", () => {
+  it("starts the idle timer upon construction without requiring touch()", () => {
+    vi.useFakeTimers();
+    const idle = new IdleLimit(100);
+    vi.advanceTimersByTime(99);
+    expect(idle.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(idle.signal.aborted).toBe(true);
+    idle.release();
+  });
+
   it("aborts after limitMs of silence, and touch() resets the timer", () => {
     vi.useFakeTimers();
     const idle = new IdleLimit(100);
@@ -102,6 +112,30 @@ describe("linesOf", () => {
     await expect(collect(linesOf(responseOf(["123456"]), idle, 5))).rejects.toBeInstanceOf(
       LineTooLongError,
     );
+    // Incomplete trailing UTF-8 sequence flushes to a replacement char, pushing last past maxLength
+    const trailingIncomplete = new Uint8Array([...new TextEncoder().encode("12345"), 0xe2]);
+    await expect(
+      collect(linesOf(responseOf([trailingIncomplete]), idle, 5)),
+    ).rejects.toBeInstanceOf(LineTooLongError);
+    // Must throw on buffered rest before pulling a second chunk
+    let pulledSecond = false;
+    const chunks = ["123456", "\n"];
+    let idx = 0;
+    const response = new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            const next = chunks[idx++];
+            if (idx === 2) pulledSecond = true;
+            if (next === undefined) controller.close();
+            else controller.enqueue(new TextEncoder().encode(next));
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      ),
+    );
+    await expect(collect(linesOf(response, idle, 5))).rejects.toBeInstanceOf(LineTooLongError);
+    expect(pulledSecond).toBe(false);
     idle.release();
   });
 

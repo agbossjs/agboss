@@ -61,6 +61,9 @@ describe("remote-options URL & env validation", () => {
     ).toBe("https://a.example");
     expect(baseOf("http://localhost:8080///", false)).toBe("http://localhost:8080/control/v1");
     expect(baseOf("http://[::1]:8080/control/v1/", false)).toBe("http://[::1]:8080/control/v1");
+    expect(baseOf("https://a.example/prefix/control/v1", false)).toBe(
+      "https://a.example/prefix/control/v1",
+    );
     expect(baseOf("http://10.0.0.1:8080", true)).toBe("http://10.0.0.1:8080/control/v1");
   });
 
@@ -71,6 +74,7 @@ describe("remote-options URL & env validation", () => {
       "--remote is an http(s) URL, such as https://agents.acme.internal",
       undefined,
     ]);
+    expect("hint" in bad.advice).toBe(false);
     const cred = cliErrorOf(() => baseOf("https://u:p@agents.example", false));
     expect(cred.message).toBe(
       "--remote has no credentials, query or fragment: the token goes by --token-env, --token-file or --token-stdin",
@@ -106,11 +110,28 @@ describe("remote-options URL & env validation", () => {
           .context,
       );
     }).not.toThrow();
+    expect(
+      cliErrorOf(() => {
+        assertRemoteSafe(ctxOf({ remote: "ftp://bad" }, { command: "mcp-cli" }).context);
+      }).code,
+    ).toBe("remote.url-invalid");
+    const preset = { base: "https://a.example/control/v1", token: "tok", flags: [] };
+    expect(() => {
+      assertRemoteSafe(
+        ctxOf({}, { env: { AGBOSS_REMOTE_URL: "http://insecure.example" }, remote: preset })
+          .context,
+      );
+    }).not.toThrow();
   });
 
   it("remoteTargetOf refuses local-only flags with hints and returns io.remote when preset", async () => {
     const preset = { base: "https://a.example/control/v1", token: "tok", flags: [] };
     expect(await remoteTargetOf(ctxOf({}, { remote: preset }).context)).toBe(preset);
+    expect(
+      await remoteTargetOf(ctxOf({ profile: "prod" }, { remote: preset }).context, {
+        allowLocalOptions: true,
+      }),
+    ).toBe(preset);
     for (const [name, value] of [
       ["profile", "prod"],
       ["application", "app.ts"],

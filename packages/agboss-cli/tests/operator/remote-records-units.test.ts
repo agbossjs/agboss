@@ -4,9 +4,22 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { RemoteCall, RemoteClient } from "../../src/operator/remote-client.js";
+
+const closedFds: number[] = [];
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    closeSync: (fd: number) => {
+      closedFds.push(fd);
+      actual.closeSync(fd);
+    },
+  };
+});
+
 import { exportedTo, watchedOf } from "../../src/operator/remote-records.js";
 
 const TARGET = { base: "https://agents.example/control/v1", token: "tok", flags: [] as const };
@@ -41,8 +54,10 @@ describe("exportedTo", () => {
     const file = join(dir, "nested", "out.ndjson");
     const rec = JSON.stringify({ kind: "agboss.execution-record", id: "e1" });
     const { calls, client } = makeClient([rec]);
+    closedFds.length = 0;
 
     expect(await exportedTo(client, { tenantId: "t1" }, file)).toBe(1);
+    expect(closedFds).toHaveLength(1);
     expect(readFileSync(file, "utf8")).toBe(`${rec}\n`);
     expect(calls[0]).toEqual({
       method: "POST",
@@ -68,10 +83,20 @@ describe("watchedOf", () => {
   it("ignores blank frames, parses valid multi-word kinds, and rejects malformed events or frames", async () => {
     const ev = (kind: string, extra: object = {}) =>
       JSON.stringify({ sequence: 1, at: "2026-01-01T00:00:00Z", event: { kind }, ...extra });
-    const ok = makeClient(["", "event: msg", `data: ${ev("step-started")}`, ""]);
+    const ok = makeClient(["", "event: msg", ": keepalive", `data: ${ev("step-started")}`, ""]);
     expect(
       await collect(watchedOf(ok.client, "e1", { signal: new AbortController().signal })),
     ).toEqual([{ sequence: 1, at: "2026-01-01T00:00:00Z", event: { kind: "step-started" } }]);
+
+    // Multi-line data lines are joined with "\n", never "" (so a split keyword stays invalid JSON)
+    const splitToken = makeClient([
+      'data: {"sequence":1,"at":"2026-01-01T00:00:00Z","event":{"kind":"a"},"x":tr',
+      "data: ue}",
+      "",
+    ]);
+    await expect(
+      collect(watchedOf(splitToken.client, "e1", { signal: new AbortController().signal })),
+    ).rejects.toMatchObject({ code: "remote.stream-broken" });
 
     const invalidCases = [
       ["bad kind prefix", ev("1step-started")],
@@ -80,9 +105,11 @@ describe("watchedOf", () => {
       ["bad kind segment", ev("step-1")],
       ["bad kind double dash", ev("step--started")],
       ["null value", "null"],
+      ["non-json value", "{bad"],
       ["non-number seq", JSON.stringify({ sequence: "1", at: "x", event: { kind: "a" } })],
       ["non-string at", JSON.stringify({ sequence: 1, at: 2, event: { kind: "a" } })],
       ["null event", JSON.stringify({ sequence: 1, at: "x", event: null })],
+      ["missing kind", JSON.stringify({ sequence: 1, at: "x", event: {} })],
       ["non-string kind", JSON.stringify({ sequence: 1, at: "x", event: { kind: 1 } })],
       ["error event frame", `event: error\ndata: ${ev("step-started")}\n`],
     ] as const;

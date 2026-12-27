@@ -100,9 +100,21 @@ describe("remoteControlOf holds & erase check commands", () => {
     expect(seen).toEqual([{ kind: "thread", tenantId: "t1", id: "th1" }]);
     expect(report).toEqual({ jobId: "j1", status: "completed" });
 
-    const badKind = makeClient([JSON.stringify({ kind: "other" })]);
+    const badKind = makeClient([
+      JSON.stringify({
+        kind: "other",
+        code: "erasure.trees-failed",
+        mayHaveRun: true,
+        jobId: "j1",
+      }),
+    ]);
     await expect(
       badKind.control.eraseData({ tenantId: "t1" }, { provenanceManifest: () => undefined }),
+    ).rejects.toMatchObject({ code: "remote.outcome-unknown" });
+
+    const notJson = makeClient(["not json"]);
+    await expect(
+      notJson.control.eraseData({ tenantId: "t1" }, { provenanceManifest: () => undefined }),
     ).rejects.toMatchObject({ code: "remote.outcome-unknown" });
 
     const badCodeType = makeClient([

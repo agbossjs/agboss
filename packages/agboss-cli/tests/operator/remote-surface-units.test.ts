@@ -34,7 +34,9 @@ describe("remote-values & remote-calls", () => {
       undef: undefined,
       ok: false,
     });
-    expect(bodyOf({ a: 1, b: undefined, c: null, d: false })).toEqual({ a: 1, c: null, d: false });
+    const stripped = bodyOf({ a: 1, b: undefined, c: null, d: false });
+    expect(stripped).toEqual({ a: 1, c: null, d: false });
+    expect("b" in stripped).toBe(false);
   });
 
   it("foundOr404 rethrows non-object and null errors and returns undefined on records.not-found", async () => {
@@ -55,6 +57,18 @@ describe("remoteSurfaceOf", () => {
     const surface = remoteSurfaceOf(client);
     expect(surface.mode).toBe("remote");
     await expect(surface.close()).resolves.toBeUndefined();
+
+    expect(() =>
+      surface.answerPause(
+        asFixture({ pauseId: "p/1", decision: "approve", anyOrg: true }),
+        asFixture({}),
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        kind: "usage",
+        code: "remote.option-unsupported",
+      }),
+    );
 
     expect(() =>
       surface.answerPause(

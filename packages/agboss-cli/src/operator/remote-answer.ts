@@ -138,6 +138,7 @@ export function envelopeOf(text: string): Envelope | undefined {
   // prettier-ignore
   try {
     const parsed = JSON.parse(text, revived) as Envelope | null;
+    // Stryker disable next-line OptionalChaining: null.ok throws inside try/catch, which returns undefined either way
     return typeof parsed?.ok === "boolean" ? parsed : undefined;
   }
   // Stryker disable next-line BlockStatement: equivalent: an empty catch leaves the function with `undefined`, as its return does
@@ -150,6 +151,7 @@ export function envelopeOf(text: string): Envelope | undefined {
 export function bareRefusalOf(text: string): Envelope | undefined {
   // prettier-ignore
   try {
+    // Stryker disable next-line OptionalChaining: null.code throws inside try/catch, which returns undefined either way
     const code: unknown = (JSON.parse(text) as { code?: unknown } | null)?.code;
     return typeof code === "string" ? { ok: false, error: { code } } : undefined;
   }
