@@ -240,8 +240,8 @@ describe("sealed-error, seal-permissions, seal-sqlite, and seal", () => {
     const proc = {
       dlopen: (arg: unknown) => {
         if (arg === "non-error") {
-          // eslint-disable-next-line @typescript-eslint/only-throw-error
-          throw "string-err";
+          const notAnError: unknown = "string-err";
+          throw notAnError;
         }
         throw new Error("ordinary");
       },
