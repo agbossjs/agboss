@@ -37,6 +37,7 @@ export const systemTimeSql = (queue: QueueLevel["queue"], depth: string): string
 
 /** The condition that a claim may take a row of the tenant of `alias`: not excluded here, and room under the cap (`active a` joined). */
 export function tenantFilterSql(fairness: QueueClaimFairness, alias: string): SqlPart {
+  // Stryker disable next-line ArrayDeclaration: equivalent: no tenant id matches Stryker's sentinel
   const excluded = fairness.excludeTenantIds ?? [];
   const cap = fairness.maxConcurrentPerTenant;
   const parts: readonly SqlPart[] = [

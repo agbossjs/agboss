@@ -13,7 +13,7 @@ import {
   queueFairnessOf,
   queueFairnessViolations,
 } from "../../../src/application/queue-fairness.js";
-import { provide, type Provider } from "../../../src/components/injection.js";
+import { InjectionToken, provide, type Provider } from "../../../src/components/injection.js";
 import { ProfileError } from "../../../src/config/profile-error.js";
 import { TenantContext } from "../../../src/flow/context/tenant-context.js";
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
@@ -129,6 +129,25 @@ describe("#1616 AC1: [limits.max-concurrent-per-tenant-invalid]", () => {
         }),
       ),
     ).toEqual([]);
+    expect(
+      queueFairnessViolations(
+        options({
+          executionLimits: { maxConcurrentSteps: -1 },
+          queueFairness: { maxConcurrentPerTenantOnInstance: 0 },
+        }),
+      ).map((v) => v.message),
+    ).toStrictEqual([
+      expect.stringContaining("maxConcurrentPerTenantOnInstance is 0, not a whole number from 1"),
+    ]);
+    expect(
+      queueFairnessViolations(options({ queueFairness: { maxConcurrentPerTenantOnInstance: 2 } })),
+    ).toEqual([]);
+    const [hinted] = queueFairnessViolations(
+      options({ queueFairness: { maxConcurrentPerTenant: 0 } }),
+    );
+    expect(hinted?.message).toContain(
+      "@Application({ queueFairness: { maxConcurrentPerTenant: 2 } })",
+    );
   });
 
   it("names a lookAgainAfter no timer can wait, and accepts a duration up to 24 hours", () => {
@@ -285,9 +304,24 @@ describe("#1616 M2: [application.fair-queue-required]", () => {
     const [found, ...others] = violationsOf(rest, PlainRoots);
     expect(others).toEqual([]);
     expect(found?.code).toBe("application.fair-queue-required");
+    expect(found?.nodes).toEqual(["fair-application"]);
     expect(found?.message).toContain("PlainRoots does not claim fairly between tenants");
     expect(found?.message).toContain(asks);
     expect(found?.message).toContain("balancing: QueueBalancingStrategy.Fifo");
+  });
+
+  it("joins multiple asks with ' and ', reads useClass providers, and ignores null/primitive useValue", () => {
+    const rest = { queueFairness: { balancing: TenantWeighted, maxConcurrentPerTenant: 2 } };
+    const rootToken = new InjectionToken<RootExecutionQueueRepository>("root-queue");
+    const [found] = violationsOf(rest, provide(rootToken, PlainRoots));
+    expect(found?.message).toContain('balancing: "tenant-weighted" and maxConcurrentPerTenant');
+    expect(
+      violationsOf(
+        rest,
+        provide(new InjectionToken<null>("null-token"), null),
+        provide(new InjectionToken<string>("str-token"), "not-an-object"),
+      ),
+    ).toEqual([]);
   });
 
   it("one that says it does and lacks what a cap needs is refused; so is a store given as a value", () => {

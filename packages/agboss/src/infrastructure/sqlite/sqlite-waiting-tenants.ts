@@ -74,6 +74,7 @@ export function lastCountOf(database: DatabaseSync, queue: QueueLevel["queue"]):
       `SELECT MAX(tenants) AS n FROM queue_waiting_shares WHERE queue = '${queue}' AND depth = ${depth}`,
     )
     .get();
+  // Stryker disable next-line OptionalChaining: equivalent: ungrouped SELECT MAX(tenants) always returns one row
   return Number(row?.n ?? 0);
 }
 

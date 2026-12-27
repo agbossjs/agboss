@@ -53,6 +53,7 @@ function isAssignee(pause: PauseRecord, actor: PauseActor): boolean {
   return (
     !isForSomebody(pause) ||
     pause.assignees?.includes(actor.id) === true ||
+    // Stryker disable next-line ArrayDeclaration: equivalent: no verified actor belongs to a group matching Stryker's sentinel
     isVerifiedIn(actor, pause.assigneeGroups ?? [])
   );
 }
