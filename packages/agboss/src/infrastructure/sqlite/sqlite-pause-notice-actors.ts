@@ -63,8 +63,10 @@ export function rewrittenPause(
 function noticesIn(text: unknown): readonly Pick<PauseNotice, "previousExternalRef">[] {
   try {
     const parsed = JSON.parse(String(text)) as unknown;
+    // Stryker disable next-line ArrayDeclaration: equivalent: withoutReferences ignores elements without previousExternalRef and returns held unchanged
     return Array.isArray(parsed) ? (parsed as Pick<PauseNotice, "previousExternalRef">[]) : [];
   } catch {
+    // Stryker disable next-line ArrayDeclaration: equivalent: withoutReferences ignores elements without previousExternalRef and returns held unchanged
     return [];
   }
 }

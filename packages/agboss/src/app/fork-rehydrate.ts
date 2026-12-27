@@ -2,6 +2,7 @@ import { ForkError } from "../core/error-families/fork-errors.js";
 import { RequiredInputMissingError } from "../flow/runtime/hold-errors.js";
 import { assertInputPresent } from "../flow/runtime/scope.js";
 import type { RuntimeNode } from "../flow/runtime/graph-model.js";
+import { definedOf } from "../infrastructure/clock.js";
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import { stateBefore } from "./fork-project.js";
 import type { ForkGraph, ForkRehydrated, ForkSource, ForkStepTarget } from "./fork-types.js";
@@ -20,8 +21,9 @@ export function rehydrate(
   assertForkable(source);
   const target = resolveVisit(fromStep, source, graph);
   const state = stateBefore(source, graph, target);
-  const node = graph.nodes.get(target.nodeId);
-  if (node !== undefined) checkInput(graph, node, state);
+  // Stryker disable next-line StringLiteral: equivalent: resolveVisit guarantees isMainPath(graph, target.nodeId), so the invariant message is unreachable
+  const node = definedOf(graph.nodes.get(target.nodeId), "resolved visit is in graph.nodes");
+  checkInput(graph, node, state);
   return state;
 }
 

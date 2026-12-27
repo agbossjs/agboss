@@ -4,7 +4,10 @@
  * crash in between — on the in-memory and the SQLite store.
  */
 import { beforeEach, describe, expect, it, test, vi } from "vitest";
-import { unansweredWhyOf } from "../../src/application/channel-parts.js";
+import { attachChannels, unansweredWhyOf } from "../../src/application/channel-parts.js";
+import { channelSeamOf } from "../../src/app/channel-seam.js";
+import { reportChannelInbound } from "../../src/metrics/channel-metrics.js";
+import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import {
   ANSWER_RETRY_FOR,
   assertTakesChannelAnswers,
@@ -163,6 +166,22 @@ describe("a refusal that says nothing of the person or the answer", () => {
       mayPass: true,
     });
   });
+
+  test("an incompatible resume whose answer was already recorded: closed as answered", () => {
+    const versions = { workflowVersion: "1.0.0", configHash: "a" };
+    const error = new ExecutionError.IncompatibleResume({
+      threadId: "review-1",
+      executionId: "e-1",
+      paused: versions,
+      current: { ...versions, configHash: "b" },
+      problems: [],
+      isAnswerRecorded: true,
+    });
+    expect(channelRefusalOf(error, JUST_NOW)).toEqual({
+      reason: ChannelRefusalReason.Closed,
+      closedAs: PauseClosedReason.Answered,
+    });
+  });
 });
 
 /** An API pod, two fronts that take the click, and two workers. */
@@ -305,7 +324,9 @@ describe("what a failure of app.enqueueResume means to a transport", () => {
     [new ExecutionError.ExternallyPaused({}), { reason: "on-hold" }],
     [new LimitError.Budget({ message: "spent" } as never), { reason: "limit-reached" }],
   ])("%s is final", (error, refusal) => {
-    expect(channelRefusalOf(error, JUST_NOW)).toEqual(refusal);
+    const got = channelRefusalOf(error, JUST_NOW);
+    expect(got).toEqual(refusal);
+    if (!("expected" in refusal)) expect(got).not.toHaveProperty("expected");
   });
 
   it.each([
@@ -369,6 +390,14 @@ describe("an answer nobody could check", () => {
     };
     try {
       expect(start({ retryFor })).toThrow("[channel.retry-for-invalid]");
+      let thrown: unknown;
+      try {
+        start({ retryFor })();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ConfigError.Option);
+      expect(thrown).not.toHaveProperty("cause");
       expect(start({ retryFor: seconds(10) })).not.toThrow();
     } finally {
       await app.close();
@@ -478,5 +507,69 @@ describe("the start of a listener", () => {
     } finally {
       await Promise.all([ingress.close(), all.close()]);
     }
+  });
+
+  it("attachChannels marks alone only for an in-memory repo without database or CLI sqlite, and attaches inbound only when given", () => {
+    const inMemRepo = new InMemoryPausedExecutionRepository();
+    abstract class FakeCustomRepo extends PausedExecutionRepository {}
+    const wire = (parts: {
+      database?: unknown;
+      cliSqlitePath?: string;
+      repo?: unknown;
+      registersBuild?: boolean;
+      isolatedChild?: unknown;
+      onInbound?: (event: unknown) => void;
+    }) => {
+      const app = {};
+      attachChannels(
+        {
+          app,
+          infrastructure: { pausedExecutions: inMemRepo } as never,
+        },
+        {
+          hasTenantContext: false,
+          providers: parts.repo === undefined ? [] : [parts.repo],
+        } as never,
+        {
+          role: Api,
+          seams: {
+            database: parts.database,
+            cliSqlitePath: parts.cliSqlitePath,
+            registersBuild: parts.registersBuild,
+            isolatedChild: parts.isolatedChild,
+          } as never,
+          workflows: [],
+          onInbound: parts.onInbound,
+        },
+      );
+      return app;
+    };
+
+    expect(channelSeamOf(wire({})).unansweredWhy).toContain('the role "api"');
+    expect(channelSeamOf(wire({ database: {} })).unansweredWhy).toBeUndefined();
+    expect(channelSeamOf(wire({ cliSqlitePath: "/tmp/x.db" })).unansweredWhy).toBeUndefined();
+    expect(channelSeamOf(wire({ repo: FakeCustomRepo })).unansweredWhy).toBeUndefined();
+    expect(channelSeamOf(wire({ registersBuild: false })).unansweredWhy).toContain("only reads");
+    expect(channelSeamOf(wire({ isolatedChild: {} })).unansweredWhy).toContain("only reads");
+
+    const onInbound = vi.fn();
+    const withMeter = wire({ onInbound });
+    reportChannelInbound(withMeter, {
+      channel: "c",
+      transport: "webhook",
+      outcome: "accepted",
+      durationSeconds: 0.1,
+    });
+    expect(onInbound).toHaveBeenCalledTimes(1);
+
+    const withoutMeter = wire({});
+    expect(() => {
+      reportChannelInbound(withoutMeter, {
+        channel: "c",
+        transport: "webhook",
+        outcome: "accepted",
+        durationSeconds: 0.1,
+      });
+    }).not.toThrow();
   });
 });

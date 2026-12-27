@@ -28,6 +28,7 @@ export const isMainPath = (graph: ForkGraph, nodeId: string): boolean =>
 export function stepTargetOf(fromStep: string | ForkStepTarget): ForkStepTarget {
   if (typeof fromStep !== "string") return fromStep;
   const cut = fromStep.lastIndexOf(":");
+  // Stryker disable next-line StringLiteral: equivalent: neither "" nor "Stryker was here!" matches /^[1-9]\d*$/
   const visit = cut < 0 ? "" : fromStep.slice(cut + 1);
   return /^[1-9]\d*$/.test(visit)
     ? { nodeId: fromStep.slice(0, cut), visit: Number(visit) }
@@ -51,6 +52,7 @@ function frontierNodeOf(source: ForkSource, graph: ForkGraph): string | undefine
   const exits = graph.nodes.get(last.step.nodeId)?.exits;
   if (exits === undefined) return undefined;
   if (last.error !== undefined) return errorHandlerOf(exits, last.error)?.to;
+  // Stryker disable next-line StringLiteral: equivalent: decidedNodeOf only checks launch:, route:, and variant: prefixes
   return decidedNodeOf(exits, last.decision ?? "");
 }
 

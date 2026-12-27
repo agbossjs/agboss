@@ -19,6 +19,9 @@ import type { TestApp } from "../../src/testing/test-app.js";
 import { hours } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
+import { checked } from "../../src/app/pause-listing-query.js";
+import { pausePageIn } from "../../src/app/pause-page.js";
+import { queryHashOf, sealedCursor } from "../../src/app/query-cursor.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { until } from "../channels/fixtures/pause-scripts.js";
 import {
@@ -604,7 +607,60 @@ describe("#943 AC1: listing pauses", () => {
     for (const forged of ["0", "1", "not-a-cursor", Buffer.from("{}").toString("base64url")]) {
       const error = await failureOf(app.listPauses({ tenantId: "tenant-a", cursor: forged }));
       expect(error, forged).toBeInstanceOf(ValidationError.DtoInvalid);
+      expect(error).toMatchObject({
+        dto: "PausesQuery",
+        issues: [{ path: "cursor", reason: expect.any(String) }],
+      });
     }
+  });
+
+  test("pausePageIn turns TypeError/RangeError on a given cursor into DtoInvalid and rethrows others", async () => {
+    const { tenantId, filter } = checked({ tenantId: "tenant-a" });
+    const hash = queryHashOf({ tenantId, filter });
+    const cursor = sealedCursor("bad-pos", hash);
+    const reason = "a cursor is the nextCursor of a page before, as it was given";
+
+    for (const fault of [new TypeError("bad"), new RangeError("oor")]) {
+      const store = {
+        findPageByTenantId: async () => {
+          throw fault;
+        },
+        findPageOfAllTenants: async () => {
+          throw fault;
+        },
+      };
+      const error = await failureOf(pausePageIn(store, { tenantId: "tenant-a", cursor }));
+      expect(error).toBeInstanceOf(ValidationError.DtoInvalid);
+      expect(error).toMatchObject({
+        dto: "PausesQuery",
+        issues: [{ path: "cursor", reason }],
+        cause: fault,
+      });
+    }
+
+    const other = new Error("store down");
+    const storeOther = {
+      findPageByTenantId: async () => {
+        throw other;
+      },
+      findPageOfAllTenants: async () => {
+        throw other;
+      },
+    };
+    expect(await failureOf(pausePageIn(storeOther, { tenantId: "tenant-a", cursor }))).toBe(other);
+
+    const typeNoCursor = new TypeError("bug");
+    const storeNoCursor = {
+      findPageByTenantId: async () => {
+        throw typeNoCursor;
+      },
+      findPageOfAllTenants: async () => {
+        throw typeNoCursor;
+      },
+    };
+    expect(await failureOf(pausePageIn(storeNoCursor, { tenantId: "tenant-a" }))).toBe(
+      typeNoCursor,
+    );
   });
 
   test("#1307e: allTenants false with a tenantId lists that tenant; both given as true is refused", async ({

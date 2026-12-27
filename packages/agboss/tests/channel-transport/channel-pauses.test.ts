@@ -4,8 +4,10 @@
  * every operator read, listener event and record stays masked.
  */
 import { erasedOn } from "../helpers/erased.js";
-import { beforeEach, describe, expect } from "vitest";
+import { beforeEach, describe, expect, vi } from "vitest";
+import { attachChannelSeam } from "../../src/app/channel-seam.js";
 import { findChannelPauses } from "../../src/channel-transport.js";
+import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { PauseStatus, ValidationError } from "../../src/index.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
@@ -101,8 +103,16 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     ])
       expect((await findChannelPauses(app, elsewhere)).items).toEqual([]);
     const withoutRef = findChannelPauses(app, { channel, anyStatus: true });
+    await expect(withoutRef).rejects.toMatchObject({
+      dto: "ChannelPauseQuery",
+      issues: [
+        {
+          path: "anyStatus",
+          reason: "name the message (externalRef) whose closed pauses are looked for",
+        },
+      ],
+    });
     await expect(withoutRef).rejects.toBeInstanceOf(ValidationError.DtoInvalid);
-    await expect(withoutRef).rejects.toThrow(/name the message \(externalRef\)/);
   });
 
   test("an erased thread leaves no closed pause to find, by its message or its id", async ({
@@ -152,7 +162,15 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     expect([...first.items, ...second.items].map((one) => one.pauseId)).toEqual(ids);
     expect(first.items.map((one) => one.externalRef)).toEqual([SLACK_REF, TELEGRAM_REF]);
     expect(second.items[0]).not.toHaveProperty("externalRef");
-    expect(second.nextCursor).toBeUndefined();
+    expect(second).not.toHaveProperty("nextCursor");
+    const pauses = app.resolve(PausedExecutionRepository);
+    const spyAll = vi.spyOn(pauses, "findPageOfAllTenants");
+    await findChannelPauses(app, { channel: "another-channel" });
+    expect(spyAll).toHaveBeenCalledTimes(1);
+    spyAll.mockClear();
+    await findChannelPauses(app, { channel, pauseId: ids[0] ?? "" });
+    expect(spyAll).toHaveBeenCalledTimes(1);
+    spyAll.mockRestore();
     const elsewhere = [
       findChannelPauses(app, { channel: "another-channel" }),
       findChannelPauses(app, { channel: ReviewChannel, tenantId: "another-tenant" }),
@@ -174,14 +192,48 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     for (const query of [unnamed, blank]) {
       const asked = findChannelPauses(app, query);
       await expect(asked).rejects.toBeInstanceOf(ValidationError.DtoInvalid);
-      await expect(asked).rejects.toThrow(/name the channel the transport listens for/);
+      await expect(asked).rejects.toMatchObject({
+        dto: "ChannelPauseQuery",
+        issues: [{ path: "channel", reason: "name the channel the transport listens for" }],
+      });
     }
     await expect(
       findChannelPauses(app, { channel, tenantId: "default", allTenants: true }),
-    ).rejects.toThrow(/give a tenantId or allTenants, not both/);
+    ).rejects.toMatchObject({
+      dto: "ChannelPauseQuery",
+      issues: [{ path: "allTenants", reason: "give a tenantId or allTenants, not both" }],
+    });
     await expect(findChannelPauses({}, { channel, externalRef: SLACK_REF })).rejects.toThrow(
       /not an application instance/,
     );
+  });
+
+  test("omits absent channel and expiresAt from a returned pause record", async () => {
+    const fakeApp = {};
+    const askedAt = new Date("2026-01-05T09:00:00Z");
+    attachChannelSeam(fakeApp, () => ({
+      hasTenantContext: false,
+      goneChannelOf: () => undefined,
+      pauses: {
+        findPageOfAllTenants: async () => ({
+          pauses: [
+            {
+              pauseId: "p-1",
+              tenantId: "default",
+              status: PauseStatus.Pending,
+              kind: "external-task",
+              target: "t",
+              askedAt,
+            },
+          ],
+        }),
+        findPageByTenantId: async () => ({ pauses: [] }),
+      } as never,
+    }));
+    const page = await findChannelPauses(fakeApp, { channel });
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).not.toHaveProperty("channel");
+    expect(page.items[0]).not.toHaveProperty("expiresAt");
   });
 });
 
@@ -212,5 +264,9 @@ describe("closed pauses of one message in an application of many tenants", () =>
     expect(await idsOf({ tenantId: "gamma" })).toEqual([]);
     expect(await idsOf({ allTenants: true })).toEqual([acme, beta]);
     await expect(idsOf({})).rejects.toBeInstanceOf(ValidationError.TenantRequired);
+    await expect(idsOf({})).rejects.toMatchObject({
+      operation: "findChannelPauses",
+      help: "pass { tenantId }, or { allTenants: true } for a listener that serves every tenant: the application declares a tenantContext",
+    });
   });
 });

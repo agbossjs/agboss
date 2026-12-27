@@ -59,9 +59,7 @@ function hiddenErrorOf(error: ErrorRecord): ErrorRecord {
     ...errorCausesOf(error, { anyObject: true, limit: MAX_ERROR_CAUSES + 1 }),
   ] as ErrorRecord[];
   let built: ErrorRecord | undefined;
-  for (let index = chain.length - 1; index >= 0; index -= 1) {
-    const current = chain[index];
-    if (current === undefined) continue;
+  for (const current of [...chain].reverse()) {
     const { name, code, lineage, message } = current;
     built = {
       name,
@@ -89,6 +87,7 @@ export function maskedA2ACallOf(
   };
   const sideOf = (agent: string, value: unknown): unknown =>
     // an agent of no known contract: hidden whole
+    // Stryker disable next-line StringLiteral: equivalent — `contractDtosOf` returns `undefined` iff no contract names `agent`, regardless of side
     contractDtosOf(deps.graph, agent, "input") === undefined
       ? HIDDEN_CALL
       : hiddenByName(names, value, mask, summarised);

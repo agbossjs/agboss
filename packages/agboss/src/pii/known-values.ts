@@ -91,6 +91,7 @@ interface KnownWalk {
 const hiddenText = ({ known, all, mask }: KnownWalk, text: string): string =>
   text.replace(all, (found) => {
     const one = known.get(found);
+    // `all` matches exact literal keys of `known` (case-sensitive), so `one` is always defined
     return one === undefined ? HIDDEN_TEXT : mask(one.action, one.label, one.text);
   });
 

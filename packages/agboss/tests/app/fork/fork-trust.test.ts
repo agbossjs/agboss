@@ -324,6 +324,9 @@ describe("#1621 security: the tenant a fork runs as", () => {
 
     await expect(
       app.fork({ executionId, fromStep: FROM_APPROVAL, tenant: { tenantId: "other" } }),
-    ).rejects.toBeInstanceOf(ValidationError.DtoInvalid);
+    ).rejects.toMatchObject({
+      dto: "app.fork options",
+      issues: [{ path: "tenant.tenantId", reason: "it is not the tenantId the fork is asked for" }],
+    });
   });
 });

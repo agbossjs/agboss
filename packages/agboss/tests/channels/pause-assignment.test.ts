@@ -133,12 +133,21 @@ describe("a verified actor", () => {
   });
 
   it.each([
-    [{ id: " " }, ["C"], /actor\.id/],
-    [{ id: 7 as never }, ["C"], /actor\.id/],
-    [{ id: "U1", orgId: "" }, ["C"], /actor\.orgId/],
-    [{ id: "U1" }, [""], /groups/],
-  ])("%j in %j is refused", (actor, groups, path) => {
-    expect(() => verifiedActor(actor, { groups })).toThrow(ValidationError.DtoInvalid);
-    expect(() => verifiedActor(actor, { groups })).toThrow(path);
+    [{ id: " " }, ["C"], "actor.id", /is a key's text \(/],
+    [{ id: 7 as never }, ["C"], "actor.id", /^is a key's text$/],
+    [{ id: "U1", orgId: "" }, ["C"], "actor.orgId", /is a key's text \(/],
+    [{ id: "U1" }, [""], "groups", /is a key's text \(/],
+  ])("%j in %j is refused", (actor, groups, path, reason) => {
+    let caught: unknown;
+    try {
+      verifiedActor(actor, { groups });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ValidationError.DtoInvalid);
+    expect(caught).toMatchObject({
+      dto: "VerifiedActor",
+      issues: [{ path, reason: expect.stringMatching(reason) }],
+    });
   });
 });

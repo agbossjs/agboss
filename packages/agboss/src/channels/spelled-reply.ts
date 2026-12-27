@@ -16,7 +16,9 @@ export const isGrouped = (spelled: string): boolean => GROUPED.test(spelled);
 
 /** Whether a decimal has no more digits than the number keeps, and is not too small for one. */
 function isKept(spelled: string, value: number): boolean {
-  const [mantissa = ""] = spelled.toLowerCase().split("e");
+  const parts = spelled.toLowerCase().split("e");
+  // Stryker disable next-line StringLiteral: equivalent — split() always returns at least one element, so the fallback is never used
+  const mantissa = parts[0] ?? "";
   const digits = mantissa.replace(/\D/gu, "").replace(/^0+|0+$/gu, "");
   return digits.length <= KEPT_DIGITS && (value !== 0 || digits === "");
 }
@@ -35,6 +37,7 @@ const TOKENS = /("(?:[^"\\]|\\.)*")(\s*:)?|-?\d[\d.eE+-]*|[{}]/gu;
 /** `text` as JSON; a `SyntaxError` for no JSON, a key given twice in one object, or a number that is not exact. */
 export function exactJsonOf(text: string): unknown {
   const value: unknown = JSON.parse(text);
+  // Stryker disable next-line ArrayDeclaration: equivalent — JSON.parse ensures every key is inside a `{` pushed onto this stack, so index 0 is never read
   const objects: Set<unknown>[] = [];
   for (const [token, string, colon] of text.matchAll(TOKENS)) {
     if (token === "{") objects.push(new Set());
@@ -51,6 +54,8 @@ function assertExact(spelled: string): void {
 }
 
 function assertNew(key: unknown, keys: Set<unknown> | undefined): void {
+  // Stryker disable next-line OptionalChaining: equivalent — JSON.parse ensures every key belongs to an open `{` object on the stack
   if (keys?.has(key) === true) throw new SyntaxError("a key of the reply is given twice");
+  // Stryker disable next-line OptionalChaining: equivalent — JSON.parse ensures every key belongs to an open `{` object on the stack
   keys?.add(key);
 }

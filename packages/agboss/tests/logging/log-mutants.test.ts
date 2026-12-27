@@ -11,10 +11,16 @@ import { runInFrame, type FrameSpec } from "../../src/flow/context/frame.js";
 import { jsonRecordOf } from "../../src/logging/json-logger.js";
 import { LogLevel, Logger, type LogEntry } from "../../src/infrastructure/logger.js";
 import { LogPipeline } from "../../src/logging/log-pipeline.js";
+import { callSiteOf } from "../../src/logging/call-site.js";
+import { Text } from "../../src/dto/index.js";
+import { PiiAction } from "../../src/pii/index.js";
+import { PiiPolicySet } from "../../src/pii/policy-set.js";
+import { ms } from "../../src/units/index.js";
 import {
   attributesOf,
   attributeValueOf,
   failedPayload,
+  hiddenPayload,
   isMaskable,
   MASK_FAILED,
   maskedLater,
@@ -32,7 +38,7 @@ import { StepLogger, STEP_LOGGER_OUTSIDE_APPLICATION } from "../../src/logging/s
 import { BuildStatus } from "../../src/manifest/build-status.js";
 import type { ObservabilityMask } from "../../src/pii/observability-mask.js";
 import { detectorTimeoutOf } from "../../src/pii/detector-timeout.js";
-import type { PiiPolicySet } from "../../src/pii/policy-set.js";
+import type { PiiPolicySet as PiiPolicySetType } from "../../src/pii/policy-set.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 
 /** The entry at `at`: a test that reads one that was not written fails here. */
@@ -284,6 +290,79 @@ describe("AC2: the trace of a call", () => {
     otelSeam.activeTrace = undefined;
     expect("traceId" in (await traceIn(undefined))).toBe(false);
   });
+
+  it("AC2: a different traceId with the same spanId counts as a span opened inside the frame", async () => {
+    const inside = { ...GOOD_TRACE, traceId: "c".repeat(32) };
+    otelSeam.activeTrace = () => inside;
+    const spec = {
+      ...frameOf({ trace: undefined }),
+      activeAtOpen: GOOD_TRACE,
+    } as FrameSpec;
+
+    const entry = await loggedIn(spec);
+    expect(entry.traceId).toBe(inside.traceId);
+  });
+});
+
+describe("AC2: call-site sensitive values and missing workflow rules", () => {
+  it("AC2: builds a sensitive set from tenant and execution contexts inside a frame, none outside", async () => {
+    class SensitiveExecutionContext extends ExecutionContext {
+      @Text({ optional: true, sensitive: PiiAction.mask() })
+      userId?: string;
+    }
+    const application = { instanceId: "i-1" } as ApplicationContext;
+    const parts = {
+      clock: new VirtualClock(),
+      application,
+      mask: plainMask(),
+      contexts: {
+        application,
+        tenantContext: TenantContext,
+        executionContext: SensitiveExecutionContext,
+      },
+      fieldKey: "k",
+    };
+
+    expect(callSiteOf(parts).sensitive).toBeUndefined();
+
+    const spec = {
+      ...frameOf(),
+      execution: {
+        ...rootFacts,
+        values: { userId: "usr-secret-99" },
+      },
+    } as never;
+    const site = await runInFrame(spec, () => Promise.resolve(callSiteOf(parts)));
+    expect(site.sensitive?.maskNow("for usr-secret-99")).not.toContain("usr-secret-99");
+  });
+
+  it("AC2: tolerates rulesOf returning undefined for a workflow in the frame", async () => {
+    const written: LogEntry[] = [];
+    class Keeping extends Logger {
+      write(entry: LogEntry): void {
+        written.push(entry);
+      }
+    }
+    const application = { instanceId: "i-1" } as ApplicationContext;
+    const pipeline = new LogPipeline();
+    pipeline.bind({
+      logger: new Keeping(),
+      clock: new VirtualClock(),
+      application,
+      mask: plainMask(),
+      contexts: { application, tenantContext: TenantContext, executionContext: ExecutionContext },
+      rulesOf: () => undefined,
+      fieldKey: "k",
+    });
+
+    await runInFrame(frameOf(), () => {
+      pipeline.log({ level: LogLevel.Info, code: "c", message: "hello" });
+      return Promise.resolve();
+    });
+
+    expect(written).toHaveLength(1);
+    expect(entryAt(written, 0).message).toBe("hello");
+  });
 });
 
 describe("AC2: values as attributes", () => {
@@ -414,6 +493,37 @@ describe("AC2: what a mask answers", () => {
     expect(sync.attributes).toEqual(expected);
     expect(later.attributes).toEqual(expected);
   });
+
+  it("AC2: hiddenPayload masks message-only payloads, fails closed when hiding throws, and applies sensitive set", async () => {
+    const hides = {
+      named: (v: unknown) => v,
+      known: () => (v: unknown) => (typeof v === "string" ? v.replace("secret", "<masked>") : v),
+    };
+    expect(hiddenPayload({ message: "a secret" }, hides)).toStrictEqual({ message: "a <masked>" });
+    expect(
+      hiddenPayload(
+        { message: "a secret", attributes: { x: "secret" } },
+        {
+          named: () => {
+            throw new Error("boom");
+          },
+          known: () => (v) => v,
+        },
+      ),
+    ).toStrictEqual(failedPayload({ message: "a secret", attributes: { x: "secret" } }));
+
+    const mask = plainMask();
+    if (!isMaskable(mask)) throw new Error("expected sync mask");
+    const sensitive = new PiiPolicySet([], "k").withValues([
+      { value: "tok-secret-42", label: "user-id", action: PiiAction.mask() },
+    ]);
+    expect(maskedNow(mask, sensitive, { message: "id tok-secret-42" })).toStrictEqual({
+      message: "id <user-id>",
+    });
+    expect(await maskedLater(mask, sensitive, { message: "id tok-secret-42" })).toStrictEqual({
+      message: "id <user-id>",
+    });
+  });
 });
 
 describe("AC2: the pipeline's listeners", () => {
@@ -456,6 +566,48 @@ describe("AC2: the pipeline's listeners", () => {
     await Promise.resolve();
 
     expect(written).toEqual([]);
+  });
+
+  it("AC2: writeFramework masks an entry when line masks are given", async () => {
+    const { pipeline, written } = pipelineOf(plainMask());
+    pipeline.writeFramework(
+      { level: LogLevel.Info, code: "fw", message: "raw secret", time: new Date(0) },
+      [
+        {
+          value: (text) => Promise.resolve(String(text).replace("secret", "<masked>")),
+          text: (message) => message.replace("secret", "<masked>"),
+          detectorTimeout: ms(1000),
+        },
+      ],
+    );
+    await pipeline.settled();
+
+    expect(written).toHaveLength(1);
+    expect(entryAt(written, 0).message).toBe("raw <masked>");
+  });
+
+  it("AC2: pauses an async mask after a late MASK_FAILED answer so the next entry does not ask it again", async () => {
+    const clock = new VirtualClock();
+    const calls: unknown[] = [];
+    const slow: ObservabilityMask = {
+      ...plainMask(),
+      isSyncOnly: false,
+      detectorTimeout: ms(1000),
+      value: async (value) => {
+        calls.push(value);
+        await clock.advance(ms(1000));
+        return { message: MASK_FAILED };
+      },
+    };
+    const { pipeline, written } = pipelineOf(slow, { clock });
+
+    pipeline.log({ level: LogLevel.Info, code: "c1", message: "first" });
+    await pipeline.settled();
+    pipeline.log({ level: LogLevel.Info, code: "c2", message: "second" });
+    await pipeline.settled();
+
+    expect(calls).toHaveLength(1);
+    expect(written.map((entry) => entry.message)).toEqual([MASK_FAILED, MASK_FAILED]);
   });
 });
 
@@ -611,7 +763,7 @@ describe("AC1: the step logger's pieces", () => {
 });
 
 describe("AC2: the detector's bound", () => {
-  const setOf = (...metas: Record<string, unknown>[]): PiiPolicySet =>
+  const setOf = (...metas: Record<string, unknown>[]): PiiPolicySetType =>
     ({ policies: metas.map((meta) => ({ meta })) }) as never;
   const custom = (timeout?: number): Record<string, unknown> => ({
     action: {},

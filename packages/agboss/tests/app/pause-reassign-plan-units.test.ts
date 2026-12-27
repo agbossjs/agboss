@@ -420,6 +420,14 @@ describe("#1520: the organisation a pause is for stays with it", () => {
     expect(
       await orgOf({ channel: ChanTwo, assignees: ["bob"] }, lost, from, [from]),
     ).toBeUndefined();
+    // a pause that already carries an organisation keeps it without looking up the missing channel
+    expect(await orgOf({ channel: ChanTwo }, { ...lost, assigneeOrgId: "T1" }, from, [from])).toBe(
+      "T1",
+    );
+    // a pause with no recorded channel and no organisation moves cleanly to a named channel
+    expect(
+      await orgOf({ channel: ChanTwo }, { ...PAUSE, channel: undefined }, from, [from]),
+    ).toBeUndefined();
   });
 });
 

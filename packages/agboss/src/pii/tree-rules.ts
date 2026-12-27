@@ -44,9 +44,11 @@ export function treeRulesOf(tree: () => readonly RuledWorkflow[]): TreeRules {
     },
     known: (held) => {
       const { names, mask } = read();
+      const notHidden: HideKnown = () => NOT_HIDDEN;
       const hide = hiddenOr<HideKnown>(
         () => knownValuesOf(names, held),
-        () => () => NOT_HIDDEN,
+        // Stryker disable next-line ArrowFunction: equivalent — hide is local and called only inside the hiddenOr(..., () => NOT_HIDDEN) below, so returning undefined throws TypeError and still yields NOT_HIDDEN
+        () => notHidden,
       );
       return (value) =>
         hiddenOr(

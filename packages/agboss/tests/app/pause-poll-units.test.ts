@@ -878,3 +878,26 @@ describe("#1620: a channel is never polled in a dry run", () => {
     expect(unit.pollFailed).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("#1492: a failing poll without a pause tally", () => {
+  it("backs off and reschedules without throwing when deps.pause has no tally", async () => {
+    const unit = setup();
+    unit.poll.mockRejectedValue(new Error("down"));
+    const parts: PollParts = {
+      ...unit.parts,
+      deps: asFixture<PollParts["deps"]>({
+        ...unit.parts.deps,
+        pause: { notices: {} },
+      }),
+    };
+
+    await pollOf(parts)(claimed(), new AbortController().signal, () => undefined);
+
+    expect(unit.pauses.reschedulePoll).toHaveBeenCalledOnce();
+    expect(unit.warn).toHaveBeenCalledWith(
+      "pause.poll-failed",
+      expect.stringContaining("(threw)"),
+      expect.objectContaining({ tenantId: "default" }),
+    );
+  });
+});

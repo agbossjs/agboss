@@ -148,6 +148,23 @@ describe("#1763: a name in a text", () => {
     const isNamed = namedIn(["$_"]);
     expect(isNamed("a $_ b")).toBe(true);
     expect(isNamed("a b")).toBe(false);
+    expect(isNamed("a  b")).toBe(false);
+  });
+
+  it("splits Lo+Lu, N+L, and M+N, matches %xx hex escapes with letters, and treats 2-word short and 6-letter names as long", () => {
+    expect(nameKeyOf("אA")).toBe("אa");
+    expect(namedIn(["אA"])("א a")).toBe(true);
+    expect(namedIn(["v2beta"])("v2 beta")).toBe(true);
+    expect(namedIn(["v2beta"])("v2")).toBe(false);
+    expect(namedIn(["e\u03012"])("e\u0301 2")).toBe(true);
+    // %2f has a digit then a hex letter: kills %[^\da-f]{2}, %[\da-f], and %[\Da-f]{2}
+    expect(namedIn(["pin"])("x%2fpin")).toBe(true);
+    expect(namedIn(["pin"])("x%zzpin")).toBe(false);
+    // 2 words under 6 letters is long; 1 word of exactly 6 letters is long
+    expect(namedIn(["aB"])("aBs=1")).toBe(true);
+    expect(namedIn(["secret"])("secrets=1")).toBe(true);
+    // word matching keeps contiguous runs together (kills removing `+`)
+    expect(namedIn(["card"])("c_a_r_d")).toBe(false);
   });
 
   it("no names: nothing is named", () => {

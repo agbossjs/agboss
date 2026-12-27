@@ -40,6 +40,7 @@ export default defineConfig({
       "tests/infrastructure/store-conformance.sqlite.test.ts",
       "tests/infrastructure/{instants,pause-poll-transitions,pause-rules-units,pause-limits-stored,pause-mailboxes-units,pause-transitions-units,pause-reassign-transition-units,pause-store-units,pause-copies-units,pause-instants-refusal,pause-mailbox-store-units,recovery-log-repair,orphan-pauses,orphan-wakes,pause-record-kind,stored-pause-reading,recovery-wake-order}.test.ts",
       "tests/infrastructure/{pause-store-units,pause-mailbox-store-units}.test.ts",
+      "tests/infrastructure/pause-answer-move.test.ts",
       "tests/metrics/pause-metrics.test.ts",
       "tests/sweep-1366h/flow/pause-record-made-1366h.test.ts",
     ],
