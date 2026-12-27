@@ -12,6 +12,5 @@ const shard = (await readShards())[name];
 if (shard === undefined) throw new Error(`no mutation shard "${name}"`);
 const hash = createHash("sha256")
   .update(readFileSync(join(ROOT, shard.package, shard.configFile)))
-  .update(readFileSync(join(ROOT, "scripts/stryker-timeouts-ms.mjs")))
   .update(String(shard.timeoutMs));
 process.stdout.write(`${hash.digest("hex").slice(0, 32)}\n`);
