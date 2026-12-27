@@ -106,4 +106,28 @@ describe("#1861: stoppedEndOf", () => {
     const { signal } = new AbortController();
     expect(await stoppedEndOf(parent as never, {} as never, DECLINED, signal)).toBe(DECLINED);
   });
+
+  it("a handed-over error returns immediately without reading the tree's marks", async () => {
+    const { end, refusalOf } = askedWith({ error: STOPPED });
+    const handedOver = new ExecutionLeaseLostError({ rootExecutionId: "root-1" });
+    expect(await end(DECLINED, AbortSignal.abort(handedOver))).toBe(DECLINED);
+    expect(refusalOf).not.toHaveBeenCalled();
+  });
+
+  it("a given-up child whose parent has no lease still reads the tree's marks using a fresh live signal", async () => {
+    const refusalOf = vi.fn(() => Promise.resolve({ error: STOPPED }));
+    const sleep = vi.fn(() => Promise.resolve());
+    const parent = {
+      frame: { execution: { tenant: { tenantId: "acme" }, lease: undefined } },
+      deps: { remoteChildren: { tree: { refusalOf }, clock: { sleep } } },
+    };
+    const result = await stoppedEndOf(
+      parent as never,
+      { rootExecutionId: "root-1" } as never,
+      CANCELLED,
+      givenUp(),
+    );
+    expect(result).toBe(STOPPED);
+    expect(refusalOf).toHaveBeenCalledOnce();
+  });
 });

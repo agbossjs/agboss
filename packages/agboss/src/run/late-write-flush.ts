@@ -175,18 +175,19 @@ async function flushSingle(
   remaining: readonly LateWriteTarget[],
   state: { retaken: boolean },
 ): Promise<boolean> {
-  for (let attempt = 1; attempt <= LATE_WRITE_MAX_RETRIES + 1; attempt += 1) {
+  for (let attempt = 1; ; attempt += 1) {
     try {
       await storeLateWrites(target);
       return true;
     } catch (error) {
       const step = { attempt, retaken: state.retaken };
       const next = await handleFlushError(ctx, target, remaining, step, error);
+      const didRetake = !state.retaken && step.retaken;
       state.retaken = step.retaken;
       if (next === "stop") return false;
+      if (didRetake) attempt -= 1;
     }
   }
-  return true;
 }
 
 const refuseRest = (ctx: FlushContext, targets: readonly LateWriteTarget[]): void => {
@@ -208,9 +209,7 @@ export async function flushTargets(
     state.retaken = true;
     if (!(await retakeOrFail(ctx, targets))) return;
   }
-  for (let i = 0; i < targets.length; i += 1) {
-    const target = targets[i];
-    if (target === undefined) continue;
+  for (const [i, target] of targets.entries()) {
     if (ctx.leaseSignal?.aborted === true) {
       refuseRest(ctx, targets.slice(i));
       return;

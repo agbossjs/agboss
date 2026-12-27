@@ -439,4 +439,31 @@ describe("#1619: whether a call that was sent again may have run", () => {
     expect(count).toBe(2);
     await s3.manager.close();
   });
+
+  it("passes url, defaulted GET method, and body to meshHeader when checking repeat eligibility", async () => {
+    const seenRequests: OutboundHttpRequest[] = [];
+    const s = await server(undefined, (req) => {
+      seenRequests.push(req);
+      return "sig";
+    });
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: { name: "pay", _meta: { callId: "c-9" } },
+    });
+    let calls = 0;
+    vi.stubGlobal("fetch", () => {
+      calls += 1;
+      return Promise.resolve(new Response("", { status: calls === 1 ? 401 : 200 }));
+    });
+    await withAnswerWatch(
+      true,
+      () => s.send(URL0, { body }),
+      (e) => e,
+    );
+    expect(seenRequests[0]).toEqual({ url: URL0, method: "GET", body });
+    expect(calls).toBe(2);
+    await s.manager.close();
+  });
 });

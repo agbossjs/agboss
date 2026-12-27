@@ -152,12 +152,12 @@ async function markedTrees(
 async function queuedCancelled(
   parts: CancelThreadParts,
   access: ThreadAccess,
-  command: CancelCommand,
+  command: TreeCancel["command"],
 ): Promise<boolean> {
   if (command.heldBy !== undefined) return false;
   // loaded when the queue is looked at, after the trees' marks: a cancel reaches them as fast as it did before the queue (#1614)
   const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
   const queued = await interruptedQueued(parts, access, command);
-  if (queued.requested > 0) command.bound?.leave();
+  if (queued.requested > 0) command.bound.leave();
   return queued.withdrawn + queued.requested > 0;
 }

@@ -3,7 +3,7 @@
  * `hold-calls-asked`, `hold-policy-actions.liftedUnderLease`, and `hold-policy-look` edge branches.
  */
 import { describe, expect, it, vi } from "vitest";
-import { askLiftedOf, keptAsk } from "../../src/app/calls-asked.js";
+import { askLiftedOf, keptAsk, markAskLifted } from "../../src/app/calls-asked.js";
 import { CANCEL_REQUEST_KEY } from "../../src/app/interrupt-requests.js";
 import { callsAskedAgain, ASK_AFTER } from "../../src/application/hold-calls-asked.js";
 import {
@@ -95,6 +95,8 @@ const makeSources = (over: Record<string, unknown> = {}) => {
   const findByTenantIdAndRunId = vi.fn().mockResolvedValue({ threadId: "th-1", workflow: "wf" });
   const statusHistory = vi.fn().mockResolvedValue([]);
   const saveAll = vi.fn().mockResolvedValue(undefined);
+  const saveIfAbsent = vi.fn().mockResolvedValue(true);
+  const markCompleted = vi.fn().mockResolvedValue(undefined);
   const infra = {
     clock: new VirtualClock(new Date(NOW)),
     executionTrees: trees,
@@ -103,6 +105,8 @@ const makeSources = (over: Record<string, unknown> = {}) => {
       findByKey,
       findByTenantIdAndIdempotencyKey: findByKey,
       leaseStateOf,
+      saveIfAbsent,
+      markCompleted,
     },
     records: { findByTenantIdAndRunId, statusHistory },
     costLedger: { saveAll },
@@ -202,9 +206,12 @@ describe("hold-calls-pending units", () => {
     ctx.findByKey.mockResolvedValueOnce(k2);
     expect(await pendingRowsOf(ctx.sources, TREE, ["k-1", "k-2"])).toEqual([pending, k2]);
 
-    // Only a Completed row for a wanted key -> rejected
+    // Only a Completed row for a wanted key -> rejected (even alongside another Pending key)
     ctx.findAllByTenantIdAndRootExecutionId.mockResolvedValue([completed]);
     expect(await pendingRowsOf(ctx.sources, TREE, ["k-1"])).toBeUndefined();
+    const k2Pending = callRow({ idempotencyKey: "k-2" });
+    ctx.findAllByTenantIdAndRootExecutionId.mockResolvedValue([completed, k2Pending]);
+    expect(await pendingRowsOf(ctx.sources, TREE, ["k-1", "k-2"])).toBeUndefined();
 
     // Unreadable flag -> rejected without warning
     ctx.findAllByTenantIdAndRootExecutionId.mockResolvedValue([
@@ -238,6 +245,8 @@ describe("hold-calls-pending units", () => {
     expect(dueAtOf(0, 1000, [callRow({ timeout: undefined })])).toBeUndefined();
     const start = NOW - 5000;
     const row = callRow({ attemptStartedAt: new Date(start).toISOString(), timeout: 10_000 });
+    expect(dueAtOf(Number.NEGATIVE_INFINITY, 1000, [row])).toBeUndefined();
+    expect(dueAtOf(0, Number.NEGATIVE_INFINITY, [row])).toBeUndefined();
     expect(dueAtOf(NOW, 5000, [row])).toBe(NOW + 5000);
     expect(dueAtOf(NOW, 1000, [row])).toBe(start + 10_000);
   });
@@ -284,10 +293,12 @@ describe("hold-calls-pending units", () => {
     (noHist.sources.infrastructure.records as { statusHistory?: unknown }).statusHistory =
       undefined;
     expect(await policyLiftSeqOf(noHist.sources, TREE)).toEqual({ isKnown: false });
+    expect(noHist.findByTenantIdAndRunId).not.toHaveBeenCalled();
 
     const noRec = makeSources();
     noRec.findByTenantIdAndRunId.mockResolvedValue(undefined);
     expect(await policyLiftSeqOf(noRec.sources, TREE)).toEqual({ isKnown: false });
+    expect(noRec.statusHistory).not.toHaveBeenCalled();
 
     const throws = makeSources();
     throws.statusHistory.mockRejectedValue(new Error("boom"));
@@ -416,10 +427,14 @@ describe("hold-calls-asked units", () => {
       ...TREE,
       hold: { ...TREE.hold, reason: HoldReason.NoCompatibleBuild },
     };
+    await keepUnknownEffects({ trees: ctx.trees, tree: otherTree }, "root-1", [
+      { name: "a", callId: "k-1", executionId: "root-1", isAskable: true },
+    ]);
     expect(await callsAskedAgain(ctx.sources, makeLooked(otherTree))).toStrictEqual({
       isLifted: false,
       since: { heldAt: otherTree.hold.heldAt, holdEpoch: otherTree.hold.holdEpoch },
     });
+    expect(ctx.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
 
     // Mix of askable and non-askable effects -> returns empty asked list (no askLiftedOf lookup)
     await keepUnknownEffects({ trees: ctx.trees, tree: TREE }, "root-1", [
@@ -432,9 +447,14 @@ describe("hold-calls-asked units", () => {
       isLifted: false,
       since: { heldAt: TREE.hold.heldAt, holdEpoch: TREE.hold.holdEpoch },
     });
+    expect(ctx.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
 
-    // Effect with undefined callId -> empty asked list
+    // Effect with undefined callId -> empty asked list (even when previous epoch was ask-lifted)
     const ctx2 = makeSources();
+    await markAskLifted({ trees: ctx2.trees, tree: TREE }, TREE.hold.holdEpoch - 1, {
+      heldAt: TREE.hold.heldAt - minutes(10),
+      holdEpoch: TREE.hold.holdEpoch - 1,
+    });
     await keepUnknownEffects({ trees: ctx2.trees, tree: TREE }, "root-1", [
       { name: "a", executionId: "root-1", isAskable: true },
     ]);
@@ -442,6 +462,7 @@ describe("hold-calls-asked units", () => {
       isLifted: false,
       since: { heldAt: TREE.hold.heldAt, holdEpoch: TREE.hold.holdEpoch },
     });
+    expect(ctx2.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
 
     // Effect not to-settle -> empty asked list
     const ctx3 = makeSources();
@@ -452,11 +473,12 @@ describe("hold-calls-asked units", () => {
         callId: "k-2",
         executionId: "root-1",
         isAskable: true,
-        isSettled: true,
-      } as never,
+        needsUndoByHand: true,
+      },
     ]);
     ctx3.findByKey.mockResolvedValue(callRow({ status: OutboundCallStatus.Pending }));
     expect((await callsAskedAgain(ctx3.sources, makeLooked())).askAt).toBeUndefined();
+    expect(ctx3.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
   });
 
   it("uses max ask count across calls, stops after MAX_ASKS, handles failed count/latch/left-alone/clear, and logs exact count", async () => {
@@ -495,7 +517,63 @@ describe("hold-calls-asked units", () => {
     expect(retry.isLifted).toBe(false);
     expect(retry.askAt).toBeDefined();
 
-    // Succeed lift with unknown history -> returns true without calling markAskLifted
+    // Advance past ASK_AFTER[1] and succeed lift -> logs max ask count (2 of 3), not min (1 of 3)
+    const twoLifted = await callsAskedAgain(
+      ctx.sources,
+      makeLooked(TREE, TREE.hold.heldAt + minutes(15)),
+    );
+    expect(twoLifted.isLifted).toBe(true);
+    expect(ctx.log.info).toHaveBeenCalledWith(
+      "hold.calls-asked-again",
+      expect.stringContaining("(2 of 3)"),
+      expect.anything(),
+    );
+
+    // Exhausted asks (times === MAX_ASKS) return undefined without reading outboundCalls
+    const ctxMax = makeSources();
+    await keepUnknownEffects({ trees: ctxMax.trees, tree: TREE }, "root-1", [
+      { name: "a", callId: "k-1", executionId: "root-1", isAskable: true },
+    ]);
+    for (let t = 0; t < ASK_AFTER.length; t += 1) {
+      await keptAsk({ trees: ctxMax.trees, tree: TREE }, "k-1", t, {
+        askedAt: NOW - minutes(30),
+        liftedEpoch: t + 1,
+        since: { heldAt: TREE.hold.heldAt, holdEpoch: 1 },
+      });
+    }
+    expect((await callsAskedAgain(ctxMax.sources, makeLooked())).askAt).toBeUndefined();
+    expect(ctxMax.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
+
+    // Non-finite heldAt -> dueAtOf is undefined -> returns no askAt and never takes a lease
+    const ctxBadHeldAt = makeSources();
+    await keepUnknownEffects({ trees: ctxBadHeldAt.trees, tree: TREE }, "root-1", [
+      { name: "a", callId: "k-1", executionId: "root-1", isAskable: true },
+    ]);
+    const badTree: HeldTree = {
+      ...TREE,
+      hold: { ...TREE.hold, heldAt: Number.NEGATIVE_INFINITY },
+    };
+    const badRes = await callsAskedAgain(ctxBadHeldAt.sources, makeLooked(badTree));
+    expect(badRes.askAt).toBeUndefined();
+    expect(ctxBadHeldAt.sources.takeLease).not.toHaveBeenCalled();
+
+    // All asked calls carry liftedEpoch = holdEpoch - 1, while askLiftedOf is undefined -> keeps own since
+    const ctxNoLifted = makeSources();
+    await keepUnknownEffects({ trees: ctxNoLifted.trees, tree: TREE }, "root-1", [
+      { name: "a", callId: "k-1", executionId: "root-1", isAskable: true },
+    ]);
+    await keptAsk({ trees: ctxNoLifted.trees, tree: TREE }, "k-1", 0, {
+      askedAt: NOW - minutes(15),
+      liftedEpoch: TREE.hold.holdEpoch - 1,
+      since: { heldAt: TREE.hold.heldAt, holdEpoch: TREE.hold.holdEpoch - 1 },
+    });
+    expect(await callsAskedAgain(ctxNoLifted.sources, makeLooked())).toEqual({
+      isLifted: false,
+      since: { heldAt: TREE.hold.heldAt, holdEpoch: TREE.hold.holdEpoch },
+      askAt: TREE.hold.heldAt + (ASK_AFTER[1] ?? 0),
+    });
+
+    // Succeed lift with unknown history -> returns true without re-reading history or calling markAskLifted
     const ctxOk = makeSources();
     await keepUnknownEffects({ trees: ctxOk.trees, tree: TREE }, "root-1", [
       { name: "a", callId: "k-1", executionId: "root-1", isAskable: true },
@@ -506,9 +584,10 @@ describe("hold-calls-asked units", () => {
     });
     ctxOk.findAllByTenantIdAndRootExecutionId.mockResolvedValue([row]);
     ctxOk.findByKey.mockResolvedValue(row);
-    (ctxOk.sources.infrastructure.records as { statusHistory?: unknown }).statusHistory = undefined;
+    ctxOk.statusHistory.mockRejectedValue(new Error("history down"));
     const ok = await callsAskedAgain(ctxOk.sources, makeLooked());
     expect(ok.isLifted).toBe(true);
+    expect(ctxOk.statusHistory).toHaveBeenCalledTimes(1);
     expect(ctxOk.log.info).toHaveBeenCalledWith(
       "hold.calls-asked-again",
       expect.stringContaining("(1 of 3)"),
@@ -517,6 +596,55 @@ describe("hold-calls-asked units", () => {
     expect(
       await askLiftedOf({ trees: ctxOk.trees, tree: TREE }, TREE.hold.holdEpoch),
     ).toBeUndefined();
+
+    // Cancel arriving after latchHoldLift stops performAskedLift before clearing
+    const ctxLateCancel = makeSources();
+    await keepUnknownEffects({ trees: ctxLateCancel.trees, tree: TREE }, "root-1", [
+      { name: "a", callId: "k-1", executionId: "root-1", isAskable: true },
+    ]);
+    ctxLateCancel.findAllByTenantIdAndRootExecutionId.mockResolvedValue([row]);
+    ctxLateCancel.findByKey.mockResolvedValue(row);
+    ctxLateCancel.latchHoldLift.mockImplementationOnce(async () => {
+      await ctxLateCancel.trees.saveIfAbsentInTree(TREE, CANCEL_REQUEST_KEY, "cancel");
+      return { ...TREE.hold, liftAt: NOW };
+    });
+    const lateCancelled = await callsAskedAgain(ctxLateCancel.sources, makeLooked());
+    expect(lateCancelled.isLifted).toBe(false);
+    expect(ctxLateCancel.clearFrameworkHold).not.toHaveBeenCalled();
+
+    // beforeClear rejects when hold disappears, changes epoch, or is no longer left alone
+    for (const [label, change] of [
+      ["missing hold", { hold: undefined }],
+      ["different epoch", { hold: { ...TREE.hold, holdEpoch: 99 } }],
+      ["intervening cancel", { cancel: true }],
+    ] as const) {
+      const ctxGuard = makeSources();
+      await keepUnknownEffects({ trees: ctxGuard.trees, tree: TREE }, "root-1", [
+        { name: "a", callId: "k-1", executionId: "root-1", isAskable: true },
+      ]);
+      ctxGuard.findAllByTenantIdAndRootExecutionId.mockResolvedValue([row]);
+      ctxGuard.findByKey.mockResolvedValue(row);
+      ctxGuard.pauseOf
+        .mockResolvedValueOnce({ hold: TREE.hold })
+        .mockImplementationOnce(async () => {
+          if ("cancel" in change) {
+            await ctxGuard.trees.saveIfAbsentInTree(TREE, CANCEL_REQUEST_KEY, "cancel");
+            return { hold: TREE.hold };
+          }
+          return { hold: change.hold };
+        });
+      ctxGuard.statusHistory
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          { seq: 1, trigger: StatusTrigger.LiftHold, actor: HOLD_POLICY_ACTOR },
+        ]);
+      const guarded = await callsAskedAgain(ctxGuard.sources, makeLooked());
+      expect(guarded.isLifted, label).toBe(false);
+      expect(ctxGuard.clearFrameworkHold, label).not.toHaveBeenCalled();
+      expect(
+        await askLiftedOf({ trees: ctxGuard.trees, tree: TREE }, TREE.hold.holdEpoch),
+      ).toBeUndefined();
+    }
 
     // Finish lift with policy history -> marks ask lifted; reason matches
     const ctxPol = makeSources();
@@ -595,6 +723,62 @@ describe("hold-policy-look edge branches", () => {
     );
     const look = holdPolicyLookOf(ctx.sources);
     await expect(look.run()).resolves.toBeUndefined();
+    expect(ctx.log.error).not.toHaveBeenCalled();
+
+    // With planHoldAction present and escalation disabled (autoLift off, no ttl), nextActionAt is null (not a retry instant)
+    const ctxNoEsc = makeSources();
+    ctxNoEsc.listHeldTrees.mockResolvedValue({ items: [tree] });
+    (ctxNoEsc.sources.workflows as Map<string, HoldPolicyWorkflow>).set(
+      "wf",
+      asFixture<HoldPolicyWorkflow>({
+        holdPolicy: {
+          [HoldReason.NoCompatibleBuild]: { autoLift: false, escalation: false },
+        },
+        probe: vi.fn(),
+        channelOf: vi.fn(),
+        cancel: vi.fn(),
+      }),
+    );
+    await holdPolicyLookOf(ctxNoEsc.sources).run();
+    expect(ctxNoEsc.planHoldAction).toHaveBeenCalledWith(tree, {
+      holdEpoch: tree.hold.holdEpoch,
+      at: null,
+    });
+  });
+
+  it("wires onLiftOf into escalation notices for holds with unknown effects", async () => {
+    const ctx = makeSources();
+    await keepUnknownEffects({ trees: ctx.trees, tree: TREE }, "root-1", [
+      { name: "charge", callId: "k-1", executionId: "root-1" },
+    ]);
+    ctx.findByKey.mockResolvedValue(callRow({ idempotencyKey: "k-1" }));
+    ctx.findAllByTenantIdAndRootExecutionId.mockResolvedValue([callRow({ idempotencyKey: "k-1" })]);
+    const sent: { recommendedAction?: string }[] = [];
+    const send = vi.fn((ask: { input: { recommendedAction?: string } }) => {
+      sent.push(ask.input);
+      return Promise.resolve({ cancelled: true });
+    });
+    class NoticeChannel {
+      readonly name = "NoticeChannel";
+    }
+    (ctx.sources.workflows as Map<string, HoldPolicyWorkflow>).set(
+      "wf",
+      asFixture<HoldPolicyWorkflow>({
+        holdPolicy: {
+          [HoldReason.EffectOutcomeUnknown]: {
+            escalation: { enabled: true, channel: NoticeChannel },
+          },
+        },
+        probe: vi.fn(),
+        channelOf: () => ({ send }),
+        cancel: vi.fn(),
+      }),
+    );
+    await holdPolicyLookOf(ctx.sources).run();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.recommendedAction).toContain(
+      "After that the execution goes on from where it stopped",
+    );
   });
 
   it("postpones due failing trees, ignores future/unset ones, and logs when postponing fails", async () => {

@@ -12,6 +12,7 @@ import type { ExecutionGraph } from "../../../src/flow/runtime/build.js";
 import { childRunner, type ChildGraph } from "../../../src/flow/runtime/child.js";
 import type { RuntimeNode } from "../../../src/flow/runtime/graph-model.js";
 import { recordToolCost } from "../../../src/finops/usage.js";
+import { giveUp } from "../../../src/flow/runtime/given-up.js";
 import { unkeptExecutionIds } from "../../../src/infrastructure/clock.js";
 
 interface Hoisted {
@@ -596,6 +597,77 @@ describe("#1366: a child that failed", () => {
     failedWith(false);
     await expect(unclaimed.run()).rejects.toThrow();
     expect(callsOf("failedChild")[0]?.[2]).toMatchObject({ announces: false });
+  });
+
+  it("a remote child that failed is passed as isAlone: true", async () => {
+    const { run } = setUp();
+    h.remote = { site: "remote" };
+    h.remoteEnd = { failed: true, announces: false, error: "remote-error", state: "last-state" };
+
+    await expect(run()).rejects.toThrow("the child failed");
+    expect(callsOf("failedChild")[0]?.[2]).toMatchObject({
+      error: "remote-error",
+      last: "last-state",
+      isAlone: true,
+    });
+  });
+
+  it("passes run.config.signal to givenUpStreamErrorOf so a given-up signal marks unwinding", async () => {
+    setUp({ compensation: true });
+    const ac = new AbortController();
+    giveUp(ac);
+    h.run = { signal: ac.signal };
+    const saveIfAbsentInTree = vi.fn(() => Promise.resolve(true));
+    (h.frame as { execution: { lease?: unknown } }).execution.lease = undefined;
+    const nodes = new Map<string, unknown>([
+      ["child-finish", { declaration: FINISH }],
+      ["child-start", { declaration: { kind: ComponentKind.WorkflowStart, options: {} } }],
+      [
+        "undoable-step",
+        {
+          declaration: {
+            kind: ComponentKind.Action,
+            options: { compensateWith: () => undefined },
+          },
+        },
+      ],
+    ]);
+    const deps = {
+      graph: { branchNodes: new Set<string>() },
+      stepEntries: "entries",
+      compensation: {
+        trees: {
+          saveIfAbsentInTree,
+          findByIdInTree: () => Promise.resolve(undefined),
+        },
+      },
+    };
+    const child = {
+      deps: { graph: { nodes } },
+      workflow: { type: Object, name: "child-workflow", version: "v2" },
+      graph: CHILD_GRAPH,
+      isRecursive: false,
+    };
+    await childRunner(node, deps as never, child as never, {
+      checkpointer: "saver" as never,
+    })(
+      {
+        scope: "scope",
+        path: [],
+        usage: [],
+        contexts: "contexts",
+        budgets: "budgets",
+        budgetUsd: 9,
+        piiTokens: {},
+        piiKey: "key",
+      } as never,
+      undefined as never,
+    );
+    const call = callsOf("childEndOf")[0]?.[1] as {
+      onStreamError: (thrown: unknown) => Promise<void>;
+    };
+    await call.onStreamError(new Error("aborted"));
+    expect(saveIfAbsentInTree).toHaveBeenCalledOnce();
   });
 
   it("an undo that was interrupted ends the child with that error and no step of its own, announced", async () => {

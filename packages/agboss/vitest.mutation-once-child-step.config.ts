@@ -27,6 +27,7 @@ export default defineConfig({
       "tests/execution-stream/cross-instance-watch.test.ts",
       "tests/finops/handed-over-spend.test.ts",
       "tests/flow/runtime/child*.test.ts",
+      "tests/flow/runtime/given-up-units.test.ts",
       "tests/flow/runtime/other-worker.test.ts",
       "tests/flow/runtime/recorded-end-units.test.ts",
       "tests/flow/runtime/remote-child-end.units.test.ts",

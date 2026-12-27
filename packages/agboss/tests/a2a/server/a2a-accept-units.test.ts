@@ -10,7 +10,12 @@ import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { describe, expect, it } from "vitest";
 import { acceptedTask } from "../../../src/a2a/server/a2a-accept.js";
 import { reservedExecutionIdOf } from "../../../src/app/tree-control.js";
-import { DurableExecutionStatus } from "../../../src/app/execution-control.js";
+import {
+  DurableExecutionStatus,
+  ExecutionCancelOutcome,
+} from "../../../src/app/execution-control.js";
+import { ExecutionRole } from "../../../src/app/execution-role.js";
+import { InlineFileRepository } from "../../../src/infrastructure/file.repository.js";
 import { AGBossError } from "../../../src/core/errors.js";
 import {
   A2ATaskSaveStatus,
@@ -227,6 +232,80 @@ describe("#824: a start the app refused", () => {
     const { read } = await refusedWith(new Error("x"), DurableExecutionStatus.Running);
 
     expect(read?.status).toStrictEqual(SUBMITTED);
+  });
+
+  it("not fenced and cancel not unstarted: the task is left; deleteByOwner runs only on an Ingress app with the task's owner", async () => {
+    const deleted: unknown[] = [];
+    const store = Object.assign(new InlineFileRepository(), {
+      deleteByOwner: (owner: unknown) => {
+        deleted.push(owner);
+        return Promise.resolve();
+      },
+    });
+    const files = {
+      store,
+      transport: undefined,
+      fetches: unitParts(scriptOf(), newTasks()).files.fetches,
+      slotsOf: unitParts(scriptOf(), newTasks()).files.slotsOf,
+    };
+
+    const tasksUnfenced = newTasks();
+    const unfencedScript = scriptOf({
+      runError: new Error("x"),
+      state: { status: DurableExecutionStatus.NotStarted } as never,
+      claims: false,
+      cancel: ExecutionCancelOutcome.Requested,
+    });
+    const unfencedTask = await acceptedTask(
+      unitParts(unfencedScript, tasksUnfenced, { files }),
+      callerOf(),
+      hello(),
+    );
+    await settle();
+    expect((await tasksUnfenced.findById(unfencedTask))?.status).toStrictEqual(SUBMITTED);
+    expect(deleted).toEqual([]);
+
+    const tasksNonIngress = newTasks();
+    const nonIngressScript = scriptOf({
+      runError: new RefusedStartError("refused"),
+      state: { status: DurableExecutionStatus.NotStarted } as never,
+      claims: true,
+    });
+    const nonIngressTask = await acceptedTask(
+      unitParts(nonIngressScript, tasksNonIngress, { files }),
+      callerOf(),
+      hello("ctx-non-ingress"),
+    );
+    await settle();
+    expect((await tasksNonIngress.findById(nonIngressTask))?.status).toMatchObject({
+      state: A2ATaskState.Failed,
+      errorCode: "budget.refused",
+    });
+    expect(deleted).toEqual([]);
+
+    const tasksIngress = newTasks();
+    const ingressScript = scriptOf({
+      runError: new RefusedStartError("refused"),
+      state: { status: DurableExecutionStatus.NotStarted } as never,
+      claims: true,
+    });
+    const base = unitParts(ingressScript, tasksIngress, { files });
+    const ingressApp = Object.assign(base.app, {
+      role: ExecutionRole.Ingress,
+      enqueue: () => Promise.reject(new RefusedStartError("refused")),
+      enqueueResume: () => Promise.resolve(undefined),
+    });
+    const ingressTask = await acceptedTask(
+      { ...base, app: ingressApp },
+      callerOf(),
+      hello("ctx-ingress"),
+    );
+    await settle();
+    expect((await tasksIngress.findById(ingressTask))?.status).toMatchObject({
+      state: A2ATaskState.Failed,
+      errorCode: "budget.refused",
+    });
+    expect(deleted).toEqual([{ tenantId: ingressTask.tenantId, ownerId: ingressTask.taskId }]);
   });
 });
 

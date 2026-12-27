@@ -277,6 +277,20 @@ describe("review 0.1.4 M2: a decision whose answer cannot be read is billed once
       inputTokens: 2,
     });
 
+    const { reported: rWithProvider, outcome: oWithProvider } = await inStep(() =>
+      chargedDecision({ caller: "judge:j", model: "m", provider: "custom-p" }, () =>
+        Promise.reject(unchained),
+      ),
+    );
+    expect(rWithProvider).toEqual([
+      expect.objectContaining({ provider: "custom-p", model: "m", inputTokens: 1 }),
+    ]);
+    expect(decisionSpendOf(oWithProvider)).toMatchObject({
+      provider: "custom-p",
+      model: "m",
+      inputTokens: 2,
+    });
+
     const three = failedCallWith(new Error("boom"), {
       decisions: [
         { provider: "p1", model: "m1", spend: spend(1) },

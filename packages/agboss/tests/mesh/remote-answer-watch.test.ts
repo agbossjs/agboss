@@ -229,4 +229,21 @@ describe("#1843: a listener's own refusal goes through the same decision", () =>
     expect(await verdictOf(tooLarge, true)).toBe(true);
     expect(await verdictOf(tooLarge, false)).toBe(false);
   });
+
+  it("handles JSON null request body and leading whitespace in event-stream content-type", async () => {
+    // json null hits requestIdOf's null check; two leading spaces only match /^\s*text\/event-stream\b/iu
+    // (not /^\s/ or /^\S*/), so the answer is treated as a stream and proves nothing (false)
+    expect(
+      await verdictOf(() =>
+        asked(
+          () =>
+            Response.json(
+              { jsonrpc: "2.0", id: null, error: { code: -32700, message: "no" } },
+              { headers: { "content-type": "  text/event-stream" } },
+            ),
+          mcp("null"),
+        ),
+      ),
+    ).toBe(false);
+  });
 });

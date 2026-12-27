@@ -116,8 +116,8 @@ export function stopWaitOn(
   };
   if (interruption?.aborted === true) stop.abort(interruption.reason);
   else {
-    leaseSignal?.addEventListener("abort", abort, { once: true });
-    interruption?.addEventListener("abort", abort, { once: true });
+    leaseSignal?.addEventListener("abort", abort);
+    interruption?.addEventListener("abort", abort);
   }
   return {
     signal: stop.signal,

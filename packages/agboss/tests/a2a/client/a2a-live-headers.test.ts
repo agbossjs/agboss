@@ -405,6 +405,24 @@ describe("#1619: an A2A agent's headers are live", () => {
     await manager.close();
   });
 
+  it("a safe read whose step stops signing while its second request is made ready is not sent again", async () => {
+    let asked = 0;
+    const { store, seen, wire, signing, manager } = await wired(denied, () => {
+      asked += 1;
+      signing.isOn = asked === 1;
+      return Promise.resolve({});
+    });
+    store.value = "k2";
+    const getTask = {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "GetTask", params: { id: "t-1" } }),
+    };
+
+    expect(await failureOf(wire(AGENT_URL, getTask))).toBeInstanceOf(HttpStatusError);
+    expect([asked, seen.length]).toEqual([2, 1]);
+    await manager.close();
+  });
+
   it("a refused caller stays one when the second request's headers fail", async () => {
     let asked = 0;
     const refusal = () => Response.json({ code: "a2a.caller-unauthenticated" }, { status: 401 });

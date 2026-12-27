@@ -289,22 +289,26 @@ describe("the window of the text mask (#1613 AC2)", () => {
     expect([...placesUpTo("ab", 1)]).toEqual([1]);
     expect([...placesUpTo("\uD83D\uDE00", 1)]).toEqual([]);
     expect([...placesUpTo("a\uDE00b", 1)]).toEqual([1]); // lone low surrogate not preceded by high
+    expect([...placesUpTo("\uD83Da\uDE00", 1)]).toEqual([1]); // high before charAt(at), low elsewhere
+    expect([...placesUpTo("a\uDE00\uD83D", 1)]).toEqual([1]); // low at charAt(at), high elsewhere
     expect([...placesUpTo("abcdef", 5)]).toEqual([5, 4, 3, 1]);
     expect([...placesUpTo("a\uD83D\uDE00b".repeat(10), 20)].every((at) => at <= 20)).toBe(true);
   });
 
   it("spacesUpTo steps back strictly before the last failed space", () => {
-    const text = `ok ${"a".repeat(20)} ${"x".repeat(LOOKAHEAD)}`;
+    const text = `ok ${"a".repeat(20)} ${"b".repeat(5)}${"x".repeat(LOOKAHEAD)}`;
     const seen: number[] = [];
     const mask = (s: string) => {
       seen.push(s.length);
-      return s.includes(`${"a".repeat(20)} ${"x".repeat(5)}`)
-        ? s.replace(`${"a".repeat(20)} ${"x".repeat(5)}`, "[X]")
+      return s.includes(`${"a".repeat(20)} ${"b".repeat(5)}`)
+        ? s.replace(`${"a".repeat(20)} ${"b".repeat(5)}`, "[X]")
         : s;
     };
     const res = settledOf(text, mask, false);
     expect(res.masked).toBe("ok ");
     expect(res.rest.startsWith("a".repeat(20))).toBe(true);
+    // the cut at 24 must not be retried after failing
+    expect(seen.filter((len) => len === 24)).toHaveLength(1);
   });
 });
 
@@ -336,9 +340,21 @@ describe("cutCandidates and provenCutOf (#1613 AC2)", () => {
     expect(await provenCutOf("a. b", () => Promise.resolve("BAD:a. b"), limits, shown)).toBe(
       NoCut.Unproven,
     );
-    // single candidate that contradicts shown on prefix only
+    // single candidate that contradicts shown on prefix only (even if whole is "undefined")
     expect(
       await provenCutOf("a. b", (s) => Promise.resolve(s === "PRE:a. " ? "BAD" : s), limits, shown),
+    ).toBe(NoCut.Unproven);
+    expect(
+      await provenCutOf(
+        "a. b",
+        (s) => {
+          if (s === "PRE:a. b") return Promise.resolve("PRE:undefined");
+          if (s === "PRE:a. ") return Promise.resolve("BAD");
+          return Promise.resolve("");
+        },
+        limits,
+        shown,
+      ),
     ).toBe(NoCut.Unproven);
     // split differs from whole
     expect(
@@ -365,6 +381,10 @@ describe("ShownContext (#1613 AC2)", () => {
     ctx.clear();
     expect(ctx.text).toEqual({ raw: "", masked: "" });
     expect(afterShown("nope", { raw: "x", masked: "X" })).toBeUndefined();
+
+    const zero = new ShownContext(0);
+    zero.add({ raw: "a", masked: "A" });
+    expect(zero.text).toEqual({ raw: "", masked: "" });
   });
 });
 
@@ -389,6 +409,8 @@ describe("StreamObservabilityMasker failure, pacing, and backlog guards (#1613 A
     atCap.masker.push("a".repeat(WINDOW_CAP));
     await settle();
     expect(atCap.out).toEqual([]);
+    await atCap.masker.end();
+    expect(atCap.out).toEqual(["a".repeat(WINDOW_CAP)]);
     await atCap.masker.end();
     expect(atCap.out).toEqual(["a".repeat(WINDOW_CAP)]);
 
@@ -484,30 +506,57 @@ describe("StreamObservabilityMasker failure, pacing, and backlog guards (#1613 A
     );
     await badRelease.masker.release("secret");
     expect(badRelease.out).toEqual([MASK_FAILED]);
+
+    // an in-flight failure after #overgrown() already closed does not emit MASK_FAILED a second time
+    let rejectInFlight: (err: Error) => void = () => undefined;
+    const gate = new Promise<string>((_resolve, reject) => {
+      rejectInFlight = reject;
+    });
+    const doubleFail = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 100,
+        valueOrThrow: () => gate,
+      }),
+    );
+    doubleFail.masker.push(`One. ${"a".repeat(200)}`);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    doubleFail.masker.push("x".repeat(BACKLOG_CAP + 1));
+    rejectInFlight(new Error("late failure"));
+    await settle();
+    await doubleFail.masker.end();
+    expect(doubleFail.out).toEqual([MASK_FAILED]);
   });
 
   it("async bounded mask caps shown context at WINDOW_CAP / 2 for very large maxMatchLength", async () => {
-    let longestSeen = 0;
+    const seen: string[] = [];
     const huge = masker(
       maskOf({
         isSyncOnly: false,
-        maxMatchLength: 3000,
+        maxMatchLength: 4000,
         value: (t: string) => {
-          longestSeen = Math.max(longestSeen, t.length);
+          seen.push(t);
           return Promise.resolve(t);
         },
       }),
     );
-    huge.masker.push(`One. ${"a".repeat(3000)}`);
-    await settle();
-    huge.masker.push(`Two. ${"b".repeat(3000)}`);
-    await settle();
-    huge.masker.push(`Three. ${"c".repeat(3000)}`);
-    await settle();
+    const c1 = `One. ${"a".repeat(4000)}`;
+    const c2 = `Two. ${"b".repeat(4000)}`;
+    const c3 = `Three. ${"c".repeat(4000)}`;
+    const c4 = `Four. ${"d".repeat(4000)}`;
+    const tail = `Tail. ${"e".repeat(4000)}`;
+    // Each settle emits one segment ending after the next marker:
+    // seg1=5 ("One. "), seg2=4005 (a's+"Two. "), seg3=4005 (b's+"Three. "), seg4=4005 (c's+"Four. "), seg5=4005 (d's+"Tail. ").
+    // Total after seg5 is 16020: with cap WINDOW_CAP/2 (8192), seg2 is evicted (12015 >= 8192);
+    // with mutant WINDOW_CAP*2 (min 16000), seg2 would be kept (12015 < 16000).
+    for (const chunk of [c1, c2, c3, c4, tail]) {
+      huge.masker.push(chunk);
+      await settle();
+    }
+    seen.length = 0;
     await huge.masker.end();
-    expect(huge.out.join("")).toBe(
-      `One. ${"a".repeat(3000)}Two. ${"b".repeat(3000)}Three. ${"c".repeat(3000)}`,
-    );
-    expect(longestSeen).toBeGreaterThan(3000);
+    expect(huge.out.join("")).toBe(c1 + c2 + c3 + c4 + tail);
+    expect(seen.some((s) => s.includes("aaaa"))).toBe(false);
+    expect(seen.some((s) => s.includes("cccc"))).toBe(true);
   });
 });
