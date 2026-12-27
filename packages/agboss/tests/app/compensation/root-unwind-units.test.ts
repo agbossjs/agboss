@@ -10,6 +10,7 @@ import { PiiAction } from "../../../src/pii/index.js";
 import { NOT_HIDDEN } from "../../../src/pii/hidden-on-failure.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
+import { ExecutionCancelledError } from "../../../src/core/errors.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppDeps } from "../../../src/app/app-deps.js";
 import {
@@ -292,6 +293,7 @@ describe("#633: a tree with an undo", () => {
     ]);
     expect(unwind.afterLoop).toBeDefined();
     expect(unwind.stopReasonBeforeUndo).toBeDefined();
+    expect(unwind.skipBodiesWait).toBe(true);
     expect(unwind.timeout).toBe(seconds(4));
     const site = unwind.undoSiteOf(entryOf("open"));
     expect(site.execution.lease).toBe(lease.lease);
@@ -433,6 +435,18 @@ describe("#1872 Option A: one remote-child wait at the start of unwoundTree", ()
     await unwoundTree(deps, STATE, call());
 
     expect(settled).toHaveBeenCalledOnce();
+    expect(settled).toHaveBeenCalledWith(expect.objectContaining({ isEvery: true }));
+  });
+
+  it("a cancelled tree's post-unwind settle passes isEvery: false", async () => {
+    const { deps } = depsOf({ nodes: [undoable] });
+    const settled = vi.fn(() => Promise.resolve([]));
+    Object.assign(deps, { remoteChildren: { settled } });
+
+    await unwoundTree(deps, STATE, call(new ExecutionCancelledError({ message: "stop" })));
+
+    expect(settled).toHaveBeenCalledTimes(2);
+    expect(settled.mock.calls[1]?.[0]).toMatchObject({ isEvery: false, isCancelled: true });
   });
 
   it("a non-undoable child still running after the bound surfaces one child-still-running unknown-cost entry", async () => {
@@ -463,12 +477,40 @@ describe("#1872 Option A: one remote-child wait at the start of unwoundTree", ()
 });
 
 describe("root-unwind extra mutant killers", () => {
-  it("passes empty array to takeover.counted when !canUnwind or heldStop is set, and skips finish when skipped is non-empty", async () => {
+  it("passes empty array to takeover.counted when !canUnwind or heldStop is set, and calls/skips finish based on skipped", async () => {
     const bare = depsOf({ nodes: [undoable], pause: false, compensation: false });
     const counted = vi.fn().mockResolvedValue(undefined);
     await unwoundTree(bare.deps, STATE, { ...call(), takeover: { counted } });
     expect(counted).toHaveBeenCalledWith([]);
 
+    // heldStop before unwinding also passes empty array to counted
+    const held = depsOf({ nodes: [undoable] });
+    const heldCounted = vi.fn().mockResolvedValue(undefined);
+    await unwoundTree(held.deps, STATE, {
+      cause: new Error("declined"),
+      signal: new AbortController().signal,
+      lease: {
+        scopeKey: "acme:root-1",
+        undoMarksOf: () => Promise.resolve({ isHeldStop: true }),
+      } as never,
+      takeover: { counted: heldCounted },
+    });
+    expect(heldCounted).toHaveBeenCalledWith([]);
+
+    // empty skipped calls finish
+    const finishCalled = vi.fn().mockResolvedValue(undefined);
+    mocks.unwound.mockResolvedValueOnce({
+      closed: [],
+      usage: [],
+      failures: [],
+      skipped: [],
+      finish: finishCalled,
+    });
+    const okFinish = depsOf({ nodes: [undoable] });
+    await unwoundTree(okFinish.deps, STATE, call());
+    expect(finishCalled).toHaveBeenCalledOnce();
+
+    // non-empty skipped skips finish
     const finish = vi.fn().mockResolvedValue(undefined);
     mocks.unwound.mockResolvedValueOnce({
       closed: [],
@@ -482,6 +524,22 @@ describe("root-unwind extra mutant killers", () => {
     expect(finish).not.toHaveBeenCalled();
 
     expect(unwindAsked().isWholeTree).toBe(true);
+  });
+
+  it("awaits bodiesSettled with call.signal (abort ends immediately) and passes mirrored entries to undoneInFull", async () => {
+    const { deps } = depsOf({ nodes: [undoable] });
+    const open = entryOf("mirrored-open");
+    const entriesOf = vi.fn().mockReturnValueOnce([open]).mockReturnValueOnce([]);
+    (deps.compensation as { registry: unknown }).registry = Object.assign(
+      new CompensationRegistry(),
+      { entriesOf },
+    );
+    const controller = new AbortController();
+    controller.abort(new Error("early-abort"));
+    await expect(
+      unwoundTree(deps, STATE, { ...call(), signal: controller.signal }),
+    ).rejects.toThrow("early-abort");
+    expect(entriesOf).not.toHaveBeenCalled();
   });
 
   it("throws when abort signal fires while awaiting undosSettled", async () => {

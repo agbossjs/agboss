@@ -1,5 +1,5 @@
 /** #1621 — which entries a visit of an undo action is about, and whose effects its step got. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CompensationEntryStatus,
   CompensationStatus,
@@ -23,7 +23,6 @@ import {
 } from "../../../src/flow/runtime/compensation/mixed-steps.js";
 import { lookedAtBy, undoSkippedAt } from "../../../src/flow/runtime/compensation/skipped-undo.js";
 import { stepEffectsOf } from "../../../src/flow/runtime/compensation/step-effects.js";
-import { ExecutionContextUnavailableError } from "../../../src/flow/context/errors.js";
 import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
 import { runInFrame } from "../../../src/flow/context/frame.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
@@ -175,12 +174,13 @@ describe("mixedText", () => {
   it("names both sides, and whose the others are", () => {
     expect(
       mixedText({
-        own: ["label"],
+        own: ["label", "charge"],
         others: [{ name: "charge", executionId: "e-1" }, { name: "fee" }],
       }),
     ).toBe(
-      "its own effects: label; not its own: charge, made by execution e-1; fee, made by an execution the store does not name",
+      "its own effects: label, charge; not its own: charge, made by execution e-1; fee, made by an execution the store does not name",
     );
+    expect(mixedText({ own: ["label"], others: [] })).toBe("its own effects: label");
     expect(
       mixedText({
         own: [],
@@ -278,11 +278,27 @@ describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => 
     const partsWithTrees = asFixture<NonNullable<Parameters<typeof keepMixed>[0]["parts"]>>({
       trees,
     });
-    await keepMixed({ tree, parts: undefined }, []);
+    const emptyTrees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    await keepMixed(
+      {
+        tree,
+        parts: asFixture<NonNullable<Parameters<typeof keepMixed>[0]["parts"]>>({
+          trees: emptyTrees,
+        }),
+      },
+      [],
+    );
+    expect(await emptyTrees.findByIdInTree(tree, "@agboss/effects-unknown/0")).toBeUndefined();
     await keepMixed({ tree, parts: undefined }, [e1]);
     await keepMixed({ tree, parts: partsWithTrees }, [e1, e2]);
-    expect(await trees.findByIdInTree(tree, "@agboss/effects-unknown/0")).toBeDefined();
-    expect(await trees.findByIdInTree(tree, "@agboss/effects-unknown/1")).toBeDefined();
+    expect(await trees.findByIdInTree(tree, "@agboss/effects-unknown/0")).toMatchObject({
+      of: "exec-1",
+      effects: [{ executionId: "exec-1" }],
+    });
+    expect(await trees.findByIdInTree(tree, "@agboss/effects-unknown/1")).toMatchObject({
+      of: "exec-2",
+      effects: [{ executionId: "exec-2" }],
+    });
 
     await expect(assertNoneMixed({ tree, parts: undefined }, [])).resolves.toBeUndefined();
     await expect(assertNoneMixed({ tree, parts: undefined }, [e1])).rejects.toThrow(
@@ -301,6 +317,19 @@ describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => 
       ),
     ).rejects.toThrow(/reserve-room-action/);
     await markEffectsTold({ trees, tree });
+    await expect(
+      assertNoneMixed(
+        {
+          tree,
+          parts: asFixture<NonNullable<Parameters<typeof assertNoneMixed>[0]["parts"]>>({
+            trees,
+            isHeld: () => Promise.resolve(true),
+          }),
+        },
+        [e1],
+      ),
+    ).rejects.toThrow(/reserve-room-action/);
+    await expect(assertNoneMixed({ tree, parts: partsWithTrees }, [e1])).resolves.toBeUndefined();
     await expect(
       assertNoneMixed(
         {
@@ -347,6 +376,28 @@ describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => 
         origErr,
       ),
     ).rejects.toBe(handOver);
+    await expect(
+      keepMixedOnThrow(
+        { tree, parts: undefined, record: () => Promise.reject(new Error("no log")) },
+        [],
+        [],
+        origErr,
+      ),
+    ).rejects.toBe(origErr);
+    await expect(
+      keepMixedOnThrow(
+        {
+          tree,
+          parts: asFixture<NonNullable<Parameters<typeof keepMixedOnThrow>[0]["parts"]>>({
+            log: undefined,
+          }),
+          record: () => Promise.reject(new Error("no log")),
+        },
+        [],
+        [],
+        origErr,
+      ),
+    ).rejects.toBe(origErr);
   });
 
   it("stepEffectsOf returns undefined without keyed effects and caps besides at NAMED_MAX", () => {
@@ -393,8 +444,8 @@ describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => 
       compensations: [],
     });
 
-    await expect(undoSkippedAt({ node, deps, state, config: undefined })).rejects.toBeInstanceOf(
-      ExecutionContextUnavailableError,
+    await expect(undoSkippedAt({ node, deps, state, config: undefined })).rejects.toThrow(
+      /release-room-action read step outside an execution/,
     );
 
     const step = asFixture<StepDescriptor>({
@@ -468,6 +519,141 @@ describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => 
     ).catch((error: unknown) => error);
     expect(skippedRes).toBeDefined();
     expect(skipWarnings).toHaveLength(0);
+
+    // Guards: missing parts, missing effects store, and missing entry effects return undefined
+    expect(
+      await runInFrame(skipFrame, () =>
+        undoSkippedAt({
+          node,
+          deps: asFixture({ graph: {}, compensation: undefined }),
+          state: withEntry,
+          config: undefined,
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      await runInFrame(skipFrame, () =>
+        undoSkippedAt({
+          node,
+          deps: asFixture({ graph: {}, compensation: { effects: undefined } }),
+          state: withEntry,
+          config: undefined,
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      await runInFrame(skipFrame, () =>
+        undoSkippedAt({
+          node,
+          deps: asFixture({
+            graph: {},
+            compensation: {
+              effects: {
+                fencedEffects: { markUndoBegun: () => Promise.resolve({ mark: UndoMark.Marked }) },
+              },
+            },
+          }),
+          state: asFixture({ ...state, compensations: [entryOf("no-effects")] }),
+          config: undefined,
+        }),
+      ),
+    ).toBeUndefined();
+
+    // After keepMixed/keptAsLeft wrote to skipTrees, verify leftKey was persisted and reused without re-marking
+    const markSpy = vi.fn(() => Promise.resolve({ mark: UndoMark.Marked }));
+    await markEffectsTold({
+      trees: skipTrees,
+      tree: { tenantId: "acme", rootExecutionId: "root-1" },
+    });
+    const preLeftStep = asFixture<StepDescriptor>({
+      nodeId: "release-room-action",
+      visitNumber: 3,
+      idempotencyKey: "k-3",
+    });
+    const preLeftFrame = asFixture<Parameters<typeof runInFrame>[0]>({
+      ...frame,
+      step: preLeftStep,
+    });
+    const preLeftOutcome = await runInFrame(preLeftFrame, () =>
+      undoSkippedAt({
+        node,
+        deps: asFixture<Parameters<typeof undoSkippedAt>[0]["deps"]>({
+          graph: {
+            analysis: { graph: { nodes: new Map() } },
+            branchNodes: new Set(),
+            nodes: new Map(),
+            launches: [],
+          },
+          compensation: {
+            trees: skipTrees,
+            effects: { fencedEffects: { markUndoBegun: markSpy } },
+            isHeld: () => Promise.resolve(false),
+          },
+        }),
+        state: withEntry,
+        config: undefined,
+      }),
+    );
+    expect(preLeftOutcome).toMatchObject({ read: [], undoSkipped: { own: [] } });
+    expect(lookedAtBy(preLeftStep)?.skipped?.keys.has("k-1")).toBe(true);
+    expect(markSpy).not.toHaveBeenCalled();
+
+    // No compensation config when foreign choice skips silently (uses SILENT_LOG)
+    const foreignOnly = entryOf("k-foreign", {
+      foreign: { own: [], others: [{ name: "charge", executionId: "e-9" }] },
+    });
+    const traceEvents: { name?: string; outputs?: unknown; tags?: unknown; metadata?: unknown }[] =
+      [];
+    const callback = {
+      handleChainStart: (
+        _chain: unknown,
+        _inputs: unknown,
+        _runId: string,
+        _parent?: string,
+        tags?: string[],
+        metadata?: Record<string, unknown>,
+        _runType?: string,
+        name?: string,
+      ) => {
+        traceEvents.push({ name, tags, metadata });
+      },
+      handleChainEnd: (outputs: unknown) => {
+        traceEvents.push({ outputs });
+      },
+    };
+    const silentOutcome = await runInFrame(skipFrame, () =>
+      undoSkippedAt({
+        node,
+        deps: asFixture<Parameters<typeof undoSkippedAt>[0]["deps"]>({
+          graph: {
+            analysis: { graph: { nodes: new Map() } },
+            branchNodes: new Set(),
+            nodes: new Map(),
+            launches: [],
+          },
+          compensation: undefined,
+        }),
+        state: asFixture({ ...state, compensations: [foreignOnly] }),
+        config: asFixture({
+          callbacks: [callback],
+          tags: ["t-skip"],
+          metadata: { m: 1 },
+        }),
+      }),
+    );
+    expect(silentOutcome).toMatchObject({
+      read: [],
+      undoSkipped: { own: [], others: [{ name: "charge", executionId: "e-9" }] },
+    });
+    expect(traceEvents[0]).toMatchObject({
+      name: "undo skipped",
+      tags: ["t-skip"],
+      metadata: { m: 1 },
+    });
+    expect(traceEvents[1]?.outputs).toMatchObject({
+      own: [],
+      others: [{ name: "charge", executionId: "e-9" }],
+    });
 
     const otherExecEntry = entryOf("k-2", {
       effects: { keyed: [{ ...charge, kind: KeyedEffectKind.Call }], besides: [] },

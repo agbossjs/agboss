@@ -38,6 +38,7 @@ import {
   runInFrame,
 } from "../../src/flow/context/frame.js";
 import { foreignEffectsOf } from "../../src/flow/runtime/compensation/foreign-effects.js";
+import { stepEffectsOf } from "../../src/flow/runtime/compensation/step-effects.js";
 import type { StepDescriptor } from "../../src/flow/context/execution-context.js";
 import {
   InMemoryOutboundCallRepository,
@@ -324,7 +325,8 @@ describe("fenced-scope, effect-makers, keyed-effects, outbound-call-maker, outbo
     if (made === undefined) throw new Error("expected keyed");
     const declinedOne = { ...made, isDeclined: true as const };
     const declinedOnly = { ...made, name: "other", isDeclined: true as const };
-    expect(distinctKeyed([declinedOne, made, declinedOnly])).toStrictEqual([made, declinedOnly]);
+    expect(distinctKeyed([made, declinedOne, declinedOnly])).toStrictEqual([made, declinedOnly]);
+    expect(distinctKeyed([declinedOnly, made])).toStrictEqual([made, declinedOnly]);
   });
 
   it("outbound-call-maker handles unkeyed calls, declined calls, and notMade without a prior note", () => {
@@ -361,6 +363,16 @@ describe("fenced-scope, effect-makers, keyed-effects, outbound-call-maker, outbo
     expect(effectsOfStep(step)).toStrictEqual([
       { name: "charge", maker: EffectMaker.Other, executionId: "e-2" },
     ]);
+    expect(stepEffectsOf(step)?.keyed[0]?.madeBy).toBeUndefined();
+    noteCallMadeBy(keyedRun, {
+      by: "e-1",
+      attemptOwner: "o-1",
+      step: { nodeId: "other", visitNumber: 2 },
+    });
+    expect(stepEffectsOf(step)?.keyed[0]?.madeBy).toStrictEqual({
+      nodeId: "other",
+      visitNumber: 2,
+    });
     declinedBy(keyedRun, "o-1");
     expect(answer.declined).toStrictEqual({ by: "e-1", attemptOwner: "o-1" });
     expect(effectsOfStep(step)).toStrictEqual([]);
@@ -406,6 +418,43 @@ describe("fenced-scope, effect-makers, keyed-effects, outbound-call-maker, outbo
     expect(caught).toBeInstanceOf(IdempotencyError.EffectUndone);
     expect(caught).toMatchObject({ effect: "charge", businessKeyHash: "h1" });
     expect(effectUndoTargetOf(caught)).toStrictEqual({ kind: "outbound", key });
+
+    expect(() => {
+      assertNotUndoneCall(
+        run,
+        asFixture<OutboundCallRecord>({
+          undoState: EffectUndoState.Begun,
+          status: OutboundCallStatus.Completed,
+          attempt: 1,
+          executionId: "e-2",
+          attemptOwner: "o-2",
+        }),
+      );
+    }).toThrow(IdempotencyError.EffectUndone);
+    expect(() => {
+      assertNotUndoneCall(
+        run,
+        asFixture<OutboundCallRecord>({
+          undoState: EffectUndoState.Refused,
+          status: OutboundCallStatus.Completed,
+          attempt: 1,
+          executionId: "e-1",
+          attemptOwner: "o-1",
+        }),
+      );
+    }).toThrow(IdempotencyError.EffectUndone);
+    expect(() => {
+      assertNotUndoneCall(
+        run,
+        asFixture<OutboundCallRecord>({
+          undoState: EffectUndoState.Refused,
+          status: OutboundCallStatus.Completed,
+          attempt: 1,
+          executionId: "e-2",
+          attemptOwner: "o-2",
+        }),
+      );
+    }).not.toThrow();
 
     expect(
       relianceFor(
