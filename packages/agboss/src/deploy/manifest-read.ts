@@ -37,6 +37,7 @@ function repeatedKeyOf(document: Document): string | undefined {
 }
 
 /** The first line of a parser's message: the rest is a picture of the source. */
+// Stryker disable next-line StringLiteral: split("\n")[0] is always a string
 const firstLineOf = (text: string): string => text.split("\n")[0] ?? "";
 
 /** Why a parsed document is not read; `undefined` for one that is. */
@@ -63,12 +64,14 @@ export function readManifests(text: string): ManifestRead {
   try {
     const parsed = parseAllDocuments(text, {
       version: "1.2",
+      // Stryker disable next-line StringLiteral: yaml Schema.js defaults falsy schema to 'core'
       schema: "core",
       merge: true,
       uniqueKeys: false,
     });
     const documents: Parsed[] = [];
     // no document at all is an empty stream, which has no items to walk
+    // Stryker disable next-line ArrayDeclaration: parseAllDocuments always returns an array
     for (const document of Array.isArray(parsed) ? parsed : []) {
       const problem = problemOf(document);
       if (problem !== undefined) return unread(problem);

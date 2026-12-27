@@ -215,6 +215,49 @@ describe("deploy-kinds: overrides, inert kinds, containers, and unknown targets"
     );
     expect(otherTarget).toEqual({ foreign: [], unknown: ["CustomPolicy/other-pol"] });
     expect(r4.problems).toEqual([]);
+
+    // unknown kind targeting our own workload names that target
+    const r5 = new Reading("u5.yaml");
+    besideOf(
+      {
+        document: {
+          kind: "CustomPolicy",
+          spec: { target: { kind: "Deployment", name: "worker" } },
+        },
+        kind: "CustomPolicy",
+        name: "own-pol",
+        reading: r5,
+        isMarked: false,
+        mayHaveRole: false,
+      },
+      [unit()],
+      new Set(),
+    );
+    expect(r5.problems[0]?.message).toContain("names worker:");
+
+    // CronJob with one matching image and one unrelated container is not foreign
+    const r6 = new Reading("u6.yaml");
+    const mixedContainers = besideOf(
+      {
+        document: {
+          kind: "CronJob",
+          spec: {
+            containers: [
+              { name: "other", image: "busybox:1" },
+              { name: "same", image: "repo/app:2" },
+            ],
+          },
+        },
+        kind: "CronJob",
+        name: "mixed-cron",
+        reading: r6,
+        isMarked: false,
+        mayHaveRole: false,
+      },
+      [unit()],
+      new Set(),
+    );
+    expect(mixedContainers).toEqual({ foreign: [], unknown: [] });
   });
 });
 
@@ -244,6 +287,14 @@ describe("deploy-containers: selection, repositories, preStop, and probes", () =
     expect(rPort.problems[0]?.message).toBe(
       "svc: main is checked as the application, (unnamed) not",
     );
+
+    const rNamed = new Reading("named.yaml");
+    const namedApp = { name: "app", image: "repo/app:1" };
+    const sameImgSide = { name: "side", image: "repo/app:2" };
+    expect(appContainerOf("svc", [sameImgSide, namedApp], rNamed)).toBe(namedApp);
+    expect(rNamed.problems[0]?.message).toBe(
+      "svc: app is checked as the application, side not, which may be an instance of it too: run it in a workload of its own",
+    );
   });
 
   it("handles preStop null, exec sleep units, and probe null/host/port edges", () => {
@@ -264,6 +315,9 @@ describe("deploy-containers: selection, repositories, preStop, and probes", () =
     ).toBe(86_400);
     expect(
       preStopSecondsOf("w", { lifecycle: { preStop: { exec: { command: ["sleep", "10"] } } } }, r),
+    ).toBe(10);
+    expect(
+      preStopSecondsOf("w", { lifecycle: { preStop: { exec: { command: ["sleep", "10 "] } } } }, r),
     ).toBe(10);
     expect(r.problems).toEqual([]);
 
@@ -294,6 +348,13 @@ describe("deploy-containers: selection, repositories, preStop, and probes", () =
       r,
     );
     expect(withUnknownPort?.elsewhere).toBe("asks port 9090, which the container does not name");
+
+    const withNullPort = probeOf(
+      { livenessProbe: { httpGet: { path: "/h", port: null } } },
+      "livenessProbe",
+      r,
+    );
+    expect(withNullPort?.elsewhere).toBeUndefined();
   });
 });
 
@@ -428,6 +489,55 @@ describe("deploy-keda: triggers, thresholds, and wake query problems", () => {
       pgFacts,
     );
     expect(nonZeroActivation[0]?.code).toBe("deploy.wake-query-not-verified");
+
+    const mixedTriggers = kedaProblems(
+      [
+        unit({
+          minReplicas: 0,
+          triggers: [
+            { type: "cpu", threshold: undefined, isCompared: false, asks: undefined },
+            {
+              type: "postgresql",
+              threshold: 5,
+              isCompared: true,
+              asks: {
+                query: "SELECT 1",
+                collection: undefined,
+                database: undefined,
+                activation: "0",
+              },
+            },
+          ],
+        }),
+      ],
+      pgFacts,
+    );
+    expect(mixedTriggers).toEqual([]);
+
+    const twoBlind = kedaProblems(
+      [
+        unit({
+          minReplicas: 0,
+          triggers: [
+            { type: "mysql", threshold: undefined, isCompared: true, asks: undefined },
+            { type: "redis", threshold: undefined, isCompared: true, asks: undefined },
+          ],
+        }),
+      ],
+      pgFacts,
+    );
+    expect(twoBlind[0]?.message).toContain("mysql, redis");
+
+    const missingAsks = kedaProblems(
+      [
+        unit({
+          minReplicas: 0,
+          triggers: [{ type: "postgresql", threshold: 5, isCompared: true, asks: undefined }],
+        }),
+      ],
+      pgFacts,
+    );
+    expect(missingAsks[0]?.code).toBe("deploy.wake-query-not-verified");
   });
 });
 
@@ -494,6 +604,23 @@ describe("deploy-units-cloud: Cloud Run and ECS edges", () => {
       rManual,
     );
     expect(manual?.minReplicas).toBe(0);
+
+    const rManualDefault = new Reading("md.yaml");
+    const manualDefault = cloudRunUnit(
+      {
+        apiVersion: "run.googleapis.com/v1",
+        kind: "Service",
+        metadata: {
+          name: "s2",
+          annotations: {
+            "run.googleapis.com/manualInstanceCount": "3",
+          },
+        },
+        spec: { template: { spec: { containers: [{ image: "app:1" }] } } },
+      },
+      rManualDefault,
+    );
+    expect(manualDefault?.minReplicas).toBe(3);
   });
 
   it("handles ECS healthCheck defaults, EC2 missing stopTimeout, and unnamed/partial tags", () => {
@@ -540,12 +667,44 @@ describe("deploy-units-cloud: Cloud Run and ECS edges", () => {
 
     const rBadStop = new Reading("ecs3.yaml");
     ecsUnit(
-      { family: "f", containerDefinitions: [{ image: "app:1", stopTimeout: "bad" }] },
+      {
+        family: "f",
+        containerDefinitions: [
+          {
+            image: "app:1",
+            stopTimeout: "bad",
+            healthCheck: { command: ["CMD-SHELL", "exit 0"], timeout: 0 },
+          },
+        ],
+        tags: [{ key: MIN_REPLICAS_LABEL, value: "0" }],
+      },
       rBadStop,
     );
     expect(rBadStop.problems).toEqual([
       expect.objectContaining({ message: expect.stringContaining("stopTimeout") }),
     ]);
+    const rEcsZero = new Reading("ecs4.yaml");
+    const ecsZero = ecsUnit(
+      {
+        family: "f2",
+        containerDefinitions: [
+          {
+            image: "app:1",
+            stopTimeout: 30,
+            healthCheck: { command: ["CMD-SHELL", "exit 0"], timeout: 0 },
+          },
+        ],
+        tags: [{ key: MIN_REPLICAS_LABEL, value: "0" }],
+      },
+      rEcsZero,
+    );
+    expect(ecsZero?.minReplicas).toBe(0);
+    expect(ecsZero?.liveness).toEqual({
+      path: undefined,
+      periodSeconds: 30,
+      timeoutSeconds: 0,
+      failureThreshold: 3,
+    });
   });
 });
 
@@ -589,7 +748,7 @@ describe("generate-kubernetes: exact manifest structure", () => {
     });
 
     const dep = readManifests(
-      writeKubernetes(FACTS, REQUEST, {
+      writeKubernetes(SQLITE, REQUEST, {
         role: ExecutionRole.All,
         name: "orders-app",
         args: [],
@@ -614,7 +773,31 @@ describe("generate-kubernetes: exact manifest structure", () => {
             },
           },
           spec: {
-            containers: [{ name: "app", ports: [{ containerPort: DEPLOY_PORT }] }],
+            volumes: [{ name: "database" }],
+            containers: [
+              {
+                name: "app",
+                ports: [{ containerPort: DEPLOY_PORT }],
+                volumeMounts: [{ name: "database", mountPath: "/var/lib/orders" }],
+              },
+            ],
+          },
+        },
+      },
+    });
+    const noPathSqlite = readManifests(
+      writeKubernetes({ ...SQLITE, sqliteFile: { variable: "DB_PATH" } }, REQUEST, {
+        role: ExecutionRole.All,
+        name: "orders-app",
+        args: [],
+        minReplicas: 1,
+      }).content,
+    ).documents[0];
+    expect(noPathSqlite).toMatchObject({
+      spec: {
+        template: {
+          spec: {
+            containers: [{ volumeMounts: [{ name: "database", mountPath: "/data" }] }],
           },
         },
       },

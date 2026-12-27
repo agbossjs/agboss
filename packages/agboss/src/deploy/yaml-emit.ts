@@ -36,6 +36,7 @@ function linesOf(value: YamlValue, indent: number): string[] {
   if (Array.isArray(value))
     return (value as readonly YamlValue[]).flatMap((item) => {
       if (isLeaf(item)) return [`${pad}- ${leafOf(item)}`];
+      // Stryker disable next-line StringLiteral: isLeaf(item) already handled empty maps and lists
       const [first = "", ...rest] = linesOf(item, indent + 2);
       return [`${pad}- ${first.slice(indent + 2)}`, ...rest];
     });

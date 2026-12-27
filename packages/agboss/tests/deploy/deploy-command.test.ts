@@ -235,6 +235,7 @@ describe("yamlOf, jsonOf, and readManifests core schema", () => {
     expect(yamlOf(42)).toBe("42\n");
     expect(yamlOf(true)).toBe("true\n");
     expect(yamlOf(null)).toBe("null\n");
+    expect(yamlOf(Number.NaN)).toBe("NaN\n");
     expect(yamlOf([{ x: 1 }, ["nested"]])).toBe("- x: 1\n- - nested\n");
     expect(jsonOf({ a: 1 })).toBe('{\n  "a": 1\n}\n');
   });

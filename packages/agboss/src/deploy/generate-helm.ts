@@ -41,6 +41,7 @@ function templateManifest(file: GeneratedFile, request: DeployRequest): Generate
   content = content.replaceAll(`image: ${request.image}`, `image: "${IMAGE_TEMPLATE}"`);
   const roleMatch = /^(all|ingress|api|worker)-deployment\.yaml$/.exec(file.path);
   if (roleMatch !== null) {
+    // Stryker disable next-line StringLiteral: regex group 1 always matches for non-null roleMatch
     const role = roleMatch[1] ?? "all";
     content = content.replace(
       /^ {2}replicas: \d+$/m,

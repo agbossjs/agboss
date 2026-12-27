@@ -123,14 +123,18 @@ describe("deploy-kustomize", () => {
     const r = new Reading("apps/kustomization.yaml");
     noteKustomization(
       {
-        replicas: null,
-        patches: [],
+        replicas: [{ name: "a", count: 2 }],
+        patches: [{ patch: "x" }],
         resources: ["base.yaml", "a.yml", "b.json", "http://example.com/x.yaml", "a.yaml.bak"],
       },
       r,
       new Set(["apps/base.yaml"]),
     );
     expect(r.problems.map((p) => [p.code, p.message])).toEqual([
+      [
+        "deploy.overrides-not-applied",
+        'the kustomization apps/kustomization.yaml changes the manifests before they are applied (replicas, patches), and that is not done here: check what "kubectl kustomize <folder>" prints',
+      ],
       [
         "deploy.overrides-not-applied",
         'the kustomization apps/kustomization.yaml takes resources that are not read here (http://example.com/x.yaml, a.yaml.bak): check what "kubectl kustomize <folder>" prints',
@@ -206,6 +210,33 @@ describe("deploy-role", () => {
       'the role of w is "api" by its label and "worker" by its command',
     );
 
+    const r4 = new Reading("r.yaml");
+    roleOf(
+      "w",
+      { label: "worker", run: { kind: "process", words: ["node"], migratesFirst: false } },
+      r4,
+    );
+    expect(r4.problems[0]?.message).toContain(
+      'the role of w is not known: its label says "worker" and its command says no role',
+    );
+
+    const r5 = new Reading("r.yaml");
+    roleOf(
+      "w",
+      {
+        label: undefined,
+        run: {
+          kind: "process",
+          words: ["node", "--role", "api", "--role", "worker"],
+          migratesFirst: false,
+        },
+      },
+      r5,
+    );
+    expect(r5.problems[0]?.message).toContain(
+      "the role of w is not known: its command gives --role api and worker",
+    );
+
     expect(
       isMigrationJob(undefined, [
         { words: ["node", "app.js"], run: { kind: "undecided", why: "x" } },
@@ -278,6 +309,8 @@ describe("deploy-read", () => {
     expect(r.spelledCount({ a: "x1" }, "a")).toBeUndefined();
     expect(r.list({ a: { b: "not-list" } }, "a", "b")).toEqual([]);
     expect(r.words({ a: { b: [1] } }, "a", "b")).toEqual([]);
+    const longVal = "x".repeat(200);
+    expect(r.count({ a: longVal }, "a")).toBeUndefined();
     expect(r.problems.map((p) => p.message)).toEqual([
       "a.b is -1, not a whole number",
       "a.b is 1.5, not a whole number",
@@ -286,6 +319,7 @@ describe("deploy-read", () => {
       'a is "x1", which spells no whole number',
       'a.b is "not-list", not a list',
       "a.b holds 1, not a text",
+      `a is ${JSON.stringify(longVal).slice(0, 60)}, not a whole number`,
     ]);
   });
 });
@@ -332,11 +366,18 @@ describe("deploy-sqlite-rules", () => {
     expect(noKept[0]?.message).toContain("mounts no persistent volume it can write to");
 
     const outside = sqliteProblems(
-      [unit({ storage: storageOf([{ path: "/var/db", keeps: true, what: "pvc" }]) })],
+      [
+        unit({
+          storage: storageOf([
+            { path: "/var/db", keeps: true, what: "pvc" },
+            { path: "/mnt/data", keeps: true, what: "pvc" },
+          ]),
+        }),
+      ],
       { ...SQLITE, sqliteFile: { path: "/other/agboss.db" } },
     );
     expect(outside[0]?.message).toContain(
-      "keeps it at /other/agboss.db, outside its volume (/var/db)",
+      "keeps it at /other/agboss.db, outside its volume (/var/db, /mnt/data)",
     );
 
     const unknownMount = sqliteProblems(
