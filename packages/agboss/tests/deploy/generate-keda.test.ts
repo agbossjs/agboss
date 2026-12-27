@@ -157,8 +157,17 @@ describe("#1617: deploy generate --keda", () => {
   it("a driver with no wake query is refused, nothing is written", () => {
     const made = generateDeployment({ ...ZERO, wakeQuery: undefined }, KEDA);
     expect(made.files).toEqual([]);
-    expect(made.problems).toMatchObject([{ code: "deploy.wake-query-missing", severity: "error" }]);
+    expect(made.problems).toMatchObject([
+      { code: "deploy.wake-query-missing", severity: "error", file: "" },
+    ]);
     expect(made.problems[0]?.message).toContain("postgres");
+
+    const ecs = generateDeployment(ZERO, { ...KEDA, target: DeployTarget.Ecs });
+    expect(ecs.files).toEqual([]);
+    expect(ecs.problems).toMatchObject([
+      { code: "deploy.wake-query-missing", severity: "error", file: "" },
+    ]);
+    expect(ecs.problems[0]?.message).toContain("ecs has none");
   });
 
   it("an application that caps no steps gets an instance per ten pieces of work, and is told", () => {
@@ -218,6 +227,9 @@ describe("#1617: deploy generate --keda", () => {
     expect(named).toContain("Generate this\n# file again with every release");
     expect(named).toContain("A query that names no build counts the queued work of every build");
     expect(fileOf(ZERO)).toMatch(/^# The query names no build,/);
+    expect(fileOf(ZERO)).toContain(
+      "that is pinned to another one, then keeps this pool above zero.",
+    );
   });
 
   it("the check takes the query of this build and the one of no build, not that of another build", () => {

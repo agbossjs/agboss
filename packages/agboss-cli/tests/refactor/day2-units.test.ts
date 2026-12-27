@@ -2,19 +2,21 @@
  * In-process unit tests for the Day-2 shard (#1625): `ledger.ts`, `canonical-json.ts`, `safe-fs.ts`,
  * `symbol-refs.ts`, and `workflow-scope.ts`. Runs in a single process without spawning the CLI.
  */
-import { mkdirSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { afterAll, describe, expect, it } from "vitest";
 import { openProjectSource } from "../../src/cli/project-source.js";
 import { canonicalPrettyJson } from "../../src/refactor/canonical-json.js";
 import { ledgerItemsOf } from "../../src/refactor/ledger.js";
+import { moveCandidates } from "../../src/refactor/moves.js";
 import { refuseSymlink, safeCassetteFiles, safeWalk } from "../../src/refactor/safe-fs.js";
 import {
   findAliasedImports,
   findTargetReferences,
   referencesOtherFiles,
 } from "../../src/refactor/symbol-refs.js";
+import { applyWorkspace } from "../../src/refactor/transaction.js";
 import { VirtualWorkspace } from "../../src/refactor/virtual-workspace.js";
 import { targetsOf, type ComponentTarget } from "../../src/targets/component-targets.js";
 import { targetsInWorkflow, workflowScopeOf } from "../../src/targets/workflow-scope.js";
@@ -98,9 +100,11 @@ describe("canonicalPrettyJson", () => {
     );
   });
 
-  it("sorts object keys by UTF-16 code units and omits undefined properties", () => {
-    const value = { b: 1, "2": 2, "10": 10, a: 3, drop: undefined };
-    expect(canonicalPrettyJson(value)).toBe('{\n  "10": 10,\n  "2": 2,\n  "a": 3,\n  "b": 1\n}\n');
+  it("sorts object keys by UTF-16 code units, indents nested objects, and omits undefined properties", () => {
+    const value = { b: { z: 1, a: 2 }, "2": 2, "10": 10, a: 3, drop: undefined };
+    expect(canonicalPrettyJson(value)).toBe(
+      '{\n  "10": 10,\n  "2": 2,\n  "a": 3,\n  "b": {\n    "a": 2,\n    "z": 1\n  }\n}\n',
+    );
   });
 });
 
@@ -155,6 +159,11 @@ describe("safe-fs", () => {
     expect(safeWalk(root, "", new Set(["skip"])).sort()).toEqual(["src/a.ts", "src/sub/b.ts"]);
     expect(safeWalk(root, "src", new Set(["skip"])).sort()).toEqual(["src/a.ts", "src/sub/b.ts"]);
 
+    symlinkSync(join(root, "src/sub"), join(root, "src/sub-link"));
+    expect(() => safeWalk(root, "src/sub-link")).toThrowError(
+      expect.objectContaining({ code: "refactor.path-outside" }),
+    );
+
     symlinkSync(join(root, "src/a.ts"), join(root, "src/link.ts"));
     expect(() => safeWalk(root, "src")).toThrowError(
       expect.objectContaining({
@@ -196,6 +205,13 @@ describe("safe-fs", () => {
     writeFiles(badSub, { "real.cassette.json": "{}" });
     symlinkSync(join(badSub, "real.cassette.json"), join(badSub, "tests/link.cassette.json"));
     expect(() => safeCassetteFiles(badSub)).toThrowError(
+      expect.objectContaining({ code: "refactor.path-outside" }),
+    );
+
+    const badDir = freshRoot("safe-cassette-dir-link");
+    mkdirSync(join(badDir, "real"), { recursive: true });
+    symlinkSync(join(badDir, "real"), join(badDir, "tests"));
+    expect(() => safeCassetteFiles(badDir)).toThrowError(
       expect.objectContaining({ code: "refactor.path-outside" }),
     );
   });
@@ -396,5 +412,29 @@ describe("workflowScopeOf / targetsInWorkflow", () => {
         advice: {},
       }),
     );
+  });
+});
+
+describe("refactor: moves, transaction mode preservation, and virtual-workspace modes", () => {
+  it("filters test files by importingFiles when provided", () => {
+    const all = ["src/a.agent.ts", "tests/a.agent.test.ts", "other/a.agent.test.ts"];
+    expect(
+      moveCandidates(all, "src/a.agent.ts", "a", "agent", new Set(["tests/a.agent.test.ts"])),
+    ).toEqual(["src/a.agent.ts", "tests/a.agent.test.ts"]);
+    expect(moveCandidates(all, "src/a.agent.ts", "a", "agent")).toEqual(all);
+  });
+
+  it("preserves explicit file mode when applying a workspace and does not record undefined modes", () => {
+    const root = freshRoot("tx-mode");
+    writeFiles(root, { "script.ts": "export const v = 1;\n", "plain.ts": "export const p = 1;\n" });
+    chmodSync(join(root, "script.ts"), 0o755);
+
+    const ws = new VirtualWorkspace(root);
+    ws.write("script.ts", "export const v = 2;\n", 0o755);
+    ws.write("plain.ts", "export const p = 2;\n");
+
+    applyWorkspace(ws);
+    expect(statSync(join(root, "script.ts")).mode & 0o777).toBe(0o755);
+    expect(statSync(join(root, "plain.ts")).mode & 0o777).toBe(0o644);
   });
 });

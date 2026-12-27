@@ -246,5 +246,16 @@ describe("remoteTokenOf", () => {
       code: "remote.token-invalid",
     });
     expect(pulledThird).toBe(false);
+    // The second chunk must be sliced to at most (MAX_TOKEN_BYTES + 1 - size) bytes, never (+ size)
+    const subarraySpy = vi.spyOn(Buffer.prototype, "subarray");
+    const multiBuffer = Readable.from([
+      Buffer.alloc(10_000, "a"),
+      Buffer.alloc(MAX_TOKEN_BYTES, "b"),
+    ]);
+    expect(await refusalOf(ctxOf({ "token-stdin": true }, { stdin: multiBuffer }))).toMatchObject({
+      code: "remote.token-invalid",
+    });
+    expect(subarraySpy).toHaveBeenCalledWith(0, MAX_TOKEN_BYTES + 1 - 10_000);
+    subarraySpy.mockRestore();
   });
 });

@@ -40,6 +40,12 @@ describe("#1356: a stop and a pause", () => {
     expect(isPause(new ExecutionStoppedError())).toBe(false);
     expect(isPause("paused")).toBe(false);
   });
+
+  it("walks past the default 4096-link cause limit when checking for a pause", () => {
+    let wrapped: Error = new ExecutionPausedError();
+    for (let i = 0; i < 4100; i += 1) wrapped = new Error(`wrap-${String(i)}`, { cause: wrapped });
+    expect(isPause(wrapped)).toBe(true);
+  });
 });
 
 describe("#1356: a write refused by the tree's pause or stop", () => {

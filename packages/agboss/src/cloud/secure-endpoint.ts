@@ -12,6 +12,7 @@ const LOOPBACK: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"
 export function secureEndpointOf(
   text: string,
   setting: string,
+  // Stryker disable next-line StringLiteral: family is only compared against "option", so any other default behaves the same
   family: "model-provider" | "option" = "model-provider",
 ): URL {
   const url = URL.canParse(text) ? new URL(text) : undefined;

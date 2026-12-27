@@ -29,6 +29,7 @@ export const CONTROL_PLANE_GRANTS: readonly ControlPlaneGrant[] = ["override-ass
 
 /** Whether `value` names a grant. */
 export const isControlPlaneGrant = (value: unknown): value is ControlPlaneGrant =>
+  // Stryker disable next-line MethodExpression: equivalent: CONTROL_PLANE_GRANTS has one element, so .some and .every agree on every value
   CONTROL_PLANE_GRANTS.some((grant) => grant === value);
 
 /** The capabilities a set of roles holds together: the union of each role's. */

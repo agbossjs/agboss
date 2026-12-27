@@ -48,6 +48,7 @@ export async function streamOf(
   res: ServerResponse,
   clock: Clock,
   produce: (write: (line: unknown) => Promise<void>) => Promise<void>,
+  // Stryker disable next-line ArrowFunction: equivalent: spreading undefined and {} in { ...failureOf(error) } produce the same object
   failureOf: (error: unknown) => Readonly<Record<string, unknown>> = () => ({}),
 ): Promise<undefined> {
   const write = async (line: unknown): Promise<void> => {

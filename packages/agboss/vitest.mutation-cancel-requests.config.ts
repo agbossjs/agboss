@@ -38,7 +38,7 @@ export default defineConfig({
       "tests/app/{first-checkpoint-hand-over,writes-window-takeover}.test.ts",
       "tests/app/{ingress-controls,execution-roles,enqueue-cancel-and-crash,enqueue-cancel-corners,enqueue-cancel-bound}.test.ts",
       "tests/app/{lease-*,held-lease*,tree-moves-units,recover-root-units,tree-ends-units,ended-tree-units,finished-*,*end-once*,remote-child-yield,execution-fence*,compensation-recovery*,kept-undo-takeover,hand-over-records,cancel*,resume-across-deployments,child-failure-once,close-waits-for-steps,pause-withdrawals,zombie-evidence,undo-fence}.test.ts",
-      "tests/app/{take-read-failure,resume-after-frozen-end}.test.ts",
+      "tests/app/{take-end-units,take-read-failure,resume-after-frozen-end}.test.ts",
       "tests/app/{without-recovery,lost-attempt}.test.ts",
       "tests/application/app-door.test.ts",
       "tests/budgets/{exemption-takeover,spend-once-takeover}.test.ts",

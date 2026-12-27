@@ -129,8 +129,10 @@ export async function startedSecrets(
       sealing: sealingVariablesOf(assembled),
     });
     try {
+      // Stryker disable next-line OptionalChaining: bindings is non-empty here so startSecretRotation never returns undefined
       assertSealingValuesApart(assembled, rotation?.secrets ?? new Map(), processEnv);
     } catch (error) {
+      // Stryker disable next-line OptionalChaining: bindings is non-empty here so startSecretRotation never returns undefined
       await rotation?.close();
       throw error;
     }

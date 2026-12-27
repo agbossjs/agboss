@@ -157,6 +157,7 @@ export async function verifyWorkflowRecovery(
     code: "chaos.no-idempotency-seams",
     detail: `no start of ${graph.workflow} reached an Idempotency seam with seed ${String(seed)}: nothing was verified, though a component of it injects Idempotency — take another path with --seed, or script the path that does in a test with verifyCrashRecovery`,
   });
+  // Stryker disable next-line ArrayDeclaration: equivalent: workflows is destructured away and unused
   const { violations } = chaosViolationOf(none, [graph.workflow]);
   return runs.map(({ start, workflows }, at) => ({
     ...{ workflow: graph.workflow, start, seed, workflows, seams: 0, scenarios: 0 },

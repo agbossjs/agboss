@@ -103,6 +103,7 @@ export function preStopSecondsOf(workload: string, container: Parsed, reading: R
   if (hook === undefined || hook === null) return 0;
   if (at(hook, "sleep") !== undefined) return reading.count(hook, "sleep", "seconds") ?? 0;
   const slept = SLEEP.exec(reading.words(hook, "exec", "command").join(" ").trim());
+  // Stryker disable next-line StringLiteral: equivalent: SLEEP capture group 2 is ([smhd]?) and never undefined
   if (slept !== null) return Math.ceil(Number(slept[1]) * (UNIT_SECONDS[slept[2] ?? ""] ?? 1));
   reading.note(
     "deploy.pre-stop-not-timed",

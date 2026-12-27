@@ -94,6 +94,7 @@ describe("runOf: wrappers, assignments, and shells", () => {
     expect(runOf(["agboss", "other", "migrate"]).kind).toBe("process");
     expect(runOf(["agboss", "db"]).kind).toBe("process");
     expect(runOf(["agboss-postgres", "migrate"])).toEqual({ kind: "migration" });
+    expect(runOf(["agboss-pg.jsbar", "migrate"]).kind).toBe("process");
     expect(runOf(["agboss-postgres", "check"]).kind).toBe("process");
     expect(runOf(["xagboss-postgres", "migrate"]).kind).toBe("process");
     expect(runOf(["agboss-postgres1", "migrate"]).kind).toBe("process");
@@ -141,6 +142,11 @@ describe("runOf: wrappers, assignments, and shells", () => {
       kind: "process",
       words: ["node", "app.js"],
       migratesFirst: false,
+    });
+    expect(runOf(["sh", "-c", "agboss db migrate\nnode app.js"])).toEqual({
+      kind: "process",
+      words: ["node", "app.js"],
+      migratesFirst: true,
     });
     expect(runOf(["sh", "-c", "agboss db migrate   \n   node app.js"])).toEqual({
       kind: "process",
@@ -223,6 +229,11 @@ describe("runOf: wrappers, assignments, and shells", () => {
     expect(runOf(["sh", "-c1", "agboss db migrate"]).kind).toBe("process");
     expect(runOf(["sh", "-x-c", "agboss db migrate"]).kind).toBe("process");
     expect(runOf(["node", "-c", "agboss db migrate"]).kind).toBe("process");
+    expect(runOf(["mytool", "-c", "agboss db migrate"])).toEqual({
+      kind: "process",
+      words: ["mytool", "-c", "agboss db migrate"],
+      migratesFirst: false,
+    });
     expect(runOf(["sh", "-c", "agboss db migrate", "arg"]).kind).toBe("migration");
   });
 });
@@ -236,6 +247,7 @@ describe("yamlOf, jsonOf, and readManifests core schema", () => {
     expect(yamlOf(true)).toBe("true\n");
     expect(yamlOf(null)).toBe("null\n");
     expect(yamlOf(Number.NaN)).toBe("NaN\n");
+    expect(yamlOf(Number.NEGATIVE_INFINITY)).toBe("-Infinity\n");
     expect(yamlOf([{ x: 1 }, ["nested"]])).toBe("- x: 1\n- - nested\n");
     expect(jsonOf({ a: 1 })).toBe('{\n  "a": 1\n}\n');
   });

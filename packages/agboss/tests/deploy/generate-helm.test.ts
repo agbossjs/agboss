@@ -74,9 +74,16 @@ describe("#1662: agboss deploy helm", () => {
 
     const migration =
       first.files.find((f) => f.path === "templates/migration-job.yaml")?.content ?? "";
-    expect(migration).toContain('"helm.sh/hook": pre-install,pre-upgrade');
-    expect(migration).toContain('"helm.sh/hook-weight": "-5"');
-    expect(migration).toContain('"helm.sh/hook-delete-policy": before-hook-creation');
+    expect(migration).toContain(
+      [
+        "  annotations:",
+        '    "helm.sh/hook": pre-install,pre-upgrade',
+        '    "helm.sh/hook-weight": "-5"',
+        '    "helm.sh/hook-delete-policy": before-hook-creation',
+        "  labels:",
+      ].join("\n"),
+    );
+    expect(migration.match(/helm\.sh\/hook"/g)).toHaveLength(1);
   });
 
   it("handles registry ports, untagged images, withApi, keda, and unset database backend", () => {
@@ -121,6 +128,11 @@ describe("#1662: agboss deploy helm", () => {
     const bareValues = bare.files.find((f) => f.path === "values.yaml")?.content ?? "";
     expect(bareValues).toContain("repository: orders\n");
     expect(bareValues).toContain("tag: latest\n");
+    const bareWorker =
+      bare.files.find((f) => f.path === "templates/worker-deployment.yaml")?.content ?? "";
+    expect(bareWorker).toContain(
+      'image: "{{ if .Values.image.digest }}{{ .Values.image.repository }}@{{ .Values.image.digest }}{{ else }}{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ end }}"',
+    );
 
     // digest at index 0 still splits cleanly (kills at > 0)
     const leadingDigest = generateHelmChart(FACTS, { ...REQUEST, image: "@sha256:abc" });
@@ -137,6 +149,7 @@ describe("#1662: agboss deploy helm", () => {
 
     const values = out.files.find((f) => f.path === "values.yaml")?.content ?? "";
     expect(values).toContain("repository: registry.example.com/orders");
+    expect(values).toContain('tag: ""\n');
     expect(values).toContain('digest: "sha256:deadbeef"');
   });
 

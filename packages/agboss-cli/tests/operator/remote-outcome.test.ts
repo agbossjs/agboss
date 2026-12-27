@@ -363,7 +363,7 @@ describe("#1626 G6: a request that was never sent", () => {
 
     // Getter that succeeds during walkErrors and throws on the second read in hasNestedErrors
     let readCount = 0;
-    const flakyErrors = {};
+    const flakyErrors = { code: "ECONNREFUSED", syscall: "connect" };
     Object.defineProperty(flakyErrors, "errors", {
       get() {
         readCount += 1;
@@ -371,7 +371,11 @@ describe("#1626 G6: a request that was never sent", () => {
         throw new Error("second read boom");
       },
     });
-    expect(wasNeverSent(new TypeError("fetch failed", { cause: flakyErrors }))).toBe(false);
+    expect(
+      wasNeverSent(
+        new TypeError("fetch failed", { cause: new AggregateError([refused(), flakyErrors]) }),
+      ),
+    ).toBe(false);
 
     // Getter that throws on first read (walkErrors.threw) and returns [] on second read
     let walkThrowCount = 0;

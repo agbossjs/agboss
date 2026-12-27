@@ -115,7 +115,7 @@ describe("remote-options URL & env validation", () => {
         assertRemoteSafe(ctxOf({ remote: "ftp://bad" }, { command: "mcp-cli" }).context);
       }).code,
     ).toBe("remote.url-invalid");
-    const preset = { base: "https://a.example/control/v1", token: "tok", flags: [] };
+    const preset = { base: "http://insecure.example/control/v1", token: "tok", flags: [] };
     expect(() => {
       assertRemoteSafe(
         ctxOf({}, { env: { AGBOSS_REMOTE_URL: "http://insecure.example" }, remote: preset })

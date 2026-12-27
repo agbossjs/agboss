@@ -5,11 +5,17 @@
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { BaseCallbackHandler } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
-import { replyAnsweringOf, type ReplyAnsweringParts } from "../../src/app/reply-answer.js";
+import {
+  replyAnsweringOf,
+  replyAnsweringPartsOf,
+  type ReplyAnsweringParts,
+} from "../../src/app/reply-answer.js";
+import type { AppDeps } from "../../src/app/app-deps.js";
 import type { ReplyCall, ReplyReading } from "../../src/channels/reply-reader.js";
 import { PauseKind, PauseStatus, type PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { testFrame } from "../helpers/frame.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
 
 class TraceHandler extends BaseCallbackHandler {
@@ -94,5 +100,16 @@ describe("#267 PR 3: a reply read without budgets", () => {
     const read = replyAnsweringOf(parts, reader)(pause, "hmm", undefined, (d) => d);
 
     await expect(read).rejects.toBe(error);
+  });
+
+  it("missingOf returns undefined for a non-ask pause even when input.fields is an array", () => {
+    const deps = asFixture<AppDeps>({
+      config: { name: "desk-workflow" },
+      graph: { nodes: new Map() },
+      children: [],
+    });
+    const partsWithMissing = replyAnsweringPartsOf(deps);
+
+    expect(partsWithMissing.missingOf?.({ ...pause, input: { fields: ["note"] } })).toBeUndefined();
   });
 });

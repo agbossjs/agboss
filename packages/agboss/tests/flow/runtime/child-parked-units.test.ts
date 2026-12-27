@@ -23,6 +23,7 @@ import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { noteNodeFailure } from "../../../src/flow/runtime/run-failure.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { recordToolCost } from "../../../src/finops/usage.js";
+import * as clock from "../../../src/infrastructure/clock.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { GraphInterrupt, isGraphDrained } from "../../../src/langchain-adapter/graph.js";
@@ -111,13 +112,18 @@ describe("#1341c: the pause a child stopped for", () => {
     expect(await marked()).toMatchObject({ cause: { message: "declined" } });
   });
 
-  it("without a store of the tree or budgets: the pause still rises", async () => {
+  it("without a store of the tree or budgets: the pause still rises and skips loading unwinding marks", async () => {
     const { parent, run } = parentOf({ withTrees: false, withBudgets: false });
     noteNodeFailure({ configurable: { run } }, "child-1", new Error("declined"));
     const met = pause();
-
-    const parked = assertNotParked(parent, IDENTITY, new Error("aborted"), abortedBy(met));
-    await expect(parked).rejects.toBe(met);
+    const lazyLoadSpy = vi.spyOn(clock, "lazyLoad");
+    try {
+      const parked = assertNotParked(parent, IDENTITY, new Error("aborted"), abortedBy(met));
+      await expect(parked).rejects.toBe(met);
+      expect(lazyLoadSpy).not.toHaveBeenCalled();
+    } finally {
+      lazyLoadSpy.mockRestore();
+    }
   });
 
   it("is none for a failure, a cancel, a stop, a person's pause and a lost lease", async () => {
@@ -207,6 +213,7 @@ describe("#1850 #1852: givenUpStreamErrorOf marks unwinding only for a live give
       ["given-up-stopped-thrown", asGivenUp(metStop), calm, {}],
       ["given-up-stopped-signal", givenUp, abortedBy(metStop), {}],
       ["given-up-paused-thrown", asGivenUp(metPause), calm, {}],
+      ["given-up-paused-signal", givenUp, abortedBy(metPause), {}],
       ["ordinary", new Error("ordinary"), calm, {}],
       ["not-undoable", givenUp, abortedBy(givenUp), { canUndo: false }],
     ];

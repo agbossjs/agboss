@@ -7,10 +7,14 @@ import { describe, expect, it } from "vitest";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
 import {
+  settleInMemoryFenceCollected,
+  unkeyedTrees,
+} from "../../src/infrastructure/in-memory-erasure-reach.js";
+import {
   InMemoryExecutionLeaseRepository,
   type ExecutionLeaseRepository,
 } from "../../src/infrastructure/execution-lease.repository.js";
-import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { storeClockOf } from "../helpers/store-clock.js";
@@ -102,3 +106,26 @@ describe.each(Object.entries(make))(
     });
   },
 );
+
+describe("#1471: unkeyedTrees filters by tenant, cursor, fence presence, and collection", () => {
+  it("returns only unkeyed, uncollected roots of the tenant strictly after the cursor", () => {
+    const database = new InMemoryDatabase();
+    database.rootTenants.set("a", "default");
+    database.rootTenants.set("b", "default");
+    database.rootTenants.set("c", "default");
+    database.rootTenants.set("d", "default");
+    database.treeFences.set(treeKeyOf("default", "d"), { ownerId: "u1" });
+    database.rootTenants.set("e", "default");
+    settleInMemoryFenceCollected(database, { tenantId: "default", rootExecutionId: "e" });
+    database.rootTenants.set("z", "other");
+
+    expect(unkeyedTrees(database, "default", "b")).toStrictEqual([
+      { tenantId: "default", rootExecutionId: "c", isCancelRequested: false, isErased: false },
+    ]);
+    expect(unkeyedTrees(database, "default", undefined)).toStrictEqual([
+      { tenantId: "default", rootExecutionId: "a", isCancelRequested: false, isErased: false },
+      { tenantId: "default", rootExecutionId: "b", isCancelRequested: false, isErased: false },
+      { tenantId: "default", rootExecutionId: "c", isCancelRequested: false, isErased: false },
+    ]);
+  });
+});

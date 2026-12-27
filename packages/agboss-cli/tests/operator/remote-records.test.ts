@@ -216,6 +216,8 @@ describe("#1626 AC5: agboss executions watch --remote", () => {
       TOKENS.VIEWER,
     );
     expect(exit, stderr).toBe(0);
+    expect(stderr).toBe("");
+    expect(body.warnings).toEqual([]);
     expect(plane.calls[0]?.args[0]).toBe("e/1");
     expect(plane.calls[0]?.args[1]).toMatchObject({ tenantId: "acme", afterSequence: 5 });
     expect(
