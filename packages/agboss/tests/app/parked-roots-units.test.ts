@@ -40,10 +40,10 @@ async function rig(...script: readonly (TreeMarks | Error)[]) {
       return marks instanceof Error ? Promise.reject(marks) : Promise.resolve(marks);
     },
   };
-  const warnings: string[] = [];
+  const warnings: { code: string; text: string }[] = [];
   const log = {
     info: () => undefined,
-    warn: (_code: string, text: string) => void warnings.push(text),
+    warn: (code: string, text: string) => void warnings.push({ code, text }),
     error: () => undefined,
   };
   const status = async () => (await queue.findByTenantIdAndExecutionId("default", "r-1"))?.status;
@@ -136,7 +136,9 @@ describe("the sweep's look at the parked roots (#1890)", () => {
     const at = await rig(new Error("down"));
     await at.queue.parkByTenantIdAndExecutionId("default", "r-1");
     await unparkedLeftRoots(at);
-    expect(at.warnings).toEqual(["the paused roots could not be looked at: Error: down"]);
+    expect(at.warnings).toStrictEqual([
+      { code: "root-queue.failed", text: "the paused roots could not be looked at: Error: down" },
+    ]);
     expect(await at.status()).toBe(Paused);
   });
 });

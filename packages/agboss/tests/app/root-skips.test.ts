@@ -138,6 +138,25 @@ describe("#1689: skipsLogged", () => {
     // it went down: a new growth is measured from there
     expect(await look(5)).toBe(2);
     expect(await look(10)).toBe(3);
+
+    // count going down to 0 and back up resets cleanly (told.count === 0 check)
+    const freshTold = new SkipsTold();
+    made.codecBlocked.mockResolvedValueOnce({ count: 0, rows: [] });
+    await skipsLogged(made.parts, CODECS, freshTold);
+    expect(made.warn).toHaveBeenCalledTimes(3);
+    made.codecBlocked.mockResolvedValueOnce({ count: 5, rows });
+    await skipsLogged(made.parts, CODECS, freshTold);
+    expect(made.warn).toHaveBeenCalledTimes(4);
+    made.codecBlocked.mockResolvedValueOnce({ count: 9, rows });
+    await skipsLogged(made.parts, CODECS, freshTold);
+    expect(made.warn).toHaveBeenCalledTimes(4);
+    made.codecBlocked.mockResolvedValueOnce({ count: 10, rows });
+    await skipsLogged(made.parts, CODECS, freshTold);
+    expect(made.warn).toHaveBeenCalledTimes(5);
+  });
+
+  it("NONE_SKIPPED has an empty unreadSince list", () => {
+    expect(NONE_SKIPPED).toStrictEqual({ count: 0, unreadSince: [] });
   });
 
   it("a root that takes the place of a read one is told, with the count of now", async () => {
@@ -278,16 +297,18 @@ describe("#1616: a look whose rows a tenant's cap holds", () => {
   const lookWith = async (isCapped: boolean) => {
     const look = vi.fn(() => Promise.resolve());
     const queue = { claimNextQueued: vi.fn(() => Promise.resolve(undefined)) };
+    const claimed = vi.fn((_queue: string, claim: () => unknown) => claim());
     const skippedWhileWaiting = vi.fn(() => Promise.resolve(isCapped));
     const parts = {
       queue,
       eligibility: () => Promise.resolve({ buildSequence: 3, entries: [] }),
-      fairness: { claimed: (_queue: string, claim: () => unknown) => claim(), skippedWhileWaiting },
+      fairness: { claimed, skippedWhileWaiting },
       log: { warn: vi.fn() },
     } as never;
 
     expect(await claimedByLook(parts, { look, told: new SkipsTold() })).toBeUndefined();
 
+    expect(claimed).toHaveBeenCalledWith("root", expect.any(Function));
     expect(queue.claimNextQueued).toHaveBeenCalledTimes(1);
     expect(skippedWhileWaiting).toHaveBeenCalledExactlyOnceWith("root", queue);
     return look;
@@ -299,5 +320,30 @@ describe("#1616: a look whose rows a tenant's cap holds", () => {
 
   it("tells of them when no cap holds the rows", async () => {
     expect(await lookWith(false)).toHaveBeenCalledExactlyOnceWith(NONE_SKIPPED);
+  });
+});
+
+describe("BlockedRoots with missing oldestQueuedAt", () => {
+  it("handles undefined oldestQueuedAt when blocked > 0", async () => {
+    const clock = new VirtualClock();
+    const warn = vi.fn();
+    const blocked = new BlockedRoots({
+      queue: {
+        countByStatus: () =>
+          Promise.resolve({
+            queued: 2,
+            running: 0,
+            parked: 0,
+            queuedShadows: 0,
+            oldestQueuedAt: undefined,
+          }),
+      },
+      clock,
+      log: { info: vi.fn(), warn, error: vi.fn() },
+    });
+    await blocked.look(NONE_SKIPPED);
+    await clock.advance(minutes(5));
+    await blocked.look(NONE_SKIPPED);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

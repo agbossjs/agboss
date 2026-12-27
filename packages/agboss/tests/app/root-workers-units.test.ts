@@ -8,7 +8,10 @@ import type { QueuedRootEnd } from "../../src/app/queued-root-end.js";
 import type { RunQueuedRoot } from "../../src/app/run-queued-root.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
 import { startRootWorkers, type RootWorkers } from "../../src/app/remote/root-workers.js";
-import { requeuedStuckRoots } from "../../src/app/remote/root-stuck.js";
+import { RootHoldBack } from "../../src/app/remote/root-hold-back.js";
+import { RootQueueWatch } from "../../src/app/remote/root-queue-watch.js";
+import { requeuedStuckRoots, rootGivenBack } from "../../src/app/remote/root-stuck.js";
+import { rootWorkersOf } from "../../src/application/root-worker-start.js";
 import { stoppedTimersOf } from "../../src/application/stopped-timers.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
@@ -1060,13 +1063,17 @@ describe("#1865: a stop while a claim is under way", () => {
       expect(answers).toHaveLength(1);
     });
 
+    const onQueued = vi.fn();
+    const unsub = remoteChildSignals.onRootQueued(onQueued);
     const { state, over } = stoppedOf(made);
     await flush();
     expect(state.isOver).toBe(false);
     answers[0]?.(rowOf("r-late"));
     await over;
+    unsub();
 
     expect(made.queue.requeueIfClaimed.mock.calls).toEqual([["default", "r-late", T0]]);
+    expect(onQueued).toHaveBeenCalledTimes(1);
     expect(made.runner).not.toHaveBeenCalled();
   });
 
@@ -1084,7 +1091,13 @@ describe("#1865: a stop while a claim is under way", () => {
     answers[0]?.(rowOf("r-late"));
     await over;
 
-    expect(made.warnings.map(([code]) => code)).toEqual(["root-queue.failed"]);
+    expect(made.warnings).toStrictEqual([
+      [
+        "root-queue.failed",
+        "root r-late, claimed during the stop, could not be put back: Error: the store is gone",
+        { executionId: "r-late", tenantId: "default" },
+      ],
+    ]);
     expect(made.runner).not.toHaveBeenCalled();
   });
 
@@ -1105,5 +1118,307 @@ describe("#1865: a stop while a claim is under way", () => {
     await over;
 
     expect(claimed(made)).toBe(0);
+  });
+});
+
+describe("#1609, #1665, #1865: hold-back, watch, shadow stuck, and worker start guards", () => {
+  it("RootHoldBack tracks keys, aborts heldRoots signal, forgets tries, skips requeue without claimedAt, and awaits settled", async () => {
+    const clock = new VirtualClock();
+    const stopped = new AbortController();
+    const requeueIfClaimed = vi.fn(() => Promise.resolve(true));
+    const heldSignals: AbortSignal[] = [];
+    const warnings: Warning[] = [];
+    const hb = new RootHoldBack(
+      {
+        queue: { requeueIfClaimed },
+        clock,
+        log: {
+          info: () => undefined,
+          warn: (code, text, subject) => warnings.push([code, text, subject]),
+          error: () => undefined,
+        },
+        heldRoots: {
+          hold: (signal) => {
+            heldSignals.push(signal);
+            return () => undefined;
+          },
+        },
+      },
+      stopped.signal,
+      () => undefined,
+    );
+
+    hb.hold(rowOf("r-1"));
+    expect([...hb.and(["other"])].sort()).toStrictEqual(["default\u0000r-1", "other"]);
+    expect(heldSignals[0]?.aborted).toBe(false);
+    await clock.advance(seconds(1));
+    await hb.settled();
+    expect(heldSignals[0]?.aborted).toBe(true);
+    expect(requeueIfClaimed).toHaveBeenCalledTimes(1);
+
+    // forget resets retry counter to 1s
+    hb.forget("default\u0000r-1");
+    hb.hold(rowOf("r-1"));
+    expect(warnings[1]?.[2]).toMatchObject({ attributes: { tries: 1, pauseMs: 1000 } });
+    await clock.advance(seconds(1));
+    await hb.settled();
+
+    // missing claimedAt does not call requeueIfClaimed
+    hb.hold(rowOf("r-no-claim", { claimedAt: undefined }));
+    await clock.advance(seconds(1));
+    await hb.settled();
+    expect(requeueIfClaimed).toHaveBeenCalledTimes(2);
+
+    // requeue failure logs executionId and tenantId
+    requeueIfClaimed.mockRejectedValueOnce(new Error("boom"));
+    hb.hold(rowOf("r-fail"));
+    await clock.advance(seconds(1));
+    await hb.settled();
+    expect(warnings.at(-1)).toStrictEqual([
+      "root-queue.run-failed",
+      "root r-fail could not be put back: Error: boom",
+      { executionId: "r-fail", tenantId: "default" },
+    ]);
+  });
+
+  it("RootQueueWatch.close unsubscribes from in-process rootQueued signals", async () => {
+    const onQueued = vi.fn();
+    const watch = new RootQueueWatch(
+      { watchQueued: () => Promise.resolve({ close: () => Promise.resolve() }) },
+      onQueued,
+      { info: () => undefined, warn: () => undefined, error: () => undefined },
+    );
+    remoteChildSignals.rootQueued();
+    expect(onQueued).toHaveBeenCalledTimes(1);
+    await watch.close();
+    remoteChildSignals.rootQueued();
+    expect(onQueued).toHaveBeenCalledTimes(1);
+  });
+
+  it("requeuedStuckRoots fails dead shadow roots and releases the probe lease; skips held shadows", async () => {
+    const clock = new VirtualClock();
+    await clock.advance(seconds(60));
+    const release = vi.fn(() => Promise.resolve());
+    const tryHold = vi.fn((tree: { rootExecutionId: string }) =>
+      Promise.resolve(tree.rootExecutionId === "dead-shadow" ? { release } : undefined),
+    );
+    const completeIfClaimed = vi.fn(() => Promise.resolve(true));
+    const shadowRows = [
+      rowOf("dead-shadow", { isShadowDryRun: true, claimedAt: T0 }),
+      rowOf("live-shadow", { isShadowDryRun: true, claimedAt: T0 }),
+    ];
+
+    await requeuedStuckRoots(
+      {
+        queue: {
+          findRunningByStatus: () => Promise.resolve({ items: shadowRows }),
+          findParked: () => Promise.resolve({ items: [] }),
+          completeIfClaimed,
+          requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
+        } as never,
+        records: { findByTenantIdAndRunId: vi.fn(() => Promise.resolve(undefined)) },
+        leases: {
+          markedOf: () => Promise.resolve({ isCancelRequested: false }),
+          tryHold,
+        } as never,
+        clock,
+        log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      },
+      new Set(),
+    );
+
+    expect(tryHold).toHaveBeenCalledTimes(2);
+    expect(completeIfClaimed).toHaveBeenCalledExactlyOnceWith(
+      "default",
+      "dead-shadow",
+      T0,
+      ExecutionRecordStatus.Failed,
+    );
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("rootGivenBack returns early without claimedAt", async () => {
+    const requeueIfClaimed = vi.fn(() => Promise.resolve(true));
+    await rootGivenBack(
+      {
+        queue: { requeueIfClaimed } as never,
+        log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      },
+      rowOf("r-1", { claimedAt: undefined }),
+    );
+    expect(requeueIfClaimed).not.toHaveBeenCalled();
+  });
+
+  it("rootWorkersOf returns a no-op handle for isolated children or empty workflows", async () => {
+    const noneEmpty = rootWorkersOf([], {} as never, new AbortController().signal);
+    expect(noneEmpty.startFailure()).toBeUndefined();
+    await noneEmpty.stop();
+
+    const noneIso = rootWorkersOf(
+      [{} as never],
+      { isolated: { child: { executionId: "c-1" } } } as never,
+      new AbortController().signal,
+    );
+    expect(noneIso.startFailure()).toBeUndefined();
+    await noneIso.stop();
+  });
+
+  it("handles left, forget after unstarted, fairness callbacks, and onLeft on failure vs stop", async () => {
+    const clock = new VirtualClock();
+    let onFreed: (() => void) | undefined;
+    const putBack = vi.fn();
+    const onLeft = vi.fn(() => Promise.resolve());
+    const warnings: Warning[] = [];
+    const claims: QueuedRootExecution[] = [rowOf("r-left")];
+    const queue = {
+      claimNextQueued: vi.fn(() => Promise.resolve(claims.shift())),
+      countByStatus: vi.fn(() => Promise.resolve({ queued: 0, oldestQueuedAt: undefined })),
+      completeByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(true)),
+      requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
+      completeIfClaimed: vi.fn(() => Promise.resolve(true)),
+      findRunningByStatus: vi.fn(() => Promise.resolve({ items: [] })),
+      findParked: vi.fn(() => Promise.resolve({ items: [] })),
+    };
+    const outcomes: (QueuedRootEnd | Error)[] = [
+      { kind: "left" },
+      { kind: "unstarted" },
+      { kind: "ended", status: ExecutionRecordStatus.Answered },
+      { kind: "unstarted" },
+      new Error("runner boom"),
+    ];
+    const workers = startRootWorkers({
+      queue: queue as never,
+      childQueue: { countByStatus: () => Promise.resolve({ queued: 0 }) } as never,
+      records: {
+        findByTenantIdAndRunId: () => Promise.resolve(undefined),
+        findByStatus: () => Promise.resolve({ items: [] }),
+        completeIfStatus: () => Promise.resolve(false),
+      },
+      leases: {
+        markedOf: () => Promise.resolve({ isCancelRequested: false }),
+        tryHold: () => Promise.resolve(undefined),
+      },
+      clock,
+      log: {
+        info: () => undefined,
+        warn: (code, text, subject) => warnings.push([code, text, subject]),
+        error: () => undefined,
+      },
+      interruption: new AbortController().signal,
+      runners: new Map([
+        [
+          "wf",
+          () => {
+            const next = outcomes.shift();
+            if (next instanceof Error) return Promise.reject(next);
+            return Promise.resolve(next);
+          },
+        ],
+      ]),
+      onLeft,
+      fairness: {
+        claimed: (_q: string, claim: () => unknown) => claim(),
+        skippedWhileWaiting: () => Promise.resolve(false),
+        whenPlaceFreed: (fn: () => void) => {
+          onFreed = fn;
+          return () => undefined;
+        },
+        entered: () => undefined,
+        putBack,
+        left: () => undefined,
+      } as never,
+    });
+    live = workers;
+
+    await vi.waitFor(() => {
+      expect(putBack).toHaveBeenCalledWith(
+        "root",
+        expect.objectContaining({ executionId: "r-left" }),
+      );
+    });
+    expect(queue.requeueIfClaimed).toHaveBeenCalledWith("default", "r-left", T0);
+
+    // whenPlaceFreed triggers a look that claims r-1 (unstarted #1 -> ended -> unstarted #1 again)
+    claims.push(rowOf("r-1"));
+    onFreed?.();
+    await vi.waitFor(() => {
+      expect(warnings.some(([c]) => c === "root-queue.unstarted")).toBe(true);
+    });
+    await clock.advance(seconds(1));
+    await vi.waitFor(() => {
+      expect(queue.requeueIfClaimed).toHaveBeenCalledTimes(2);
+    });
+    claims.push(rowOf("r-1"));
+    onFreed?.();
+    await vi.waitFor(() => {
+      expect(queue.completeByTenantIdAndExecutionId).toHaveBeenCalledTimes(1);
+    });
+    claims.push(rowOf("r-1"));
+    onFreed?.();
+    await vi.waitFor(() => {
+      expect(warnings.filter(([c]) => c === "root-queue.unstarted")).toHaveLength(2);
+    });
+    expect(warnings.filter(([c]) => c === "root-queue.unstarted")[1]?.[2]).toMatchObject({
+      attributes: { tries: 1 },
+    });
+    await clock.advance(seconds(1));
+    await vi.waitFor(() => {
+      expect(queue.requeueIfClaimed).toHaveBeenCalledTimes(3);
+    });
+
+    // runner error while running calls onLeft with Failed
+    claims.push(rowOf("r-err"));
+    onFreed?.();
+    await vi.waitFor(() => {
+      expect(onLeft).toHaveBeenCalledWith(
+        expect.objectContaining({ executionId: "r-err" }),
+        "failed",
+      );
+    });
+
+    await workers.stop();
+    live = undefined;
+  });
+
+  it("does not call onLeft when a runner rejects after stop", async () => {
+    let rejectRun: ((err: Error) => void) | undefined;
+    const onLeft = vi.fn(() => Promise.resolve());
+    const made = rig();
+    await made.workers.stop();
+    const workers = startRootWorkers({
+      queue: made.queue as never,
+      childQueue: made.childQueue as never,
+      records: {
+        findByTenantIdAndRunId: () => Promise.resolve(undefined),
+        findByStatus: () => Promise.resolve({ items: [] }),
+        completeIfStatus: () => Promise.resolve(false),
+      },
+      leases: {
+        markedOf: () => Promise.resolve({ isCancelRequested: false }),
+        tryHold: () => Promise.resolve(undefined),
+      },
+      clock: made.clock,
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      interruption: new AbortController().signal,
+      runners: new Map([
+        [
+          "wf",
+          () =>
+            new Promise<QueuedRootEnd>((_res, rej) => {
+              rejectRun = rej;
+            }),
+        ],
+      ]),
+      onLeft,
+    });
+    made.claims.push(rowOf("r-stop-2"));
+    remoteChildSignals.rootQueued();
+    await vi.waitFor(() => {
+      expect(rejectRun).toBeDefined();
+    });
+    const stopping = workers.stop();
+    rejectRun?.(new Error("late failure"));
+    await stopping;
+    expect(onLeft).not.toHaveBeenCalled();
   });
 });

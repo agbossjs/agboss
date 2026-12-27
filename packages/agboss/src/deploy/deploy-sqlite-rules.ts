@@ -30,7 +30,6 @@ function fileOf(unit: DeployUnit, file: SqliteFile | undefined, storage: DeployS
   if (path === undefined)
     return unknown(
       unit,
-      // Stryker disable next-line StringLiteral: path is undefined only when "variable" in file (TS narrowing)
       `the manifest gives no value of ${"variable" in file ? file.variable : ""}, which names it`,
     );
   if (posix.isAbsolute(path)) return posix.normalize(path);
