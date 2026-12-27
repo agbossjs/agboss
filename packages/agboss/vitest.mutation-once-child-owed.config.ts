@@ -22,6 +22,7 @@ export default defineConfig({
       "tests/app/{nested-pauses,nested-branches,reassigned-child-row,unmatched-answer}.test.ts",
       "tests/app/{queued-child-streamed,child-end-event.units}.test.ts",
       "tests/app/{settled-children,child-losses,kept-entries}-units.test.ts",
+      "tests/app/{child-effects-kept,effects-under-way,owed-report}-units.test.ts",
       "tests/application/{child-settling-units,instance-step-slots-units}.test.ts",
       "tests/budgets/remote-child-marks.test.ts",
       "tests/execution-stream/cross-instance-watch.test.ts",

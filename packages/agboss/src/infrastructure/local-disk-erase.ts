@@ -135,10 +135,13 @@ async function removeOneIndexed(
   fileHash: string,
 ): Promise<boolean> {
   const ownership = await ownershipOf(join(tenantDir, `${fileHash}.json`), ownerId);
+  // Stryker disable next-line BooleanLiteral: equivalent — the sole caller (`unreadable.past`) checks only whether the result is `undefined` (a throw)
   if (ownership === "other") return true;
   if (ownership === "missing" && (await otherOwnerHasMarker(ownersDir, myOwnerHash, fileHash)))
+    // Stryker disable next-line BooleanLiteral: equivalent — the sole caller (`unreadable.past`) checks only whether the result is `undefined` (a throw)
     return true;
   await removeFileEntries(tenantDir, fileHash);
+  // Stryker disable next-line BooleanLiteral: equivalent — the sole caller (`unreadable.past`) checks only whether the result is `undefined` (a throw)
   return true;
 }
 

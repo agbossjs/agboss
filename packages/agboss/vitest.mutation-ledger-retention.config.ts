@@ -50,6 +50,8 @@ export default defineConfig({
       "tests/rag/tenant-isolation.test.ts",
       "tests/infrastructure/ledger-retention-units.test.ts",
       "tests/infrastructure/ledger-retention-gap-kills.test.ts",
+      "tests/infrastructure/ledger-retention-gap-kills-2.test.ts",
+      "tests/run/append-on-thread-units.test.ts",
       "tests/app/audit-sweep-takeover.test.ts",
       "tests/rag/ledger-rag-spend.test.ts",
       "tests/metrics/rag-and-channel-metrics.test.ts",
