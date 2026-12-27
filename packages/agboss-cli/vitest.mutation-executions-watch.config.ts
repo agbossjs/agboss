@@ -25,6 +25,7 @@ export default defineConfig({
       "tests/hub/live-inspector.test.ts",
       "tests/hub/live-inspector-edges.test.ts",
       "tests/hub/inspector-start.test.ts",
+      "tests/operator/remote-records.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,

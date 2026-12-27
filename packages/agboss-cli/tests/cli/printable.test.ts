@@ -1,6 +1,12 @@
 /** #1613 AC4: what a model or a tool said, made safe for an operator's terminal. */
 import { describe, expect, it } from "vitest";
-import { printable, printableDeep } from "../../src/cli/printable.js";
+import {
+  jsonText,
+  printable,
+  printableDeep,
+  printableLine,
+  revealingJson,
+} from "../../src/cli/printable.js";
 
 describe("printable (#1613 AC4)", () => {
   it("keeps the line feed, the tab and every printable character, any script", () => {
@@ -50,5 +56,24 @@ describe("printable (#1613 AC4)", () => {
     expect(printableDeep(value)).toEqual({
       "k\\u{1b}": ["a\\u{7}", { n: 1, ok: true, none: null }],
     });
+  });
+
+  it("escapes line feeds in printableLine so stored text cannot forge a new line", () => {
+    expect(printableLine("a\nb\u001bc")).toBe("a\\u{a}b\\u{1b}c");
+  });
+
+  it("escapes unsafe code points and multi-unit characters as lowercase \\uXXXX in jsonText while keeping formatted newlines", () => {
+    const formatted = jsonText({ a: "x\u009b\u2028\u{e0001}y" }, 2);
+
+    expect(formatted).toContain("\n  ");
+    expect(formatted).toContain('"x\\u009b\\u2028\\udb40\\udc01y"');
+    expect(JSON.parse(formatted)).toEqual({ a: "x\u009b\u2028\u{e0001}y" });
+  });
+
+  it("reveals default-ignorable characters and blank braille cells in revealingJson without touching normal text", () => {
+    const revealed = revealingJson({ a: "ok\ufe0f\u2800!" });
+
+    expect(revealed).toBe('{"a":"ok\\ufe0f\\u2800!"}');
+    expect(JSON.parse(revealed)).toEqual({ a: "ok\ufe0f\u2800!" });
   });
 });

@@ -171,4 +171,71 @@ describe.each([
     await stack.leases.cancelErasure("job-2");
     expect(await stack.store.updateScoreRequest(requestUpdateOf(claim))).toBe(true);
   });
+
+  it("ping resolves to a Promise, score writes name their operation on erasure refusal, and other tenants stay unblocked", async () => {
+    const stack = make();
+    expect(stack.store.ping()).toBeInstanceOf(Promise);
+    await stack.store.ping();
+
+    await stack.leases.markErased({
+      tenantId: "acme",
+      rootExecutionId: "run-gone",
+      threadId: "t-9",
+      ownerId: "u-9",
+    });
+    const claim = {
+      tenantId: "acme",
+      rootExecutionId: "run-gone",
+      threadId: "t-9",
+      ownerId: "u-9",
+      judgeHash: "j-1",
+      claimId: "c-1",
+      claimedAt: new Date(1000),
+      claimedUntil: new Date(2000),
+      expiresAt: new Date(3000),
+    };
+    const settlement = {
+      tenantId: "acme",
+      rootExecutionId: "run-gone",
+      judgeHash: "j-1",
+      claimId: "c-1",
+      state: "released" as const,
+      spendMicros: 0,
+      tokens: 0,
+    };
+    await expect(
+      recordSample(
+        stack.store,
+        sampleOf("late", 0, { executionId: "run-gone", ownerId: "u-9", threadId: "t-9" }),
+      ),
+    ).rejects.toThrow(/recordReflection/);
+    await expect(stack.store.claimScore(claim)).rejects.toThrow(/claimScore/);
+    await expect(stack.store.settleScore(settlement)).rejects.toThrow(/settleScore/);
+
+    // live score row held for u-1/t-1: blocked during owner erasure even when settlement omits ownerId/threadId
+    const liveClaim = { ...claim, rootExecutionId: "run-live", ownerId: "u-1", threadId: "t-1" };
+    await stack.store.claimScore(liveClaim);
+    await stack.leases.openErasure({
+      jobId: "job-owner",
+      selector: { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "u-1" },
+      options: "{}",
+    });
+    await expect(stack.store.claimScore({ ...liveClaim, claimId: "c-2" })).rejects.toBeInstanceOf(
+      ErasureInProgressError,
+    );
+    await expect(
+      stack.store.settleScore({ ...settlement, rootExecutionId: "run-live" }),
+    ).rejects.toBeInstanceOf(ErasureInProgressError);
+    await stack.leases.cancelErasure("job-owner");
+
+    // tenant erasure on acme does NOT block globex
+    await stack.leases.openErasure({
+      jobId: "job-tenant",
+      selector: { kind: ErasureKind.Tenant, tenantId: "acme" },
+      options: "{}",
+    });
+    const globex = requestClaimOf({ tenantId: "globex" });
+    expect((await stack.store.claimScoreRequest(globex)).isClaimed).toBe(true);
+    await stack.leases.cancelErasure("job-tenant");
+  });
 });

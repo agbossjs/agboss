@@ -3,9 +3,11 @@
  * filter by its meaning (the order of its keys says nothing, a date is not its text) — a filter and a custom scope id as a
  * keyed digest, bound to the tenant and the `@Rag`, or as a mark that equals none.
  */
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { Nested, Text } from "../../src/dto/index.js";
 import { PiiAction } from "../../src/index.js";
+import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
 import { RagScope } from "../../src/rag/index.js";
 import {
   currentSearch,
@@ -35,14 +37,24 @@ describe("the identity of a search", () => {
     expect(of(RagScope.Tenant)).toEqual({ topK: 1, scope: "tenant" });
     expect(of(RagScope.Owner)).toEqual({ topK: 1, scope: "owner" });
     const custom = of(RagScope.Custom);
+    const expectedScopeId = createHmac("sha256", purposeKeyOf("a-pii-key", PiiKeyPurpose.RagSearch))
+      .update(JSON.stringify([AT.tenantId, AT.rag, "scope", "id-1"]))
+      .digest("hex")
+      .replace(/[0-9a-f]/gu, (digit) => String.fromCharCode(97 + Number.parseInt(digit, 16)));
     expect(custom).toEqual({
       topK: 1,
       scope: "custom",
-      scopeId: expect.stringMatching(/^[a-p]{64}$/),
+      scopeId: expectedScopeId,
     });
     expect(of(RagScope.Custom)).toEqual(custom);
     expect(of(RagScope.Custom, "id-2")).not.toEqual(custom);
     expect(isComparable(custom)).toBe(true);
+    expect(NOT_COMPARABLE).toBe("not-comparable");
+    const expectedFilter = createHmac("sha256", purposeKeyOf("a-pii-key", PiiKeyPurpose.RagSearch))
+      .update(JSON.stringify([AT.tenantId, AT.rag, "filter", JSON.stringify({ a: 1 })]))
+      .digest("hex")
+      .replace(/[0-9a-f]/gu, (digit) => String.fromCharCode(97 + Number.parseInt(digit, 16)));
+    expect(digestOf({ a: 1 })).toBe(expectedFilter);
   });
 
   it("reads a filter by its meaning: any order of its keys at every depth, an undefined field as none", () => {
@@ -61,8 +73,14 @@ describe("the identity of a search", () => {
     const at = new Date("2026-01-05T09:00:00.000Z");
 
     expect(digestOf({ at: new Date(at) })).toBe(digestOf({ at }));
+    expect(digestOf({ at })).not.toBe(digestOf({ at: {} }));
+    expect(digestOf({ at })).not.toBe(digestOf({ at: new Date("2026-01-05T09:00:01.000Z") }));
+    expect(digestOf({ at })).not.toBe(digestOf({ at: { "": at.toISOString() } }));
     expect(digestOf({ at: at.toISOString() })).not.toBe(digestOf({ at }));
     expect(digestOf({ id: 9007199254740993n })).not.toBe(digestOf({ id: "9007199254740993" }));
+    expect(digestOf({ id: 9007199254740993n })).not.toBe(
+      digestOf({ id: { "": "9007199254740993" } }),
+    );
     expect(digestOf({ id: 9007199254740993n })).not.toBe(digestOf({ id: 9007199254740992n }));
   });
 
@@ -110,10 +128,13 @@ describe("the identity of a search", () => {
     const own: Record<string, unknown> = {};
     own.self = own;
     const nested = (depth: number): unknown => (depth === 0 ? 1 : { a: nested(depth - 1) });
+    const nestedArray = (depth: number): unknown => (depth === 0 ? 1 : [nestedArray(depth - 1)]);
 
     expect(digestOf(own)).toBe(NOT_COMPARABLE);
     expect(digestOf(nested(32))).not.toBe(NOT_COMPARABLE);
     expect(digestOf(nested(33))).toBe(NOT_COMPARABLE);
+    expect(digestOf(nestedArray(32))).not.toBe(NOT_COMPARABLE);
+    expect(digestOf(nestedArray(33))).toBe(NOT_COMPARABLE);
   });
 
   it("throws on what the filter itself throws", () => {
@@ -149,12 +170,27 @@ describe("a filter's own DTO", () => {
     expect(digestOf(personOf({ who: "ann" }))).not.toBe(digestOf(personOf({ who: "bob" })));
     expect(digestOf(personOf({ card: "4111" }))).toBe(NOT_COMPARABLE);
     expect(digestOf({ any: personOf({ card: undefined }) })).not.toBe(NOT_COMPARABLE);
+    const nullCard = Object.defineProperty(new PersonFilterDto(), "card", {
+      value: null,
+      enumerable: true,
+    });
+    expect(digestOf(nullCard)).not.toBe(NOT_COMPARABLE);
   });
 
   it("is read at every depth, a plain object by the class its field names", () => {
+    class SafeCardDto {
+      @Text({ prompt: "a card", optional: true })
+      card?: string;
+    }
     const nested = (person: object) => Object.assign(new NestedFilterDto(), { person });
 
     expect(digestOf(nested({ card: "4111" }))).toBe(NOT_COMPARABLE);
+    expect(digestOf(nested(Object.assign(Object.create(null) as object, { card: "4111" })))).toBe(
+      NOT_COMPARABLE,
+    );
+    expect(digestOf(nested(Object.assign(new SafeCardDto(), { card: "4111" })))).not.toBe(
+      NOT_COMPARABLE,
+    );
     expect(digestOf({ any: [personOf({ card: "4111" })] })).toBe(NOT_COMPARABLE);
     expect(digestOf(nested({ who: "ann" }))).not.toBe(NOT_COMPARABLE);
   });
@@ -182,6 +218,7 @@ describe("a search in progress", () => {
       { search: other },
     ]);
     expect(currentSearch()).toBeUndefined();
-    expect(searchFieldOf(found)).toEqual({});
+    expect(searchFieldOf(found)).toStrictEqual({});
+    expect(Object.hasOwn(searchFieldOf(found), "search")).toBe(false);
   });
 });

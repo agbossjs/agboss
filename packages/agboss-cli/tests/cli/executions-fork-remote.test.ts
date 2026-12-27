@@ -151,6 +151,8 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
         sourceRecord.executionId,
         "--from-step",
         "file-ticket-action",
+        "--tenant",
+        "default",
         "--prompt",
         "writer-agent=Answer briefly.",
         "--mock-action",
@@ -237,8 +239,18 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
       { AGBOSS_REMOTE_TOKEN: TOKENS.viewer },
     );
 
-    expect(errorOf(live)).toMatchObject({ exit: 2, code: "usage.option-conflict" });
-    expect(errorOf(both)).toMatchObject({ exit: 2, code: "usage.option-conflict" });
+    expect(errorOf(live)).toMatchObject({
+      exit: 2,
+      code: "usage.option-conflict",
+      message: expect.stringContaining(
+        "option --live-effects cannot be used with --remote: a fork from a remote control plane is always a dry run",
+      ) as string,
+    });
+    expect(errorOf(both)).toMatchObject({
+      exit: 2,
+      code: "usage.option-conflict",
+      message: expect.stringContaining("pass --remote or --records, not both") as string,
+    });
     expect(control.calls).toEqual([]);
   });
 
@@ -306,7 +318,11 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
           { AGBOSS_REMOTE_TOKEN: TOKENS.viewer },
         ),
       ),
-    ).toMatchObject({ exit: 3, code: "records.unreadable" });
+    ).toMatchObject({
+      exit: 3,
+      code: "records.unreadable",
+      message: "the control plane returned execution e-wrong for a different tenant than requested",
+    });
 
     control.outcomes.set("getExecution", { executionId: "e-bad" });
     expect(
@@ -315,7 +331,11 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
           AGBOSS_REMOTE_TOKEN: TOKENS.viewer,
         }),
       ),
-    ).toMatchObject({ exit: 3, code: "records.unreadable" });
+    ).toMatchObject({
+      exit: 3,
+      code: "records.unreadable",
+      message: "the control plane returned an unreadable execution record for e-bad",
+    });
 
     const badItemsFetch: typeof fetch = (url) => {
       const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
@@ -349,7 +369,49 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
           { fetch: badItemsFetch },
         ),
       ),
-    ).toMatchObject({ exit: 3, code: "records.unreadable" });
+    ).toMatchObject({
+      exit: 3,
+      code: "records.unreadable",
+      message: `the control plane returned an unreadable thread listing for ${sourceRecord.threadId}`,
+    });
+
+    const badThreadItemFetch: typeof fetch = (url) => {
+      const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      const isList = href.includes("/executions?");
+      const body = isList
+        ? { ok: true, data: { items: [{ executionId: "bad-item" }] } }
+        : { ok: true, data: sourceRecord };
+      return Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+    expect(
+      errorOf(
+        await agboss(
+          [
+            "executions",
+            "fork",
+            sourceRecord.executionId,
+            "--from-step",
+            "writer-agent",
+            "--remote",
+            originOf(),
+            ...localAppArgs,
+          ],
+          CWD,
+          { AGBOSS_REMOTE_TOKEN: TOKENS.viewer },
+          false,
+          { fetch: badThreadItemFetch },
+        ),
+      ),
+    ).toMatchObject({
+      exit: 3,
+      code: "records.unreadable",
+      message: `the control plane returned an unreadable execution record for thread ${sourceRecord.threadId}`,
+    });
   });
 
   it("refuses to run when context.io.remote is set (mcp-cli --remote) before any request or local surface opens", async () => {
@@ -370,7 +432,12 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
         remote: { base: `${originOf()}/control/v1`, token: TOKENS.viewer, flags: [] },
       },
     );
-    expect(errorOf(one)).toMatchObject({ exit: 2, code: "remote.command-unsupported" });
+    expect(errorOf(one)).toMatchObject({
+      exit: 2,
+      code: "remote.command-unsupported",
+      message:
+        "agboss executions fork runs the project's application locally and cannot run under a remote MCP server",
+    });
     expect(control.calls).toEqual([]);
   });
 
@@ -426,15 +493,27 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
     );
     expect(one.code, one.stderr + one.stdout).toBe(0);
     expect(queries).toHaveLength(3);
+    expect(new URL(queries[0] ?? "").searchParams.get("tenantId")).toBeNull();
     expect(new URL(queries[1] ?? "").searchParams.get("cursor")).toBeNull();
     expect(new URL(queries[2] ?? "").searchParams.get("cursor")).toBe("page-2");
+    expect(new URL(queries[1] ?? "").searchParams.get("tenantId")).toBe("default");
 
-    for (const badCursor of ["", 42, "loop"]) {
+    // send each bad cursor ONCE (undefined on second page) so the single-page checks run independently of seen.has
+    for (const [label, cursors] of [
+      ["empty", [""]],
+      ["number", [42]],
+      ["loop", ["loop", "loop"]],
+    ] as const) {
+      let listCall = 0;
       const badFetch: typeof fetch = (url) => {
         const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
         const isList = href.includes("/executions?");
+        const nextCursor = isList ? cursors[listCall++] : undefined;
         const body = isList
-          ? { ok: true, data: { items: [priorRecord], nextCursor: badCursor } }
+          ? {
+              ok: true,
+              data: { items: [priorRecord], ...(nextCursor === undefined ? {} : { nextCursor }) },
+            }
           : { ok: true, data: sourceRecord };
         return Promise.resolve(
           new Response(JSON.stringify(body), {
@@ -459,9 +538,10 @@ describe("#1621 AC3: agboss executions fork --remote <url>", () => {
         false,
         { fetch: badFetch },
       );
-      expect(errorOf(bad), JSON.stringify(badCursor)).toMatchObject({
+      expect(errorOf(bad), label).toMatchObject({
         exit: 3,
         code: "records.unreadable",
+        message: `the control plane returned an unreadable cursor for thread ${sourceRecord.threadId}`,
       });
     }
   });

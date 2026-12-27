@@ -365,6 +365,42 @@ describe("agboss executions watch, as a command (#1613)", () => {
     expect(call.stdout).toBe("09:00:00.000 started desk-start\none 09:00:02.000 tool search\n");
   });
 
+  it("escapes embedded newlines in a timeline line as \\u{a} so one event stays on one line", async () => {
+    const opened = await openExecutionStream(SqliteStreamApplication, { processEnv: ENV });
+    await opened.streams.appendBatch(
+      { tenantId: "acme", rootExecutionId: "e-nl", threadId: "t-nl" },
+      [
+        {
+          at: new Date(Date.UTC(2026, 11, 1, 9, 0, 0)).toISOString(),
+          tenantId: "acme",
+          rootExecutionId: "e-nl",
+          executionId: "e-nl",
+          workflow: "w",
+          event: { kind: "tool-call", step: STEP, tool: "first\nsecond" },
+        },
+      ],
+      { maxEventsPerTree: 10, isTerminal: true },
+    );
+    await opened.close();
+
+    const call = await agboss(
+      [
+        "executions",
+        "watch",
+        "e-nl",
+        "--application",
+        APPLICATION,
+        "--tenant",
+        "acme",
+        "--no-follow",
+      ],
+      CWD,
+      ENV,
+    );
+
+    expect(call.stdout).toBe("09:00:00.000 tool first\\u{a}second\n");
+  });
+
   it("it opens the application's stream with the profile and the environment it was given, as its own command, and warns of nothing when the stream is recorded", async () => {
     opens.length = 0;
     const call = await agboss(
