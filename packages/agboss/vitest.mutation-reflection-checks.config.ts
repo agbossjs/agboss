@@ -10,6 +10,7 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      "tests/application/pause-stalled-look.test.ts",
       "tests/infrastructure/reflection-erasure*.test.ts",
       "tests/infrastructure/reflection-rollup*.test.ts",
       "tests/infrastructure/store-conformance.in-memory.test.ts",

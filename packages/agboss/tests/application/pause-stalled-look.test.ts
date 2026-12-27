@@ -4,8 +4,11 @@ import {
   STALLED_LOOK_EVERY,
   STALLED_PAGE,
   StalledLook,
+  stalledLookOf,
   type StalledSources,
 } from "../../src/application/pause-stalled-look.js";
+import type { Infrastructure } from "../../src/infrastructure/contracts.js";
+import type { PauseReflection } from "../../src/application/pause-reflection.js";
 import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { hours, minutes } from "../../src/units/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
@@ -165,5 +168,54 @@ describe("the look for stalled pauses (#1664)", () => {
     await passed(STALLED_LOOK_EVERY);
 
     expect(told()).toHaveLength(1);
+  });
+
+  it("tracks pauses with the same pauseId in different tenants separately", async () => {
+    const { look, told, passed } = world([
+      waiting("same-id", { tenantId: "tenant-a" }),
+      waiting("same-id", { tenantId: "tenant-b" }),
+    ]);
+
+    await look.run();
+    await passed(STALLED_LOOK_EVERY);
+
+    expect(told()).toHaveLength(2);
+  });
+
+  it("passes the pause key to leases.pauseOf and handles undefined pauseOf result or missing leases", async () => {
+    const pauseOf = vi.fn().mockResolvedValue(undefined);
+    const leases = asFixture<NonNullable<StalledSources["leases"]>>({ pauseOf });
+    const withLeases = world([waiting("p-1", { tenantId: "t-9", rootExecutionId: "r-9" })], {
+      leases,
+    });
+    await withLeases.look.run();
+    expect(pauseOf).toHaveBeenCalledExactlyOnceWith({ tenantId: "t-9", rootExecutionId: "r-9" });
+    expect(withLeases.told()).toHaveLength(1);
+
+    const withoutLeases = world([waiting("p-2")], { leases: undefined });
+    await withoutLeases.look.run();
+    expect(withoutLeases.told()).toHaveLength(1);
+  });
+
+  it("stalledLookOf names the look stalled-pauses and runs it", async () => {
+    const findPageOfAllTenants = vi.fn().mockResolvedValue({ pauses: [waiting("p-look")] });
+    const findByTenantIdAndRunId = vi.fn().mockResolvedValue({ workflow: "desk-workflow" });
+    const stalled = vi.fn();
+    const timer = stalledLookOf(
+      asFixture<Pick<Infrastructure, "pausedExecutions" | "records" | "clock" | "executionLeases">>(
+        {
+          pausedExecutions: { findPageOfAllTenants },
+          records: { findByTenantIdAndRunId },
+          executionLeases: undefined,
+          clock: { now: () => new Date(NOW) },
+        },
+      ),
+      asFixture<PauseReflection>({ stalledAfterMs: DAY, stalled }),
+      new Set(["desk-workflow"]),
+    );
+
+    expect(timer.name).toBe("stalled-pauses");
+    await timer.run();
+    expect(stalled).toHaveBeenCalledTimes(1);
   });
 });

@@ -15,6 +15,7 @@ export default defineConfig({
       "tests/infrastructure/wake-demand.contract.test.ts",
       "tests/app/cluster-demand.test.ts",
       "tests/app/demand-refused.test.ts",
+      "tests/application/child-demand-empty-pages.test.ts",
       "tests/application/hold-action-plan.test.ts",
       "tests/application/waiting-look.test.ts",
       "tests/application/wake-refuser.test.ts",
@@ -27,7 +28,7 @@ export default defineConfig({
       "tests/deploy/keda-queries.test.ts",
       "tests/infrastructure/store-conformance.in-memory.test.ts",
       // #786: SQLite split-demand and lease-filter queries
-      "tests/infrastructure/{split-queue-stores,split-queue-regressions}.test.ts",
+      "tests/infrastructure/{split-queue-stores,split-queue-regressions,split-queue-further,split-queue-demand-parity,unleased-roots-edges}.test.ts",
     ],
   },
 });

@@ -43,6 +43,7 @@ export function judgeCertificateIn(file: string | URL): JudgeCertificate | Inval
   });
   let text: string;
   try {
+    // Stryker disable next-line StringLiteral: readFileSync returns a Buffer for "" and JSON.parse decodes it as UTF-8 identically to "utf8"
     text = readFileSync(file, "utf8");
   } catch (error) {
     return invalid((error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable");

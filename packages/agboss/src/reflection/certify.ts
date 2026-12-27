@@ -75,6 +75,7 @@ export async function certifiedJudgeOf(
     fixtures: ownFixtures(built, workflow, fixtures),
     profile: JudgeGateProfile.Strict,
     judgeOnce: async (fixture, run) =>
+      // Stryker disable next-line ObjectLiteral: runJudgeGate reads only result.passed and result.spentUsd, so {} is identical to { passed: undefined }
       meter.report().exceeded === undefined ? once(fixture, run) : { passed: undefined },
   });
   return { report, certificate: certificateOf(facts, report, now) };

@@ -78,6 +78,7 @@ export function childDemandRootsOf(
     query,
     now,
   );
+  // Stryker disable next-line Regex: notRefused always returns SQL starting with " AND NOT EXISTS (" and nowhere else
   const refusedSql = left.sql.replace(/^ AND NOT EXISTS/, "EXISTS");
   const rows = database
     .prepare(
