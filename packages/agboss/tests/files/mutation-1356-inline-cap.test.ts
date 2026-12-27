@@ -7,6 +7,7 @@ import { FileError } from "../../src/core/error-families/remote-errors.js";
 import { FileDto } from "../../src/dto/standard/file.js";
 import {
   assertInlineFits,
+  assertOffloadable,
   filesToOffload,
   MAX_INLINE_FILE_BYTES,
   MAX_INLINE_PAYLOAD_BYTES,
@@ -80,6 +81,9 @@ describe("#1356: the caps are exact", () => {
     expect(() => {
       assertInlineFits(files, new InMemoryFileRepository(new InMemoryDatabase()));
     }).not.toThrow();
+    expect(() => {
+      assertOffloadable(files, new InlineFileRepository());
+    }).toThrow(FileError.Refused);
   });
 });
 

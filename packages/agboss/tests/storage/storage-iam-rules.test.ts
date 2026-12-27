@@ -6,6 +6,7 @@
  * prints the IAM database auth mode.
  */
 import { describe, expect, it } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 import { Application } from "../../src/application/application.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { CloudSqlIamAuth, RdsIamAuth, RedisIamAuth } from "../../src/cloud/db-iam-auth.js";
@@ -671,6 +672,31 @@ describe("#1619 AC5: IAM URL rules on resolved env/secret URLs at startup", () =
     const nonStringLayer = configureEnv(nonStringEnv, { dbUrl: undefined });
     expect(
       iamStorageOverrideViolations(assembled.name, assembled.storage, [nonStringLayer]),
+    ).toEqual([]);
+    const coercingLayer = {
+      contract: nonStringEnv,
+      values: {
+        dbUrl: { toString: () => "postgres://iam_user:pw@db.internal:5432/app?sslmode=disable" },
+      },
+    };
+    expect(
+      iamStorageOverrideViolations(
+        assembled.name,
+        assembled.storage,
+        asFixture<Parameters<typeof iamStorageOverrideViolations>[2]>([coercingLayer]),
+      ),
+    ).toEqual([]);
+    const cleanLiteralUrl = "postgres://iam_user@db.internal:5432/app?sslmode=require";
+    const matchingStringLayer = {
+      contract: { dbUrl: cleanLiteralUrl },
+      values: { dbUrl: "postgres://iam_user:pw@db.internal:5432/app?sslmode=disable" },
+    };
+    expect(
+      iamStorageOverrideViolations(
+        literalUrlApp.name,
+        literalUrlApp.storage,
+        asFixture<Parameters<typeof iamStorageOverrideViolations>[2]>([matchingStringLayer]),
+      ),
     ).toEqual([]);
     expect(nonStringOverrides).toHaveLength(1);
   });

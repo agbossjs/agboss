@@ -265,10 +265,14 @@ describe("the analysis of the project", () => {
 
     const found = await analyse(context);
     await analyse(contextOf({ suite: "s" }), "eval approve");
+    await analyse(contextOf(), "eval review", { withSourceProblems: false });
+    await analyse(contextOf(), "eval review", { withSourceProblems: true });
 
     expect(mocks.collectSurfaces.mock.calls.map((call) => call[1] as unknown)).toEqual([
       { withPolicy: true, withIntents: true },
       { withPolicy: true, withIntents: true, suite: "s" },
+      { withPolicy: true, withIntents: true, withSourceProblems: false },
+      { withPolicy: true, withIntents: true },
     ]);
     expect(mocks.readTrust).toHaveBeenCalledWith(context, "/p");
     expect(found).toMatchObject({

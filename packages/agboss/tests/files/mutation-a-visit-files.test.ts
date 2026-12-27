@@ -294,4 +294,28 @@ describe("masked transcriptions", () => {
       },
     ]);
   });
+
+  it("omits viewed entries for a history file whose transcription is incomplete", async () => {
+    const runtime: FileRuntime = {
+      ...runtimeOf({ views: [FileView.Transcription] }),
+      transcribe: () =>
+        Promise.reject(
+          new StepError.TranscriptionIncomplete({
+            agent: "a-agent",
+            reason: "truncated",
+          }),
+        ),
+    };
+    const historyFile: SourceFile = {
+      ...source(PDF_BYTES, "application/pdf", "a.pdf"),
+      fromTurn: "turn-1",
+    };
+
+    const built = await filePiecesOf(batchOf(runtime, [historyFile]));
+
+    expect(built.viewed).toEqual([]);
+    expect(built.pieces).toEqual([
+      { kind: "text", text: expect.stringContaining("(transcription incomplete)") as string },
+    ]);
+  });
 });
