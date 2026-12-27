@@ -68,12 +68,14 @@ export function unkeyedTrees(
 ): ScopedTree[] {
   return [...database.rootTenants].flatMap(([root, tenant]) =>
     tenant === tenantId &&
+    // Stryker disable next-line ConditionalExpression,EqualityOperator: equivalent: only caller scopedInMemoryTrees passes result to pageOfInMemoryTrees which re-filters with strict >
     root > (after ?? "") &&
     !database.treeFences.has(treeKeyOf(tenantId, root)) &&
     // #1689 review: a collected tree is no tree no key names
     !isInMemoryFenceCollected(database, { tenantId, rootExecutionId: root })
       ? [{ tenantId, rootExecutionId: root, isCancelRequested: false, isErased: false }]
-      : [],
+      : // Stryker disable next-line ArrayDeclaration: equivalent: pageOfInMemoryTrees filters rootExecutionId > (after ?? "") which drops string elements
+        [],
   );
 }
 
@@ -126,6 +128,7 @@ export function inMemoryTreeOfLease(
   lease: LeaseKey,
 ): LeaseKey | undefined {
   const root = database.executionIds.get(lease.rootExecutionId);
+  // Stryker disable next-line ConditionalExpression: equivalent: rootTenants is Map<string, string> so rootTenants.get(undefined) !== lease.tenantId is always true
   return root === undefined || database.rootTenants.get(root) !== lease.tenantId
     ? undefined
     : { tenantId: lease.tenantId, rootExecutionId: root };
@@ -201,6 +204,7 @@ export function unmarkInMemoryFenceCollected(
 export function liftStaleMarks(database: InMemoryDatabase, now: number): void {
   const { from, to } = livingMarks(now);
   for (const [key, { collectedBy = COLLECTED }] of database.treeEnds)
+    // Stryker disable next-line EqualityOperator: equivalent: collectedBy === 0 either has no fence row (no-op) or writes -0 (indistinguishable via ===, <, >, >=, Math.abs)
     if (collectedBy > COLLECTED && (collectedBy < from || collectedBy > to))
       unmarkInMemoryFenceCollected(database, treeOfKey(key), collectedBy);
 }

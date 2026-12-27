@@ -153,6 +153,7 @@ export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[]
     },
     // Stryker disable next-line ArrowFunction: equivalent: the walk's rewritten value is dropped, only the ids it meets are kept
     org: (org) => org,
+    // Stryker disable next-line ArrowFunction,BooleanLiteral: equivalent: the walk's rewritten value is dropped and reference stripping never alters actor id fields
     isErased: () => false,
   });
   return [...found];

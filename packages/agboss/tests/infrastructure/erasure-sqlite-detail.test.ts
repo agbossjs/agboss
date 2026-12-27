@@ -6,14 +6,22 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
-import { systemClock } from "../../src/infrastructure/clock.js";
+import { randomIdGenerator, systemClock } from "../../src/infrastructure/clock.js";
+import { answerOf } from "../../src/testing/contracts/pause-answer-data.js";
 import { seconds } from "../../src/units/index.js";
 import { ErasureInProgressError } from "../../src/core/erasure-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { SqliteExecutionRecordRepository } from "../../src/infrastructure/sqlite/sqlite-execution-record.repository.js";
+import {
+  boundToSource,
+  isSourceErased,
+} from "../../src/infrastructure/sqlite/sqlite-erasure-source.js";
+import { treeGoneIn } from "../../src/infrastructure/sqlite/sqlite-erasure-trees.js";
 import { scrubbingOn } from "../../src/infrastructure/sqlite/sqlite-scrub.js";
+import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
@@ -315,5 +323,163 @@ describe("#1471: the checkpoint that scrubs the log", () => {
   it("really checkpoints a file", async () => {
     const { connection } = make();
     expect(await scrubbingOn(() => connection)()).toEqual({ file: connection.path, isClean: true });
+  });
+});
+
+describe("#1471/#1621: SQLite erasure late writes, refusals, source binding, tree marks, and fork keys", () => {
+  it("names savePauseAnswer when rejecting a late pause answer on an erased tree", async () => {
+    const { connection, leases } = make();
+    const records = new SqliteExecutionRecordRepository(
+      connection,
+      new VirtualClock(),
+      applicationContextOf({
+        name: "erasure-application",
+        version: "1.0.0",
+        instanceId: "instance-1",
+        startedAt: new Date(0),
+        profiles: ["test"],
+      }),
+      randomIdGenerator,
+    );
+    await leases.markErased({ tenantId: "t", rootExecutionId: "r-erased" });
+    await expect(
+      records.savePauseAnswer("t", "r-erased", answerOf("alice", true, "step-1")),
+    ).rejects.toMatchObject({ details: { effect: "savePauseAnswer" } });
+  });
+
+  it("forgets SQLite wake refusals on successful finishErasure, cancelErasure, and markErased", async () => {
+    const { connection, leases } = make();
+    const db = connection.database;
+    const insertRefusal = db.prepare(
+      `INSERT INTO agboss_wake_refusals (
+        tenant_id, kind, row_id, application_name, build_id, root_execution_id,
+        build_sequence, row_version, reason, attempts, refused_at, next_attempt_at
+      ) VALUES ('t', ?, ?, 'app', '', ?, 0, '1', 'failed', 1, 0, 1000)`,
+    );
+    const opened = await leases.openErasure({
+      jobId: "job-fin",
+      selector: owner("u1"),
+      options: "{}",
+    });
+    const claimed = await leases.claimErasure(opened.jobId, seconds(60));
+    if (claimed === undefined) throw new Error("expected claim");
+    await leases.openErasure({ jobId: "job-can", selector: owner("u2"), options: "{}" });
+    insertRefusal.run("erasure", "job-fin", "");
+    insertRefusal.run("erasure", "job-can", "");
+    insertRefusal.run("erasure", "job-other", "");
+    insertRefusal.run("root", "root-1", "root-1");
+    insertRefusal.run("root", "root-2", "root-2");
+
+    const has = (kind: string, rowId: string) =>
+      db
+        .prepare(
+          "SELECT 1 FROM agboss_wake_refusals WHERE tenant_id = 't' AND kind = ? AND row_id = ?",
+        )
+        .get(kind, rowId) !== undefined;
+
+    expect(await leases.finishErasure({ ...claimed, epoch: claimed.epoch - 1 }, "{}")).toBe(false);
+    expect(has("erasure", "job-fin")).toBe(true);
+    expect(await leases.finishErasure(claimed, "{}")).toBe(true);
+    expect(has("erasure", "job-fin")).toBe(false);
+    expect(has("erasure", "job-other")).toBe(true);
+
+    expect((await leases.cancelErasure("job-can")).kind).toBe("cancelled");
+    expect(has("erasure", "job-can")).toBe(false);
+    expect(has("erasure", "job-other")).toBe(true);
+
+    await leases.markErased({ tenantId: "t", rootExecutionId: "root-1" });
+    expect(has("root", "root-1")).toBe(false);
+    expect(has("root", "root-2")).toBe(true);
+  });
+
+  it("checks source owner and thread blocks from fence rows and handles keyless source in boundToSource", async () => {
+    const ownerCase = make();
+    await ownerCase.leases.claimExecutionId({
+      tenantId: "t",
+      executionId: "src-owner",
+      ownerId: "u1",
+      threadId: "th1",
+    });
+    await ownerCase.leases.openErasure({ jobId: "j-o", selector: owner("u1"), options: "{}" });
+    expect(
+      isSourceErased(ownerCase.connection.database, {
+        tenantId: "t",
+        rootExecutionId: "src-owner",
+      }),
+    ).toBe(true);
+
+    const threadCase = make();
+    await threadCase.leases.claimExecutionId({
+      tenantId: "t",
+      executionId: "src-thread",
+      ownerId: "u1",
+      threadId: "th1",
+    });
+    await threadCase.leases.openErasure({ jobId: "j-t", selector: thread("th1"), options: "{}" });
+    expect(
+      isSourceErased(threadCase.connection.database, {
+        tenantId: "t",
+        rootExecutionId: "src-thread",
+      }),
+    ).toBe(true);
+
+    const bareCase = make();
+    await bareCase.leases.claimExecutionId({ tenantId: "t", executionId: "src-bare" });
+    const shadow = queuedRoot("shadow", { tenantId: "t", sourceExecutionId: "src-bare" });
+    expect(boundToSource(bareCase.connection.database, shadow)).toStrictEqual({
+      ...shadow,
+      ownerId: undefined,
+    });
+  });
+
+  it("names tree marks when treeGoneIn reads a corrupt row", () => {
+    const { connection } = make();
+    const db = connection.database;
+    const origPrepare = db.prepare.bind(db);
+    const spy = vi.spyOn(db, "prepare").mockImplementationOnce((sql: string) => {
+      const stmt = origPrepare(sql);
+      vi.spyOn(stmt, "get").mockReturnValueOnce({ is_erased: "bad" });
+      return stmt;
+    });
+    expect(() => treeGoneIn(db, { tenantId: "t", executionId: "x" })).toThrow(
+      StoreError.UnreadableRecord,
+    );
+    spy.mockRestore();
+    const spy2 = vi.spyOn(db, "prepare").mockImplementationOnce((sql: string) => {
+      const stmt = origPrepare(sql);
+      vi.spyOn(stmt, "get").mockReturnValueOnce({ is_erased: "bad" });
+      return stmt;
+    });
+    expect(() => treeGoneIn(db, { tenantId: "t", executionId: "x" })).toThrow(/tree marks/);
+    spy2.mockRestore();
+  });
+
+  it("writes origin ownerId/threadId onto a keyless source fence only when provided", async () => {
+    const { leases, rows } = make();
+    for (const id of ["src-none", "src-owner", "src-thread"])
+      await leases.claimExecutionId({ tenantId: "t", executionId: id });
+    await leases.claimExecutionId({
+      tenantId: "t",
+      executionId: "f-none",
+      forkedFrom: { rootExecutionId: "src-none" },
+    });
+    await leases.claimExecutionId({
+      tenantId: "t",
+      executionId: "f-owner",
+      forkedFrom: { rootExecutionId: "src-owner", ownerId: "u1" },
+    });
+    await leases.claimExecutionId({
+      tenantId: "t",
+      executionId: "f-thread",
+      forkedFrom: { rootExecutionId: "src-thread", threadId: "th1" },
+    });
+    expect(
+      rows(
+        "SELECT root_execution_id, owner_id, thread_id FROM agboss_tree_fences WHERE root_execution_id LIKE 'src-%' ORDER BY root_execution_id",
+      ).map((row) => ({ ...row })),
+    ).toStrictEqual([
+      { root_execution_id: "src-owner", owner_id: "u1", thread_id: null },
+      { root_execution_id: "src-thread", owner_id: null, thread_id: "th1" },
+    ]);
   });
 });

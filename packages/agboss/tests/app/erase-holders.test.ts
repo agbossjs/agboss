@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { eraseDataIn } from "../../src/app/erase-data.js";
 import { EraseStatus, type EraseOptions, type EraseReport } from "../../src/app/erase-types.js";
 import { seconds } from "../../src/units/index.js";
+import { ErasureKind, ErasureStatus } from "../../src/infrastructure/execution-erasure.js";
 import { BACKENDS } from "./erase-actor.fixture.js";
 import { erasureWorld } from "./erase-drain.fixture.js";
 
@@ -159,6 +160,29 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
 
       expect(report.status).toBe(EraseStatus.Completed);
       expect(after).toBe(seconds(30));
+    });
+
+    it("an erasing job with no markedAt stored waits a full lease from the look that finds it", async () => {
+      const { backend, clock, look } = await erasureWorld(make, { ids: ["live"], end: seconds(0) });
+      await backend.leases.markErased({ tenantId: "default", rootExecutionId: "live" });
+      await backend.leases.openErasure({
+        jobId: "job-no-mark",
+        selector: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "ann" },
+        options: JSON.stringify(ABANDONED),
+      });
+      const claimed = await backend.leases.claimErasure("job-no-mark", seconds(60));
+      if (claimed === undefined) throw new Error("expected claim");
+      await backend.leases.saveErasureState(
+        claimed,
+        {
+          status: ErasureStatus.Erasing,
+          state: JSON.stringify({ cancelled: 0, stores: {}, unfinishedUndo: [] }),
+        },
+        seconds(0),
+      );
+      expect((await look("job-no-mark"))[0]).toBe(EraseStatus.Running);
+      await clock.advance(seconds(60));
+      expect((await look("job-no-mark"))[0]).toBe(EraseStatus.Completed);
     });
   },
 );

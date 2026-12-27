@@ -150,6 +150,7 @@ export class FileRewrite {
 
   /** Has a rewrite that was not made recorded. The other stores and tries of one request wait for the lock once; a later sweep waits again. */
   async #record(erasure: object | undefined): Promise<void> {
+    // Stryker disable next-line ConditionalExpression: equivalent: #record(undefined) is only reached when #unrecorded is already a non-undefined object
     if (erasure !== undefined && erasure === this.#unrecorded) return;
     const isRecorded = await isDebtRecorded(this.#file);
     this.#unrecorded = isRecorded ? undefined : (erasure ?? this.#unrecorded);

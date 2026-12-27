@@ -94,6 +94,27 @@ describe.each([
     expect(await bucketsOf(stack)).toBe(0);
   });
 
+  it("refuses a run with no sample too while an erasure blocks the thread its tree was started for", async () => {
+    const stack = make();
+    await stack.leases.claimExecutionId({
+      executionId: "run-1",
+      tenantId: "acme",
+      ownerId: "u-1",
+      threadId: "t-1",
+    });
+    await stack.leases.openErasure({
+      jobId: "job-1",
+      selector: { kind: ErasureKind.Thread, tenantId: "acme", threadId: "t-1" },
+      options: "{}",
+    });
+
+    await expect(
+      stack.store.recordRunDelta(deltaOf({ rootExecutionId: "run-1" })),
+    ).rejects.toBeInstanceOf(ErasureInProgressError);
+
+    expect(await bucketsOf(stack)).toBe(0);
+  });
+
   it("refuses a sample that names no owner while an erasure blocks the owner its tree was started for", async () => {
     const stack = make();
     await stack.leases.claimExecutionId({

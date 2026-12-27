@@ -154,6 +154,7 @@ export function markedLeaseEnded(database: DatabaseSync, lease: LeaseKey): boole
        WHERE execution_id = ? AND tenant_id = ?`,
     )
     .run(lease.rootExecutionId, lease.tenantId);
+  // Stryker disable next-line ConditionalExpression: equivalent: only caller sqlite-ended-tree-gc.ts checks execution_leases joined to execution_ids in the same transaction
   return Number(changes) === 1;
 }
 

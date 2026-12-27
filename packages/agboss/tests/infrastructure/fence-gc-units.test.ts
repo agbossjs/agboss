@@ -17,10 +17,16 @@ import {
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import {
+  closedInMemoryUnused,
+  isInMemoryCollecting,
   isInMemoryMarkedBy,
+  liftStaleMarks,
   markInMemoryFenceCollected,
+  markedInMemoryLeaseEnded,
+  settleInMemoryFenceCollected,
   unmarkInMemoryFenceCollected,
 } from "../../src/infrastructure/in-memory-erasure-reach.js";
+import { COLLECTED, livingMarks } from "../../src/infrastructure/fence-mark.js";
 import { isRowOf } from "../../src/infrastructure/in-memory-tree-probe.js";
 import {
   anyHoldsDataOf,
@@ -287,5 +293,77 @@ describe("#1689 security review: a sweep's mark on the in-memory store", () => {
     const rowGone = markedWith(false);
     unmarkInMemoryFenceCollected(rowGone, TREE, 1);
     expect(isInMemoryMarkedBy(rowGone, TREE, 1)).toBe(true);
+  });
+
+  it("handles unclaimed leases, settles collected marks, lifts only out-of-window positive marks, and closes only unused ids without leases", () => {
+    const unclaimed = new InMemoryDatabase();
+    expect(markedInMemoryLeaseEnded(unclaimed, TREE, 1)).toBe(false);
+    expect(unclaimed.treeEnds.has(KEY)).toBe(false);
+
+    const settled = markedWith(true);
+    settleInMemoryFenceCollected(settled, TREE);
+    expect(isInMemoryMarkedBy(settled, TREE, 1)).toBe(false);
+    expect(settled.treeEnds.get(KEY)?.collectedBy).toBe(COLLECTED);
+
+    const now = 1_000_000;
+    const { from, to } = livingMarks(now);
+    const makeMarked = (collectedBy: number) => {
+      const db = new InMemoryDatabase();
+      db.treeEnds.set(KEY, { endedToken: 5, collectedBy });
+      db.treeFences.set(KEY, {});
+      return db;
+    };
+    const atFrom = makeMarked(from);
+    liftStaleMarks(atFrom, now);
+    expect(atFrom.treeEnds.get(KEY)?.collectedBy).toBe(from);
+
+    const atTo = makeMarked(to);
+    liftStaleMarks(atTo, now);
+    expect(atTo.treeEnds.get(KEY)?.collectedBy).toBe(to);
+
+    const pastTo = makeMarked(to + 1);
+    liftStaleMarks(pastTo, now);
+    expect(pastTo.treeEnds.get(KEY)?.collectedBy).toBe(-(to + 1));
+
+    const lifted = makeMarked(-5);
+    liftStaleMarks(lifted, now);
+    expect(lifted.treeEnds.get(KEY)?.collectedBy).toBe(-5);
+    expect(isInMemoryCollecting(lifted, TREE)).toBe(false);
+
+    const withLease = new InMemoryDatabase();
+    withLease.executionIds.set("leased", "leased");
+    withLease.rootTenants.set("leased", "default");
+    withLease.treeFences.set("default\u0000leased", {});
+    withLease.executionLeases.set("default\u0000leased", {
+      lease: {
+        tenantId: "default",
+        rootExecutionId: "leased",
+        holderInstanceId: "inst-1",
+        token: 1,
+        expiresAt: new Date(10_000),
+        remaining: seconds(10),
+      },
+      released: false,
+      isRetired: false,
+    });
+    closedInMemoryUnused(withLease, { tenantId: "default", executionId: "leased" }, 50);
+    expect(withLease.treeEnds.has("default\u0000leased")).toBe(false);
+    expect(withLease.treeFences.get("default\u0000leased")?.leaseEndedAt).toBeUndefined();
+
+    const ended = new InMemoryDatabase();
+    ended.executionIds.set("ended", "ended");
+    ended.rootTenants.set("ended", "default");
+    ended.treeFences.set("default\u0000ended", {});
+    ended.treeEnds.set("default\u0000ended", { endedToken: 5 });
+    closedInMemoryUnused(ended, { tenantId: "default", executionId: "ended" }, 50);
+    expect(ended.treeEnds.get("default\u0000ended")?.endedToken).toBe(5);
+    expect(ended.treeFences.get("default\u0000ended")?.leaseEndedAt).toBeUndefined();
+
+    const keyless = new InMemoryDatabase();
+    keyless.executionIds.set("keyless", "keyless");
+    keyless.rootTenants.set("keyless", "default");
+    closedInMemoryUnused(keyless, { tenantId: "default", executionId: "keyless" }, 50);
+    expect(keyless.treeFences.has("default\u0000keyless")).toBe(false);
+    expect(keyless.treeEnds.get("default\u0000keyless")?.endedToken).toBeDefined();
   });
 });

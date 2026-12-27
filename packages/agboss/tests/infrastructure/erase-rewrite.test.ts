@@ -179,6 +179,66 @@ describe("an erasure that finds nothing to erase", () => {
     await stores(made.path).queue.deleteExpiredBefore(LONG_AGO);
 
     expect(debtsOf(made)).toEqual({ owed: 1, done: 1 });
+    expect(await made.queue.scrubStorage()).toEqual({ file: made.path, isClean: true });
+  });
+
+  it("handles debtPaid lock timeouts and propagates non-LockTimeout errors from debt checks", async () => {
+    const made = await erased();
+    const { database } = made.connection;
+    let mode: "debtPaid-lock" | "debtPaid-type" | "recorded-type" = "debtPaid-lock";
+    let calls = 0;
+    const locked = Object.assign(new Error("database is locked"), { errcode: 5 });
+    const execSpy = vi.spyOn(database, "exec").mockImplementation((sql: string) => {
+      if (sql === "VACUUM" && mode === "recorded-type") throw locked;
+    });
+    const rewrite = new FileRewrite(
+      {
+        path: made.path,
+        database,
+        serve: (work) => {
+          calls += 1;
+          if (mode === "debtPaid-lock" && calls === 2)
+            return Promise.reject(new StoreError.LockTimeout());
+          if (mode === "debtPaid-type" && calls === 2)
+            return Promise.reject(new TypeError("debtPaid boom"));
+          if (mode === "recorded-type" && calls === 2)
+            return Promise.reject(new TypeError("recorded boom"));
+          return made.connection.serve(work);
+        },
+      },
+      mb(256),
+    );
+    expect(await rewrite.problem()).toMatch(/lock/i);
+    expect(debtsOf(made)).toEqual({ owed: 1, done: 0 });
+
+    calls = 0;
+    mode = "debtPaid-type";
+    await expect(rewrite.problem()).rejects.toThrow(new TypeError("debtPaid boom"));
+
+    calls = 0;
+    mode = "recorded-type";
+    const unrecorded = stores(temporarySqlitePath());
+    const recExecSpy = vi
+      .spyOn(unrecorded.connection.database, "exec")
+      .mockImplementation((sql: string) => {
+        if (sql === "VACUUM") throw locked;
+      });
+    let recCalls = 0;
+    const recRewrite = new FileRewrite(
+      {
+        path: unrecorded.path,
+        database: unrecorded.connection.database,
+        serve: (work) => {
+          recCalls += 1;
+          if (recCalls === 2) return Promise.reject(new TypeError("recorded boom"));
+          return unrecorded.connection.serve(work);
+        },
+      },
+      mb(256),
+    );
+    await expect(recRewrite.problem({})).rejects.toThrow(new TypeError("recorded boom"));
+    recExecSpy.mockRestore();
+    execSpy.mockRestore();
   });
 
   it("one that could not be recorded either is not forgotten: the request waits for the lock once, a sweep makes it", async () => {
@@ -332,7 +392,7 @@ describe("what keeps a file from being rewritten", () => {
   it("a full disk: said, and tried again after 10 s, not by every store of the file", async () => {
     const made = await erased();
     const { database } = made.connection;
-    let now = 0;
+    let now = 5_000;
     vi.spyOn(systemClock, "monotonicNow").mockImplementation(() => now);
     const full = Object.assign(new Error("database or disk is full"), { errcode: 13 });
     const exec = vi.fn(() => {
@@ -348,13 +408,29 @@ describe("what keeps a file from being rewritten", () => {
     );
 
     expect(await rewrite.problem()).toBe(full.message);
-    now = 9_999;
+    now = 14_999;
     expect(await rewrite.problem()).toBe(full.message);
     expect(exec).toHaveBeenCalledTimes(1);
 
-    now += 1;
+    now = 15_000;
     expect(await rewrite.problem()).toBe(full.message);
     expect(exec).toHaveBeenCalledTimes(2);
+  });
+
+  it("a file whose size equals maxErasureRewrite is still rewritten", async () => {
+    const made = await erased();
+    const pageCount = Number(
+      made.connection.database.prepare("PRAGMA page_count").get()?.page_count ?? 0,
+    );
+    const pageSize = Number(
+      made.connection.database.prepare("PRAGMA page_size").get()?.page_size ?? 0,
+    );
+    const exactBytes = bytes(pageCount * pageSize);
+    const exact = stores(made.path, exactBytes);
+    const count = rewrites();
+
+    expect(await exact.queue.scrubStorage()).toEqual({ file: made.path, isClean: true });
+    expect(count()).toBe(1);
   });
 
   it("an error that is not SQLite's is not taken for a reason", async () => {
@@ -374,7 +450,10 @@ describe("a database in memory", () => {
     await annErased(made);
     const count = rewrites();
 
-    expect(await made.queue.scrubStorage()).toEqual({ file: ":memory:", isClean: true });
+    expect(await made.queue.scrubStorage({ erasure: {} })).toEqual({
+      file: ":memory:",
+      isClean: true,
+    });
     expect(count()).toBe(0);
   });
 });

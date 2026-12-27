@@ -114,6 +114,7 @@ export async function settled(
     );
   }
   const lastMarked = Math.max(own.marked, ...run.held.map((fork) => fork.marked));
+  // Stryker disable next-line ArrayDeclaration: equivalent: latestForkMarkedAt skips entries without jobId
   const wait = await waitAtOf(surface, progress, progress.forks ?? [], lastMarked);
   const isStopped = await holdersStopped(surface, job, {
     progress,
@@ -122,6 +123,7 @@ export async function settled(
     waitMarkedAt: wait.waitMarkedAt,
   });
   if (!isStopped) {
+    // Stryker disable next-line BooleanLiteral: equivalent: holdersStopped returns false only when isLook is true, whose sole caller passes runsForks: false so run.held is always empty
     for (const fork of run.held) await settledFork(surface, fork, true);
     return reported(
       scope,

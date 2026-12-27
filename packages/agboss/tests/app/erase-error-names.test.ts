@@ -5,6 +5,7 @@ import {
   ActorKeyMissingError,
   EffectErasedError,
   ErasureInProgressError,
+  ForkSourceGoneError,
 } from "../../src/core/erasure-errors.js";
 
 describe("#1471: the erasure errors name themselves", () => {
@@ -13,6 +14,7 @@ describe("#1471: the erasure errors name themselves", () => {
     [EffectErasedError, "idempotency.erased", "EffectErasedError"],
     [ActorKeyMismatchError, "erasure.actor-key-mismatch", "ActorKeyMismatchError"],
     [ActorKeyMissingError, "erasure.actor-key-missing", "ActorKeyMissingError"],
+    [ForkSourceGoneError, "execution.fork-source-gone", "ForkSourceGoneError"],
   ] as const)("%o", (Kind, code, name) => {
     const error = new Kind();
     expect(Kind.code).toBe(code);
@@ -20,5 +22,11 @@ describe("#1471: the erasure errors name themselves", () => {
     expect(error.name).toBe(name);
     expect(error).toBeInstanceOf(Error);
     expect(String(error)).toContain(name);
+  });
+
+  it("ForkSourceGoneError states why the fork was not started", () => {
+    expect(new ForkSourceGoneError().message).toBe(
+      "the source of this fork is no longer known here, so an erasure of it could not reach the fork: nothing was started",
+    );
   });
 });

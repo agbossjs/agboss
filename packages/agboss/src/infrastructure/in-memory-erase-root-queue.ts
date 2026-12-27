@@ -29,6 +29,7 @@ export function erasedRoot(
       ? { status: ExecutionRecordStatus.Cancelled, endedAt: row.endedAt ?? row.queuedAt }
       : {}),
   });
+  // Stryker disable next-line StringLiteral: equivalent: callers only check === "erased" or ignore the return value
   return "tombstoned";
 }
 

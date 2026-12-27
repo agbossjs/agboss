@@ -6,7 +6,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { actorJobReport, actorJobRun } from "../../src/app/erase-actor-run.js";
 import { eraseDataIn } from "../../src/app/erase-data.js";
-import { latePausesNotice, openPausesOf } from "../../src/app/erase-actor-pauses.js";
+import {
+  keptReferencesOf,
+  latePausesNotice,
+  openPausesOf,
+} from "../../src/app/erase-actor-pauses.js";
 import { erasureStatusIn } from "../../src/app/erase-jobs.js";
 import { keptOf } from "../../src/app/erase-report.js";
 import {
@@ -664,6 +668,81 @@ describe("#1471: the open pauses of an actor", () => {
     ).toStrictEqual([]);
   });
 
+  it("keptReferencesOf handles partial store interfaces, paginates across cursors, and excludes already-read pauses when a later page fails", async () => {
+    const backend = BACKENDS[0]?.() ?? failed();
+    const onlyOpen = { openPausesOf: () => Promise.resolve([]) };
+    const pagesOnlySpy = vi.fn(() => Promise.resolve({ pauses: [], next: undefined }));
+    const onlyPages = { findPageByTenantId: pagesOnlySpy };
+    expect(
+      await keptReferencesOf(
+        backend.surface({ stores: { onlyOpen, onlyPages } }),
+        "acme",
+        new Set([ACTOR]),
+      ),
+    ).toStrictEqual({ pauseIds: [], isComplete: true });
+    expect(pagesOnlySpy).not.toHaveBeenCalled();
+
+    const matching = {
+      ...pauseOf("p-page-2", "run-1:s:1:p-page-2"),
+      tenantId: "acme",
+      assignees: [ACTOR],
+      status: PauseStatus.Pending,
+      externalRef: "JIRA-PAGE-2",
+    };
+    const pagedCalls: (string | undefined)[] = [];
+    const paged = {
+      openPausesOf: () => Promise.resolve([]),
+      findPageByTenantId: (_tenantId: string, _filter: unknown, _limit: number, after?: string) => {
+        pagedCalls.push(after);
+        return after === undefined
+          ? Promise.resolve({ pauses: [], next: "cursor-2" })
+          : Promise.resolve({ pauses: [matching], next: undefined });
+      },
+    };
+    expect(
+      await keptReferencesOf(backend.surface({ stores: { paged } }), "acme", new Set([ACTOR])),
+    ).toStrictEqual({ pauseIds: ["p-page-2"], isComplete: true });
+    expect(pagedCalls).toStrictEqual([undefined, "cursor-2"]);
+
+    const p1 = {
+      ...pauseOf("p-1", "run-1:s:1:p-1"),
+      tenantId: "acme",
+      assignees: [ACTOR],
+      status: PauseStatus.Pending,
+      externalRef: "JIRA-1",
+    };
+    const p2 = {
+      ...pauseOf("p-2", "run-1:s:1:p-2"),
+      tenantId: "acme",
+      assignees: [ACTOR],
+      status: PauseStatus.Pending,
+      externalRef: "JIRA-2",
+    };
+    const failingPage = {
+      openPausesOf: () => Promise.resolve([]),
+      findPageByTenantId: (_tenantId: string, _filter: unknown, _limit: number, after?: string) =>
+        after === undefined
+          ? Promise.resolve({ pauses: [p1], next: "cursor-2" })
+          : Promise.reject(new Error("page 2 broke")),
+    };
+    const drySurface = backend.surface({ stores: { failingPage } });
+    await open(backend, "p-1", [ACTOR, "emp-8"], "JIRA-1");
+    await open(backend, "p-2", [ACTOR, "emp-8"], "JIRA-2");
+    const found = await keptReferencesOf(drySurface, "acme", new Set([ACTOR]));
+    expect(found).toStrictEqual({ pauseIds: ["p-1"], isComplete: false });
+    const listing = vi
+      .spyOn(backend.pauses, "findPageByTenantId")
+      .mockImplementation((_t, _filter, _limit, after) =>
+        after === undefined
+          ? Promise.resolve({ pauses: [p1], next: "cursor-2" })
+          : Promise.reject(new Error("page 2 broke")),
+      );
+    const dry = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { dryRun: true });
+    expect(dry.notices[2]).toContain("(the actor's own: p-2)");
+    expect(dry.notices[2]).not.toContain("p-1");
+    listing.mockRestore();
+  });
+
   it("are said in a sentence naming at most five of them, and none when nobody is left sole", () => {
     expect(latePausesNotice([])).toBeUndefined();
     expect(latePausesNotice([{ pauseId: "p-1", isSoleAssignee: false }])).toBeUndefined();
@@ -962,6 +1041,38 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         expect(refusal).toBeInstanceOf(ErasureError);
       },
     );
+
+    it("lists multiple unclear pauses comma-separated and reports plain refusal when a subset fails with a known-unchanged error", async () => {
+      const backend = make();
+      await open(backend, "p-1", [ACTOR]);
+      await open(backend, "p-2", [ACTOR]);
+      const unclear = await eraseActor(
+        backend,
+        { tenantId: "acme", actorId: ACTOR },
+        { reassignOpenPausesTo: "emp-9" },
+        { reassign: () => Promise.reject(new Error("connection reset")) },
+      ).catch((error: unknown) => error);
+      expect(unclear).toBeInstanceOf(ErasureError);
+      expect(unclear).toHaveProperty(
+        "message",
+        expect.stringMatching(/; whether (p-1, p-2|p-2, p-1) moved is not known$/),
+      );
+
+      const partial = await eraseActor(
+        backend,
+        { tenantId: "acme", actorId: ACTOR },
+        { reassignOpenPausesTo: "emp-9" },
+        {
+          reassign: (_tenant, pauseId) =>
+            pauseId === "p-2"
+              ? Promise.reject(new PauseError.UnknownPause({ message: "no such pause" }))
+              : Promise.resolve(),
+        },
+      ).catch((error: unknown) => error);
+      expect(partial).toBeInstanceOf(ErasureError);
+      expect(leftByChange(partial)).toBe(true);
+      expect(partial).toHaveProperty("message", expect.not.stringContaining("not known"));
+    });
 
     it("accepts a store whose collections hold neither, and one with no collections", async () => {
       const backend = make();
