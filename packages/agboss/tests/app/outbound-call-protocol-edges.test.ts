@@ -232,14 +232,16 @@ describe("outbound-call-ambiguity edges", () => {
 describe("outbound-call-attempt edges", () => {
   it("lateAnswerOf notifies failedAfterSettlement only for definite failures after timeout", async () => {
     const runLate = async (isDefinite: boolean) => {
+      // the other system answers when the test says so: always after the call's timeout
+      let refuse = (): void => undefined;
       const { frame, run } = await makeCallRun({
         timeout: seconds(1),
         isDefiniteFailure: () => isDefinite,
         send: () =>
           new Promise((_, reject) => {
-            setTimeout(() => {
+            refuse = () => {
               reject(new RangeError("late refusal"));
-            }, 5);
+            };
           }),
       });
       vi.spyOn(frame.store, "findByTenantIdAndIdempotencyKey").mockResolvedValue(
@@ -263,6 +265,7 @@ describe("outbound-call-attempt edges", () => {
       await Promise.resolve();
       await frame.clock.advance(seconds(2));
       await pending;
+      refuse();
       await run.answer.lateTail;
       return frame;
     };
