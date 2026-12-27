@@ -70,6 +70,7 @@ export const recordPartOf = (
   ),
   ...(values.lastError === null ? {} : { lastError: shownErrorOf(values.lastError, hide) }),
   spend: CostReport.fromUsage(joinedSpend(values.usage, end.lostUsage ?? [])),
+  // Stryker disable next-line ArrayDeclaration: equivalent — every EndedChildRecord has a string executionId, so ("Stryker was here").executionId (undefined) never matches
   children: withChildPauses(values.children, []),
   pauses: [],
   compensations: shownEntriesOf(compensationRecordsOf(values.compensations), hide),

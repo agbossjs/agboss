@@ -677,31 +677,33 @@ describe("key surrogates and refusals edge contracts", () => {
   });
 
   it("reuses known tokens from context, returns the original object when nothing changes, records usage, and does not cache refused keys", async () => {
-    const set = setOf(PiiKind.Email.tokenize(), "new-root", "old-root");
     const oldTokens = emptyResults();
     const oldSet = setOf(PiiKind.Email.tokenize(), "old-root");
     const oldShown = await new KeySurrogates(oldSet, oldTokens, {}).shown({ [ALICE]: 1 });
     const [oldToken] = Object.keys(oldShown as Record<string, unknown>);
 
+    // No previousKey: only `this.context.known` can preserve `oldToken`
+    const noPrevTokenSet = setOf(PiiKind.Email.tokenize(), "new-root");
     const rotatedResults = emptyResults();
-    const rotatedShown = await new KeySurrogates(set, rotatedResults, {
+    const rotatedShown = await new KeySurrogates(noPrevTokenSet, rotatedResults, {
       known: oldTokens.tokens,
     }).shown({ [ALICE]: 1 });
     expect(Object.keys(rotatedShown as Record<string, unknown>)).toEqual([oldToken]);
 
     const clean = { city: "Haifa" };
     const cleanResults = emptyResults();
-    const cleanOut = await new KeySurrogates(set, cleanResults, {}).shown(clean);
+    const cleanOut = await new KeySurrogates(noPrevTokenSet, cleanResults, {}).shown(clean);
     expect(cleanOut).toBe(clean);
 
-    const key = set.maskCacheKeyOf(ALICE, false);
-    const pollutedCache = { [key]: "value-cache-entry", "key:undefined": "bogus-entry" };
     const noPrevSet = setOf(PiiKind.Email.mask(), "field-key");
+    const key = noPrevSet.maskCacheKeyOf(ALICE, false);
+    const pollutedCache = { [key]: "value-cache-entry", "key:undefined": "bogus-entry" };
     const uncachedResults = emptyResults();
     const uncached = await new KeySurrogates(noPrevSet, uncachedResults, {
       cache: pollutedCache,
     }).shown({ [ALICE]: 1 });
     expect(Object.keys(uncached as Record<string, unknown>)[0]).toMatch(/^<email>#[0-9a-f]{8}$/);
+    expect(Object.keys(uncachedResults.cached)).toEqual([`key:${key}`]);
 
     const usagePolicy = runtimePolicyOf({
       meta: { name: "billable-pii-policy", action: PiiAction.mask(), deps: [] },
