@@ -252,6 +252,10 @@ describe("the span an entry belongs to, by its frame", () => {
       ...outer,
       spanId: inner.spanId,
     });
+    expect(await stamped(step, outer, { ...outer, traceId: inner.traceId })).toEqual({
+      ...outer,
+      traceId: inner.traceId,
+    });
   });
 
   it("a step without a span of its own is in the active one, and a derived id is no span", async () => {

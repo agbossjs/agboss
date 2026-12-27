@@ -29,6 +29,7 @@ function bodyOf(req: IncomingMessage, max: number): Promise<BodyRead> {
       resolve({ bytes: Buffer.concat(chunks) });
     });
     const gone = (): void => {
+      // Stryker disable next-line StringLiteral: serveRawWebhook checks body === "over" then typeof body === "string", so any non-"over" string behaves identically
       resolve("gone"); // after `end` it changes nothing
     };
     req.once("close", gone);

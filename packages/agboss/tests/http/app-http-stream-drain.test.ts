@@ -331,5 +331,20 @@ describe("#1617: a resumable stream at a drain", () => {
     detaching.abort();
     await clock.advance(SSE_CLOSE_GRACE);
     expect(detachedCalls).toBe(0);
+
+    // listener uses { once: true } so repeated abort events fire the callback only once
+    const target = new EventTarget();
+    let repeatedCalls = 0;
+    afterDrainGrace(
+      asFixture<AbortSignal>(Object.assign(target, { aborted: false })),
+      clock,
+      () => {
+        repeatedCalls += 1;
+      },
+    );
+    target.dispatchEvent(new Event("abort"));
+    target.dispatchEvent(new Event("abort"));
+    await clock.advance(SSE_CLOSE_GRACE);
+    expect(repeatedCalls).toBe(1);
   });
 });

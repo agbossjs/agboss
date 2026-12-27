@@ -18,6 +18,7 @@ import { configSnapshot } from "./versions.js";
  */
 
 /** A value as plain data: a class by its name (a DTO with its fields, a tool with its options), any other instance by its own fields. */
+// Stryker disable next-line ArrayDeclaration: equivalent — above.includes(value) only runs after isComposite(value) rejects primitives, so a string never matches
 function plainOf(value: unknown, above: readonly unknown[] = []): unknown {
   if (isWritten(value)) return String(value);
   if (!isComposite(value)) return value;

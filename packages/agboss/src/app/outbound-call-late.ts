@@ -53,7 +53,9 @@ function toldLate<TRequest, TResult>(
   const { operation, target } = run.options;
   const said = isExecuted ? "it was carried out" : "it was not carried out";
   const kept = isExecuted ? "the answer is kept" : "the operator's word is kept";
+  // Stryker disable next-line OptionalChaining: callers replacesSettlement and failedAfterSettlement guarantee found.settlement is defined
   const text = `outbound call "${run.key.name}" (${operation} on ${target}, key ${run.idempotencyKey}) attempt ${String(attempt)} was answered after an operator had settled it as ${String(settlement?.outcome)}: ${target} says that ${said}; ${kept} — check what was done on the operator's word`;
+  // Stryker disable next-line OptionalChaining: callers replacesSettlement and failedAfterSettlement guarantee found.settlement is defined
   const isContradicted = isExecuted !== (settlement?.outcome === "executed");
   run.parts.log[isContradicted ? "error" : "warn"](
     "outbound-call.answered-after-settlement",

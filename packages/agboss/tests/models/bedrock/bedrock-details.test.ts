@@ -161,7 +161,8 @@ describe("#1618 AC1, review 0.1.4 M-4: reasoning on the wire, as the use chose i
       tools: [],
       binding: {},
     });
-    expect(unsampled.inferenceConfig).toEqual({ maxTokens: 100 });
+    expect(unsampled.inferenceConfig).toStrictEqual({ maxTokens: 100 });
+    expect(Object.hasOwn(unsampled.inferenceConfig, "temperature")).toBe(false);
     expect(unsampled).not.toHaveProperty("outputConfig");
 
     const withEffort = converseBodyOf({
@@ -175,7 +176,7 @@ describe("#1618 AC1, review 0.1.4 M-4: reasoning on the wire, as the use chose i
       tools: [],
       binding: {},
     });
-    expect(withEffort.inferenceConfig).toEqual({ maxTokens: 100 });
+    expect(withEffort.inferenceConfig).toStrictEqual({ maxTokens: 100 });
     expect(withEffort.outputConfig).toEqual({ effort: "low" });
   });
 

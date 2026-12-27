@@ -756,11 +756,16 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
     const p1 = answered(asFixture<IncomingMessage>({ socket }), asFixture<ServerResponse>(r1));
     const p2 = answered(asFixture<IncomingMessage>({ socket }), asFixture<ServerResponse>(r2));
     const p3 = answered(asFixture<IncomingMessage>({ socket }), asFixture<ServerResponse>(r3));
+    const r4 = fakeRes();
+    const p4 = answered(asFixture<IncomingMessage>({ socket }), asFixture<ServerResponse>(r4));
     expect(socket.listenerCount("close")).toBe(1);
 
     r1.writableFinished = true;
     r1.emit("finish");
     await p1;
+
+    r4.emit("close");
+    await p4;
 
     socket.destroyed = true;
     socket.emit("close");
@@ -876,12 +881,17 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
       );
       expect(() => unknownRes.emit("finish")).not.toThrow();
 
-      // socket closed removes it from open
-      const closedSock = makeSocket(0);
+      // socket closed removes it from open so cut() does not destroy it again
+      const closedDestroy = vi.fn();
+      const closedSock = Object.assign(new EventEmitter(), {
+        bytesRead: 0,
+        destroyed: false,
+        destroy: closedDestroy,
+      });
       server.emit("connection", asFixture<Socket>(closedSock));
       closedSock.emit("close");
 
-      // socket with unasked request is destroyed by closeUnasked(); one with active answer is kept
+      // socket with unasked request is destroyed by closeUnasked(); active kept
       const idleSock = makeSocket(10);
       const busySock = makeSocket(20);
       const incompleteSock = makeSocket(30);
@@ -913,11 +923,24 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
       expect(busySock.destroyed).toBe(false);
       expect(incompleteSock.destroyed).toBe(false);
 
+      // a resting idle socket is destroyed immediately by close() (via closeIdle())
+      const restingSock = makeSocket(15);
+      server.emit("connection", asFixture<Socket>(restingSock));
+      const restingRes = fakeRes();
+      server.emit(
+        "request",
+        asFixture<IncomingMessage>({ socket: restingSock, complete: true }),
+        asFixture<ServerResponse>(restingRes),
+      );
+      restingRes.emit("finish");
+      expect(restingSock.destroyed).toBe(false);
+
       // finishing first of two responses does not mark resting; finishing incomplete does not either
       busyRes1.emit("finish");
       incRes.emit("finish");
 
       const closing = connections.close();
+      expect(restingSock.destroyed).toBe(true);
       expect(busySock.destroyed).toBe(false);
       expect(incompleteSock.destroyed).toBe(false);
 
@@ -926,9 +949,10 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
       expect(busySock.destroyed).toBe(true);
       expect(closeSpy).toHaveBeenCalled();
 
-      // cut destroys remaining socket
+      // cut destroys remaining socket, not the one already removed on close
       connections.cut();
       expect(incompleteSock.destroyed).toBe(true);
+      expect(closedDestroy).not.toHaveBeenCalled();
       await closing;
     } finally {
       netClose.mockRestore();
@@ -956,7 +980,18 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
     });
 
     const socket = Object.assign(new EventEmitter(), { destroyed: false });
+    const finishedRes = fakeRes();
+    adapterInst.handler.listener(
+      asFixture<IncomingMessage>({ url: "/done", method: "GET", socket }),
+      asFixture<ServerResponse>(finishedRes),
+    );
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    finishedRes.shouldKeepAlive = true;
+
     const r1 = fakeRes();
+    r1.shouldKeepAlive = false;
     const r2 = fakeRes();
     adapterInst.handler.listener(
       asFixture<IncomingMessage>({ url: "/slow", method: "GET", socket }),
@@ -967,7 +1002,8 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
       asFixture<ServerResponse>(r2),
     );
     adapterInst.closeConnections();
-    expect(r1.shouldKeepAlive).toBe(true);
+    expect(finishedRes.shouldKeepAlive).toBe(true);
+    expect(r1.shouldKeepAlive).toBe(false);
     expect(r2.shouldKeepAlive).toBe(false);
 
     const deadline = adapterInst.deadline();
@@ -976,5 +1012,56 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
     expect(await wait).toBe(false);
     expect(fake.logged[0]?.message).toContain("2 requests were still being answered");
     releaseSlow();
+  });
+
+  it("routeTableOf reports node kind, omits settled when absent, tolerates settled cleared before drain, and adapterOf re-runs settled when a request starts and finishes mid-settled", async () => {
+    const fake = fakeApp();
+    const plainHook = { kind: "node-http" as const, handle: () => undefined };
+    const plainTable = routeTableOf(fake.app, {
+      livenessPaths: [],
+      readinessPaths: [],
+      webhooks: [{ path: "/nh", listener: plainHook }],
+    });
+    expect(plainTable.find("/nh")?.kind).toBe("node");
+    expect(plainTable.settled).toEqual([]);
+
+    const mutableHook: {
+      kind: "node-http";
+      handle: () => undefined;
+      settled?: () => Promise<void>;
+    } = {
+      kind: "node-http",
+      handle: () => undefined,
+      settled: () => Promise.resolve(),
+    };
+    const mutableTable = routeTableOf(fake.app, {
+      livenessPaths: [],
+      readinessPaths: [],
+      webhooks: [{ path: "/m", listener: mutableHook }],
+    });
+    mutableHook.settled = undefined;
+    await expect(mutableTable.settled[0]?.()).resolves.toBeUndefined();
+
+    // request that begins AND finishes during settled() causes idle() to run a second pass
+    let passes = 0;
+    const drainFake = fakeApp();
+    const inst = adapterOf(drainFake.app, {
+      routes: [
+        {
+          pathPrefix: "/quick",
+          handler: (_req, res) => {
+            res.writeHead(200).end("ok");
+          },
+          settled: async () => {
+            passes += 1;
+            if (passes === 1) {
+              await inst.handler.fetch(new Request("http://adapter.test/quick"));
+            }
+          },
+        },
+      ],
+    });
+    await inst.handler.drain();
+    expect(passes).toBe(2);
   });
 });
