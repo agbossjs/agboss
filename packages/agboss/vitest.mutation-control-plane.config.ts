@@ -12,7 +12,7 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
-      "tests/http/control-plane/{auth-result,bearer-auth,bearer-header,change-application,change-audit,change-guards,change-late,change-masks,jwks-cache,jws,listener-actor-key,listener-admission,listener-change,listener-erase,listener-read,listener-sse,listener-target,ndjson,oidc-claims,oidc-jwt,pause-assigned,pause-caller,rbac,records-not-kept}.test.ts",
+      "tests/http/control-plane/{admission-units,auth-result,bearer-auth,bearer-header,change-application,change-audit,change-guards,change-late,change-masks,change-outcome,erase-selection,experiments-routes,experiments-routes-change,experiments-routes-stores,http-helpers-units,jwks-cache,jws,listener-actor-key,listener-admission,listener-change,listener-erase,listener-read,listener-sse,listener-target,ndjson,oidc-claims,oidc-jwt,pause-assigned,pause-caller,rbac,records-not-kept,reflection-routes,routes-schedules}.test.ts",
     ],
   },
 });

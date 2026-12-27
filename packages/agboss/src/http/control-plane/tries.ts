@@ -55,6 +55,7 @@ function knownTry(
       limits.known.refund(pair);
       limits.credential.take(pair);
       limits.address.take(address);
+      // Stryker disable next-line OptionalChaining: equivalent: knownTry is only reached when admission.known?.has(pair) === true
       admission.known?.forget(pair);
     },
   };

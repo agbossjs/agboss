@@ -56,7 +56,12 @@ export class CancelBound {
     const ending = live.moving(keepingAlive(end));
     const left = this.#left();
     const isOver =
-      left === 0 ? Promise.resolve(true) : clock.sleep(ms(left), waited.signal).then(() => true);
+      left === 0
+        ? Promise.resolve(
+            // Stryker disable next-line BooleanLiteral: equivalent: `typeof first === "object"` below is false for both `true` and `false`
+            true,
+          )
+        : clock.sleep(ms(left), waited.signal).then(() => true);
     try {
       const first = await Promise.race([ending.then((value) => ({ value })), isOver]);
       if (first !== true && typeof first === "object") return first.value;
