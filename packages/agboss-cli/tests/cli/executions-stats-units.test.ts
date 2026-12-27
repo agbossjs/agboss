@@ -19,6 +19,27 @@ const state = vi.hoisted(() => ({
   closed: 0,
   asked: [] as unknown[],
   opened: [] as unknown[],
+  remote: false,
+  remoteQueries: [] as unknown[],
+  remoteResult: {
+    instanceId: "i-remote",
+    startedAt: "2026-01-01T00:00:00.000Z",
+    window: { from: "2026-01-02T00:00:00.000Z", to: "2026-01-03T00:00:00.000Z" },
+    stats: [] as unknown[],
+  },
+}));
+
+vi.mock("../../src/operator/remote-options.js", () => ({
+  isRemote: () => state.remote,
+}));
+vi.mock("../../src/operator/open-surface.js", () => ({
+  remoteClientOf: () => Promise.resolve({ target: { base: "https://control.example.com/api" } }),
+}));
+vi.mock("../../src/operator/remote-records.js", () => ({
+  statsOf: (_client: unknown, query: unknown) => {
+    state.remoteQueries.push(query);
+    return Promise.resolve(state.remoteResult);
+  },
 }));
 
 vi.mock("../../src/cli/cli-application.js", () => ({
@@ -105,6 +126,14 @@ beforeEach(() => {
   state.closed = 0;
   state.asked = [];
   state.opened = [];
+  state.remote = false;
+  state.remoteQueries = [];
+  state.remoteResult = {
+    instanceId: "i-remote",
+    startedAt: "2026-01-01T00:00:00.000Z",
+    window: { from: "2026-01-02T00:00:00.000Z", to: "2026-01-03T00:00:00.000Z" },
+    stats: [],
+  };
   said.length = 0;
 });
 
@@ -231,5 +260,68 @@ describe("#1550: what it gives and what it leaves open", () => {
         'option --window needs a duration like 7d, 36h or 90m, got "soon" — see agboss help executions stats',
     });
     expect(state.closed).toBe(1);
+  });
+});
+
+describe("#1626: --remote stats", () => {
+  it("queries all tenants with defaults, warns that it is one instance, and returns instance scope", async () => {
+    state.remote = true;
+
+    const { result } = await executionStats(contextOf(), undefined);
+
+    expect(state.remoteQueries).toEqual([
+      { allTenants: true, window: undefined, maxSamples: undefined, build: undefined },
+    ]);
+    expect(state.opened).toEqual([]);
+    expect(said).toEqual([
+      "one instance only, not the whole cluster: i-remote (running since 2026-01-01T00:00:00.000Z), executions that ended on it from 2026-01-02T00:00:00.000Z to 2026-01-03T00:00:00.000Z",
+    ]);
+    expect(result).toMatchObject({
+      kind: "agboss.expectation-stats",
+      application: "control.example.com",
+      source: "execution-history",
+      scope: "instance",
+      instance: {
+        instanceId: "i-remote",
+        startedAt: "2026-01-01T00:00:00.000Z",
+        window: { from: "2026-01-02T00:00:00.000Z", to: "2026-01-03T00:00:00.000Z" },
+      },
+      stats: [],
+    });
+  });
+
+  it("passes tenant, window, max-samples, and build, and writes instance scope to --output", async () => {
+    state.remote = true;
+
+    const outcome = await executionStats(
+      contextOf({
+        window: "2d",
+        "max-samples": "5",
+        build: "b-1",
+        output: "remote/out.json",
+      }),
+      "acme",
+    );
+
+    expect(state.remoteQueries).toEqual([
+      { tenantId: "acme", window: "2d", maxSamples: 5, build: "b-1" },
+    ]);
+    const expectedInstance = {
+      instanceId: "i-remote",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      window: { from: "2026-01-02T00:00:00.000Z", to: "2026-01-03T00:00:00.000Z" },
+    };
+    expect(outcome).toEqual({
+      result: { starts: 0, file: "remote/out.json", scope: "instance", instance: expectedInstance },
+      created: ["remote/out.json"],
+    });
+    expect(JSON.parse(readFileSync(join(cwd, "remote/out.json"), "utf8"))).toMatchObject({
+      kind: "agboss.expectation-stats",
+      application: "control.example.com",
+      source: "execution-history",
+      scope: "instance",
+      instance: expectedInstance,
+      stats: [],
+    });
   });
 });

@@ -112,17 +112,43 @@ describe("#1550: a stats file", () => {
       "instance.json has the figures of one instance (i-7, 2026-01-01T00:00:00.000Z to 2026-01-02T00:00:00.000Z), not of the whole application";
 
     expect(refusal(file)).toMatchObject({
-      ...{ kind: "usage", code: "stats.one-instance", message: whose },
+      kind: "usage",
+      code: "stats.one-instance",
+      message: whose,
+      advice: {
+        hint: "write one with agboss executions stats where the application's records are kept, or pass --accept-instance-stats to read these as they are",
+      },
     });
     const warn = vi.fn();
     const values = { "accept-instance-stats": true };
     expect(readStatsFile({ ...context, values, warn }, file)).toEqual([]);
     expect(warn.mock.calls).toEqual([[whose]]);
+
+    const bare = write(
+      "instance-bare.json",
+      JSON.stringify({ kind: "agboss.expectation-stats", stats: [], scope: "instance" }),
+    );
+    expect(refusal(bare)).toMatchObject({
+      kind: "usage",
+      code: "stats.one-instance",
+      message:
+        "instance-bare.json has the figures of one instance (undefined, undefined to undefined), not of the whole application",
+    });
   });
 
   it("#1626: --accept-instance-stats without --stats is refused, not ignored", () => {
     const values = { "accept-instance-stats": true };
-    expect(() => statsPathOf({ ...context, values })).toThrow("needs --stats <path>");
+    let thrown: unknown;
+    try {
+      statsPathOf({ ...context, values });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({
+      kind: "usage",
+      code: "usage.option-value",
+      message: expect.stringContaining("needs --stats <path>"),
+    });
     expect(statsPathOf({ ...context, values: { ...values, stats: "f" } })).toBe("f");
     expect(statsPathOf(context)).toBeUndefined();
   });
