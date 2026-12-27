@@ -30,6 +30,7 @@ const READINESS: ProbeRule = {
 const STARTUP: ProbeRule = {
   name: "startup",
   paths: [...LIVENESS_PATHS, ...READINESS_PATHS],
+  // Stryker disable next-line StringLiteral: equivalent: STARTUP is checked only when unit.startup is defined
   without: "",
 };
 

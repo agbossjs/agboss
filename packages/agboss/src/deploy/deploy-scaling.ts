@@ -105,6 +105,7 @@ export const unmatchedBounds = (
     ];
   });
 
+// Stryker disable next-line StringLiteral: equivalent: keyOf compares namespace equality and no real namespace equals the mutant text
 const keyOf = ({ namespace = "", kind, name }: DeployUnit): string =>
   `${namespace}/${kind}/${name}`;
 

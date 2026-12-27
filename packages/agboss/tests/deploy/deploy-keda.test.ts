@@ -64,7 +64,10 @@ describe("#1617 AC2: [deploy.scale-to-zero-missing-store-trigger]", () => {
     const { found, problems } = check(scaled(triggers));
     expect(found).toEqual([MISSING]);
     expect(problems[0]?.message).toContain("orders-app-worker");
+    expect(problems[0]?.message).toContain("application's store (postgres): cpu");
     expect(problems[0]?.file).toBe("worker-deployment.yaml");
+    const noBackend = check(scaled(triggers), { ...ZERO, backend: undefined });
+    expect(noBackend.problems[0]?.message).toContain("application's store: cpu");
   });
 
   it.each([
@@ -160,6 +163,61 @@ describe("#1617 AC2: [deploy.keda-threshold-mismatch]", () => {
     expect(found).toEqual([MISMATCH]);
     expect(problems[0]?.message).toContain("8");
     expect(problems[0]?.message).toContain("maxConcurrentSteps 4");
+  });
+
+  it("parses multi-digit fractional thresholds, ignores non-database trigger queries, and handles missing wake query metadata", () => {
+    const frac = check(
+      scaled('{ type: mongodb, metadata: { queryValue: "4.25" } }', "minReplicaCount: 1"),
+    );
+    expect(frac.found).toEqual([MISMATCH]);
+    expect(frac.problems[0]?.message).toContain("per 4.25;");
+
+    const files = manifestsOf(generateDeployment(FACTS, REQUEST).files);
+    const promRead = readDeployment([
+      ...files,
+      {
+        path: "scaled.yaml",
+        text: scaled('{ type: prometheus, metadata: { threshold: "4", query: q } }'),
+      },
+    ]);
+    const worker = promRead.units.find((unit) => unit.name === "orders-app-worker");
+    expect(worker?.triggers?.[0]?.asks).toBeUndefined();
+
+    const noQueryFacts: DeployFacts = {
+      ...ZERO,
+      wakeQuery: { scaler: "postgresql", query: "  SELECT 1  " },
+    };
+    expect(
+      check(scaled('{ type: postgresql, metadata: { targetQueryValue: "4" } }'), noQueryFacts)
+        .found,
+    ).toEqual([UNPROVEN]);
+    expect(
+      check(
+        scaled('{ type: postgresql, metadata: { targetQueryValue: "4", query: "SELECT 1" } }'),
+        noQueryFacts,
+      ).found,
+    ).toEqual([]);
+
+    const mongoFacts: DeployFacts = {
+      ...ZERO,
+      backend: "mongodb",
+      wakeQuery: { scaler: "mongodb", query: "{}", collection: "wake", database: "app" },
+    };
+    expect(
+      check(
+        scaled(
+          '{ type: mongodb, metadata: { queryValue: "4", query: "{}", collection: wake, dbName: other } }',
+        ),
+        mongoFacts,
+      ).found,
+    ).toEqual([UNPROVEN]);
+
+    // unit with triggers: undefined must not fail in wakeProblem or thresholdProblems
+    if (worker === undefined) throw new Error("expected worker");
+    const untriggered = { ...worker, minReplicas: 0, triggers: undefined };
+    expect(checkDeployment([untriggered], ZERO).map(({ code }) => code)).toEqual([
+      "deploy.scale-to-zero-missing-store-trigger",
+    ]);
   });
 
   it("each trigger that differs is said, and one that names none", () => {
