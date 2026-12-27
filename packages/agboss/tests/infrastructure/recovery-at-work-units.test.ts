@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
+import { scopeKeyOf } from "../../src/app/lease-lost.js";
+import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
 import { ExecutionLeaseLostError } from "../../src/index.js";
+import { treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { RecoveriesAtWork } from "../../src/infrastructure/recoveries-at-work.js";
 import type { Turn } from "../../src/turns/index.js";
 
-const recordOf = (id: string, workflow = "w"): Turn =>
-  ({ id, runId: id, tenantId: "acme", workflow }) as Turn;
+const recordOf = (id: string, workflow = "w", runId: string | null = id): Turn =>
+  ({ id, runId, tenantId: "acme", workflow }) as Turn;
 
 describe("RecoveriesAtWork", () => {
   it("starts a recovery once, joins one already in flight, and returns undefined for another app", async () => {
@@ -108,5 +111,47 @@ describe("RecoveriesAtWork", () => {
     await atWork.settled();
     expect(log).toHaveBeenCalledOnce();
     expect(onEnded).toHaveBeenCalledTimes(2);
+  });
+
+  it("tracks room by runId when present and falls back to record.id when runId is null", async () => {
+    const ends: (() => void)[] = [];
+    const heldSlots = new Set<string>();
+    const atWork = new RecoveriesAtWork({
+      workflows: new Map([
+        [
+          "w",
+          () =>
+            new Promise<void>((resolve) => {
+              ends.push(resolve);
+            }),
+        ],
+      ]),
+      signal: new AbortController().signal,
+      capacity: {
+        maxConcurrentSteps: 4,
+        busySlots: () => 0,
+        waitingSteps: () => 0,
+        freeSlots: () => 4,
+        holdsSlot: (holder) => heldSlots.has(holder),
+      },
+      log: vi.fn(),
+      onEnded: vi.fn(),
+    });
+
+    const waitKey = treeKeyOf("acme", "exec-1");
+    const holder = {};
+    remoteChildSignals.parentWaits(waitKey, holder, true);
+    try {
+      expect(atWork.start(recordOf("turn-1", "w", "exec-1"))).toBe(true);
+      expect(atWork.room()).toBe(4);
+
+      heldSlots.add(scopeKeyOf("acme", "turn-2"));
+      expect(atWork.start(recordOf("turn-2", "w", null))).toBe(true);
+      expect(atWork.room()).toBe(4);
+    } finally {
+      remoteChildSignals.parentWaits(waitKey, holder, false);
+      for (const end of ends) end();
+      await atWork.settled();
+    }
   });
 });

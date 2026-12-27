@@ -81,6 +81,7 @@ async function rootLostEffectsOf(
   tree: ExecutionTree,
 ): Promise<readonly UnknownEffect[]> {
   const { trees, registry } = deps.compensation ?? {};
+  // Stryker disable next-line ArrayDeclaration: both callers ignore the return value when trees is undefined
   if (trees === undefined) return [];
   return runLostEffectsOf(trees, runOf(deps, tree), async () => {
     const stored = await rootEffectsOf(deps, tree);
@@ -148,6 +149,7 @@ async function untoldByHand(
   if (count === 0 || (await areEffectsTold({ trees: at.trees, tree: at.tree }, count))) return [];
   return owedAtEnd(
     effects.filter(({ needsUndoByHand }) => needsUndoByHand === true),
+    // Stryker disable next-line BooleanLiteral: every filtered effect has needsUndoByHand === true, so owedAtEnd keeps all of them for either flag
     true,
   );
 }

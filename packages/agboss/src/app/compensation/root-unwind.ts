@@ -139,6 +139,7 @@ async function finishUnwind<TCause>(
   );
   if ((done.skipped?.length ?? 0) === 0) await done.finish();
   // read only now: a child's own undo may have ended while this one ran
+  // Stryker disable next-line ArrayDeclaration: endOf drops a bare string because holderOf is undefined and undo is undefined
   const ended = deps.compensation?.registry.entriesOf(tree, () => true) ?? [];
   const result = endOf(state.runId, call.cause, { known, mirrored: ended, awaited }, done);
   return withPriorFailures(result, call.alreadyFailed?.records);
