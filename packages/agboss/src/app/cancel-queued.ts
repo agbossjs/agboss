@@ -199,6 +199,7 @@ export async function interruptedQueued(
     for (const shadow of open.filter((row) => !isLiveRow(row))) await isWithdrawn(parts, shadow);
     return open.filter(isLiveRow);
   };
+  // Stryker disable next-line ArrayDeclaration: equivalent: a stand-in string is never counted by count("ended") or count("asked")
   const settled: Settled[] = [];
   const seen = new Set<string>();
   for (const row of await openRows())

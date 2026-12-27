@@ -25,6 +25,7 @@ export async function resumedSpendOf(
   // the map names a pause as its interrupt carries it: a reassigned one's answer is its live pause's (#946)
   const byId = new Map(records.map((record) => [record.pauseId, record]));
   const answering = new Set(
+    // Stryker disable next-line ArrayDeclaration: equivalent: a stand-in string matches no real pauseId in openPausesOf or records.filter
     Object.values(resume).flatMap((pauseId) => livePauseOf(byId, pauseId)?.pauseId ?? []),
   );
   const isOpen = await openPausesOf(pause.pauses, tree, { answering });

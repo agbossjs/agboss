@@ -114,6 +114,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
   override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
     const db = this.connection.database;
+    // Stryker disable next-line StringLiteral: equivalent: tablesOf only compares table against "child_execution_queue" and selects WAITING_ROOTS otherwise
     return Promise.resolve(hasRowUnderCap(db, "root_execution_queue", fairness, this.#now()));
   }
   override codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked> {
