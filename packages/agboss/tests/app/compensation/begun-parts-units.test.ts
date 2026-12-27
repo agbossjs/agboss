@@ -363,13 +363,22 @@ describe("partsEndedAtTake and endBegunChildParts", () => {
 
   it("only ends parts whose leaseExecutionId matches, counts entries with takeover, and returns CompensationFailed on failure", async () => {
     const { deps } = depsOf();
+    const eOk = entryOf("k-ok");
     const e1 = entryOf("k1");
     const e2 = entryOf("k2");
     const eFin = entryOf("k-fin");
-    mocks.checkpointOf.mockResolvedValue({ entries: [e1, e2, eFin] });
+    mocks.checkpointOf.mockResolvedValue({ entries: [eOk, e1, e2, eFin] });
+    const okCause = new Error("ok-cause");
     const cause = new Error("original");
     const failureRec = closedOf(e1, CompensationStatus.Failed).undo;
     mocks.partMarkOf.mockImplementation((_t: unknown, _tr: unknown, id: string) => {
+      if (id === "u-ok")
+        return Promise.resolve({
+          entries: ["k-ok"],
+          reason: CompensationReason.ExecutionFailed,
+          failure: okCause,
+          leaseExecutionId: "root-1",
+        });
       if (id === "u-own")
         return Promise.resolve({
           entries: ["k1"],
@@ -392,10 +401,17 @@ describe("partsEndedAtTake and endBegunChildParts", () => {
         leaseExecutionId: "other-child",
       });
     });
-    mocks.unwound.mockResolvedValue({ closed: [], usage: [], failures: [failureRec] });
+    mocks.unwound.mockImplementation((site: { known: readonly (typeof e1)[] }) =>
+      Promise.resolve({
+        closed: [],
+        usage: [],
+        failures: site.known.some((entry) => entry.key === "k1") ? [failureRec] : [],
+      }),
+    );
     const counted = vi.fn().mockResolvedValue(undefined);
     const marksFn = vi.fn().mockResolvedValue({
       undos: [
+        undoMark({ undoId: "u-ok", state: UndoState.Begun }),
         undoMark({ undoId: "u-own", state: UndoState.Begun }),
         undoMark({ undoId: "u-fin", state: UndoState.Finished }),
         undoMark({ undoId: "u-miss", state: UndoState.Begun }),
@@ -405,8 +421,8 @@ describe("partsEndedAtTake and endBegunChildParts", () => {
 
     const failed = await partsEndedAtTake(deps, STATE, callOf(marksFn, { counted }));
 
-    expect(counted).toHaveBeenCalledWith([e1]);
-    expect(mocks.finished).not.toHaveBeenCalled();
+    expect(counted).toHaveBeenCalledWith([eOk, e1]);
+    expect(mocks.finished).toHaveBeenCalledOnce();
     expect(failed?.error).toBeInstanceOf(ExecutionError.CompensationFailed);
     expect(failed?.error.cause).toBe(cause);
     expect([...(failed?.keys ?? [])]).toEqual(["k1"]);

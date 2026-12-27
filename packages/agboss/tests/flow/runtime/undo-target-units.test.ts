@@ -525,7 +525,10 @@ describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => 
       await runInFrame(skipFrame, () =>
         undoSkippedAt({
           node,
-          deps: asFixture({ graph: {}, compensation: undefined }),
+          deps: asFixture<Parameters<typeof undoSkippedAt>[0]["deps"]>({
+            graph: {},
+            compensation: undefined,
+          }),
           state: withEntry,
           config: undefined,
         }),
@@ -535,7 +538,10 @@ describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => 
       await runInFrame(skipFrame, () =>
         undoSkippedAt({
           node,
-          deps: asFixture({ graph: {}, compensation: { effects: undefined } }),
+          deps: asFixture<Parameters<typeof undoSkippedAt>[0]["deps"]>({
+            graph: {},
+            compensation: { effects: undefined },
+          }),
           state: withEntry,
           config: undefined,
         }),
@@ -545,7 +551,7 @@ describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => 
       await runInFrame(skipFrame, () =>
         undoSkippedAt({
           node,
-          deps: asFixture({
+          deps: asFixture<Parameters<typeof undoSkippedAt>[0]["deps"]>({
             graph: {},
             compensation: {
               effects: {

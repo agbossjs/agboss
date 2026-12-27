@@ -274,6 +274,14 @@ describe("assertNothingLeft (finish-check.ts)", () => {
     expect((mocks.unwound.mock.calls[0]?.[0] as { known: (typeof regOpen)[] }).known).toEqual([
       regOpen,
     ]);
+
+    mocks.withUndoneMarks.mockClear();
+    await assertNothingLeft({ ...deps, compensation: undefined }, STATE, {
+      kept: [],
+      signal: new AbortController().signal,
+      lease: {} as never,
+    });
+    expect(mocks.withUndoneMarks).toHaveBeenCalledWith(expect.anything(), []);
   });
 
   it("throws interrupted or fenced error when entries are left open", async () => {

@@ -17,7 +17,9 @@ import { CompensationRegistry } from "../../../src/flow/runtime/compensation/reg
 import {
   keepUnknownEffects,
   markEffectsTold,
+  unknownEffectsOf,
 } from "../../../src/flow/runtime/compensation/unknown-effects.js";
+import { idempotencyKeyOf } from "../../../src/flow/context/idempotency.js";
 import { EffectOutcomeUnknownError } from "../../../src/flow/runtime/hold-errors.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
@@ -159,11 +161,12 @@ describe("rootLossKept and assertNoneLost", () => {
       { tree: TREE, signal: new AbortController().signal, lease: {} as never },
       [],
     );
+    expect(mocks.runLostEffectsOf).not.toHaveBeenCalled();
     expect(mocks.assertNoneUnknown).toHaveBeenCalledWith([]);
   });
 
   it("reads rootEffectsOf, forwards child queue ids and callsTold, and handles unreadable/no-pause/errors", async () => {
-    const { deps } = depsOf();
+    const { deps } = depsOf({ outboundCalls: [] });
     await rootLossKept(deps, TREE, false);
     expect(mocks.runEffectsOf).toHaveBeenCalledWith(
       expect.objectContaining({ deps, tenantId: "acme", rootExecutionId: "root-1" }),
@@ -179,7 +182,11 @@ describe("rootLossKept and assertNoneLost", () => {
     mocks.runEffectsOf.mockClear();
     await rootLossKept(deps, TREE, true);
     expect(mocks.runEffectsOf).not.toHaveBeenCalled();
-    expect(mocks.withCallsTold).toHaveBeenLastCalledWith(expect.anything(), TREE, []);
+    expect(mocks.withCallsTold).toHaveBeenLastCalledWith(
+      { outboundCalls: deps.compensation?.outboundCalls },
+      TREE,
+      [],
+    );
     expect(mocks.runLossKept).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.anything(),
@@ -189,6 +196,11 @@ describe("rootLossKept and assertNoneLost", () => {
     // missing queue defaults to empty set
     const noQueue = depsOf({ queue: false }).deps;
     await rootLossKept(noQueue, TREE, false);
+    expect(mocks.runEffectsOf).toHaveBeenLastCalledWith(expect.anything(), new Set());
+
+    // missing remoteChildren defaults to empty set without throwing
+    const noRemote = depsOf({ remoteChildren: undefined }).deps;
+    await rootLossKept(noRemote, TREE, false);
     expect(mocks.runEffectsOf).toHaveBeenLastCalledWith(expect.anything(), new Set());
 
     // pause disabled or runEffectsOf throwing yields undefined found
@@ -230,6 +242,38 @@ describe("rootLossKept and assertNoneLost", () => {
       ),
     ).rejects.toBeInstanceOf(EffectOutcomeUnknownError);
     expect(mocks.settledChildrenOf).toHaveBeenCalledOnce();
+
+    // missing registry omits local entries cleanly
+    const noReg = depsOf();
+    (noReg.deps.compensation as { registry?: unknown }).registry = undefined;
+    mocks.runLostEffectsOf.mockImplementationOnce(
+      async (_t: unknown, _r: unknown, fn: () => Promise<{ succeeded: ReadonlySet<string> }>) => {
+        const res = await fn();
+        expect(res.succeeded).toEqual(new Set(["s1"]));
+        return [];
+      },
+    );
+    await assertNoneLost(
+      noReg.deps,
+      { tree: TREE, signal: new AbortController().signal, lease: {} as never },
+      [],
+    );
+
+    // unreadable checkpoint (no pause) omits stored succeeded cleanly
+    const noPause = depsOf({ pause: false });
+    noPause.registry.write(TREE, [regEntry]);
+    mocks.runLostEffectsOf.mockImplementationOnce(
+      async (_t: unknown, _r: unknown, fn: () => Promise<{ succeeded: ReadonlySet<string> }>) => {
+        const res = await fn();
+        expect(res.succeeded).toEqual(new Set([placeOfEntry(regEntry)]));
+        return [];
+      },
+    );
+    await assertNoneLost(
+      noPause.deps,
+      { tree: TREE, signal: new AbortController().signal, lease: {} as never },
+      [],
+    );
   });
 });
 
@@ -246,6 +290,7 @@ describe("assertNoneOwed", () => {
 
   it("records pending calls of open undoable visits, keeps untold by-hand effects when remoteChildren.settled is absent, and deduplicates", async () => {
     const openVisit = { executionId: "root-1", nodeId: "pay", visitNumber: 1, isUndoable: true };
+    const legacyVisit = { executionId: "root-1", nodeId: "legacy", visitNumber: 1 };
     const plainVisit = {
       executionId: "root-1",
       nodeId: "plain",
@@ -254,7 +299,7 @@ describe("assertNoneOwed", () => {
     };
     const { deps, trees } = depsOf({
       remoteChildren: undefined,
-      visits: [openVisit, plainVisit],
+      visits: [openVisit, legacyVisit, plainVisit],
       outboundCalls: [
         {
           status: OutboundCallStatus.Pending,
@@ -262,6 +307,34 @@ describe("assertNoneOwed", () => {
           idempotencyKey: "c-1",
           executionId: "root-1",
           step: { nodeId: "pay", visitNumber: 1 },
+        },
+        {
+          status: OutboundCallStatus.Pending,
+          name: "legacy-charge",
+          idempotencyKey: "c-legacy",
+          executionId: "root-1",
+          step: { nodeId: "legacy", visitNumber: 1 },
+        },
+        {
+          status: OutboundCallStatus.Pending,
+          name: "plain-charge",
+          idempotencyKey: "c-plain",
+          executionId: "root-1",
+          step: { nodeId: "plain", visitNumber: 1 },
+        },
+        {
+          status: OutboundCallStatus.Pending,
+          name: "other-exec",
+          idempotencyKey: "c-other",
+          executionId: "other-1",
+          step: { nodeId: "pay", visitNumber: 1 },
+        },
+        {
+          status: OutboundCallStatus.Pending,
+          name: "ghost-call",
+          idempotencyKey: "c-ghost",
+          executionId: "root-1",
+          step: { nodeId: "ghost", visitNumber: 1 },
         },
         {
           status: OutboundCallStatus.Completed,
@@ -293,6 +366,92 @@ describe("assertNoneOwed", () => {
 
     const passed = mocks.assertNoneUnknown.mock.calls[0]?.[0] as { callId?: string }[];
     expect(passed.map((e) => e.callId)).toEqual(["m-1", "m-2"]);
+
+    const kept = await unknownEffectsOf({ trees, tree: TREE });
+    expect(kept.effects.filter((e) => e.callId?.startsWith("c-"))).toEqual([
+      {
+        name: "charge",
+        callId: "c-1",
+        executionId: "root-1",
+        undoOf: idempotencyKeyOf(openVisit),
+      },
+      {
+        name: "legacy-charge",
+        callId: "c-legacy",
+        executionId: "root-1",
+        undoOf: idempotencyKeyOf(legacyVisit),
+      },
+    ]);
+
+    // untoldByHand alone (nothing in settled, byHand, or recordedCallsListed) holds only needsUndoByHand
+    const untoldOnly = depsOf({ remoteChildren: undefined });
+    if (untoldOnly.trees === undefined) throw new Error("expected trees");
+    await keepUnknownEffects({ trees: untoldOnly.trees, tree: TREE }, "root-1", [
+      { name: "manual", callId: "m-only", needsUndoByHand: true },
+      { name: "pending-other", callId: "p-only" },
+    ]);
+    mocks.assertNoneUnknown.mockClear();
+    mocks.settledChildrenOf.mockResolvedValue([]);
+    mocks.recordedCallsListed.mockResolvedValue([]);
+    await expect(
+      assertNoneOwed(
+        { deps: untoldOnly.deps } as TreeUndoSites,
+        { tree: TREE, signal: new AbortController().signal, lease: {} as never },
+        [],
+      ),
+    ).rejects.toBeInstanceOf(EffectOutcomeUnknownError);
+    expect(
+      (mocks.assertNoneUnknown.mock.calls[0]?.[0] as { callId?: string }[]).map((e) => e.callId),
+    ).toEqual(["m-only"]);
+
+    // no open visits and no outboundCalls: skips reading trees for keepUnknownEffects
+    const quiet = depsOf({ remoteChildren: { settled: vi.fn() }, visits: [] });
+    if (quiet.trees === undefined) throw new Error("expected trees");
+    const findSpy = vi.spyOn(quiet.trees, "findByIdInTree");
+    mocks.settledChildrenOf.mockResolvedValue([]);
+    mocks.recordedCallsListed.mockResolvedValue([]);
+    await expect(
+      assertNoneOwed(
+        { deps: quiet.deps } as TreeUndoSites,
+        { tree: TREE, signal: new AbortController().signal, lease: {} as never },
+        [],
+      ),
+    ).resolves.toBeUndefined();
+    expect(findSpy).not.toHaveBeenCalled();
+
+    // open undoable visit with no outboundCalls store does not throw or record
+    const noCallsStore = depsOf({
+      remoteChildren: { settled: vi.fn() },
+      visits: [openVisit],
+      outboundCalls: undefined,
+    });
+    if (noCallsStore.trees === undefined) throw new Error("expected trees");
+    const findNoCalls = vi.spyOn(noCallsStore.trees, "findByIdInTree");
+    await expect(
+      assertNoneOwed(
+        { deps: noCallsStore.deps } as TreeUndoSites,
+        { tree: TREE, signal: new AbortController().signal, lease: {} as never },
+        [],
+      ),
+    ).resolves.toBeUndefined();
+    expect(findNoCalls).not.toHaveBeenCalled();
+
+    // only non-undoable open visit skips querying outboundCalls
+    const plainOnly = depsOf({
+      remoteChildren: { settled: vi.fn() },
+      visits: [plainVisit],
+      outboundCalls: [],
+    });
+    await expect(
+      assertNoneOwed(
+        { deps: plainOnly.deps } as TreeUndoSites,
+        { tree: TREE, signal: new AbortController().signal, lease: {} as never },
+        [],
+      ),
+    ).resolves.toBeUndefined();
+    expect(
+      plainOnly.deps.compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId,
+    ).not.toHaveBeenCalled();
 
     // when remoteChildren.settled is defined, untoldByHand returns []
     const withRemote = depsOf({ remoteChildren: { settled: vi.fn() } });

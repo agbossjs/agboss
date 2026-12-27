@@ -40,6 +40,8 @@ import { systemClock } from "../../../src/infrastructure/clock.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
+import { OutboundCallStatus } from "../../../src/infrastructure/outbound-call-status.js";
+import { keepUnknownEffects } from "../../../src/flow/runtime/compensation/unknown-effects.js";
 import { LedgerState } from "../../../src/finops/ledger-mark.js";
 import { BudgetScope } from "../../../src/budgets/budget.js";
 import { VirtualClock } from "../../../src/testing/index.js";
@@ -410,7 +412,7 @@ describe("#1872 Option A: one remote-child wait at the start of unwoundTree", ()
     const clock = deps.clock as VirtualClock;
     const requestedAt = new Date(clock.now().getTime() - 10_000).toISOString();
     await trees.saveIfAbsentInTree(TREE, CANCEL_REQUEST_KEY, { requestedAt, ownerId: null });
-    const settled = vi.fn(() => Promise.resolve([]));
+    const settled = vi.fn((_arg: unknown) => Promise.resolve([]));
     Object.assign(deps, { remoteChildren: { settled } });
 
     const ended = await unwoundTree(deps, STATE, call());
@@ -429,7 +431,7 @@ describe("#1872 Option A: one remote-child wait at the start of unwoundTree", ()
 
   it("a tree with an undo waits for remote children once, not twice in a row", async () => {
     const { deps } = depsOf({ nodes: [undoable] });
-    const settled = vi.fn(() => Promise.resolve([]));
+    const settled = vi.fn((_arg: unknown) => Promise.resolve([]));
     Object.assign(deps, { remoteChildren: { settled } });
 
     await unwoundTree(deps, STATE, call());
@@ -440,7 +442,7 @@ describe("#1872 Option A: one remote-child wait at the start of unwoundTree", ()
 
   it("a cancelled tree's post-unwind settle passes isEvery: false", async () => {
     const { deps } = depsOf({ nodes: [undoable] });
-    const settled = vi.fn(() => Promise.resolve([]));
+    const settled = vi.fn((_arg: unknown) => Promise.resolve([]));
     Object.assign(deps, { remoteChildren: { settled } });
 
     await unwoundTree(deps, STATE, call(new ExecutionCancelledError({ message: "stop" })));
@@ -557,5 +559,70 @@ describe("root-unwind extra mutant killers", () => {
     await expect(
       unwoundTree(deps, STATE, { ...call(), signal: controller.signal }),
     ).rejects.toThrow("aborted");
+  });
+
+  it("passes awaited keys to endOf so a cut-off failed side-path undo becomes CompensationFailed", async () => {
+    const { deps } = depsOf({ nodes: [undoable] });
+    const sidePathFailed = closedOf(entryOf("side-fail"), CompensationStatus.Failed);
+    const entry = {
+      ...sidePathFailed,
+      undo: sidePathFailed.undo && {
+        ...sidePathFailed.undo,
+        reason: CompensationReason.SidePath,
+      },
+    };
+    mocks.entriesInCheckpoint.mockResolvedValue([
+      { namespace: "", executionId: "root-1", entries: [entry] },
+    ]);
+    (deps.compensation as { registry: unknown }).registry = Object.assign(
+      new CompensationRegistry(),
+      {
+        undosSettled: () => Promise.resolve(new Set(["side-fail"])),
+      },
+    );
+    mocks.unwound.mockResolvedValueOnce({
+      closed: [],
+      usage: [],
+      failures: [],
+      finish: () => Promise.resolve(),
+    });
+    const ended = await unwoundTree(deps, STATE, call());
+    expect(ended.error).toBeInstanceOf(ExecutionError.CompensationFailed);
+  });
+
+  it("passes mirrored registry entries to undoneInFull so owedUndosOf treats them as already told", async () => {
+    const { deps, trees } = depsOf({ nodes: [undoable] });
+    const mirroredEntry = entryOf("k-mirrored");
+    await keepUnknownEffects({ trees, tree: TREE }, "root-1", [
+      { name: "charge", callId: "c-1", undoOf: "k-mirrored" },
+    ]);
+    const findAll = vi.fn().mockResolvedValue([
+      {
+        idempotencyKey: "c-1",
+        status: OutboundCallStatus.Completed,
+        executionId: "root-1",
+        name: "charge",
+        step: { nodeId: "pay", visitNumber: 1 },
+      },
+    ]);
+    (deps.compensation as { outboundCalls?: unknown; registry: unknown }).outboundCalls = {
+      findAllByTenantIdAndRootExecutionId: findAll,
+    };
+    const entriesOf = vi.fn((_tree: unknown, matches: (entry: unknown) => boolean) =>
+      [mirroredEntry].filter(matches),
+    );
+    (deps.compensation as { registry: unknown }).registry = Object.assign(
+      new CompensationRegistry(),
+      { entriesOf },
+    );
+
+    const ended = await unwoundTree(
+      deps,
+      STATE,
+      call(new ExecutionCancelledError({ message: "stop" })),
+    );
+    expect(ended.error).toBeInstanceOf(ExecutionCancelledError);
+    // recordedCallsListed runs inside owedSteps (first + second) and assertNoneOwed; carriedOutIn must NOT run
+    expect(findAll).toHaveBeenCalledTimes(3);
   });
 });

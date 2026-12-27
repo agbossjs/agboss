@@ -31,6 +31,7 @@ import { otherVisitOf, undoerOf, UndoMark } from "../../../src/infrastructure/ef
 import { HandOverSite } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 import { NO_UNDO } from "../../../src/flow/runtime/compensation/entry-status.js";
+import { EffectOutcomeUnknownError } from "../../../src/flow/runtime/hold-errors.js";
 import { closedOf, entryOf } from "./fixtures/compensation-entries.js";
 
 const UNDO = "release-room-action";
@@ -155,7 +156,9 @@ describe("ownerOf", () => {
 describe("undoVerdictOf", () => {
   it("the visit that paid left nothing: the undo does not run, at the end of the execution either, and nobody new is given the payment", async () => {
     const entry = visitOf(2, 1);
-    const markUndoBegun = vi.fn(() => Promise.resolve({ mark: UndoMark.Marked }));
+    const markUndoBegun = vi.fn((_key: unknown, _request: unknown) =>
+      Promise.resolve({ mark: UndoMark.Marked }),
+    );
     const lease = { scopeKey: "acme/root-1", tenantId: "acme", leaseExecutionId: "root-1" };
     const execution = { executionId: "root-1", threadId: "t-1", lease };
     const site = {
@@ -458,7 +461,9 @@ describe("undo-asks, undo-choice, undo-left, undo-marks, undo-person, undo-verdi
       await askedFor({ site: siteArg, frame, entry }, { ...baseAsks, stores: undefined }),
     ).toStrictEqual({});
 
-    const leftMark = vi.fn(() => Promise.resolve({ mark: UndoMark.Marked }));
+    const leftMark = vi.fn((_key: unknown, _request: unknown) =>
+      Promise.resolve({ mark: UndoMark.Marked }),
+    );
     expect(
       await askedFor(
         { site: siteArg, frame, entry },
@@ -628,7 +633,10 @@ describe("undo-asks, undo-choice, undo-left, undo-marks, undo-person, undo-verdi
       expiresAt: "2026-01-01T00:00:00.000Z",
     };
     const markWrite = vi.fn<
-      (key: unknown, request: unknown) => Promise<{ mark: UndoMark.AlreadyBegun; begunBy: string }>
+      (
+        key: unknown,
+        request: unknown,
+      ) => Promise<{ mark: UndoMark.AlreadyBegun; begunBy: string } | { mark: UndoMark.Marked }>
     >(() => Promise.resolve({ mark: UndoMark.AlreadyBegun, begunBy: "b-1" }));
     const site = {
       stores: asFixture<Parameters<typeof markedFor>[0]["stores"]>({
@@ -737,7 +745,9 @@ describe("undo-asks, undo-choice, undo-left, undo-marks, undo-person, undo-verdi
 
   it("heldForPerson guards missing notOwn, stores, effects, and undoSkipped", async () => {
     const entry = visitOf(1);
-    const markUndoBegun = vi.fn(() => Promise.resolve({ mark: UndoMark.Marked }));
+    const markUndoBegun = vi.fn((_key: unknown, _request: unknown) =>
+      Promise.resolve({ mark: UndoMark.Marked }),
+    );
     const tree = { tenantId: "acme", rootExecutionId: "root-1" };
     const site = {
       frame,
@@ -780,13 +790,19 @@ describe("undo-asks, undo-choice, undo-left, undo-marks, undo-person, undo-verdi
         { about: active, entries: [active], notOwn: foreign },
         { ...site, parts: undefined, all: [active] },
       ),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(EffectOutcomeUnknownError);
     await expect(
       heldForPerson(
         { about: active, entries: [active], notOwn: foreign },
-        { ...site, parts: asFixture({ effects: undefined }), all: [active] },
+        {
+          ...site,
+          parts: asFixture<NonNullable<Parameters<typeof heldForPerson>[1]["parts"]>>({
+            effects: undefined,
+          }),
+          all: [active],
+        },
       ),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(EffectOutcomeUnknownError);
   });
 
   it("undoVerdictOf and markedAsLeft handle empty, AlreadyBegun, OtherOwner, Pending, declined, and unsure effects", async () => {
