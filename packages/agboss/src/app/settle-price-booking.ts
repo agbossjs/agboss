@@ -28,6 +28,7 @@ export function isUnchargedStoredCall(call: OutboundCallRecord): boolean {
   if (call.cost?.ledgerId.startsWith("a2a:") !== true) return false;
   let parsed: unknown;
   try {
+    // Stryker disable next-line StringLiteral: JSON.parse("null") yields null and JSON.parse("") throws leaving parsed undefined; both return false
     parsed = JSON.parse(call.result ?? "null");
   } catch {
     // no JSON: it says no refusal
