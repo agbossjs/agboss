@@ -4,7 +4,15 @@ import { Text } from "../../src/dto/index.js";
 import { AIMessage, HumanMessage } from "../../src/langchain-adapter/messages.js";
 import { PiiAction, PiiPolicy, type PiiMatch, type PiiPolicyHandler } from "../../src/index.js";
 import { MASK_FAILED } from "../../src/pii/detector-timeout.js";
+import { observerReading } from "../../src/dto/observer-reading.js";
 import { observabilityMaskOf, type ObservabilityMask } from "../../src/pii/observability-mask.js";
+import { ObservedWalk, walkedNow } from "../../src/pii/observed-walk.js";
+import {
+  errorFieldsOf,
+  statusFieldsOf,
+  withFields,
+  writtenOf,
+} from "../../src/pii/opaque-value.js";
 import { PiiKind } from "../../src/pii/kinds.js";
 import { validate } from "../../src/dto/schema.js";
 import { policySetOf } from "./policy-set.helpers.js";
@@ -252,5 +260,194 @@ describe("a project's detector", () => {
     });
     // a failure is not remembered as a key that holds nothing
     expect(JSON.stringify(await mask.value({ output: { Alice: 1 } }))).not.toContain("Alice");
+  });
+
+  it("ObservedWalk handles non-object content blocks, null-proto objects, default called, clean-key eviction at 4096, string/non-string Map keys, error own names, and AIMessage without tool_calls", () => {
+    const reading = observerReading();
+    // non-object content block returned by shown -> { type }
+    const nonObjBlock = new HumanMessage({
+      content: [{ type: "text", text: "hi" }],
+    });
+    const outBlock = walkedNow(
+      new ObservedWalk(() => null, reading.texts, new Set()).value(nonObjBlock),
+      (t) => t,
+    ) as HumanMessage;
+    expect(outBlock.content).toEqual([{ type: "text" }]);
+
+    // null-prototype object and prototype without constructor
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, { a: "x" });
+    const noCtor = Object.assign(
+      Object.create(Object.create(null) as object) as Record<string, unknown>,
+      { b: "y" },
+    );
+    expect(
+      walkedNow(
+        new ObservedWalk((v) => v, reading.texts, new Set()).value([nullProto, noCtor]),
+        (t) => t,
+      ),
+    ).toEqual([{ a: "x" }, { b: "y" }]);
+
+    // default called passes args through; AIMessage without tool_calls works; HumanMessage ignores tool_calls
+    const aiWithCalls = new AIMessage({
+      content: "hi",
+      tool_calls: [{ id: "1", name: "t", args: { a: "v" } }],
+    });
+    const aiNoCalls = new AIMessage({ content: "hi" });
+    const walkedAi = walkedNow(
+      new ObservedWalk((v) => v, reading.texts, new Set()).value([aiWithCalls, aiNoCalls]),
+      (t) => t,
+    ) as [AIMessage, AIMessage];
+    expect(walkedAi[0].tool_calls?.[0]?.args).toEqual({ a: "v" });
+    expect(walkedAi[1].tool_calls).toEqual([]);
+    const humanWithExtra = Object.assign(new HumanMessage({ content: "hi" }), {
+      tool_calls: [{ id: "x", name: "t", args: { k: "v" } }],
+    });
+    const walkedHuman = walkedNow(
+      new ObservedWalk((v) => v, reading.texts, new Set()).value(humanWithExtra),
+      (t) => t,
+    ) as HumanMessage;
+    expect(walkedHuman).toBeInstanceOf(HumanMessage);
+    expect((walkedHuman as unknown as { tool_calls?: unknown }).tool_calls).toBeUndefined();
+
+    // clean-key cache boundary: stays intact at 4096, clears on 4097th key
+    const askedKeys: string[] = [];
+    const clean = new Set<string>();
+    const maskKey = (t: string) => {
+      askedKeys.push(t);
+      return t;
+    };
+    const first4096 = Object.fromEntries(
+      Array.from({ length: 4096 }, (_, i) => [`k${String(i)}`, 1]),
+    );
+    walkedNow(new ObservedWalk((v) => v, reading.texts, clean).value(first4096), maskKey);
+    expect(clean.size).toBe(4096);
+    askedKeys.length = 0;
+    walkedNow(new ObservedWalk((v) => v, reading.texts, clean).value({ k0: 1 }), maskKey);
+    expect(askedKeys).toEqual([]);
+    walkedNow(new ObservedWalk((v) => v, reading.texts, clean).value({ kNew: 1 }), maskKey);
+    expect(clean.size).toBe(1);
+    expect(clean.has("k0")).toBe(false);
+
+    // Map string framework key skips mask; non-string key stays non-string
+    askedKeys.length = 0;
+    const m = new Map<unknown, unknown>([
+      ["executionId", 1],
+      [3, 2],
+    ]);
+    const walkedMap = walkedNow(
+      new ObservedWalk((v) => v, reading.texts, new Set()).value(m),
+      maskKey,
+    ) as Map<unknown, unknown>;
+    expect(askedKeys).toEqual([]);
+    expect(walkedMap.has(3)).toBe(true);
+    expect(walkedMap.get(3)).toBe(2);
+
+    // error fields carry no stray "undefined" property
+    const walkedErr = walkedNow(
+      new ObservedWalk((v) => v, reading.texts, new Set()).value(new Error("boom")),
+      (t) => t,
+    ) as Error;
+    expect(Object.getOwnPropertyNames(walkedErr)).not.toContain("undefined");
+  });
+
+  it("opaque-value covers writtenOf entries, gettersOf boundaries, errorFieldsOf message/stack, statusFieldsOf names and shadowing, and withFields descriptors", () => {
+    expect(writtenOf(/a+/, false)).toStrictEqual({ as: { value: "/a+/" }, entries: [] });
+    expect(writtenOf({ toJSON: () => "x" }, true)).toStrictEqual({
+      as: { value: "x" },
+      entries: [],
+    });
+
+    // empty statusFieldsOf on plain class; no stray property on errorFieldsOf
+    class Plain {
+      readonly value = 1;
+    }
+    expect(statusFieldsOf(new Plain())).toStrictEqual([]);
+    expect(statusFieldsOf(Object.create(null) as object)).toStrictEqual([]);
+    expect(errorFieldsOf(new Error("x")).map(({ name }) => name)).toEqual(
+      expect.arrayContaining(["message", "stack"]),
+    );
+    expect(errorFieldsOf(new Error("x")).map(({ name }) => name)).not.toContain("Stryker was here");
+
+    // subclass method is not treated as a getter; Error.prototype / Object.prototype getters ignored
+    class SubError extends Error {
+      helper(): string {
+        return "method";
+      }
+    }
+    const subFields = errorFieldsOf(new SubError("hi")).map(({ name }) => name);
+    expect(subFields).not.toContain("helper");
+    expect(subFields).not.toContain("__proto__");
+
+    // all STATUS_NAMES read from prototype getters; own property shadows getter
+    const backing = {
+      statusCode: 200,
+      statusText: "OK",
+      statusMessage: "OK",
+      ok: true,
+      code: "E",
+      type: "basic",
+      url: "https://a.co",
+      method: "GET",
+      redirected: false,
+    };
+    class Reply {
+      status = 999; // own property shadows getter below
+      get statusCode(): number {
+        return backing.statusCode;
+      }
+      get statusText(): string {
+        return backing.statusText;
+      }
+      get statusMessage(): string {
+        return backing.statusMessage;
+      }
+      get ok(): boolean {
+        return backing.ok;
+      }
+      get code(): string {
+        return backing.code;
+      }
+      get type(): string {
+        return backing.type;
+      }
+      get url(): string {
+        return backing.url;
+      }
+      get method(): string {
+        return backing.method;
+      }
+      get redirected(): boolean {
+        return backing.redirected;
+      }
+    }
+    Object.defineProperty(Reply.prototype, "status", {
+      get() {
+        return 201;
+      },
+      configurable: true,
+    });
+    const status = Object.fromEntries(
+      statusFieldsOf(new Reply()).map(({ name, value }) => [name, value]),
+    );
+    expect(status).toStrictEqual({
+      statusCode: 200,
+      statusText: "OK",
+      statusMessage: "OK",
+      ok: true,
+      code: "E",
+      type: "basic",
+      url: "https://a.co",
+      method: "GET",
+      redirected: false,
+    });
+
+    // withFields defines writable and configurable properties
+    const target = withFields({}, [{ name: "a", value: 1, enumerable: true }]);
+    expect(Object.getOwnPropertyDescriptor(target, "a")).toStrictEqual({
+      value: 1,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   });
 });

@@ -13,8 +13,7 @@ const wordsOf = (name: string): readonly string[] =>
     .replace(/(\p{Lu})(?=\p{Lu}\p{Ll})/gu, "$1 ")
     .replace(/(\p{N})(?=\p{L})/gu, "$1 ")
     .replace(/([\p{L}\p{M}])(?=\p{N})/gu, "$1 ")
-    .split(/[^\p{L}\p{M}\p{N}]+/u)
-    .filter((word) => word !== "");
+    .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
 /** The key every spelling of `name` has; a name with no letter or digit in it is its own. */
 export function nameKeyOf(name: string): string {
@@ -51,6 +50,7 @@ function patternOf(name: string): string {
   const written = quoted(normal(name));
   const spelled = `(?:${words.join(BETWEEN)}|${written})`;
   if (UNSPACED.test(name)) return spelled;
+  // Stryker disable next-line ArrayDeclaration: equivalent — `["Stryker was here"].length` is 1, and 1 >= LONG (6) is false just like 0 >= 6
   const isLong = words.length > 1 || (written.match(/\p{L}/gu) ?? []).length >= LONG;
   return `${BEFORE}${spelled}${isLong ? ENDED : AFTER}`;
 }

@@ -52,8 +52,7 @@ function maskedItem(
   mask: FieldMask,
   summary: SummaryScope | undefined,
 ): unknown {
-  const [only] = classes;
-  const matched = classes.length === 1 ? only : strictMatchOf(classes, item);
+  const matched = strictMatchOf(classes, item);
   if (matched !== undefined) return maskedDtoValue(matched, item, mask, FileDto, summary);
   return classes.reduce((shown, dto) => maskedDtoValue(dto, shown, mask, FileDto, summary), item);
 }

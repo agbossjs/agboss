@@ -165,6 +165,7 @@ const BARE: readonly (readonly [string, Shape, string, unknown, string])[] = [
   ["a key of a pattern", OrderKeyDto, "ORD-17", "ORD-17", "a line: v: <key-text>"],
   ["a longer alternative of a pattern", EitherDto, "ORD-17", "ORD-17", "a line: v: <text>"],
   ["a web address", UrlDto, "https://a.co/x", "https://a.co/x", "a line: v: <url>"],
+  ["an http web address", UrlDto, "http://a.co/x", "http://a.co/x", "a line: v: <url>"],
 ];
 
 /** A sentence, a question or a refusal around the value. */
@@ -199,7 +200,21 @@ describe("a kind that a bare reply answers", () => {
   });
 });
 
+class PrefixedOrderDto {
+  @Text({ pattern: /(?:v:)?ORD-\d+/u })
+  v!: string;
+}
+class CaseInsensitiveOrderDto {
+  @Text({ pattern: /ord-\d+/giu })
+  v!: string;
+}
+
 describe("a reply that says two things", () => {
+  it("strips the field label when a pattern also accepts it without a space", () => {
+    expect(valueOf(PrefixedOrderDto, "v:ORD-17")).toBe("ORD-17");
+    expect(valueOf(CaseInsensitiveOrderDto, "ORD-17")).toBe("ORD-17");
+    expect(valueOf(LineDto, "ORD-17")).toBe("ORD-17");
+  });
   it.each([
     "v: ACC-1\nv: ACC-2",
     "v: ACC-1\n  v:ACC-2",
@@ -255,11 +270,54 @@ describe("money in a JSON reply is read as in a plain one", () => {
     expect(kindOf(OfferDto, offer("1.5", "2.5", "999.999"))).toBe("unread");
     expect(kindOf(listOf(PriceDto), { in: [price("1.5"), price("1.000")] })).toBe("unread");
     expect(kindOf(listOf(PriceDto, MoneyKeptDto), { in: [{ v: "1.000" }] })).toBe("unread");
+    const nonString = readPlainReply(fieldsOf(MoneyKeptDto), '{"in":{"v":[["1.123"]]}}', (given) =>
+      missingInputsValueOf(fieldsOf(MoneyKeptDto), given),
+    );
+    expect(nonString.kind).toBe("unread");
+    expect(nonString.kind === "unread" ? nonString.cause : undefined).not.toBeInstanceOf(
+      SyntaxError,
+    );
+    const listOfTexts = fieldsOf(
+      class {
+        @List(Text)
+        items!: string[];
+      },
+    );
+    expect(
+      readPlainReply(listOfTexts, '{"in":{"items":["1.000"]}}', (given) =>
+        missingInputsValueOf(listOfTexts, given),
+      ).kind,
+    ).toBe("read");
+    const twoFields: readonly MissingInputField[] = [
+      { name: "a", shape: MoneyKeptDto },
+      { name: "b", shape: MoneyKeptDto },
+    ];
+    const oneGrouped = readPlainReply(twoFields, '{"a":{"v":"1.000"},"b":{"v":"1.5"}}', (given) =>
+      missingInputsValueOf(twoFields, given),
+    );
+    expect(oneGrouped.kind).toBe("unread");
+    expect(oneGrouped.kind === "unread" ? (oneGrouped.cause as Error).message : "").toBe(
+      "a number of the reply can be read in two ways",
+    );
   });
 
   it("a value of another shape is the validation's to refuse", () => {
-    for (const value of [null, 1, "x", [], [null], { in: null }, { in: [1] }, { in: { more: 5 } }])
-      expect(kindOf(OfferDto, value)).toBe("unread");
+    for (const value of [
+      null,
+      1,
+      "x",
+      [],
+      [null],
+      { in: null },
+      { in: [1] },
+      { in: { more: 5 } },
+    ]) {
+      const got = readPlainReply(fieldsOf(OfferDto), JSON.stringify(value), (given) =>
+        missingInputsValueOf(fieldsOf(OfferDto), given),
+      );
+      expect(got.kind).toBe("unread");
+      expect(got.kind === "unread" ? got.cause : undefined).not.toBeInstanceOf(TypeError);
+    }
   });
 });
 

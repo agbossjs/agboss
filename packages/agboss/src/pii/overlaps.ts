@@ -1,4 +1,4 @@
-import { PiiAction, PiiActionKind } from "./actions.js";
+import { PiiActionKind } from "./actions.js";
 import type { PiiFinding } from "./masking.js";
 import { withSafeParts } from "./overlap-actions.js";
 import type { PiiMatch } from "./pii-policy.decorator.js";
@@ -26,6 +26,7 @@ function placeAfter(at: number, kept: readonly PiiFinding[]): number {
   let high = kept.length;
   while (low < high) {
     const middle = (low + high) >>> 1;
+    // Stryker disable next-line OptionalChaining: equivalent — `low < high <= kept.length`, so `middle` is always in bounds
     if ((kept[middle]?.end ?? 0) > at) high = middle;
     else low = middle + 1;
   }
@@ -36,9 +37,8 @@ function placeAfter(at: number, kept: readonly PiiFinding[]): number {
 function uncovered(range: PiiMatch, kept: readonly PiiFinding[]): PiiMatch[] {
   const parts: PiiMatch[] = [];
   let { start } = range;
-  for (let next = placeAfter(start, kept); next < kept.length; next += 1) {
-    const other = kept[next];
-    if (other === undefined || other.start >= range.end) break;
+  for (const other of kept.slice(placeAfter(start, kept))) {
+    if (other.start >= range.end) break;
     if (other.start > start) parts.push({ start, end: other.start });
     start = other.end;
   }
@@ -54,9 +54,8 @@ const partOf = (finding: PiiFinding, { start, end }: PiiMatch): PiiFinding =>
         ...finding,
         start,
         end,
-        // what the whole value reads as is not told of a part
+        // what the whole value reads as is not told of a part (`withSafeParts` already replaced overlapping `MaskPart` with `mask()`)
         written: undefined,
-        action: finding.action.kind === PiiActionKind.MaskPart ? PiiAction.mask() : finding.action,
       };
 
 /**
