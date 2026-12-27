@@ -21,7 +21,8 @@ import {
   targetOfPause,
   verifiesOf,
 } from "../../src/app/answer-target.js";
-import { assertAssigned } from "../../src/app/answer-assignee.js";
+import { anyAssigneeOf, assertAssigned } from "../../src/app/answer-assignee.js";
+import { unanswerableWhy, unverifiedWhy } from "../../src/flow/runtime/pause-answerable.js";
 import type { ChannelVerifies } from "../../src/channels/channel-handler.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { pauseKeyOf, type PauseRecord } from "../../src/infrastructure/pause-record.js";
@@ -534,6 +535,91 @@ describe("a pause that names assignees: who may answer it", () => {
       assertAssigned(parts, PAUSE, { anyAssignee: true });
     }).toThrow(PauseError.PermissionDenied);
   });
+
+  it("anyAssigneeOf checks boolean values strictly and includes issues on rejection", () => {
+    expect(anyAssigneeOf("PauseCallerOptions", { anyAssignee: true })).toStrictEqual({
+      anyAssignee: true,
+    });
+    const off = anyAssigneeOf("PauseCallerOptions", { anyAssignee: false });
+    expect(off).toStrictEqual({});
+    expect(Object.hasOwn(off, "anyAssignee")).toBe(false);
+    expect(anyAssigneeOf("PauseCallerOptions", {})).toStrictEqual({});
+
+    let caught: unknown;
+    try {
+      anyAssigneeOf("PauseCallerOptions", { anyAssignee: "yes" });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({
+      dto: "PauseCallerOptions",
+      issues: [{ path: "anyAssignee", reason: "anyAssignee is true or false" }],
+    });
+  });
+
+  it("unassigned delegate pause allows nobody, and denied without cause has no cause property", () => {
+    const unassigned: PauseRecord = {
+      ...PAUSE,
+      assignees: undefined,
+      assigneeGroups: undefined,
+      assigneeOrgId: undefined,
+    };
+    const parts = { permits: () => undefined, verifies: () => ({ orgId: "hq" }) };
+    expect(() => {
+      assertAssigned(parts, unassigned, { actor: undefined });
+    }).not.toThrow();
+
+    let caught: unknown;
+    try {
+      assertAssigned(parts, PAUSE, { actor: { id: "ann", orgId: "other" } });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(PauseError.PermissionDenied);
+    expect(Object.hasOwn(caught as object, "cause")).toBe(false);
+    expect((caught as Error).message).toContain(
+      ": its channel serves another organisation than the actor's",
+    );
+  });
+
+  it("refuses unverified or missing channel with explicit reason text", () => {
+    const noChannel: PauseRecord = { ...PAUSE, channel: undefined };
+    const cause = new Error("missing");
+    let caught: unknown;
+    try {
+      assertAssigned(
+        {
+          permits: () => undefined,
+          verifies: () => {
+            throw cause;
+          },
+        },
+        noChannel,
+        { actor: { id: "ann" } },
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(PauseError.PermissionDenied);
+    expect((caught as Error).message).toContain("(none recorded)");
+
+    const groupPause: PauseRecord = {
+      ...PAUSE,
+      channel: undefined,
+      assignees: undefined,
+      assigneeGroups: ["G1"],
+    };
+    let groupCaught: unknown;
+    try {
+      assertAssigned({ permits: () => undefined, verifies: () => ({}) }, groupPause, {
+        actor: { id: "ann" },
+      });
+    } catch (error) {
+      groupCaught = error;
+    }
+    expect(groupCaught).toBeInstanceOf(PauseError.PermissionDenied);
+    expect((groupCaught as Error).message).toContain("channel  does not verify");
+  });
 });
 
 describe("#1520: the target and the channel of a pause in this build", () => {
@@ -551,6 +637,14 @@ describe("#1520: the target and the channel of a pause in this build", () => {
     expect(channelOfPause(depsOf({ channels: new Map() }), BARE)).toBeUndefined();
     expect(verifiesOf(depsOf({ channels: new Map() }))(BARE)).toEqual({});
     expect(() => channelOfPause(depsOf({ channels }), BARE)).toThrow(/none recorded/);
+    let missingCause: unknown;
+    try {
+      targetOfPause(depsOf({ channels }, "other-workflow"), PAUSE);
+    } catch (error) {
+      missingCause = error;
+    }
+    expect(missingCause).toBeInstanceOf(OtherBuildError);
+    expect((missingCause as Error).cause).toBeUndefined();
   });
 
   it.each([
@@ -566,10 +660,21 @@ describe("#1520: the target and the channel of a pause in this build", () => {
     expect(() => verifiesOf(deps)(pause)).toThrow(OtherBuildError);
     expect(warned).toHaveBeenCalledExactlyOnceWith(
       "pause.channel-not-found",
-      expect.stringContaining("is not in this build"),
+      expect.stringContaining(pause.channel ?? "(none recorded)"),
       { tenantId: pause.tenantId, executionId: pause.rootExecutionId },
     );
     expect(JSON.stringify(warned.mock.calls)).not.toContain(PAUSE.pauseId);
+  });
+
+  it("logs (none recorded) when a pause without a channel hits a target that has channels", () => {
+    const deps = depsOf({ channels });
+    warned.mockClear();
+    expect(() => verifiesOf(deps)(BARE)).toThrow(OtherBuildError);
+    expect(warned).toHaveBeenCalledExactlyOnceWith(
+      "pause.channel-not-found",
+      expect.stringContaining("(none recorded)"),
+      { tenantId: BARE.tenantId, executionId: BARE.rootExecutionId },
+    );
   });
 
   it("of an application's workflows only the pause's own can say its channel is gone", () => {
@@ -581,12 +686,46 @@ describe("#1520: the target and the channel of a pause in this build", () => {
     // no workflow of that name: another application's pause
     expect(said()).toBeUndefined();
     expect(said(other)).toBeUndefined();
+    // pause without a channel does not report a gone channel even when own workflow has channels
+    expect(goneChannelIn([depsOf({ channels })], BARE, "new-channel")).toBeUndefined();
     // one of them has the channel
     expect(said(own, depsOf({ channels }))).toBeUndefined();
     expect(warned).not.toHaveBeenCalled();
     // its channel, or its whole target, is gone
-    for (const gone of [own, depsOf(undefined)])
-      expect(said(other, gone)).toBeInstanceOf(PauseError.PermissionDenied);
+    for (const gone of [own, depsOf(undefined)]) {
+      const refused = said(other, gone);
+      expect(refused).toBeInstanceOf(PauseError.PermissionDenied);
+      expect(refused?.message).toContain(`pause ${KEY} was asked through another channel`);
+    }
     expect(warned).toHaveBeenCalledTimes(2);
+    expect(warned).toHaveBeenNthCalledWith(1, "pause.channel-not-found", expect.any(String), {
+      tenantId: PAUSE.tenantId,
+      executionId: PAUSE.rootExecutionId,
+    });
+    expect(warned).toHaveBeenNthCalledWith(2, "pause.channel-not-found", expect.any(String), {
+      tenantId: PAUSE.tenantId,
+      executionId: PAUSE.rootExecutionId,
+    });
+  });
+
+  it("pause-answerable checks undefined verifies, matching orgId, owner respondent, and permitAnswer", () => {
+    expect(unverifiedWhy("c", { orgId: "T1" }, { assigneeOrgId: "T1" })).toBeUndefined();
+    expect(unverifiedWhy("c", undefined, { assigneeOrgId: "T1" })).toContain("does not verify");
+    expect(unverifiedWhy("c", undefined, { assigneeGroups: ["G1"] })).toContain("does not verify");
+    const bareChannel = { name: "c", sender: { send: () => Promise.resolve(undefined) } };
+    const groups = { assigneeGroups: ["G1"] };
+    expect(
+      unanswerableWhy({ respondent: PauseRespondent.Owner }, bareChannel, groups),
+    ).toBeUndefined();
+    expect(
+      unanswerableWhy(
+        { respondent: PauseRespondent.Delegate, permitAnswer: () => Promise.resolve(true) },
+        bareChannel,
+        groups,
+      ),
+    ).toBeUndefined();
+    expect(
+      unanswerableWhy({ respondent: PauseRespondent.Delegate }, bareChannel, groups),
+    ).toContain("does not verify");
   });
 });

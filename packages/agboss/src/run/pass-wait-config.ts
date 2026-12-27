@@ -34,6 +34,7 @@ export function captureLateWrite<TUpdate>(
   if (
     wait === undefined ||
     lateWrite === undefined ||
+    // Stryker disable next-line ConditionalExpression: equivalent: wait === undefined already returned for undefined config
     config === undefined ||
     (!wait.isClosing && config.signal?.aborted !== true)
   )

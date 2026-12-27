@@ -4,6 +4,7 @@
  * `eventMaskOf` runs the mask in the tenant named by the event.
  */
 import { describe, expect, it } from "vitest";
+import { outsideStepLocals } from "../../src/core/step-local.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
 import {
   eventMaskOf,
@@ -46,6 +47,11 @@ describe("tenant-scope", () => {
       runInFrame(inner, () => Promise.resolve(workTenantId())),
     );
     expect(seen).toBe("t-frame");
+
+    const escaped = await runInFrame(inner, () =>
+      inTenant("t-nested", () => Promise.resolve(outsideStepLocals(() => workTenantId()))),
+    );
+    expect(escaped).toBe("t-nested");
   });
 
   it("eventMaskOf runs the mask under the tenant named by the event", async () => {

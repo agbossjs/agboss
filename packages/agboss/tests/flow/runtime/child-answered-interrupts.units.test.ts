@@ -3,7 +3,7 @@
  * waits there at all (`isWaitingAt`), over scripted threads: a pause is matched by its id, a child of the child by what
  * its own thread waits at, never by LangGraph's interrupt id, which the floor gives to every interrupt of a task.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   answersThread,
   hasCutShort,
@@ -177,6 +177,7 @@ describe("a forwarded resume map", () => {
 
   it("ignores non-string pauseIds without querying pause history and treats non-object/null interrupt values as unowned", async () => {
     const pauses = new InMemoryPausedExecutionRepository();
+    const find = vi.spyOn(pauses, "findByTenantIdAndPauseId");
     const graph = graphOf({
       nonStr: [{ id: ID, value: { pauseId: 123 } }],
       nullVal: [{ id: ID, value: null }],
@@ -184,6 +185,7 @@ describe("a forwarded resume map", () => {
     });
 
     expect(await answersThread(graph, CONFIG, "nonStr", { [ID]: "p-1" }, pauses)).toBe(false);
+    expect(find).not.toHaveBeenCalled();
     expect(await answersThread(graph, CONFIG, "nullVal", { [ID]: "p-1" })).toBe(true);
     expect(await answersThread(graph, CONFIG, "strVal", { [ID]: "p-1" })).toBe(true);
   });

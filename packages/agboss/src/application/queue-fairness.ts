@@ -165,6 +165,7 @@ export function fairQueueViolations(
     ...(maxConcurrentPerTenantOnInstance === undefined ? [] : ["maxConcurrentPerTenantOnInstance"]),
   ];
   if (asks.length === 0) return [];
+  // Stryker disable next-line ArrayDeclaration: equivalent: string sentinel has no prototype, so isQueueStore returns false
   const stores = new Set(providers.flatMap((provider) => storeClassOf(provider) ?? []));
   return [...stores]
     .filter((store) => isQueueStore(store) && !claimsFairly(store))

@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import {
+  claimedChildIn,
+  claimedIsolatedIn,
   endedChildIn,
   listedIsolatedIn,
   openChildrenPageIn,
@@ -32,8 +34,10 @@ import {
 import { REBASE_FROM, rebasedTime } from "../../src/infrastructure/tenant-fairness.js";
 import {
   activeCountsOf,
+  activeSql,
   activeTenantsPageOf,
 } from "../../src/infrastructure/sqlite/sqlite-active-tenants.js";
+import { isolatedClaimOf } from "../../src/infrastructure/sqlite/sqlite-isolated-claim.js";
 import { fairRowOf } from "../../src/infrastructure/sqlite/sqlite-fair-claim.js";
 import { lastCountOf } from "../../src/infrastructure/sqlite/sqlite-waiting-tenants.js";
 import {
@@ -84,6 +88,21 @@ describe("#1616: in-memory queue pagination, guards, and active counts", () => {
     expect(page3.nextCursor).toBe(treeKeyOf("t-c", "c3"));
     const after3 = openChildrenPageIn(db, 3, page3.nextCursor);
     expect(after3.items.map((i) => i.executionId)).toStrictEqual(["c5"]);
+
+    // Key sorting before "Stryker was here!" ensures default after is ""
+    db.childQueue.set(
+      treeKeyOf("0-first", "c0"),
+      queuedChild("c0", {
+        tenantId: "0-first",
+        status: ExecutionRecordStatus.Queued,
+        queuedAt: T0,
+      }),
+    );
+    expect(openChildrenPageIn(db, 10).items.map((i) => i.executionId)).toContain("c0");
+    // limit=0 on non-empty queue omits nextCursor cleanly without throwing
+    const emptyPage = openChildrenPageIn(db, 0);
+    expect(emptyPage).toStrictEqual({ items: [] });
+    expect("nextCursor" in emptyPage).toBe(false);
   });
 
   it("runningPageIn filters running rows, orders by UTF-8 bytes, and paginates accurately", () => {
@@ -117,6 +136,21 @@ describe("#1616: in-memory queue pagination, guards, and active counts", () => {
     expect(runningPageIn(db, 3, page3.nextCursor).items.map((i) => i.executionId)).toStrictEqual([
       "r5",
     ]);
+
+    // Key sorting before "Stryker was here!" ensures default after is ""
+    db.rootQueue.set(
+      treeKeyOf("0-first", "r0"),
+      queuedRoot("r0", {
+        tenantId: "0-first",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: T0,
+      }),
+    );
+    expect(runningPageIn(db, 10).items.map((i) => i.executionId)).toContain("r0");
+    // limit=0 on non-empty queue omits nextCursor cleanly without throwing
+    const emptyPage = runningPageIn(db, 0);
+    expect(emptyPage).toStrictEqual({ items: [] });
+    expect("nextCursor" in emptyPage).toBe(false);
   });
 
   it("isClaimOf, isHeldBy, requeuedChildIn, endedChildIn, listedIsolatedIn, and savedChildIn refusal", () => {
@@ -149,6 +183,27 @@ describe("#1616: in-memory queue pagination, guards, and active counts", () => {
     expect(requeuedChildIn(db, key, { claimedAt: new Date(T0.getTime() + 1), queuedAt: T0 })).toBe(
       false,
     );
+    // claimedAt === undefined on a running row returns false without throwing
+    db.childQueue.set(
+      treeKeyOf("t1", "c-noclaim"),
+      queuedChild("c-noclaim", {
+        tenantId: "t1",
+        status: ExecutionRecordStatus.Running,
+        instanceId: "i1",
+        claimedAt: undefined,
+      }),
+    );
+    expect(requeuedChildIn(db, treeKeyOf("t1", "c-noclaim"), { claimedAt: T0, queuedAt: T0 })).toBe(
+      false,
+    );
+    expect(
+      claimedIsolatedIn(db, "missing-key", {
+        instanceId: "i1",
+        eligibility: undefined,
+        fairness: undefined,
+        now: T0,
+      }),
+    ).toBeUndefined();
     expect(
       endedChildIn(db, key, {
         status: ExecutionRecordStatus.Answered,
@@ -171,6 +226,76 @@ describe("#1616: in-memory queue pagination, guards, and active counts", () => {
     expect(
       listedIsolatedIn(db, 2, { eligibility: undefined, fairness: undefined, now: T0 }),
     ).toHaveLength(2);
+
+    // Reverse insertion order with identical queuedAt/depth checks fairClaimOrder sorting
+    const orderDb = new InMemoryDatabase();
+    orderDb.childQueue.set(
+      treeKeyOf("t1", "c-b"),
+      queuedChild("c-b", {
+        tenantId: "t1",
+        status: ExecutionRecordStatus.Queued,
+        queuedAt: T0,
+      }),
+    );
+    orderDb.childQueue.set(
+      treeKeyOf("t1", "c-a"),
+      queuedChild("c-a", {
+        tenantId: "t1",
+        status: ExecutionRecordStatus.Queued,
+        queuedAt: T0,
+      }),
+    );
+    expect(
+      claimedChildIn(orderDb, {
+        instanceId: "i1",
+        eligibility: undefined,
+        fairness: undefined,
+        now: T0,
+      })?.executionId,
+    ).toBe("c-b");
+    orderDb.childQueue.set(
+      treeKeyOf("t1", "c-b"),
+      queuedChild("c-b", {
+        tenantId: "t1",
+        status: ExecutionRecordStatus.Queued,
+        queuedAt: T0,
+      }),
+    );
+    expect(
+      claimedChildIn(orderDb, {
+        instanceId: "i1",
+        eligibility: undefined,
+        fairness: { strategy: Fifo },
+        now: T0,
+      })?.executionId,
+    ).toBe("c-a");
+
+    const isoDb = new InMemoryDatabase();
+    isoDb.childQueue.set(
+      treeKeyOf("t1", "iso-b"),
+      queuedChild("iso-b", {
+        tenantId: "t1",
+        status: ExecutionRecordStatus.Queued,
+        placement: "isolated-worker" as never,
+        queuedAt: T0,
+      }),
+    );
+    isoDb.childQueue.set(
+      treeKeyOf("t1", "iso-a"),
+      queuedChild("iso-a", {
+        tenantId: "t1",
+        status: ExecutionRecordStatus.Queued,
+        placement: "isolated-worker" as never,
+        queuedAt: T0,
+      }),
+    );
+    expect(
+      listedIsolatedIn(isoDb, 2, {
+        eligibility: undefined,
+        fairness: { strategy: Fifo },
+        now: T0,
+      }).map((c) => c.executionId),
+    ).toStrictEqual(["iso-a", "iso-b"]);
 
     db.treeFences.set(treeKeyOf("t-gone", "root-gone"), {
       tenantId: "t-gone",
@@ -204,10 +329,43 @@ describe("#1616: in-memory queue pagination, guards, and active counts", () => {
     expect([...activeRowsOfQueueIn(db, db.rootQueue, now).entries()]).toStrictEqual([["t-in", 1]]);
 
     expect(activeTenantsPageIn(db.rootQueue, { limit: 0 })).toStrictEqual({ items: [] });
+    expect(activeTenantsPageIn(db.rootQueue, { limit: -1 })).toStrictEqual({ items: [] });
     expect(activeTenantsPageIn(db.rootQueue, { limit: 1.5 })).toStrictEqual({ items: [] });
     expect(activeTenantsPageIn(db.rootQueue, { limit: 10 }).items).toStrictEqual(["t-eq", "t-in"]);
 
-    // Non-positive or non-finite externalActiveByTenant entries are ignored
+    // Running row without claimedAt does not throw
+    const noClaimDb = new InMemoryDatabase();
+    noClaimDb.rootQueue.set(
+      treeKeyOf("t-nc", "r-nc"),
+      queuedRoot("r-nc", {
+        tenantId: "t-nc",
+        status: ExecutionRecordStatus.Running,
+        claimedAt: undefined,
+      }),
+    );
+    expect(activeRowsOfQueueIn(noClaimDb, noClaimDb.rootQueue, now).size).toBe(0);
+
+    // Non-positive or non-finite externalActiveByTenant entries are ignored (cap=1 kills ext < 0)
+    expect(
+      anyUnderCap(db, [{ tenantId: "t-in" }], {
+        fairness: {
+          strategy: TenantRoundRobin,
+          maxConcurrentPerTenant: 1,
+          externalActiveByTenant: new Map([["t-in", Number.POSITIVE_INFINITY]]),
+        },
+        now,
+      }),
+    ).toBe(false);
+    expect(
+      anyUnderCap(db, [{ tenantId: "t-in" }], {
+        fairness: {
+          strategy: TenantRoundRobin,
+          maxConcurrentPerTenant: 1,
+          externalActiveByTenant: new Map([["t-in", -5]]),
+        },
+        now,
+      }),
+    ).toBe(false);
     expect(
       anyUnderCap(db, [{ tenantId: "t-in" }], {
         fairness: {
@@ -264,6 +422,13 @@ describe("#1616: in-memory queue pagination, guards, and active counts", () => {
           {
             tenantId: "t1",
             tenantWeight: 5,
+            status: ExecutionRecordStatus.Queued,
+            queuedAt: T0,
+            executionId: "b",
+          },
+          {
+            tenantId: "t1",
+            tenantWeight: 2,
             status: ExecutionRecordStatus.Queued,
             queuedAt: T0,
             executionId: "b",
@@ -469,6 +634,12 @@ describe("#1616: sqlite fair-claim and tenant-queue-state edge cases", () => {
       expect(activeTenantsPageOf(db, "child_execution_queue", { limit: 0 })).toStrictEqual({
         items: [],
       });
+      expect(activeTenantsPageOf(db, "child_execution_queue", { limit: -2 })).toStrictEqual({
+        items: [],
+      });
+      expect(activeTenantsPageOf(db, "child_execution_queue", { limit: 1.5 })).toStrictEqual({
+        items: [],
+      });
       const sqlPage3 = activeTenantsPageOf(db, "child_execution_queue", { limit: 3 });
       expect(sqlPage3.items).toHaveLength(3);
       expect(sqlPage3.nextCursor).toBe(sqlPage3.items[2]);
@@ -476,16 +647,106 @@ describe("#1616: sqlite fair-claim and tenant-queue-state edge cases", () => {
         activeTenantsPageOf(db, "child_execution_queue", { limit: 1 }).nextCursor,
       ).toBeDefined();
       expect(
+        activeTenantsPageOf(db, "child_execution_queue", { limit: 401 }).nextCursor,
+      ).toBeUndefined();
+      expect(
         activeTenantsPageOf(db, "child_execution_queue", { limit: 1000 }).nextCursor,
       ).toBeUndefined();
 
+      // activeSql omits json_each when externalActiveByTenant is absent or has only invalid entries
+      const emptyExternal = activeSql(T0.getTime(), {});
+      expect(emptyExternal.sql).not.toContain("json_each");
+      const badExternal = activeSql(T0.getTime(), {
+        externalActiveByTenant: new Map([
+          ["a", Number.NaN],
+          ["b", Number.POSITIVE_INFINITY],
+          ["c", 0],
+          ["d", -2],
+        ]),
+      });
+      expect(badExternal.sql).not.toContain("json_each");
+      const validExternal = activeSql(T0.getTime(), {
+        externalActiveByTenant: new Map([
+          ["a", 0],
+          ["b", 2],
+        ]),
+      });
+      expect(validExternal.sql).toContain("json_each");
+      expect(validExternal.params.at(-1)).toBe(JSON.stringify([["b", 2]]));
+
       // sqlite lastCountOf for root vs child
-      expect(lastCountOf(db, "root")).toBe(0);
+      db.prepare(
+        "INSERT OR REPLACE INTO queue_waiting_shares (queue, depth, is_weighted, tenants, shares, claims_left) VALUES ('root', 1, 0, 7, 7, 1)",
+      ).run();
+      expect(lastCountOf(db, "root")).toBe(7);
       expect(lastCountOf(db, "child")).toBe(400);
 
-      // sqlite activeCountsOf excludes root vs child column names cleanly
+      // chargedTenant below REBASE_FROM does not subtract systemTime from tenant_queue_state
+      db.prepare(
+        "INSERT OR REPLACE INTO queue_system_time (queue, depth, virtual_time, updated_at) VALUES ('child', 9, 10, ?)",
+      ).run(T0.getTime());
+      db.prepare(
+        "INSERT OR REPLACE INTO tenant_queue_state (tenant_id, queue, depth, virtual_time, claimed_total, updated_at) VALUES ('t-low', 'child', 9, 50, 1, ?)",
+      ).run(T0.getTime());
+      chargedTenant(
+        db,
+        { tenantId: "t-low" },
+        { queue: "child", depth: 9 },
+        { fairness: { strategy: TenantRoundRobin }, at: T0.getTime() },
+      );
+      const lowRow = db
+        .prepare(
+          "SELECT virtual_time FROM tenant_queue_state WHERE tenant_id = 't-low' AND queue = 'child' AND depth = 9",
+        )
+        .get() as { virtual_time: number };
+      expect(lowRow.virtual_time).toBe(1_000_050);
+
+      // isolatedClaimOf with missing row and with fairness === undefined
+      expect(
+        isolatedClaimOf(conn, {
+          tenantId: "t-none",
+          executionId: "missing",
+          instanceId: "i-1",
+          at: T0.getTime(),
+        }),
+      ).toBeUndefined();
+      await children.saveIfAbsent(
+        queuedChild("iso-sql", {
+          tenantId: "t-iso",
+          depth: 2,
+          placement: "isolated-worker" as never,
+          queuedAt: T0,
+        }),
+      );
+      expect(
+        isolatedClaimOf(conn, {
+          tenantId: "t-iso",
+          executionId: "iso-sql",
+          instanceId: "i-1",
+          at: T0.getTime(),
+          fairness: undefined,
+        })?.executionId,
+      ).toBe("iso-sql");
+
+      // activeCountsOf uses root_execution_id for held child rows (not execution_id)
+      await children.saveIfAbsent(
+        queuedChild("c-held", {
+          tenantId: "t-held",
+          rootExecutionId: "r-held",
+          depth: 1,
+          queuedAt: T0,
+        }),
+      );
+      db.prepare(
+        "UPDATE child_execution_queue SET status = 'running', claimed_at = ? WHERE tenant_id = 't-held' AND execution_id = 'c-held'",
+      ).run(T0.getTime());
+      db.prepare(
+        "INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, hold_reason) VALUES ('t-held', 'r-held', 'paused')",
+      ).run();
+      expect(
+        activeCountsOf(db, "child_execution_queue", T0.getTime()).get("t-held"),
+      ).toBeUndefined();
       expect(activeCountsOf(db, "root_execution_queue", T0.getTime())).toStrictEqual(new Map());
-      expect(activeCountsOf(db, "child_execution_queue", T0.getTime())).toStrictEqual(new Map());
 
       // in-memory activeRowsOfQueueIn filters non-positive / non-finite external counts
       expect(

@@ -776,6 +776,8 @@ describe("in-memory ended-tree GC and fence GC", () => {
   it("keeps queued roots and retired leases, and stops fence GC on empty page or zero went", async () => {
     const db = new InMemoryDatabase();
     db.executionIds.set("r1", "r1");
+    db.rootTenants.set("r1", "t");
+    db.treeFences.set("t\u0000r1", {});
     db.executionLeases.set("t\u0000r1", {
       lease: {
         tenantId: "t",

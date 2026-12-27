@@ -229,6 +229,7 @@ describe("ran-call", () => {
         previous: {},
         mask: () => Promise.resolve({ masked: { text: "ok", tokens: {}, blocked: [] }, usage: [] }),
         maskCacheKeyOf: (text: string) => `k:${text}`,
+        refusalError: () => Promise.resolve(undefined),
       },
       callId: "c1",
       prepared: { kind: preparedKind, args: {} },
@@ -312,6 +313,20 @@ describe("ran-call", () => {
         staged: new StagedFiles(),
       }),
     ).rejects.toThrow("det-fail");
+
+    const invalidGuided = await ranCallOf(baseDeps(), baseTask(), invalidInputClosing, {
+      output: { kind: "ok", value: "bad input", guide: "fix input" },
+      step,
+      staged: new StagedFiles(),
+    });
+    expect(invalidGuided.reminders?.reminders).toEqual(["fix input"]);
+
+    const okWithoutInlineFiles = await ranCallOf(baseDeps(), baseTask(), baseClosing(), {
+      output: { kind: "ok", value: { ok: true } },
+      step,
+      staged: new StagedFiles(),
+    });
+    expect(okWithoutInlineFiles.closed.isWithheld).toBeUndefined();
 
     const invalidOutput = await ranCallOf(baseDeps(), baseTask(), baseClosing(), {
       output: {
@@ -425,6 +440,26 @@ describe("withheld-advice, withheld-answer, and invalid-output", () => {
       }),
     ).rejects.toBe(err);
 
+    const invalid = asFixture<Parameters<typeof savedOrWithheld>[2]>({
+      callId: "c1",
+      piiKey: "k",
+      prepared: { kind: "invalid" },
+    });
+    await expect(
+      savedOrWithheld(
+        {},
+        tool,
+        invalid,
+        { ...baseCall, output: { kind: "ok", value: "x" } },
+        {
+          recordOf: () => {
+            throw err;
+          },
+          save: () => Promise.resolve(),
+        },
+      ),
+    ).rejects.toBe(err);
+
     const cancel = new ExecutionCancelledError({ message: "stop" });
     await expect(
       savedOrWithheld(
@@ -476,7 +511,7 @@ describe("withheld-advice, withheld-answer, and invalid-output", () => {
   it("reportWithheld formats output issues safely, omits advice when absent, and handles missing frame, log, and lease hooks", async () => {
     const tool = {
       name: "pay",
-      output: z.object({ known: z.string(), when: z.date() }),
+      output: z.object({ known: z.string(), when: z.date(), [Symbol("sym")]: z.string() }),
     };
     const closed = {
       content: "w",

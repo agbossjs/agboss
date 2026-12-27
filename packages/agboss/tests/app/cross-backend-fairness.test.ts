@@ -22,7 +22,11 @@ import type { ExecutionLease } from "../../src/infrastructure/execution-lease.re
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
-import { areBackendsDifferent, backendOfStore } from "../../src/infrastructure/lease-place.js";
+import {
+  areBackendsDifferent,
+  backendOfStore,
+  isQueueLeasesElsewhere,
+} from "../../src/infrastructure/lease-place.js";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds } from "../../src/units/index.js";
@@ -89,6 +93,9 @@ describe("#1616: lease-place backend checks", () => {
     expect(areBackendsDifferent(of(NoBackend), of(BackendA))).toBe(true);
     expect(areBackendsDifferent(of(BackendA), of(NoBackend))).toBe(true);
     expect(areBackendsDifferent(of(NoBackend), of(NoBackend))).toBe(true);
+    expect(isQueueLeasesElsewhere(of(NoBackend), of(NoBackend) as never)).toBe(true);
+    expect(isQueueLeasesElsewhere(of(BackendA), of(BackendA) as never)).toBe(false);
+    expect(isQueueLeasesElsewhere(of(BackendA), of(BackendB) as never)).toBe(true);
   });
 });
 
@@ -433,6 +440,48 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
       { childQueue: childQueueOf(BackendB) },
     );
     expect(partialChildOnly.isSplitCounted).toBe(false);
+
+    // non-split with base !== undefined does NOT call splitClaimFor
+    const partialWithFlag = new QueueFairnessWiring(
+      { balancing: TenantRoundRobin, maxConcurrentPerTenant: 1 },
+      { rootQueue: rootQueueOf(BackendA), rootLeasesElsewhere: true },
+    );
+    expect(await partialWithFlag.claimFor("root")).toStrictEqual({
+      strategy: TenantRoundRobin,
+      maxConcurrentPerTenant: 1,
+    });
+
+    // skippedWhileWaiting returns false without reading queue when hasCaps is false even if claim() !== undefined
+    const rrNoCap = new QueueFairnessWiring({ balancing: TenantRoundRobin });
+    const rrCountSpy = vi.fn(() => Promise.resolve({ queued: 5 }));
+    expect(await rrNoCap.skippedWhileWaiting("root", { countByStatus: rrCountSpy })).toBe(false);
+    expect(rrCountSpy).not.toHaveBeenCalled();
+
+    // skippedWhileWaiting returns false without reading queue when claim() === undefined even if hasCaps is true
+    const fifoInstanceCap = new QueueFairnessWiring({
+      balancing: Fifo,
+      maxConcurrentPerTenantOnInstance: 1,
+    });
+    const instCountSpy = vi.fn(() => Promise.resolve({ queued: 5 }));
+    expect(await fifoInstanceCap.skippedWhileWaiting("root", { countByStatus: instCountSpy })).toBe(
+      false,
+    );
+    expect(instCountSpy).not.toHaveBeenCalled();
+
+    // skippedWhileWaiting returns false without calling hasQueuedUnderCap when askedFor returns undefined
+    const askedUndefined = new QueueFairnessWiring(
+      { balancing: Fifo, maxConcurrentPerTenant: 1 },
+      { clock },
+    );
+    vi.spyOn(askedUndefined, "askedFor").mockResolvedValueOnce(undefined);
+    const underCapSpy = vi.fn(() => Promise.resolve(false));
+    expect(
+      await askedUndefined.skippedWhileWaiting("root", {
+        countByStatus: () => Promise.resolve({ queued: 1 }),
+        hasQueuedUnderCap: underCapSpy,
+      }),
+    ).toBe(false);
+    expect(underCapSpy).not.toHaveBeenCalled();
   });
 
   it("childrenWait checks hasQueuedUnderCap only when capped and returns true otherwise when queued > 0", async () => {
@@ -477,16 +526,28 @@ describe("#1616: WaitingMark abort, closed set, and missing markWaitingForChildr
     lost.abort();
     await Promise.resolve();
     wm.set(true, 2);
+    expect(remoteChildSignals.isParentWaiting("t1\0r1")).toBe(false);
     expect(mark).not.toHaveBeenCalled();
 
+    const sleepSpy = vi.fn(() => Promise.resolve());
+    const spyClock = Object.create(clock) as VirtualClock;
+    spyClock.sleep = sleepSpy;
     const noMethod = new WaitingMark(
-      { waitingRows: { queue: {}, areLeasesElsewhere: false }, clock },
+      { waitingRows: { queue: {}, areLeasesElsewhere: false }, clock: spyClock },
       leaseOf(),
       new AbortController().signal,
     );
     noMethod.set(true, 2);
-    await clock.advance(seconds(1));
     await noMethod.close(true);
+    expect(sleepSpy).not.toHaveBeenCalled();
     expect(remoteChildSignals.isParentWaiting("t1\0r1")).toBe(false);
+
+    const noRows = new WaitingMark(
+      { waitingRows: undefined, clock: spyClock },
+      { ...leaseOf(), takenOverFrom: { holderInstanceId: "dead-worker", token: 0 } },
+      new AbortController().signal,
+    );
+    await noRows.close(true);
+    expect(sleepSpy).not.toHaveBeenCalled();
   });
 });

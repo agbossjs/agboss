@@ -182,6 +182,10 @@ describe("the names a schema declares", () => {
       "rawField",
       "when",
     ]);
+    const symbolKeyed = z.object({ [Symbol("sym")]: z.string(), symKnown: z.string() });
+    expect([...declaredNamesOfTool(asFixture<ToolSchema>({ input: symbolKeyed }))]).toEqual([
+      "symKnown",
+    ]);
 
     const cached = z.object({ cachedField: z.string() });
     const first = declaredNamesOfTool(asFixture<ToolSchema>({ input: cached }));
@@ -234,7 +238,13 @@ describe("searchedKeys spend and empty sets", () => {
 
   it("returns empty immediately when the policy set is empty", async () => {
     const empty = new PiiPolicySet([], "field-key");
-    const result = await searchedKeys(empty, { [EMAIL]: 1 }, new Set());
+    const hostile = Object.defineProperty({}, "bad", {
+      enumerable: true,
+      get() {
+        throw new Error("should not walk empty policy set");
+      },
+    });
+    const result = await searchedKeys(empty, hostile, new Set());
     expect(result).toEqual({ findings: [], usage: [] });
   });
 

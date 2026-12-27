@@ -112,6 +112,7 @@ export function openedText(keys: readonly Buffer[], site: SealSite, stored: stri
   for (const key of keys) {
     try {
       // bytes too few to hold an iv and a tag fail here too: no key opens them
+      // Stryker disable next-line ObjectLiteral: equivalent — Node aes-256-gcm defaults authTagLength to 16 bytes (TAG_BYTES) and rejects 4..15 without it
       const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES), {
         authTagLength: TAG_BYTES,
       });

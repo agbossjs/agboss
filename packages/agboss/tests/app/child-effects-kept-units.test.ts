@@ -295,8 +295,9 @@ describe("#1850: childEffectsKept", () => {
     await expect(childEffectsKept(noTrees.child)).resolves.toBeUndefined();
     expect(noTrees.log.error).toHaveBeenCalledOnce();
 
-    // homeless empty with trees defined: keeps no unknown effects
+    // homeless empty with trees defined: keeps no unknown effects and skips reading tree lists
     const emptyTrees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const findSpy = vi.spyOn(emptyTrees, "findByIdInTree");
     const emptyReg = new CompensationRegistry();
     const empty = makeChild({
       closedWhere: () => Promise.resolve([]),
@@ -305,6 +306,7 @@ describe("#1850: childEffectsKept", () => {
       registry: emptyReg,
     });
     await childEffectsKept(empty.child);
+    expect(findSpy).not.toHaveBeenCalled();
     expect((await unknownEffectsOf({ trees: emptyTrees, tree: TREE })).effects).toEqual([]);
   });
 
@@ -429,8 +431,10 @@ describe("#1850: childEffectsKept", () => {
       }),
     ).toHaveBeenCalledOnce();
 
-    // actions empty while ending -> no log
+    // actions empty while ending -> no log and does not query tree ending state
+    const unwindFindSpy = vi.spyOn(unwindTrees, "findByIdInTree");
     expect(await runLate({ trees: unwindTrees, unkept: [] })).not.toHaveBeenCalled();
+    expect(unwindFindSpy).not.toHaveBeenCalled();
   });
 
   it("handles undefined compensation in toldOfLate and calls leave even when stepsReturned throws", async () => {

@@ -22,7 +22,9 @@ async function retakeAbovePauseFence(
   if (lease.retakeAboveFence === undefined)
     return {
       ok: false,
+      // Stryker disable next-line StringLiteral: equivalent: retakeOrFail treats any reason other than erased/taken-by-other as failed
       reason: "failed",
+      // Stryker disable next-line StringLiteral: equivalent: failFinal only reads errorRecordOf(error).code ("Error"), never message
       error: new Error("pass lease does not support retakeAboveFence"),
     };
   try {
@@ -31,12 +33,15 @@ async function retakeAbovePauseFence(
     if (await isFencedHolder(parts.leases, tree, lease.token, true))
       return {
         ok: false,
+        // Stryker disable next-line StringLiteral: equivalent: retakeOrFail treats any reason other than erased/taken-by-other as failed
         reason: "failed",
+        // Stryker disable next-line StringLiteral: equivalent: failFinal only reads errorRecordOf(error).code ("Error"), never message
         error: new Error("fresh lease token is still under pause fence"),
       };
     return { ok: true };
   } catch (error) {
     if (classifyLateWriteError(error) === "erased") return { ok: false, reason: "erased", error };
+    // Stryker disable next-line StringLiteral: equivalent: retakeOrFail treats any reason other than erased/taken-by-other as failed
     return { ok: false, reason: "failed", error };
   }
 }

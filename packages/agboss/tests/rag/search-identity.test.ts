@@ -6,6 +6,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { Nested, Text } from "../../src/dto/index.js";
+import { registerDto } from "../../src/dto/metadata.js";
 import { PiiAction } from "../../src/index.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
 import { RagScope } from "../../src/rag/index.js";
@@ -182,6 +183,7 @@ describe("a filter's own DTO", () => {
       @Text({ prompt: "a card", optional: true })
       card?: string;
     }
+    registerDto(SafeCardDto);
     const nested = (person: object) => Object.assign(new NestedFilterDto(), { person });
 
     expect(digestOf(nested({ card: "4111" }))).toBe(NOT_COMPARABLE);

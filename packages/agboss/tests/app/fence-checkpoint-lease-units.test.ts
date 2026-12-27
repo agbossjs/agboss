@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
+import { leaseReleases } from "../../src/app/lease-releases.js";
 import { renewLeaseInBackground, renewLeaseNow } from "../../src/app/lease-renew-ops.js";
 import {
   releaseHeldLease,
@@ -179,6 +180,7 @@ describe("observed-pass-wait (#1852)", () => {
       deps: { stepEntries: undefined, clock: CLOCK, compensation: { trees }, log: undefined },
     });
 
+    // Missing retakeAboveFence returns a failed result (cannot proceed)
     const noRetake = passWaitOfRun(partsWithTrees, state, {
       signal: new AbortController().signal,
       scopeKey: "s",
@@ -202,23 +204,27 @@ describe("observed-pass-wait (#1852)", () => {
     takenByOther.capture(captureTarget() as never);
     await expect(takenByOther.settle()).rejects.toThrow("another instance took the lease");
 
+    // Still fenced after retake calls pauseOf with strict check (throws/fails when store errors!)
     const stillFencedParts = makeParts({
       leases: {
-        pauseOf: vi.fn().mockResolvedValue({
-          pause: { mode: InterruptMode.Immediate },
-          fencedThroughToken: 5,
-        }),
+        pauseOf: vi
+          .fn()
+          .mockResolvedValueOnce({
+            pause: { mode: InterruptMode.Immediate },
+            fencedThroughToken: 5,
+          })
+          .mockRejectedValueOnce(new Error("store unreadable")),
       },
     });
-    const stillFenced = passWaitOfRun(stillFencedParts, state, {
+    const stillFencedErr = passWaitOfRun(stillFencedParts, state, {
       signal: new AbortController().signal,
       scopeKey: "s",
       token: 5,
       leaveToExpire: vi.fn(),
       retakeAboveFence: () => Promise.resolve(true),
     } as never);
-    stillFenced.capture(captureTarget() as never);
-    await expect(stillFenced.settle()).rejects.toThrow("may have taken effect");
+    stillFencedErr.capture(captureTarget() as never);
+    await expect(stillFencedErr.settle()).rejects.toThrow("may have taken effect");
 
     const erased = passWaitOfRun(makeParts(), state, {
       signal: new AbortController().signal,
@@ -235,15 +241,115 @@ describe("observed-pass-wait (#1852)", () => {
     erased.capture(captureTarget() as never);
     await expect(erased.settle()).resolves.toBeUndefined();
 
-    const failed = passWaitOfRun(makeParts(), state, {
+    // Non-erased coded error keeps its code in the late-write-failed warning
+    class CodedRetake extends Error {
+      static readonly code = "retake.boom";
+    }
+    const failLog = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const failedParts = makeParts({
+      deps: { stepEntries: undefined, clock: undefined, compensation: undefined, log: failLog },
+    });
+    const failed = passWaitOfRun(failedParts, state, {
       signal: new AbortController().signal,
       scopeKey: "s",
       token: 5,
       leaveToExpire: vi.fn(),
-      retakeAboveFence: () => Promise.reject(new Error("store boom")),
+      retakeAboveFence: () => Promise.reject(new CodedRetake("store boom")),
     } as never);
     failed.capture(captureTarget() as never);
     await expect(failed.settle()).rejects.toThrow("may have taken effect");
+    expect(failLog.warn).toHaveBeenCalledWith(
+      "execution.late-write-failed",
+      expect.stringContaining("(retake.boom)"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+
+    // Interruption comes from parts.live.stopDeadline and leaveOnInterruption is false
+    const leaveToExpire = vi.fn();
+    const stopCtrl = new AbortController();
+    stopCtrl.abort(new Error("deadline"));
+    const deadParts = makeParts({
+      live: { stopDeadline: stopCtrl.signal },
+      leases: { pauseOf: vi.fn().mockResolvedValue({}) },
+    });
+    const deadWait = passWaitOfRun(deadParts, state, {
+      signal: new AbortController().signal,
+      scopeKey: "s",
+      token: 5,
+      leaveToExpire,
+    } as never);
+    deadWait.capture({
+      ...captureTarget(),
+      saver: { putWrites: vi.fn().mockRejectedValue(new Error("temp")) },
+    } as never);
+    await expect(deadWait.settle()).rejects.toThrow("may have taken effect");
+    expect(leaveToExpire).toHaveBeenCalledOnce();
+
+    // Passing leaveOnInterruption: false avoids leaveToExpire on open step interruption
+    const leaveNo = vi.fn();
+    const entries = new (await import("../../src/flow/runtime/step-entries.js")).StepEntries();
+    let releaseStep: () => void = () => undefined;
+    const stepWork = entries.track(
+      {
+        execution: {
+          executionId: "exec-1",
+          threadId: "t-1",
+          tenant: { tenantId: "acme" },
+          workflow: { name: "wf", version: "1", startedVersion: "1" },
+          values: {},
+          signal: new AbortController().signal,
+          lease: {
+            scopeKey: "s",
+            leaseExecutionId: "exec-1",
+            assertHeld: () => undefined,
+            signal: new AbortController().signal,
+          },
+        },
+        step: { nodeId: "n", component: { name: "n", kind: "action" }, visitNumber: 1 },
+        services: {},
+      } as never,
+      () =>
+        new Promise<void>((r) => {
+          releaseStep = r;
+        }),
+    );
+    const openParts = makeParts({
+      deps: { stepEntries: entries, clock: undefined, compensation: undefined, log: undefined },
+      live: { stopDeadline: stopCtrl.signal },
+    });
+    const openWait = passWaitOfRun(openParts, state, {
+      signal: new AbortController().signal,
+      scopeKey: "s",
+      token: 5,
+      leaveToExpire: leaveNo,
+    } as never);
+    await openWait.settle();
+    expect(leaveNo).not.toHaveBeenCalled();
+    releaseStep();
+    await stepWork;
+
+    // Undefined clock & compensation fall back cleanly to systemClock / COMPENSATION_TIMEOUT
+    const fallbackWait = passWaitOfRun(
+      makeParts({ leases: { pauseOf: vi.fn().mockResolvedValue({}) } }),
+      state,
+      {
+        signal: new AbortController().signal,
+        scopeKey: "s",
+        token: 5,
+        leaveToExpire: vi.fn(),
+      } as never,
+    );
+    fallbackWait.capture({
+      ...captureTarget(),
+      saver: {
+        putWrites: vi
+          .fn()
+          .mockRejectedValueOnce(new Error("blip1"))
+          .mockRejectedValueOnce(new Error("blip2"))
+          .mockResolvedValue(undefined),
+      },
+    } as never);
+    await expect(fallbackWait.settle()).resolves.toBeUndefined();
 
     const okParts = makeParts({
       leases: {
@@ -273,8 +379,28 @@ describe("observed-pass-wait (#1852)", () => {
 
 describe("lease-retake (#1852)", () => {
   it("swaps lease above fence on success, missing next, lossNoted failure, and take defaults", async () => {
-    const taking = makeTaking();
+    const TAKEN_OVER_NEXT: ExecutionLease = {
+      ...NEXT_LEASE,
+      takenOverFrom: { holderInstanceId: "h-old", token: 4 },
+    };
+    const noteReading = vi.fn().mockResolvedValue({ isAtLimit: false, read: vi.fn() });
+    const onLostCb = vi.fn().mockResolvedValue(undefined);
+    const taking = makeTaking({
+      noteReading,
+      onLost: onLostCb,
+      repository: {
+        acquire: vi.fn().mockResolvedValue(TAKEN_OVER_NEXT),
+        release: vi.fn().mockResolvedValue(undefined),
+        retire: vi.fn().mockResolvedValue(undefined),
+        renew: vi.fn().mockResolvedValue(20_000),
+        recordLostHolder: vi.fn().mockResolvedValue(undefined),
+        reclaim: vi.fn().mockResolvedValue(TAKEN_OVER_NEXT),
+        yield: vi.fn().mockResolvedValue(new Date(10_000)),
+        treeGoneOf: vi.fn().mockResolvedValue(undefined),
+      },
+    });
     const onLost = vi.fn();
+    const notifySpy = vi.spyOn(leaseReleases, "notify");
     const res = await swapLeaseAboveFence(
       taking.repository,
       taking,
@@ -284,18 +410,26 @@ describe("lease-retake (#1852)", () => {
       undefined,
       onLost,
     );
-    expect(res?.next).toBe(NEXT_LEASE);
+    expect(res?.next).toBe(TAKEN_OVER_NEXT);
     expect(onLost).not.toHaveBeenCalled();
+    expect(notifySpy).toHaveBeenCalledWith(`${TREE.tenantId}\u0000${TREE.rootExecutionId}`);
+    expect(noteReading).toHaveBeenCalledWith(TAKEN_OVER_NEXT, {
+      reason: LeaseTakeoverReason.Reclaimed,
+    });
 
-    const acquire = vi.fn().mockResolvedValue(NEXT_LEASE);
+    const acquire = vi.fn().mockResolvedValue(TAKEN_OVER_NEXT);
+    const readDone = vi.fn().mockResolvedValue(undefined);
+    const noteReadingWithTake = vi.fn().mockResolvedValue({ isAtLimit: false, read: readDone });
     const withTake = makeTaking({
+      noteReading: noteReadingWithTake,
+      onLost: vi.fn().mockResolvedValue(undefined),
       repository: {
         acquire,
         release: vi.fn().mockResolvedValue(undefined),
         retire: vi.fn().mockResolvedValue(undefined),
         renew: vi.fn().mockResolvedValue(20_000),
         recordLostHolder: vi.fn().mockResolvedValue(undefined),
-        reclaim: vi.fn().mockResolvedValue(NEXT_LEASE),
+        reclaim: vi.fn().mockResolvedValue(TAKEN_OVER_NEXT),
         yield: vi.fn().mockResolvedValue(new Date(10_000)),
         treeGoneOf: vi.fn().mockResolvedValue(undefined),
       },
@@ -310,6 +444,11 @@ describe("lease-retake (#1852)", () => {
       onLost,
     );
     expect(acquire).toHaveBeenCalledOnce();
+    expect(noteReadingWithTake).toHaveBeenCalledWith(TAKEN_OVER_NEXT, {
+      reason: LeaseTakeoverReason.Recovered,
+      isReading: false,
+    });
+    expect(readDone).toHaveBeenCalledOnce();
 
     const noAcquire = makeTaking({
       repository: {
@@ -331,6 +470,34 @@ describe("lease-retake (#1852)", () => {
       ),
     ).toBeUndefined();
     expect(lost1.mock.calls[0]?.[0]).toBeInstanceOf(ExecutionLeaseLostError);
+    expect((lost1.mock.calls[0]?.[0] as ExecutionLeaseLostError).rootExecutionId).toBe(
+      TREE.rootExecutionId,
+    );
+
+    // lossNoted returning undefined calls onLost and returns undefined
+    const lossFail = makeTaking({
+      onLost: vi.fn().mockRejectedValue(new Error("cannot record loss")),
+      repository: {
+        release: vi.fn().mockResolvedValue(undefined),
+        acquire: vi.fn().mockResolvedValue(TAKEN_OVER_NEXT),
+        recordLostHolder: vi.fn().mockResolvedValue(undefined),
+        treeGoneOf: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    const lostLoss = vi.fn();
+    expect(
+      await swapLeaseAboveFence(
+        lossFail.repository,
+        lossFail,
+        TREE,
+        CLOCK,
+        LEASE,
+        undefined,
+        lostLoss,
+      ),
+    ).toBeUndefined();
+    expect(lostLoss.mock.calls[0]?.[0]).toMatchObject({ rootExecutionId: TREE.rootExecutionId });
+    notifySpy.mockRestore();
 
     const errAcquire = new Error("acquire failed");
     const failAcquire = makeTaking({
@@ -402,13 +569,17 @@ describe("lease-retake (#1852)", () => {
     const ret = vi.fn().mockResolvedValue(undefined);
     const repo = { release: rel, retire: ret } as never;
     const heldAt = vi.fn((c: ExecutionLease | undefined) => c ?? LEASE);
+    const notifyRel = vi.spyOn(leaseReleases, "notify");
     await releaseLeaseInStore(repo, TREE, LEASE, false, false, heldAt);
     expect(rel).not.toHaveBeenCalled();
     expect(ret).not.toHaveBeenCalled();
+    expect(notifyRel).toHaveBeenCalledTimes(1);
     await releaseLeaseInStore(repo, TREE, LEASE, true, false, heldAt);
     expect(rel).toHaveBeenCalledExactlyOnceWith(LEASE);
+    expect(notifyRel).toHaveBeenCalledTimes(2);
     await releaseLeaseInStore(repo, TREE, LEASE, true, true, heldAt);
     expect(ret).toHaveBeenCalledExactlyOnceWith(LEASE);
+    notifyRel.mockRestore();
   });
 
   it("handles retakeHeldLease guards and success path", async () => {
@@ -449,7 +620,7 @@ describe("lease-retake (#1852)", () => {
         clearCurrent: vi.fn(),
         onApplied: vi.fn(),
       }),
-    ).rejects.toBeInstanceOf(ExecutionLeaseLostError);
+    ).rejects.toMatchObject({ rootExecutionId: TREE.rootExecutionId });
 
     await expect(
       retakeHeldLease({
@@ -466,18 +637,54 @@ describe("lease-retake (#1852)", () => {
         clearCurrent: vi.fn(),
         onApplied: vi.fn(),
       }),
-    ).rejects.toBeInstanceOf(ExecutionLeaseLostError);
+    ).rejects.toMatchObject({ rootExecutionId: TREE.rootExecutionId });
+
+    // Failed swap inside retakeHeldLease aborts state.lost with the reason
+    const swapLost = new AbortController();
+    const swapErr = new Error("swap boom");
+    const swapFail = makeTaking({
+      repository: {
+        release: vi.fn().mockResolvedValue(undefined),
+        acquire: vi.fn().mockRejectedValue(swapErr),
+        treeGoneOf: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    await expect(
+      retakeHeldLease({
+        repository: swapFail.repository,
+        taking: swapFail,
+        tree: TREE,
+        clock: CLOCK,
+        take: undefined,
+        turns: TURNS,
+        lost: swapLost,
+        stopped: new AbortController(),
+        forgetHolder: vi.fn(),
+        current: () => LEASE,
+        clearCurrent: vi.fn(),
+        onApplied: vi.fn(),
+      }),
+    ).rejects.toBe(swapErr);
+    expect(swapLost.signal.aborted).toBe(true);
+    expect(swapLost.signal.reason).toBe(swapErr);
 
     const forgetHolder = vi.fn();
     const clearCurrent = vi.fn();
     const onApplied = vi.fn();
+    const recordTakeover = vi.fn().mockResolvedValue(undefined);
+    const takingEvents = makeTaking({
+      events: {
+        log: undefined,
+        recording: Promise.resolve({ recordTakeover }),
+      },
+    });
     expect(
       await retakeHeldLease({
-        repository: taking.repository,
-        taking,
+        repository: takingEvents.repository,
+        taking: takingEvents,
         tree: TREE,
         clock: CLOCK,
-        take: undefined,
+        take: { reason: LeaseTakeoverReason.Recovered, isTakeover: true },
         turns: TURNS,
         lost: new AbortController(),
         stopped: new AbortController(),
@@ -490,6 +697,10 @@ describe("lease-retake (#1852)", () => {
     expect(forgetHolder).toHaveBeenCalledOnce();
     expect(clearCurrent).toHaveBeenCalledOnce();
     expect(onApplied).toHaveBeenCalledWith(NEXT_LEASE, expect.anything(), true);
+    expect(recordTakeover).toHaveBeenCalledWith(
+      takingEvents.events,
+      expect.objectContaining({ reason: LeaseTakeoverReason.Recovered, token: NEXT_LEASE.token }),
+    );
   });
 
   it("handles releaseHeldLease abandonment, stopped, ours/not-ours, and retire", async () => {
@@ -532,7 +743,26 @@ describe("lease-retake (#1852)", () => {
     expect(lostState.waiting.close).toHaveBeenCalledExactlyOnceWith(false);
 
     const retire = vi.fn().mockResolvedValue(undefined);
+    let reportDone = false;
+    let leaveDone = false;
+    let releaseReport: () => void = () => undefined;
+    let releaseLeave: () => void = () => undefined;
+    const toldSpy = vi.fn().mockReturnValue(false);
     const ours = baseState({
+      abandonment: { told: toldSpy },
+      reportsSettled: () =>
+        new Promise<void>((r) => {
+          releaseReport = () => {
+            reportDone = true;
+            r();
+          };
+        }),
+      leaving: new Promise<void>((r) => {
+        releaseLeave = () => {
+          leaveDone = true;
+          r();
+        };
+      }),
       taking: makeTaking({
         repository: {
           acquire: vi.fn().mockResolvedValue(NEXT_LEASE),
@@ -546,7 +776,23 @@ describe("lease-retake (#1852)", () => {
         },
       }),
     });
-    await releaseHeldLease(ours as never, true);
+    const releasing = releaseHeldLease(ours as never, true);
+    await Promise.resolve();
+    expect(reportDone).toBe(false);
+    expect(leaveDone).toBe(false);
+    releaseReport();
+    releaseLeave();
+    await releasing;
+    expect(reportDone).toBe(true);
+    expect(leaveDone).toBe(true);
+    expect(toldSpy).toHaveBeenCalledWith(undefined, {
+      executionId: TREE.rootExecutionId,
+      tenantId: TREE.tenantId,
+      token: LEASE.token,
+    });
+    expect(ours.stopped.signal.aborted).toBe(true);
+    expect(ours.forgetHolder).toHaveBeenCalledOnce();
+    expect(ours.clearYielded).toHaveBeenCalledOnce();
     expect(ours.waiting.close).toHaveBeenCalledExactlyOnceWith(true);
     expect(ours.clearCurrent).toHaveBeenCalledOnce();
     expect(retire).toHaveBeenCalledOnce();

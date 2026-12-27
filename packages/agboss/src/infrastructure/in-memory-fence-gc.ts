@@ -71,6 +71,7 @@ function hasSibling(
   database: InMemoryDatabase,
   key: string,
   fence: TreeFenceRow,
+  // Stryker disable next-line ArrayDeclaration: equivalent — sentinel string never matches a tenantId\0rootExecutionId key
   but: readonly string[] = [],
 ): boolean {
   const { tenantId } = treeOfKey(key);
@@ -215,6 +216,7 @@ const positionAfter = (
   look: { readonly size: number; readonly after: InMemoryFenceGcCursor["position"] },
 ): InMemoryFenceGcCursor["position"] => {
   if (answered < page.length) return page[answered - 1]?.position ?? look.after;
+  // Stryker disable next-line OptionalChaining: equivalent — when page.length >= look.size (>= 1), page.at(-1) is defined
   return page.length < look.size ? undefined : page.at(-1)?.position;
 };
 
@@ -241,6 +243,7 @@ export async function deleteInMemoryCollectableFences(
   do {
     const after = cursor.position;
     const page = markedPage(database, { cutoff, now: now() }, after, size);
+    // Stryker disable next-line UnaryOperator: equivalent — overwritten by positionAfter below unless page.length === 0, where both return undefined
     cursor.position = page.at(-1)?.position;
     if (page.length === 0) return gone;
     const answers = await answersOf(database, page, { cutoff, holdsData });

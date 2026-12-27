@@ -147,6 +147,8 @@ describe("#1614: kept-snapshot wait bounds and staysKept", () => {
     await settledRow(graph as never, {} as never, sameSite as never);
     expect(mocks.isWithdrawn).not.toHaveBeenCalled();
     expect(sameConfirm).not.toHaveBeenCalled();
+    expect(mocks.answersThread).not.toHaveBeenCalled();
+    expect(mocks.savedChild).not.toHaveBeenCalled();
 
     // Build returns undefined: withdraws without confirmHeld
     mocks.isWithdrawn.mockClear();

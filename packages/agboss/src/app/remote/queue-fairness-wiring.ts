@@ -194,6 +194,7 @@ export class QueueFairnessWiring {
   /** After a look that may have left rows waiting under the cluster's cap: one more look after `lookAgainAfter`. A failed read waits for the sweep. */
   async lookAgainWhileWaiting(queue: CappedQueue): Promise<void> {
     if (this.#again === undefined) return;
+    // Stryker disable next-line ObjectLiteral: equivalent: undefined > 0 is false, matching 0 > 0
     const { queued } = await queue.countByStatus().catch(() => ({ queued: 0 }));
     if (queued > 0) this.#again.soon();
   }

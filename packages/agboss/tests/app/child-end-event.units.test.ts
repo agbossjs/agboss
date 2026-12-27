@@ -217,7 +217,21 @@ describe("#1366: a child cancelled with its tree is announced by the worker that
 
   it("is announced to no one when its workflow has no observer", async () => {
     const { claimed } = claimedOf();
-    const bare: ClaimedChild = { ...claimed, deps: {} as GraphDeps<string> };
+    let contextsRead = false;
+    const bare: ClaimedChild = {
+      ...claimed,
+      deps: {} as GraphDeps<string>,
+      run: asFixture<RemoteChildRun>({
+        ...claimed.run,
+        initial: {
+          ...claimed.run.initial,
+          get contexts() {
+            contextsRead = true;
+            return undefined;
+          },
+        },
+      }),
+    };
     const { queue, finds } = queueOf(() => Promise.resolve(undefined));
     const pass = {
       end: { status: ExecutionRecordStatus.Failed },
@@ -226,6 +240,7 @@ describe("#1366: a child cancelled with its tree is announced by the worker that
 
     await expect(announcePass(queue, pass as never, false)).resolves.toBeUndefined();
     expect(finds).toEqual([]);
+    expect(contextsRead).toBe(false);
   });
 
   it("when its row is gone and trees are present, claims once and suppresses duplicates or store errors", async () => {

@@ -48,6 +48,7 @@ export class WaitingMark {
   readonly #closed = new AbortController();
   #wanted = false;
   /** The wait began and its place was not told of yet: once per wait, never at a renewal, or a thousand waiting runs wake every claimer all the time. */
+  // Stryker disable next-line BooleanLiteral: equivalent: #isPlaceNews is only read when isWaiting is true, after set() overwrites it
   #isPlaceNews = false;
   /** The token of the lease the wanted state is of. */
   #token: number;
@@ -93,6 +94,7 @@ export class WaitingMark {
    */
   renewed(): Promise<void> {
     if (this.rows !== undefined && (this.#wanted || this.rows.areLeasesElsewhere)) {
+      // Stryker disable next-line AssignmentOperator: equivalent: #retold is only compared by equality across calls, so decrementing distinguishes calls identically
       this.#retold += 1;
       this.#written = undefined;
       this.#write();
@@ -105,6 +107,7 @@ export class WaitingMark {
     this.#closed.abort();
     remoteChildSignals.parentWaits(this.#key, this, false);
     await this.#writes;
+    // Stryker disable next-line BooleanLiteral: equivalent: #closed is already aborted before this line, so #settle() never enters its loop
     this.#wanted = false;
     if (isOurs && this.#written !== false) await this.#put(false);
   }

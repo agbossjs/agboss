@@ -68,15 +68,57 @@ describe("#1616 M5: a fair claim on SQLite beside many waiting tenants", () => {
 
   it("reads no waiting tenant when the front of the queue has the row", async () => {
     const { database, children } = await crowded();
-    const fairness = { strategy: TenantRoundRobin };
-    await children.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness);
-    const prepared = vi.spyOn(database, "prepare");
+    for (const fairness of [{ strategy: TenantRoundRobin }, { strategy: TenantWeighted }]) {
+      await children.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness);
+      const prepared = vi.spyOn(database, "prepare");
 
-    expect(
-      await children.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness),
-    ).toBeDefined();
+      expect(
+        await children.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness),
+      ).toBeDefined();
 
-    expect(prepared.mock.calls.filter(([sql]) => sql.includes("WITH RECURSIVE"))).toEqual([]);
+      expect(prepared.mock.calls.filter(([sql]) => sql.includes("WITH RECURSIVE"))).toEqual([]);
+      const frontLimits = prepared.mock.calls
+        .map(([sql]) => /front \(id\).*LIMIT (\d+)/s.exec(sql)?.[1])
+        .filter((limit) => limit !== undefined);
+      expect(frontLimits).toStrictEqual(["32"]);
+      prepared.mockRestore();
+    }
+  });
+
+  it("uses the wide front (tenants / 8) only when it exceeds FRONT", async () => {
+    const { database } = await crowded();
+    const first32 = database
+      .prepare(
+        "SELECT DISTINCT tenant_id FROM child_execution_queue WHERE status = 'queued' ORDER BY depth DESC, queued_at, execution_id LIMIT 32",
+      )
+      .all() as { tenant_id: string }[];
+    const ahead = {
+      strategy: TenantRoundRobin,
+      excludeTenantIds: first32.map((r) => r.tenant_id),
+    };
+    const setCount = (tenants: number) => {
+      database
+        .prepare(
+          "INSERT OR REPLACE INTO queue_waiting_shares (queue, depth, is_weighted, tenants, shares, claims_left) VALUES ('child', 4, 0, ?, ?, 5)",
+        )
+        .run(tenants, tenants);
+    };
+    const limitsFor = (tenants: number) => {
+      setCount(tenants);
+      const spy = vi.spyOn(database, "prepare");
+      fairRowOf(database, QUEUE, ahead, T0);
+      const limits = spy.mock.calls
+        .map(([sql]) => /front \(id\).*LIMIT (\d+)/s.exec(sql)?.[1])
+        .filter((limit) => limit !== undefined);
+      const recursive = spy.mock.calls.some(([sql]) => sql.includes("WITH RECURSIVE"));
+      spy.mockRestore();
+      return { limits, recursive };
+    };
+
+    // 640 / 8 = 80 > 32 -> second look runs with LIMIT 80, no WITH RECURSIVE
+    expect(limitsFor(640)).toStrictEqual({ limits: ["32", "80"], recursive: false });
+    // 256 / 8 = 32 === FRONT -> skips wide front, falls back to WITH RECURSIVE
+    expect(limitsFor(256)).toStrictEqual({ limits: ["32"], recursive: true });
   });
 
   it("the kept sum follows the tenants that leave within one in 64", async () => {
