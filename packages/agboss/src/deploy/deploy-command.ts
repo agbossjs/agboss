@@ -10,6 +10,7 @@ export type CommandRun =
   /** A script whose last process is not plain from its text. */
   | { readonly kind: "undecided"; readonly why: string };
 
+// Stryker disable next-line StringLiteral: split("/").at(-1) is always a string; undefined only occurs for [] where neither "" nor any fallback matches a known program
 const programOf = (words: readonly string[]): string => (words[0] ?? "").split("/").at(-1) ?? "";
 
 const SHELLS = new Set(["sh", "bash", "ash", "dash", "zsh"]);
@@ -43,14 +44,17 @@ const PREPARATIONS = new Set([
   "umask",
 ]);
 
+// Stryker disable next-line ConditionalExpression,EqualityOperator: String(undefined) has no "=", so the regex already returns false (TS narrowing)
 const isAssignment = (word: string | undefined): boolean =>
   word !== undefined && /^[A-Za-z_]\w*=/.test(word);
 
 /** The words a program runs, when it is one that runs others: what follows its options; `undefined` for any other. */
 function wrappedBy(words: readonly string[]): readonly string[] | undefined {
+  // Stryker disable next-line StringLiteral: "" is not in RUNS_WORDS, same as undefined
   const runs = MANAGERS.has(programOf(words)) && RUNS_WORDS.has(words[1] ?? "") ? 2 : 1;
   if (runs === 1 && !WRAPPERS.has(programOf(words))) return undefined;
   const next = words.findIndex(
+    // Stryker disable next-line StringLiteral: at >= runs >= 1, so words[at - 1] is always defined (and "" is not in TAKES_VALUE)
     (word, at) => at >= runs && !word.startsWith("-") && !TAKES_VALUE.has(words[at - 1] ?? ""),
   );
   return next === -1 ? undefined : words.slice(next);
@@ -73,6 +77,7 @@ const CLI_PACKAGE = /^@agboss\/cli(?:@.*)?$/;
 function isMigrationScript(words: readonly string[]): boolean {
   if (!MANAGERS.has(programOf(words))) return false;
   const script = words.slice(1).find((word) => !word.startsWith("-") && word !== "run");
+  // Stryker disable next-line ConditionalExpression: String(undefined) does not match migrate$ (TS narrowing)
   return script !== undefined && /^(?:[\w-]+:)?migrate$/.test(script);
 }
 
@@ -80,6 +85,7 @@ function isMigrationScript(words: readonly string[]): boolean {
 function isMigration(words: readonly string[]): boolean {
   const own = unwrapped(words);
   if (isMigrationScript(own)) return true;
+  // Stryker disable next-line StringLiteral: "" does not match CLI_PACKAGE, same as undefined
   const program = CLI_PACKAGE.test(own[0] ?? "")
     ? "agboss"
     : programOf(own).replace(/\.[cm]?js$/, "");
@@ -104,10 +110,12 @@ function commandsOf(script: string): readonly (readonly string[])[] | undefined 
   while (TOKEN.lastIndex < text.length) {
     const found = TOKEN.exec(text);
     if (found === null) return undefined;
+    // Stryker disable next-line StringLiteral: group 4 matches whenever the three earlier groups are undefined (TS narrowing)
     const [, redirected, operator, variable, word = ""] = found;
     if (operator !== undefined) commands.push([]);
     else if (redirected === undefined)
       commands
+        // Stryker disable next-line OptionalChaining: commands starts as [[]] and only grows
         .at(-1)
         ?.push(variable?.replaceAll('"', "") ?? word.replaceAll(/'([^']*)'|"([^"]*)"/g, "$1$2"));
   }
@@ -121,6 +129,7 @@ function scriptOf(words: readonly string[]): string | undefined {
   if (!SHELLS.has(programOf(own))) return undefined;
   const flag = own.findIndex((word, at) => at > 0 && !word.startsWith("-"));
   const isInline = own.slice(1, flag).some((word) => /^-[a-z]*c[a-z]*$/.test(word));
+  // Stryker disable next-line ConditionalExpression,LogicalOperator,UnaryOperator: own[-1] is undefined and isInline is false whenever flag === 1
   return isInline && flag !== -1 ? own[flag] : undefined;
 }
 

@@ -87,6 +87,8 @@ describe("#1662: agboss deploy helm", () => {
         image: "localhost:5000/orders",
         withApi: true,
         keda: false,
+        minReplicas: 10,
+        maxReplicas: 20,
       },
     );
     const values = withPort.files.find((f) => f.path === "values.yaml")?.content ?? "";
@@ -95,6 +97,12 @@ describe("#1662: agboss deploy helm", () => {
     expect(values).toContain("withApi: true\n");
     expect(values).toContain("keda:\n  enabled: false\n");
     expect(values).toContain("database:\n  backend: memory\n");
+    const portWorker =
+      withPort.files.find((f) => f.path === "templates/worker-deployment.yaml")?.content ?? "";
+    expect(portWorker).toContain("replicas: {{ .Values.roles.worker.minReplicas }}");
+    expect(portWorker).toContain(
+      'agboss.dev/max-replicas: "{{ .Values.roles.worker.maxReplicas }}"',
+    );
 
     const withKeda = generateHelmChart(
       { ...FACTS, wakeQuery: { scaler: "postgresql", query: "SELECT 1" } },
@@ -105,6 +113,20 @@ describe("#1662: agboss deploy helm", () => {
     );
     const kedaValues = withKeda.files.find((f) => f.path === "values.yaml")?.content ?? "";
     expect(kedaValues).toContain("keda:\n  enabled: true\n");
+  });
+
+  it("handles bare image names and leading digests cleanly", () => {
+    // bare image without slash or colon must keep full name and tag "latest" (kills colon >= slash)
+    const bare = generateHelmChart(FACTS, { ...REQUEST, image: "orders" });
+    const bareValues = bare.files.find((f) => f.path === "values.yaml")?.content ?? "";
+    expect(bareValues).toContain("repository: orders\n");
+    expect(bareValues).toContain("tag: latest\n");
+
+    // digest at index 0 still splits cleanly (kills at > 0)
+    const leadingDigest = generateHelmChart(FACTS, { ...REQUEST, image: "@sha256:abc" });
+    const leadingValues = leadingDigest.files.find((f) => f.path === "values.yaml")?.content ?? "";
+    expect(leadingValues).toContain('repository: ""\n');
+    expect(leadingValues).toContain('digest: "sha256:abc"');
   });
 
   it("handles digest-pinned images cleanly in values.yaml", () => {

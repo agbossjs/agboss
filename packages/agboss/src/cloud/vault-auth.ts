@@ -178,10 +178,12 @@ export class VaultClient {
     const named: Record<string, string> = {
       "Content-Type": STS_CONTENT_TYPE,
       ...(login.serverId === undefined ? {} : { "X-Vault-AWS-IAM-Server-ID": login.serverId }),
+      // Stryker disable next-line StringLiteral: signAwsRequest always sets x-amz-date (Record<string, string> narrowing)
       "X-Amz-Date": signed["x-amz-date"] ?? "",
       ...(signed["x-amz-security-token"] === undefined
         ? {}
         : { "X-Amz-Security-Token": signed["x-amz-security-token"] }),
+      // Stryker disable next-line StringLiteral: signAwsRequest always sets authorization (Record<string, string> narrowing)
       Authorization: signed.authorization ?? "",
     };
     const base64 = (text: string): string => Buffer.from(text).toString("base64");

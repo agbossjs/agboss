@@ -56,6 +56,7 @@ function problemOf(
       code: "deploy.probe-not-checked",
       severity: DeploySeverity.Unverified,
       file,
+      // Stryker disable next-line StringLiteral: unsure is guaranteed defined inside this branch (TS narrowing)
       message: `${unit.name}'s ${name} probe ${unsure ?? ""}: whether the application answers it is not checked. Ask ${paths.join(" or ")} by httpGet on a port the container names`,
     };
   if (paths.includes(probe.path)) return undefined;

@@ -72,6 +72,26 @@ describe("deploy-rules, probe rules, and connection/grace edge messages", () => 
       withLivenessGrace.find((p) => p.code === "deploy.grace-period-too-short")?.message,
     ).toContain("gives 10 s to stop when its liveness probe fails");
 
+    const withoutLivenessGrace = checkDeployment([unit({ graceSeconds: 10 })], {
+      ...FACTS,
+      shutdownTimeoutMs: 30_000,
+    });
+    expect(
+      withoutLivenessGrace.find((p) => p.code === "deploy.grace-period-too-short")?.message,
+    ).toContain("gives 10 s to stop; it needs");
+
+    const missingProbes = checkDeployment(
+      [unit({ readiness: undefined, startup: undefined })],
+      FACTS,
+    );
+    expect(missingProbes.map((p) => p.message)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          "app has no readiness probe: an instance that is stopping or busy goes on getting requests",
+        ),
+      ]),
+    );
+
     const cloudRun = checkDeployment(
       [
         unit({
@@ -95,6 +115,13 @@ describe("deploy-rules, probe rules, and connection/grace edge messages", () => 
 
     // empty sqlite units still pass without crashing on units[0]?.file
     expect(checkDeployment([], SQLITE)).toEqual([]);
+    // empty units over a zero connection limit report file: ""
+    expect(checkDeployment([], FACTS, { maxDbConnections: 0 })).toEqual([
+      expect.objectContaining({
+        code: "deploy.connection-budget-exceeded",
+        file: "",
+      }),
+    ]);
 
     // migration unit is excluded from sqliteRules (only serving units checked)
     const migAndServing = checkDeployment(
@@ -287,6 +314,9 @@ describe("deploy-scaling, deploy-storage, deploy-left-out, and deploy-manifests"
           "    spec:",
           "      volumes:",
           "        - name: empty",
+          "        - name: claim",
+          "          persistentVolumeClaim:",
+          "            claimName: c",
           "      containers:",
           "        - image: app:1",
           "          env:",
@@ -297,12 +327,16 @@ describe("deploy-scaling, deploy-storage, deploy-left-out, and deploy-manifests"
           "            - name: empty",
           "            - name: missing",
           "              mountPath: /m",
+          "            - name: claim",
+          "              mountPath: /sub",
+          "              subPathExpr: $(POD_NAME)",
         ].join("\n"),
       },
     ]);
     expect(storage.units[0]?.storage?.mounts).toEqual([
       { path: "/", keeps: false, what: "a volume of no type, which is no claim" },
       { path: "/m", keeps: false, what: "a volume that the pod does not have, which is no claim" },
+      { path: "/sub", keeps: undefined, what: "a folder of a claim that its subPathExpr names" },
     ]);
 
     const list = readDeployment([
@@ -320,32 +354,35 @@ describe("deploy-scaling, deploy-storage, deploy-left-out, and deploy-manifests"
     ]);
     expect(list.units[0]).toMatchObject({ kind: "TaskDefinition", name: "web" });
 
-    const unmarked = readDeployment([
-      {
-        path: "u.yaml",
-        text: [
-          "apiVersion: run.googleapis.com/v1",
-          "kind: WorkerPool",
-          "metadata:",
-          "  name: pool-a",
-          "spec:",
-          "  template:",
-          "    spec:",
-          "      containers:",
-          "        - image: a:1",
-          "---",
-          "apiVersion: run.googleapis.com/v1",
-          "kind: WorkerPool",
-          "metadata:",
-          "  name: pool-b",
-          "spec:",
-          "  template:",
-          "    spec:",
-          "      containers:",
-          "        - image: b:1",
-        ].join("\n"),
-      },
-    ]);
+    const unmarked = readDeployment(
+      [
+        {
+          path: "u.yaml",
+          text: [
+            "apiVersion: run.googleapis.com/v1",
+            "kind: WorkerPool",
+            "metadata:",
+            "  name: pool-a",
+            "spec:",
+            "  template:",
+            "    spec:",
+            "      containers:",
+            "        - image: a:1",
+            "---",
+            "apiVersion: run.googleapis.com/v1",
+            "kind: WorkerPool",
+            "metadata:",
+            "  name: pool-b",
+            "spec:",
+            "  template:",
+            "    spec:",
+            "      containers:",
+            "        - image: b:1",
+          ].join("\n"),
+        },
+      ],
+      { workloads: ["foo", "bar"] },
+    );
     expect(unmarked.problems).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -355,6 +392,9 @@ describe("deploy-scaling, deploy-storage, deploy-left-out, and deploy-manifests"
         }),
       ]),
     );
+    expect(
+      unmarked.problems.find((p) => p.message.includes("none of the workloads"))?.message,
+    ).toContain("and none is called foo or bar");
   });
 });
 
@@ -489,11 +529,16 @@ describe("generators: Cloud Run, ECS, KEDA, rollout, types, and keda-queries", (
     const ecsGuide = writeRollout({
       target: DeployTarget.Ecs,
       release: "1.0.0",
-      workloads: [{ role: ExecutionRole.Worker, name: "w", path: "w.json" }],
+      workloads: [
+        { role: ExecutionRole.Ingress, name: "ing", path: "ing.json" },
+        { role: ExecutionRole.Worker, name: "w", path: "w.json" },
+      ],
       migration: "mig",
     }).content;
     expect(ecsGuide).toContain("The migration is a task of the family `mig`");
-    expect(ecsGuide).toContain('aws ecs wait services-stable --cluster "$CLUSTER" --services w');
+    expect(ecsGuide).toContain(
+      'aws ecs wait services-stable --cluster "$CLUSTER" --services ing w',
+    );
 
     const badName = generateDeployment({ ...FACTS, applicationName: "123" }, REQUEST);
     expect(badName.problems[0]?.file).toBe("");
