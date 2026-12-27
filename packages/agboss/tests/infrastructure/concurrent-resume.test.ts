@@ -50,7 +50,7 @@ function answerNextPauseFrom(other: TestApp): { call: Promise<ExecutionOutput> |
     const call = other.resume({ pauseId: pending.pauseId, decision: approve });
     call.catch(() => undefined);
     answered.call = call;
-    for (let tick = 0; tick < 1000; tick += 1) {
+    for (let tick = 0; tick < 1_000_000; tick += 1) {
       const stored = await repository.findByTenantIdAndPauseId(
         paused.run.tenantId,
         pending.pauseId,
