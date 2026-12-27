@@ -47,6 +47,16 @@ describe("#1850: owedRecordOf", () => {
     expect(
       after(reportOf([PAYMENT, PAYMENT]), reportOf([PAYMENT, BOOKING], below)).owedEffects,
     ).toEqual([PAYMENT, PAYMENT, BOOKING]);
+    // match at index 0 is removed once so a second duplicate in next still counts
+    expect(after(reportOf([PAYMENT]), reportOf([PAYMENT, PAYMENT], below)).owedEffects).toEqual([
+      PAYMENT,
+      PAYMENT,
+    ]);
+    // unmatched entry before a match must not remove the match from rest
+    const OTHER: OwedEffect = { name: "ship-action", executionId: "child-3" };
+    expect(
+      after(reportOf([PAYMENT, BOOKING]), reportOf([OTHER, BOOKING], below)).owedEffects,
+    ).toEqual([PAYMENT, BOOKING, OTHER]);
   });
 
   it("the first report of a later holder drops all the earlier one's waits, not those of another lease", () => {

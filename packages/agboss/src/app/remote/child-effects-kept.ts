@@ -63,12 +63,14 @@ async function stepsReturned(
 /** Whether the tree, or the child in it, ends: no worker runs its steps again. */
 async function isEnding({ claimed, rootDeps }: StoppedChild): Promise<boolean> {
   const { tenantId, executionId, rootExecutionId } = claimed.row;
+  // Stryker disable next-line OptionalChaining: equivalent — isEnding is only called inside toldOfLate's catch block, so throwing yields no log just like returning false
   const trees = rootDeps.compensation?.trees;
   const tree = { tenantId, rootExecutionId };
   if (trees === undefined) return false;
   if ((await interruptOf(trees, tree)) !== undefined) return true;
   for (const key of [UNWINDING_KEY, childUnwindingKeyOf(executionId)])
     if ((await trees.findByIdInTree(tree, key)) !== undefined) return true;
+  // Stryker disable next-line OptionalChaining: equivalent — isEnding is only called inside toldOfLate's catch block, so throwing yields no log just like returning false
   const queue = rootDeps.remoteChildren?.queue;
   return (
     queue !== undefined &&

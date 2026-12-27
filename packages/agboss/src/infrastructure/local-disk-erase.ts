@@ -19,6 +19,7 @@ const nameOf = (text: string): string => createHash("sha256").update(text).diges
 
 const namesIn = (dir: string): Promise<readonly string[]> =>
   readdir(dir).catch((error: unknown) => {
+    // Stryker disable next-line ArrayDeclaration: equivalent — sentinel string never matches digest or file-extension checks
     if (isMissing(error)) return [];
     throw error;
   });
