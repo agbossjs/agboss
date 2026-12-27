@@ -178,7 +178,6 @@ export class VaultClient {
     const named: Record<string, string> = {
       "Content-Type": STS_CONTENT_TYPE,
       ...(login.serverId === undefined ? {} : { "X-Vault-AWS-IAM-Server-ID": login.serverId }),
-      // Stryker disable next-line StringLiteral: signAwsRequest always sets x-amz-date (Record<string, string> narrowing)
       "X-Amz-Date": signed["x-amz-date"] ?? "",
       ...(signed["x-amz-security-token"] === undefined
         ? {}
