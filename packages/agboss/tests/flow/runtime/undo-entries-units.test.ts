@@ -21,6 +21,7 @@ import {
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import type { CheckpointEntries } from "../../../src/flow/runtime/compensation/checkpoint-entries.js";
 import type { CompensationParts } from "../../../src/flow/runtime/compensation/registry.js";
+import { effectMadeBy, noteEffect } from "../../../src/flow/context/effect-makers.js";
 import { entryOf, TREE } from "./fixtures/compensation-entries.js";
 import { fencedRefusalOf } from "../../../src/app/lease-lost.js";
 import { GraphInterrupt } from "../../../src/langchain-adapter/graph.js";
@@ -95,7 +96,7 @@ describe("step-place.ts", () => {
 describe("visit-facts.ts branchOf", () => {
   it("omits branchIndex when undefined and includes it when defined", () => {
     expect(branchOf({} as VisitCompensationSite)).toEqual({});
-    expect(branchOf({ branch: { launchId: "L1" } } as VisitCompensationSite)).toEqual({
+    expect(branchOf({ branch: { launchId: "L1" } } as VisitCompensationSite)).toStrictEqual({
       launchId: "L1",
     });
     expect(
@@ -187,7 +188,7 @@ describe("entries-below.ts", () => {
     expect(res.placed(otherEntry)).toBe(otherEntry);
 
     // child gets fallback launchedBy without itemIndex
-    expect(res.placed(childEntry)).toEqual({
+    expect(res.placed(childEntry)).toStrictEqual({
       ...childEntry,
       childPath: ["a"],
       launchedBy: [{ executionId: "target-1", nodeId: "a", visitNumber: 1 }],
@@ -350,6 +351,19 @@ describe("lost-step.ts", () => {
     };
     await lossBehind(siteOf({ parts: partsEffectsNoByKey as CompensationParts }), new Error("e2"));
     expect(mocks.unsettledLossOf.mock.calls[1]?.[0].outboundCalls).toBeUndefined();
+
+    const partsNoCallsWithByKey: Partial<CompensationParts> = {
+      trees: {} as CompensationParts["trees"],
+      outboundCalls: undefined,
+      effects: {
+        outboundCalls: { findByKey: vi.fn() },
+      } as unknown as CompensationParts["effects"],
+    };
+    await lossBehind(
+      siteOf({ parts: partsNoCallsWithByKey as CompensationParts }),
+      new Error("e3"),
+    );
+    expect(mocks.unsettledLossOf.mock.calls[2]?.[0].outboundCalls).toBeUndefined();
   });
 
   it("passThroughHold throws hold error directly or loss error when unsettledLossOf returns one", async () => {
@@ -396,11 +410,35 @@ describe("visit-entries.ts extra cases", () => {
   }
 
   it("madeWithoutUndo opens a committed entry only when at least one keyed effect is not declined", () => {
+    mocks.stepEffectsOf.mockReturnValueOnce({ keyed: [] });
+    expect(entriesOfVisit(visitSite())).toEqual([]);
+
     mocks.stepEffectsOf.mockReturnValueOnce({ keyed: [{ key: "b1", isDeclined: true }] });
     expect(entriesOfVisit(visitSite())).toEqual([]);
 
-    mocks.stepEffectsOf.mockReturnValueOnce({ keyed: [{ key: "b1", isDeclined: false }] });
+    mocks.stepEffectsOf.mockReturnValueOnce({
+      keyed: [
+        { key: "b1", isDeclined: true },
+        { key: "b2", isDeclined: false },
+      ],
+    });
     const written = entriesOfVisit(visitSite({ failure: new Error("late-fail") }));
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      status: CompensationEntryStatus.Committed,
+      isFailedStep: true,
+    });
+  });
+
+  it("marks failed undoable step with isFailedStep: true when it left an effect", () => {
+    mocks.undoOf.mockReturnValueOnce({
+      action: { options: {} },
+      compensator: { options: { name: "undo-pay", input: {} } },
+    });
+    const site = visitSite({ failure: new Error("late-fail") });
+    noteEffect(site.frame, effectMadeBy(site.frame, "charge", "exec-1"));
+
+    const written = entriesOfVisit(site);
     expect(written).toHaveLength(1);
     expect(written[0]).toMatchObject({
       status: CompensationEntryStatus.Committed,

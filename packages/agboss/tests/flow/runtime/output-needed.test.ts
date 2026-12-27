@@ -275,7 +275,16 @@ describe("needingOutputOf", () => {
           },
         ],
         ["reader-a", { fields: [{ slot: noteSlotKey, isRequired: true }] }],
+        ["reader-via-other", { fields: [{ slot: noteSlotKey, isRequired: true }] }],
+        ["reader-via-opt", { fields: [{ slot: noteSlotKey, isRequired: true }] }],
+        ["case-only", { fields: [] }],
+        ["loop-only", { fields: [] }],
+        ["next-only", { fields: [] }],
         ["reader-err", { fields: [{ slot: noteSlotKey, isRequired: true }] }],
+        ["blocker", { fields: [] }],
+        ["opt-writer", { fields: [] }],
+        ["cyc-a", { fields: [] }],
+        ["cyc-b", { fields: [] }],
         ["mid", { fields: [] }],
       ]),
       analysis: {
@@ -283,9 +292,37 @@ describe("needingOutputOf", () => {
           nodes: new Map([
             ["src", { id: "src", declaration: actionDecl }],
             ["branch-a", { id: "branch-a", declaration: actionDecl }],
-            ["missing-out", { id: "missing-out", declaration: actionDecl }],
+            [
+              "missing-out",
+              { id: "missing-out", declaration: { kind: ComponentKind.Action, options: {} } },
+            ],
           ]),
           edges: [
+            {
+              from: "missing-out",
+              to: "case-only",
+              kind: EdgeKind.Case,
+              writes: [],
+            },
+            {
+              from: "src",
+              to: "case-only",
+              kind: EdgeKind.Case,
+              writes: [],
+            },
+            {
+              from: "src",
+              to: "loop-only",
+              kind: EdgeKind.Next,
+              launch: { form: "for-each-item" },
+              writes: [],
+            },
+            {
+              from: "src",
+              to: "next-only",
+              kind: EdgeKind.Next,
+              writes: [],
+            },
             {
               from: "src",
               to: "reader-z",
@@ -306,10 +343,22 @@ describe("needingOutputOf", () => {
             },
             {
               from: "mid",
-              to: "ghost",
+              to: "blocker",
               kind: EdgeKind.Next,
               writes: [{ shape: OtherNoteDto }],
             },
+            { from: "blocker", to: "reader-via-other", kind: EdgeKind.Next, writes: [] },
+            {
+              from: "mid",
+              to: "opt-writer",
+              kind: EdgeKind.Next,
+              writes: [{ shape: optional(NoteDto) }],
+            },
+            { from: "opt-writer", to: "reader-via-opt", kind: EdgeKind.Next, writes: [] },
+            { from: "mid", to: "cyc-a", kind: EdgeKind.Next, writes: [] },
+            { from: "cyc-a", to: "cyc-b", kind: EdgeKind.Next, writes: [] },
+            { from: "cyc-b", to: "cyc-a", kind: EdgeKind.Next, writes: [] },
+            { from: "mid", to: "ghost", kind: EdgeKind.Next, writes: [] },
             { from: "ghost", to: "mid", kind: EdgeKind.Next, writes: [] },
             { from: "mid", to: "reader-a", kind: EdgeKind.Next, writes: [] },
           ],
@@ -336,6 +385,13 @@ describe("needingOutputOf", () => {
         asFixture<Parameters<typeof needingOutputOf>[1]>({ id: "src" }),
         NOTHING,
       ),
-    ).toStrictEqual(["reader-a", "reader-z"]);
+    ).toStrictEqual([
+      "case-only",
+      "loop-only",
+      "reader-a",
+      "reader-via-opt",
+      "reader-via-other",
+      "reader-z",
+    ]);
   });
 });

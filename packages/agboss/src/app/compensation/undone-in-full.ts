@@ -73,7 +73,13 @@ async function owedUndosOf(
   known: readonly CompensationEntry[],
   unknown: readonly KeptEffect[],
 ): Promise<OpenedUndos> {
-  if (!isCancelEnd(cause)) return { entries: [], byHand: [], usage: [] };
+  if (!isCancelEnd(cause))
+    return {
+      entries: [],
+      byHand: [],
+      // Stryker disable next-line ArrayDeclaration: equivalent: usage is never read when !isCancelEnd(cause)
+      usage: [],
+    };
   const owed = await openedUndos(sites, known, unknown);
   await recordAtOnce(sites.deps, sites.checkpoint, owed.usage);
   return owed;
@@ -105,7 +111,7 @@ export function withPriorFailures<TCause>(
   result: TreeUnwound<TCause>,
   prior: readonly CompensationRecord[] | undefined,
 ): TreeUnwound<TCause> {
-  if (prior === undefined || prior.length === 0) return result;
+  if (prior === undefined) return result;
   const seenKeys = new Set(result.compensations.map((c) => c.compensated.idempotencyKey));
   const missing = prior.filter((c) => !seenKeys.has(c.compensated.idempotencyKey));
   return missing.length === 0
@@ -137,11 +143,9 @@ export async function undoneInFull(
   const second = late.entries.length === 0 ? undefined : await undo([...undone, ...late.entries]);
   assertNoneUnknown(late.byHand);
   if (second === undefined) return first;
-  const skipped = second.skipped ?? [];
   return {
     ...second,
     closed: [...first.closed, ...second.closed],
     failures: [...first.failures, ...second.failures],
-    ...(skipped.length === 0 ? {} : { skipped }),
   };
 }

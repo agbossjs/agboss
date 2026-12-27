@@ -5,6 +5,7 @@ import {
   keepUnknownEffects,
   unknownEffectsOf,
   type KeptEffect,
+  type UnknownEffectsAt,
 } from "../../flow/runtime/compensation/unknown-effects.js";
 import { cutOffByCancelKey } from "../../flow/runtime/unknown-calls.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
@@ -105,7 +106,6 @@ function stepsOf(
         undoOf(node.component) !== undefined,
     )
     .map(([key]) => key);
-  if (near.length < 2 || secrets.length === 0) return near;
   const own = near.filter((key) =>
     secrets.some(
       (secret) =>
@@ -116,36 +116,33 @@ function stepsOf(
 }
 
 async function hasCutOffMark(
-  sites: TreeUndoSites,
+  at: UnknownEffectsAt,
   executionId: string,
   call: OutboundCallRecord,
 ): Promise<boolean> {
-  const trees = sites.deps.compensation?.trees;
-  if (trees === undefined) return false;
   const stepKey = idempotencyKeyOf({
     executionId,
     nodeId: call.step.nodeId,
     visitNumber: call.step.visitNumber,
   });
-  return (await trees.findByIdInTree(treeOf(sites.state), cutOffByCancelKey(stepKey))) === true;
+  return (await at.trees.findByIdInTree(at.tree, cutOffByCancelKey(stepKey))) === true;
 }
 
 /** Whether an answered call's step was cut off rather than failing by its own error. */
 async function isAnsweredOwed(
-  sites: TreeUndoSites,
+  at: UnknownEffectsAt,
   step: CutOffStep | undefined,
   undoOf: string,
 ): Promise<boolean> {
+  // Stryker disable next-line OptionalChaining: equivalent: candidates only contains keys present in steps
   if (step?.errorWrite === undefined) return true;
   const { name } = step.errorWrite;
   if (TOLD_TO_STOP.has(name) || HELD_AT_STEP.has(name)) return true;
-  const trees = sites.deps.compensation?.trees;
-  if (trees === undefined) return false;
-  return (await trees.findByIdInTree(treeOf(sites.state), cutOffByCancelKey(undoOf))) === true;
+  return (await at.trees.findByIdInTree(at.tree, cutOffByCancelKey(undoOf))) === true;
 }
 
 async function owedEffectsForCall(
-  sites: TreeUndoSites,
+  at: UnknownEffectsAt,
   executionId: string,
   call: OutboundCallRecord,
   steps: ReadonlyMap<string, CutOffStep>,
@@ -158,7 +155,7 @@ async function owedEffectsForCall(
     }));
   const owed: KeptEffect[] = [];
   for (const undoOf of candidates)
-    if (await isAnsweredOwed(sites, steps.get(undoOf), undoOf))
+    if (await isAnsweredOwed(at, steps.get(undoOf), undoOf))
       owed.push({ name: call.name, callId: call.idempotencyKey, executionId, undoOf });
   return owed;
 }
@@ -166,6 +163,7 @@ async function owedEffectsForCall(
 /** The recorded calls of one execution an undo depends on, and any that lack a checkpoint. */
 async function owedIn(
   sites: TreeUndoSites,
+  at: UnknownEffectsAt,
   executionId: string,
   calls: readonly OutboundCallRecord[],
 ): Promise<{ readonly owed: readonly KeptEffect[]; readonly byHand: readonly KeptEffect[] }> {
@@ -176,7 +174,7 @@ async function owedIn(
     const byHand: KeptEffect[] = [];
     for (const call of calls) {
       if (!mayHaveUndo(sites.deps, call)) continue;
-      if (wasInDoubt(call) || (await hasCutOffMark(sites, executionId, call)))
+      if (wasInDoubt(call) || (await hasCutOffMark(at, executionId, call)))
         byHand.push(missingCheckpointEffect(sites, executionId, call));
     }
     return { owed: byHand, byHand };
@@ -187,7 +185,7 @@ async function owedIn(
   );
   const owed: KeptEffect[] = [];
   for (const call of calls)
-    owed.push(...(await owedEffectsForCall(sites, executionId, call, steps, secrets)));
+    owed.push(...(await owedEffectsForCall(at, executionId, call, steps, secrets)));
   return { owed, byHand: [] };
 }
 
@@ -212,7 +210,7 @@ export async function recordedCallsListed(sites: TreeUndoSites): Promise<readonl
   const byHand: KeptEffect[] = [];
   for (const executionId of new Set(inDoubt.map((call) => call.executionId))) {
     const ofIt = inDoubt.filter((call) => call.executionId === executionId);
-    const found = await owedIn(sites, executionId, ofIt);
+    const found = await owedIn(sites, at, executionId, ofIt);
     if (found.owed.length > 0) await keepUnknownEffects(at, executionId, found.owed);
     byHand.push(...found.byHand);
   }

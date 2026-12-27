@@ -1,4 +1,5 @@
 import type { CompensationEntry, EntryLaunch } from "../../compensation.js";
+import type { ChildIdentityRecord } from "../child-records.js";
 import type { CheckpointEntries } from "./checkpoint-entries.js";
 import { launchingNodeOf } from "./launching-step.js";
 
@@ -27,9 +28,9 @@ export interface EntriesBelow {
 }
 
 /** The step that launched the child an entry list is of. */
-function launchOf({ child, namespace }: CheckpointEntries, parentId: string): EntryLaunch {
-  const launch = child?.launchedBy ?? { nodeId: launchingNodeOf(namespace), visitNumber: 1 };
-  const itemIndex = child?.itemIndex;
+function launchOf(child: ChildIdentityRecord, namespace: string, parentId: string): EntryLaunch {
+  const launch = child.launchedBy ?? { nodeId: launchingNodeOf(namespace), visitNumber: 1 };
+  const itemIndex = child.itemIndex;
   return {
     ...{ executionId: parentId, nodeId: launch.nodeId, visitNumber: launch.visitNumber },
     ...(itemIndex === undefined ? {} : { itemIndex }),
@@ -46,12 +47,13 @@ export function entriesBelow(
   // a parent's namespace is the start of its child's: the shorter ones first
   const byDepth = [...found].sort((one, other) => one.namespace.length - other.namespace.length);
   for (const each of byDepth) {
-    const parentId = each.child?.parentExecutionId;
-    const above = parentId === undefined ? undefined : ways.get(parentId);
-    if (parentId === undefined || above === undefined || ways.has(each.executionId)) continue;
+    if (each.child === undefined) continue;
+    const parentId = each.child.parentExecutionId;
+    const above = ways.get(parentId);
+    if (above === undefined || ways.has(each.executionId)) continue;
     ways.set(each.executionId, {
       childPath: [...above.childPath, launchingNodeOf(each.namespace)],
-      launchedBy: [...above.launchedBy, launchOf(each, parentId)],
+      launchedBy: [...above.launchedBy, launchOf(each.child, each.namespace, parentId)],
     });
     reached.push(each);
   }

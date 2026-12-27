@@ -172,13 +172,16 @@ describe("withCallsTold (#1850)", () => {
 
   it("leaves all steps unmarked when reading outbound calls rejects", async () => {
     const find = vi.fn().mockRejectedValue(new Error("store offline"));
+    const lostNoExec: EffectUnderWay = {
+      effect: { name: "audit" },
+    } as EffectUnderWay;
 
     const result = await withCallsTold(
       { outboundCalls: { findAllByTenantIdAndRootExecutionId: find } },
       TREE,
-      [lostA, lostB],
+      [lostA, lostB, lostNoExec],
     );
 
-    expect(result).toEqual([lostA, lostB]);
+    expect(result).toEqual([lostA, lostB, lostNoExec]);
   });
 });
