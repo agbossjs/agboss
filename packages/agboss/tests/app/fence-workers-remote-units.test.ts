@@ -167,6 +167,43 @@ describe("fork-permit: granted resolves on abort and wakes once per wait", () =>
     permit.given(1);
     expect(await waiting).toBe(true);
   });
+
+  it("resolves immediately without attaching a listener when the combined signal is already aborted, and uses once: true otherwise", async () => {
+    const already = new ForkPermit(() => undefined);
+    already.waits(true);
+    const aborted = new AbortController();
+    const abortedAdd = vi.spyOn(aborted.signal, "addEventListener");
+    const anyAlready = vi.spyOn(AbortSignal, "any").mockImplementationOnce(() => {
+      already.given(1);
+      aborted.abort();
+      return aborted.signal;
+    });
+    try {
+      const done = already.granted(new AbortController().signal);
+      expect(abortedAdd).not.toHaveBeenCalled();
+      expect(await done).toBe(true);
+    } finally {
+      aborted.signal.dispatchEvent(new Event("abort"));
+      anyAlready.mockRestore();
+      abortedAdd.mockRestore();
+    }
+
+    const pending = new ForkPermit(() => undefined);
+    pending.waits(true);
+    const combined = new AbortController();
+    const combinedAdd = vi.spyOn(combined.signal, "addEventListener");
+    const anyCombined = vi.spyOn(AbortSignal, "any").mockReturnValueOnce(combined.signal);
+    try {
+      const waiting = pending.granted(new AbortController().signal);
+      expect(combinedAdd).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+      pending.given(1);
+      combined.abort();
+      expect(await waiting).toBe(true);
+    } finally {
+      anyCombined.mockRestore();
+      combinedAdd.mockRestore();
+    }
+  });
 });
 
 describe("fork-slot: ForkSlot and slotForFork", () => {
@@ -346,7 +383,9 @@ describe("fork-watch: row undefined, Claim.Lost vs Claim.Over, ended() idempoten
       { tenantId: "acme", executionId: "child-1" },
     );
     watchStart.ended();
-    await clockStart.advance(seconds(15));
+    // advance in two steps so a chained GRACE sleep after startTimeout would also expire if #started were not aborted
+    await clockStart.advance(seconds(5));
+    await clockStart.advance(seconds(5));
     await flush();
     expect(terminateStart).not.toHaveBeenCalled();
     expect(warnStart).not.toHaveBeenCalled();
@@ -391,6 +430,9 @@ describe("fork-watch: row undefined, Claim.Lost vs Claim.Over, ended() idempoten
     await flush();
     expect(sClosing.terminateGroup).toHaveBeenCalledTimes(1);
     expect(findLost).toHaveBeenCalledTimes(2);
+    // finish #end's GRACE wait so #isLooking becomes false while the process has not exited yet
+    await sClosing.clock.advance(seconds(5));
+    await flush();
     sClosing.watch.look();
     await flush();
     expect(findLost).toHaveBeenCalledTimes(2);

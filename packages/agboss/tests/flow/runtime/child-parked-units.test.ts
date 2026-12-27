@@ -207,6 +207,7 @@ describe("#1850 #1852: givenUpStreamErrorOf marks unwinding only for a live give
       ["given-up-stopped-thrown", asGivenUp(metStop), calm, {}],
       ["given-up-stopped-signal", givenUp, abortedBy(metStop), {}],
       ["given-up-paused-thrown", asGivenUp(metPause), calm, {}],
+      ["given-up-paused-signal", givenUp, abortedBy(metPause), {}],
       ["ordinary", new Error("ordinary"), calm, {}],
       ["not-undoable", givenUp, abortedBy(givenUp), { canUndo: false }],
     ];
