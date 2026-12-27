@@ -1,6 +1,7 @@
 // #1616: the fair claim's contracts — the three strategies, the cap, the excluded tenants, a skipped row that charges no one, the
 // tenants' virtual time under an erasure — on the core's in-memory and SQLite queues. They are standalone: `storeConformance`
 // and the queues' own contracts do not run them, so a store package that does not claim fairly yet stays green (#1628).
+import { describe, expect, it } from "vitest";
 import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import type { ChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
@@ -70,3 +71,46 @@ const childOnlyTarget = (): ErasureContractTarget => {
 };
 
 tenantQueueStateErasureContract(childOnlyTarget());
+
+describe("SQLite root row mapping", () => {
+  it("maps is_waiting = 1 to isWaiting: true and 0/null to undefined", async () => {
+    const { rootOf } = await import("../../src/infrastructure/sqlite/sqlite-root-queue-rows.js");
+    const base = {
+      tenant_id: "t-1",
+      execution_id: "e-1",
+      thread_id: "th-1",
+      owner_id: null,
+      workflow: "wf",
+      start_name: "start",
+      status: "running",
+      payload: "{}",
+      tenant_weight: 1,
+      queued_at: 1000,
+      instance_id: "i-1",
+      claimed_at: 2000,
+      ended_at: null,
+      build_id: null,
+      snapshot_hash: null,
+      build_sequence: null,
+      idempotency_key_digest: null,
+      fingerprint: null,
+      idempotency_expires_at: null,
+      schedule_slot_key: null,
+      target_build_id: null,
+      target_profile: null,
+      experiment_id: null,
+      variant_id: null,
+      is_shadow_dry_run: null,
+      source_execution_id: null,
+      erased: 0,
+      payload_codec: null,
+      is_waiting: 1,
+      waiting_token: 3,
+      fair_charge: null,
+    };
+
+    expect(rootOf(base).isWaiting).toBe(true);
+    expect(rootOf({ ...base, is_waiting: 0 }).isWaiting).toBeUndefined();
+    expect(rootOf({ ...base, is_waiting: null }).isWaiting).toBeUndefined();
+  });
+});
