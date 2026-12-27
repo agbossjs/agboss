@@ -1,13 +1,23 @@
 // The `files` shard (#1696) and the split `pii-*` mutation shards, apart from stryker-ranges.mjs for max-lines.
 
-/** The `files` shard (#1269, split from `files-pii` in #1696) of `stryker.config.mjs`: the files for models. */
+/** The `files` shard (#1269, split from `files-pii` in #1696, split in #1609): answer/tool/input/history/visit files, bytes, inline cap/offload, runtime, and collect-files. */
 export function filesShard() {
   return {
     configFile: "vitest.mutation-files.config.ts",
     mutate: [
-      "src/files/*.ts",
+      "src/files/{answer-files,answer-spend,assemble-files,batch-limits,decision-parts,file-bytes,file-needs,file-pieces,file-pool-excess,file-readers,file-runtime,files-schema,history-files,inline-cap,inline-offload,input-files,model-files,staged-files,tool-files,visit-files}.ts",
       // #899: the files of a tool's results as the model's messages: their limits, their masking and what reading them cost
       "src/graph/agent-loop/collect-files.ts",
+    ],
+  };
+}
+
+/** The `files-redaction` shard (split from `files`, #1609): redaction, masking, transcription, views, policy, rules, settings, ttl, errors. */
+export function filesRedactionShard() {
+  return {
+    configFile: "vitest.mutation-files-redaction.config.ts",
+    mutate: [
+      "src/files/{file-errors,file-mask,file-policy,file-policy-problems,file-redactor,file-rule-codes,file-rules,file-settings,file-transcriber,file-ttl,file-views,guarded-files,incomplete-transcripts,model-file-transcriber-work,model-image-redactor-answer,model-image-redactor-work,redacted-view,redaction-regions,redaction-values,redactor-prompts,redactor-rules,sharp-check,workflow-file-policy}.ts",
     ],
   };
 }

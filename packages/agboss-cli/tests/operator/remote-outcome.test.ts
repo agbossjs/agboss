@@ -289,8 +289,12 @@ describe("#1626 G6: a request that was never sent", () => {
     [{ code: "EHOSTUNREACH", syscall: "connect" }, "remote.unreachable"],
     [{ code: "ENETUNREACH", syscall: "connect" }, "remote.unreachable"],
     [{ code: "ENOTFOUND", syscall: "getaddrinfo" }, "remote.unreachable"],
+    [{ code: "EAI_AGAIN", syscall: "getaddrinfo" }, "remote.unreachable"],
     [{ code: "UND_ERR_CONNECT_TIMEOUT" }, "remote.unreachable"],
     [{ code: "CERT_HAS_EXPIRED" }, "remote.unreachable"],
+    [{ code: "DEPTH_ZERO_SELF_SIGNED_CERT" }, "remote.unreachable"],
+    [{ code: "ERR_TLS_CERT_ALTNAME_INVALID" }, "remote.unreachable"],
+    [{ code: "SELF_SIGNED_CERT_IN_CHAIN" }, "remote.unreachable"],
     // the route was lost under an open connection: the request may have arrived
     [{ code: "EHOSTUNREACH", syscall: "read" }, "remote.outcome-unknown"],
     [{ code: "ENETUNREACH", syscall: "write" }, "remote.outcome-unknown"],
@@ -343,6 +347,50 @@ describe("#1626 G6: a request that was never sent", () => {
     // AggregateError whose .errors are all refused, but .cause is ECONNRESET (must NOT follow .cause)
     const aggWithCause = new AggregateError([refused()], "ok-errors", { cause: resetErr });
     expect(wasNeverSent(new TypeError("fetch failed", { cause: aggWithCause }))).toBe(true);
+
+    // AggregateError containing an empty nested AggregateError must not treat the empty child as never-sent
+    const withEmptyChild = new AggregateError(
+      [refused(), new AggregateError([], "empty")],
+      "outer",
+    );
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: withEmptyChild }))).toBe(false);
+
+    // Cycle of objects with no leaf must fail closed
+    const cycleA: { errors: unknown[] } = { errors: [] };
+    const cycleB: { errors: unknown[] } = { errors: [cycleA] };
+    cycleA.errors.push(cycleB);
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: cycleA }))).toBe(false);
+
+    // Getter that succeeds during walkErrors and throws on the second read in hasNestedErrors
+    let readCount = 0;
+    const flakyErrors = {};
+    Object.defineProperty(flakyErrors, "errors", {
+      get() {
+        readCount += 1;
+        if (readCount === 1) return [];
+        throw new Error("second read boom");
+      },
+    });
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: flakyErrors }))).toBe(false);
+
+    // Getter that throws on first read (walkErrors.threw) and returns [] on second read
+    let walkThrowCount = 0;
+    const refusedWalkThrow = { code: "ECONNREFUSED", syscall: "connect" };
+    Object.defineProperty(refusedWalkThrow, "errors", {
+      get() {
+        walkThrowCount += 1;
+        if (walkThrowCount === 1) throw new Error("first read boom");
+        return [];
+      },
+    });
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: refusedWalkThrow }))).toBe(false);
+
+    // Over MAX_ERROR_WALK (4096) entries with reset after the truncation boundary
+    const truncated = new AggregateError(
+      [...Array.from({ length: 4096 }, refused), resetErr],
+      "truncated",
+    );
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: truncated }))).toBe(false);
   });
 });
 

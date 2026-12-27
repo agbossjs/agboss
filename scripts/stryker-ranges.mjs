@@ -123,10 +123,9 @@ export function pausePollShard() {
 }
 
 /**
- * The `spend` shard (#1356) of `stryker.config.mjs`: what a call or a service cost and which usage counts — the
- * usage record and its multiset key (counted once), the cost of a call and of a service, the usage a checkpoint
- * restores and a response reports, the spend of a queued child, the budget's rules, periods and deadline, and
- * the run's budgets.
+ * The `spend` shard (#1356, split in #1609): what a call or a service cost and which usage counts — the usage record
+ * and its multiset key, the cost of a call and of a service, the usage a checkpoint restores and a response reports,
+ * and the spend of a queued child.
  */
 export function spendShard() {
   return {
@@ -138,6 +137,18 @@ export function spendShard() {
       "src/models/calls/response-usage.ts",
       "src/models/cost.ts",
       "src/components/{spend-recorder,decision-model}.ts",
+    ],
+  };
+}
+
+/**
+ * The `spend-budgets` shard (split from `spend`, #1609): the budget's profile, rules, periods, overlay, spend, and
+ * deadline, and the run's budgets.
+ */
+export function spendBudgetsShard() {
+  return {
+    configFile: "vitest.mutation-spend-budgets.config.ts",
+    mutate: [
       "src/application/budget-profile.ts",
       "src/budgets/{budget,budget-overlay,budget-period,budget-rules,budget-spend,execution-deadline}.ts",
       "src/run/{run-budgets,open-budgets,claimed-budgets}.ts",

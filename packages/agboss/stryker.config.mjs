@@ -1,5 +1,5 @@
 import process from "node:process";
-import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
+import { coreStrykerConfig } from "../../scripts/stryker-core-config.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
@@ -46,17 +46,25 @@ export const SHARDS = {
   // (#501, #520), a hand-over that is not a failure (P5)
   takeover: ranges.takeoverShard(),
   "recovery-takeover": core.recoveryTakeoverShard(),
+  "recovery-takeover-limits": core.recoveryTakeoverLimitsShard(),
+  "recovery-takeover-owed": core.recoveryTakeoverOwedShard(),
   "recovery-wakes": core.recoveryWakesShard(),
   "recovery-pass": core.recoveryPassShard(),
   "recovery-ends": core.recoveryEndsShard(),
   "undo-unknown": core.undoUnknownShard(),
+  "undo-unknown-keep": core.undoUnknownKeepShard(),
   "undo-entries": core.undoEntriesShard(),
   "undo-core": core.undoCoreShard(),
+  "undo-marks": core.undoMarksShard(),
+  "undo-registry": core.undoRegistryShard(),
   "unwind-flow": core.unwindFlowShard(),
+  "unwind-held": core.unwindHeldShard(),
   "unwind-calls": core.unwindCallsShard(),
   "unwind-root": core.unwindRootShard(),
   "unwind-state": core.unwindStateShard(),
+  "unwind-kept": core.unwindKeptShard(),
   "unwind-steps": core.unwindStepsShard(),
+  "unwind-launch": core.unwindLaunchShard(),
   // #1621: whose an effect is, who relies on it, and whether its undo runs
   "undone-effects-undo": ranges.undoneEffectsUndoShard(),
   "undone-effects-writer": ranges.undoneEffectsWriterShard(),
@@ -65,10 +73,12 @@ export const SHARDS = {
   money: core.moneyShard(),
   // spend (#1356): what a call or a service cost and which usage counts, the budget's rules and the run's budgets
   spend: ranges.spendShard(),
+  "spend-budgets": ranges.spendBudgetsShard(),
   // cancel and lost leases (#1356): the cancel of a thread and of a resting tree, what a lease reports and releases
   "cancel-requests": ranges.cancelRequestsShard(),
   "cancel-pause": ranges.cancelPauseShard(),
   "cancel-leases": ranges.cancelLeasesShard(),
+  "cancel-stops": ranges.cancelStopsShard(),
   // the fenced effects a component injects, the fence a step reads, the components that reach a fencing service (#1356)
   "fenced-reach": ranges.fencedReachShard(),
   // the built-in pause stores, their notices and the rate limits (#1356)
@@ -97,6 +107,7 @@ export const SHARDS = {
   // regions, answer and tool files, the start rules; and the PII key hierarchy: tokens, the policy set's
   // hash, the redaction and mask cache keys. One shard `files-pii` until #1696: it outgrew the four-hour job.
   files: ranges.filesShard(),
+  "files-redaction": ranges.filesRedactionShard(),
   "pii-keys": ranges.piiKeysShard(),
   "pii-media": ranges.piiMediaShard(),
   "pii-text": ranges.piiTextShard(),
@@ -148,6 +159,8 @@ export const SHARDS = {
   // #1611: the W3C trace context across hops — the strict reader, where a pass's trace begins (a caller's, a queued child's, a resume's, a takeover's) and the links it carries
   tracing: observability.tracingShard(),
   schedules: schedules.schedulesShard(),
+  "schedules-run": schedules.schedulesRunShard(),
+  "schedules-stores": schedules.schedulesStoresShard(),
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
   "execution-stream": observability.executionStreamShard(),
   // #1665: online experiments — the ring, the statistics, the stores with their sticky pins
@@ -214,6 +227,7 @@ export const SHARDS = {
   "environments-secrets": models.environmentsSecretsShard(),
   // #1626: the remote control plane's authentication and RBAC: the lattice, the principal's admission, the OIDC verifier, the static bearer
   "control-plane": models.controlPlaneAuthShard(),
+  "control-plane-routes": models.controlPlaneRoutesShard(),
   "models-bedrock": models.bedrockShard(),
   "models-azure": models.azureShard(),
   // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
@@ -230,6 +244,8 @@ export const SHARDS = {
   // #1664: the reflection rollups — a delta's additions, the key of a bucket, the reads' scope, the anomaly ring, the stores' rows
   "reflection-rollup": reflection.reflectionRollupShard(),
   "reflection-policy": reflection.reflectionPolicyShard(),
+  "reflection-hotspots": reflection.reflectionHotspotsShard(),
+  "reflection-reads": reflection.reflectionReadsShard(),
   "reflection-scoring": reflection.reflectionScoringShard(),
   "reflection-hooks": reflection.reflectionHooksShard(),
   "reflection-checks": reflection.reflectionChecksShard(),
@@ -261,31 +277,4 @@ export const SHARDS = {
   "rag-hybrid": embeddings.ragHybridShard(),
 };
 
-const shard = process.env.MUTATION_SHARD ?? "fencing-leases";
-const chosen = SHARDS[shard];
-if (chosen === undefined)
-  throw new Error(`MUTATION_SHARD: "${shard}" is none of ${Object.keys(SHARDS).join(", ")}`);
-
-export default {
-  testRunner: "vitest",
-  vitest: { configFile: chosen.configFile },
-  plugins: ["@stryker-mutator/vitest-runner"],
-  mutate: chosen.mutate,
-  coverageAnalysis: "perTest",
-  concurrency: 3,
-  incremental: true,
-  // FORCE=1 is `--force`: every mutant runs again, a reused incremental file cannot report a false 100 %
-  force: process.env.FORCE === "1",
-  incrementalFile: `reports/stryker-incremental-${shard}.json`,
-  reporters: ["clear-text", "progress", "json"],
-  jsonReporter: { fileName: `reports/mutation/${shard}.json` },
-  thresholds: { high: 100, low: 95, break: 100 },
-  // #1367: timeoutFactor x the covering tests' net time + timeoutMS is above 3 x the whole run (stryker-timeouts-ms.mjs)
-  timeoutMS: timeoutOf(shard),
-  timeoutFactor: 3,
-  // #1242: the initial run of a shard's tests under coverage, bounded by Stryker at 5 min unless set:
-  // the fencing and keys-and-calls dry runs took up to 4 min 46 s on a slow runner and failed there
-  // at exactly 5 min (#1207, #1138), with no test hung. 10 min keeps a hang bounded and a slow runner green.
-  dryRunTimeoutMinutes: 10,
-  tempDirName: `.stryker-tmp-${shard}`,
-};
+export default coreStrykerConfig(SHARDS, process.env.MUTATION_SHARD);

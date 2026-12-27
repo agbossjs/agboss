@@ -69,6 +69,13 @@ describe("RemoteClient", () => {
     expect(seen[0]?.get("accept")).toBe("application/json");
     expect(seen[0]?.get("content-type")).toBeNull();
     expect(seen[1]?.get("content-type")).toBe("application/json");
+
+    const okOn201 = new RemoteClient(TARGET, () =>
+      Promise.resolve(new Response(JSON.stringify({ ok: true, data: "hi" }), { status: 201 })),
+    );
+    await expect(okOn201.call({ method: "GET", path: "/pauses" })).rejects.toMatchObject({
+      code: "remote.refused",
+    });
   });
 
   it("treats non-JSON 2xx/3xx on a change as outcome-unknown and non-JSON 4xx as refusal", async () => {
@@ -119,6 +126,28 @@ describe("RemoteClient", () => {
         )
       ).code,
     ).toBe("remote.server-error");
+
+    // Without openCodes, even a server error carrying jobId is outcome-unknown
+    const withoutOpenCodes = await cliErrorOf(() =>
+      noCode.call({ method: "POST", path: "/erase" }),
+    );
+    expect(withoutOpenCodes.code).toBe("remote.outcome-unknown");
+
+    // Non-JSON or envelope-without-error responses with openCodes must not throw TypeError
+    const openOpts = {
+      method: "POST" as const,
+      path: "/erase",
+      openCodes: new Set(["erasure.trees-failed"]),
+    };
+    const nonJson500 = new RemoteClient(TARGET, () =>
+      Promise.resolve(new Response("oops", { status: 500 })),
+    );
+    expect((await cliErrorOf(() => nonJson500.call(openOpts))).code).toBe("remote.outcome-unknown");
+
+    const noErr500 = new RemoteClient(TARGET, () =>
+      Promise.resolve(new Response(JSON.stringify({ ok: false }), { status: 500 })),
+    );
+    expect((await cliErrorOf(() => noErr500.call(openOpts))).code).toBe("remote.outcome-unknown");
   });
 
   it("accepts an exact 8 MB body, rejects over 8 MB or a broken read stream, and releases idle timer on lines()", async () => {
@@ -130,14 +159,29 @@ describe("RemoteClient", () => {
       "remote.answer-too-large",
     );
 
+    let pulledThird = false;
+    const boundedChunks = [exact, Buffer.from("b"), Buffer.from("c")];
+    let chunkIndex = 0;
+    const bigStream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          const next = boundedChunks[chunkIndex++];
+          if (chunkIndex === 3) pulledThird = true;
+          if (next === undefined) controller.close();
+          else controller.enqueue(next);
+        },
+      },
+      new CountQueuingStrategy({ highWaterMark: 0 }),
+    );
     const big = new RemoteClient(TARGET, () =>
-      Promise.resolve(new Response(streamOf([exact, Buffer.from("b")]), { status: 200 })),
+      Promise.resolve(new Response(bigStream, { status: 200 })),
     );
     const bigErr = await cliErrorOf(() => big.call({ method: "GET", path: "/x" }));
     expect([bigErr.code, bigErr.message]).toEqual([
       "remote.answer-too-large",
       "the control plane's answer is too large or did not arrive",
     ]);
+    expect(pulledThird).toBe(false);
 
     const broken = new RemoteClient(TARGET, () =>
       Promise.resolve(new Response(streamOf([], new Error("reset")), { status: 200 })),
@@ -202,7 +246,9 @@ describe("remote-outcome helpers", () => {
     expect(streamBroken().message).toBe(
       "the control plane's stream broke before its end: what came is not all of it",
     );
-    expect(streamBroken().advice).toEqual({ hint: "run it again" });
+    const brokenAdvice = streamBroken().advice;
+    expect(brokenAdvice).toEqual({ hint: "run it again" });
+    expect("nextCommand" in brokenAdvice).toBe(false);
     expect(streamBroken("agboss next").advice).toEqual({
       hint: "run it again",
       nextCommand: "agboss next",

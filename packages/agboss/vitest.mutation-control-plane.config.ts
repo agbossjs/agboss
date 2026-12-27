@@ -1,7 +1,8 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * The tests Stryker runs on the remote control plane's authentication and RBAC (#1626, shard `control-plane` of `stryker.config.mjs`): the capability lattice, the principal's admission, the OIDC verifier over a loopback JWKS endpoint, the static bearer. One process, no nested vitest and no pods.
+ * The tests Stryker runs on shard `control-plane` (split in #1609): auth, RBAC, OIDC, JWS, JWKS, admission, audit,
+ * listener, and wire helpers. One process, no nested vitest and no pods.
  */
 export default defineConfig({
   test: {
@@ -10,6 +11,8 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: ["tests/http/control-plane/*.test.ts", "tests/core/made-change.test.ts"],
+    include: [
+      "tests/http/control-plane/{auth-result,bearer-auth,bearer-header,change-application,change-audit,change-guards,change-late,change-masks,jwks-cache,jws,listener-actor-key,listener-admission,listener-change,listener-erase,listener-read,listener-sse,listener-target,ndjson,oidc-claims,oidc-jwt,pause-assigned,pause-caller,rbac,records-not-kept}.test.ts",
+    ],
   },
 });

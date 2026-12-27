@@ -52,19 +52,29 @@ jobs:
       # a file the shard mutates that no test of the shard runs is NoCoverage at the end of a run of up to 50 min
       - name: A test of the shard runs every file it mutates
         run: node scripts/check-mutation-reach.mjs --shard ${{ matrix.shard }} --workers 2
+      # #1367: an incremental run keeps the Timeouts a run under other limits made (a survivor read as one), so the
+      # shard's own vitest config and limit are in the key: a change of them runs this shard cold
+      - name: The conditions the shard's cached results were made under
+        id: conditions
+        run: echo "hash=$(node scripts/mutation-cache-key.mjs ${{ matrix.shard }})" >> "$GITHUB_OUTPUT"
       - name: Restore the shard's last mutation run
         if: ${{ !inputs.cold }}
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.PACKAGE_DIR }}/reports/stryker-incremental-${{ matrix.shard }}.json
-          # #1367: the limits and the vitest configs are in the key: an incremental run keeps the Timeouts a run
-          # under other limits made (a survivor read as one), so a change of them runs every shard cold
-          key: stryker-${{ matrix.shard }}-${{ hashFiles('packages/agboss/stryker.config.mjs', 'packages/agboss-cli/stryker.config.mjs', 'packages/agboss-cli/stryker-shards.mjs', 'scripts/stryker-timeouts-ms.mjs', 'packages/agboss/vitest.mutation*.config.ts', 'packages/agboss-cli/vitest.mutation*.config.ts') }}-${{ github.sha }}
-          restore-keys: stryker-${{ matrix.shard }}-${{ hashFiles('packages/agboss/stryker.config.mjs', 'packages/agboss-cli/stryker.config.mjs', 'packages/agboss-cli/stryker-shards.mjs', 'scripts/stryker-timeouts-ms.mjs', 'packages/agboss/vitest.mutation*.config.ts', 'packages/agboss-cli/vitest.mutation*.config.ts') }}-
+          key: stryker-${{ matrix.shard }}-${{ steps.conditions.outputs.hash }}-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: stryker-${{ matrix.shard }}-${{ steps.conditions.outputs.hash }}-
       - name: Mutation testing of the shard (break below 100 % killed or justified)
         env:
           FORCE: ${{ inputs.cold && '--force' || '' }}
         run: npm run test:mutation -w "$WORKSPACE" -- $FORCE
+      # saved whether the shard passed or not: the next run of a failed shard tests only what changed
+      - name: Keep the shard's mutation run
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.PACKAGE_DIR }}/reports/stryker-incremental-${{ matrix.shard }}.json
+          key: stryker-${{ matrix.shard }}-${{ steps.conditions.outputs.hash }}-${{ github.sha }}-${{ github.run_id }}
       # the result as the job's summary and in the log: the survivors and the lines no test runs, file:line
       - name: The shard's result (job summary)
         if: always()
