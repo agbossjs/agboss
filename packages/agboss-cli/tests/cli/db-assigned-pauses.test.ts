@@ -2,10 +2,17 @@
  * #1520: `agboss db check` lists the open pauses that name assignees, by their keys and with what to do: one an earlier build
  * opened for a chat's or a team's id, given as a person, can be answered by nobody and would otherwise wait in silence.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PauseRespondent, type ListedPause } from "@agboss/core";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
-import { assignedPausesIn, MAX_LISTED, sayAssigned } from "../../src/db-assigned-pauses.js";
+import * as localSurface from "../../src/operator/local-surface.js";
+import {
+  assignedPausesIn,
+  assignedPausesTold,
+  MAX_LISTED,
+  sayAssigned,
+} from "../../src/db-assigned-pauses.js";
 
 const pause = (key: string, over: Partial<ListedPause> = {}): ListedPause =>
   ({
@@ -101,5 +108,29 @@ describe("the open pauses that name assignees", () => {
       "  p1  refund (ops-channel)  -100, U1",
       "  p1  refund  -100, U1",
     ]);
+  });
+
+  it("opens the local operator surface with registersBuild: false and closes it", async () => {
+    const close = vi.fn(() => Promise.resolve());
+    const openSpy = vi.spyOn(localSurface, "openLocalOperatorSurface").mockResolvedValue(
+      asFixture<Awaited<ReturnType<typeof localSurface.openLocalOperatorSurface>>>({
+        mode: "local",
+        listPauses: () => Promise.resolve({ items: [] }),
+        close,
+      }),
+    );
+    const said: string[] = [];
+    const context = { say: (line: string) => said.push(line) } as Pick<
+      CommandContext,
+      "say"
+    > as CommandContext;
+
+    try {
+      expect(await assignedPausesTold(context)).toEqual({ items: [], more: false });
+      expect(openSpy).toHaveBeenCalledWith(context, { registersBuild: false });
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 });

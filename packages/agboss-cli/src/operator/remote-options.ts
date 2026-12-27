@@ -91,6 +91,7 @@ export async function remoteTargetOf(
   context: CommandContext,
   options: { readonly allowLocalOptions?: boolean } = {},
 ): Promise<RemoteTarget> {
+  // Stryker disable next-line StringLiteral: when remoteUrlOf is undefined and io.remote is absent, baseOf rejects both "" and mutant text as remote.url-invalid
   const text = remoteUrlOf(context) ?? "";
   if (options.allowLocalOptions !== true)
     for (const name of LOCAL_ONLY) {

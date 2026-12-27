@@ -79,6 +79,7 @@ interface Frame {
 
 /** The server-sent events of the lines: a blank line ends one, a comment or a hint is none. One cut before its end is `broken`. */
 async function* framesOf(lines: AsyncIterable<string>, broken: () => Error): AsyncGenerator<Frame> {
+  // Stryker disable next-line StringLiteral: framesOf is private to watchedOf, which only tests frame.event === "error"
   let event = "";
   let data: string[] = [];
   for await (const line of lines) {
@@ -86,6 +87,7 @@ async function* framesOf(lines: AsyncIterable<string>, broken: () => Error): Asy
     else if (line.startsWith("data: ")) data.push(line.slice(6));
     else if (line === "") {
       if (data.length > 0) yield { event, data: data.join("\n") };
+      // Stryker disable next-line StringLiteral: framesOf is private to watchedOf, which only tests frame.event === "error"
       event = "";
       data = [];
     }
@@ -120,12 +122,16 @@ function eventOf(text: string): SequencedExecutionEvent | undefined {
 
 /** The refusal an `event: error` frame says, when it is one of the stream's own. */
 function refusalIn(text: string): ApplicationRefusal | undefined {
+  // prettier-ignore
   try {
+    // Stryker disable next-line OptionalChaining: null.code throws inside try/catch, which returns undefined either way
     const code: unknown = (JSON.parse(text) as { code?: unknown } | null)?.code;
     return typeof code === "string" && STREAM_REFUSALS.has(code)
       ? new ApplicationRefusal(code, `the control plane ended the stream (${code})`)
       : undefined;
-  } catch {
+  }
+  // Stryker disable next-line BlockStatement: an empty catch block returns undefined, the same as return undefined
+  catch {
     return undefined;
   }
 }

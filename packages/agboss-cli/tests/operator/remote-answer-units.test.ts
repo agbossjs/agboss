@@ -22,8 +22,11 @@ describe("revived", () => {
     expect(revived("createdAt", iso)).toBeInstanceOf(Date);
     expect(revived("createdAt", "2026-01-02T03:04:05.123Z")).toBeInstanceOf(Date);
     expect(revived("createdAt", 123)).toBe(123);
+    const coercible = { toString: () => iso };
+    expect(revived("createdAt", coercible)).toBe(coercible);
     expect(revived("createdAt", `x${iso}`)).toBe(`x${iso}`);
     expect(revived("createdAt", `${iso}x`)).toBe(`${iso}x`);
+    expect(revived("xat", iso)).toBe(iso);
     expect(revived("xcreatedAt1", iso)).toBe(iso);
     expect(revived("createdAtExtra", iso)).toBe(iso);
     expect(revived("startedAt", iso)).toBe(iso);
@@ -38,9 +41,12 @@ describe("ApplicationRefusal & openErasureOf", () => {
 
     expect(openErasureOf(undefined)).toEqual({});
     expect(openErasureOf({ ok: false, error: { jobId: "" } })).toEqual({});
-    expect(
-      openErasureOf({ ok: false, error: { jobId: "j1", executionIds: "nope", total: "2" } }),
-    ).toEqual({ jobId: "j1" });
+    const withoutIds = openErasureOf({
+      ok: false,
+      error: { jobId: "j1", executionIds: "nope", total: "2" },
+    });
+    expect(withoutIds).toEqual({ jobId: "j1" });
+    expect("executionIds" in withoutIds).toBe(false);
     expect(
       openErasureOf({ ok: false, error: { jobId: "j1", executionIds: ["e1", 2], total: 1 } }),
     ).toEqual({ jobId: "j1", total: 1 });
@@ -53,6 +59,13 @@ describe("ApplicationRefusal & openErasureOf", () => {
 describe("answeredOf & failureOf", () => {
   it("formats status and safe code only", () => {
     expect(answeredOf(500, undefined)).toBe("the control plane answered 500");
+    expect(answeredOf(500, { ok: false })).toBe("the control plane answered 500");
+    expect(answeredOf(500, { ok: false, error: { code: "!abc" } })).toBe(
+      "the control plane answered 500",
+    );
+    expect(answeredOf(500, { ok: false, error: { code: "abc!" } })).toBe(
+      "the control plane answered 500",
+    );
     expect(answeredOf(500, { ok: false, error: { code: "BAD CODE!" } })).toBe(
       "the control plane answered 500",
     );
@@ -95,6 +108,11 @@ describe("answeredOf & failureOf", () => {
     expect(own).toBeInstanceOf(ApplicationRefusal);
     expect(own.pauseIds).toBeUndefined();
     expect(failureOf(409, undefined, { ownCodes: new Set(["x"]) })).toBeInstanceOf(CliError);
+    const emptyOwn = failureOf(409, undefined, { ownCodes: new Set([""]) });
+    expect(emptyOwn).toBeInstanceOf(ApplicationRefusal);
+    expect(failureOf(409, { ok: false }, { ownCodes: new Set([""]) })).toBeInstanceOf(
+      ApplicationRefusal,
+    );
   });
 });
 

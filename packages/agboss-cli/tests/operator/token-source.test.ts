@@ -12,6 +12,7 @@ import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 
 const closedFds: number[] = [];
+let readPlan: number[] | undefined;
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
@@ -19,6 +20,20 @@ vi.mock("node:fs", async (importOriginal) => {
     closeSync: (fd: number) => {
       closedFds.push(fd);
       actual.closeSync(fd);
+    },
+    readSync: (
+      fd: number,
+      buffer: NodeJS.ArrayBufferView,
+      offset: number,
+      length: number,
+      position: number | null,
+    ) => {
+      if (readPlan !== undefined) {
+        const limit = readPlan.shift();
+        if (limit === undefined || limit === 0) return 0;
+        return actual.readSync(fd, buffer, offset, Math.min(length, limit), position);
+      }
+      return actual.readSync(fd, buffer, offset, length, position);
     },
   };
 });
@@ -35,6 +50,7 @@ const tempDir = (): string => {
 };
 
 afterEach(() => {
+  readPlan = undefined;
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -64,7 +80,12 @@ const ctxOf = (
 
 const refusalOf = async (
   context: CommandContext,
-): Promise<{ readonly code: string; readonly message: string; readonly hint?: string }> => {
+): Promise<{
+  readonly code: string;
+  readonly message: string;
+  readonly hint?: string;
+  readonly hasHint: boolean;
+}> => {
   try {
     await remoteTokenOf(context);
   } catch (error) {
@@ -72,6 +93,7 @@ const refusalOf = async (
       return {
         code: error.code,
         message: error.message,
+        hasHint: "hint" in error.advice,
         ...(error.advice.hint === undefined ? {} : { hint: error.advice.hint }),
       };
     }
@@ -106,6 +128,7 @@ describe("remoteTokenOf", () => {
   it("refuses a missing or blank token with remote.token-missing", async () => {
     expect(await refusalOf(ctxOf())).toEqual({
       code: "remote.token-missing",
+      hasHint: false,
       message:
         "no token: set AGBOSS_REMOTE_TOKEN (or the variable --token-env names), or pass --token-file or --token-stdin",
     });
@@ -117,6 +140,7 @@ describe("remoteTokenOf", () => {
   it("refuses tokens with spaces/bad chars or longer than 16 KB", async () => {
     expect(await refusalOf(ctxOf({}, { env: { AGBOSS_REMOTE_TOKEN: "bad token" } }))).toEqual({
       code: "remote.token-invalid",
+      hasHint: false,
       message: "the token is not a bearer token (printable characters, no spaces)",
     });
     const exact = "a".repeat(MAX_TOKEN_BYTES);
@@ -134,11 +158,21 @@ describe("remoteTokenOf", () => {
     closedFds.length = 0;
 
     expect(await remoteTokenOf(ctxOf({ "token-file": "tok" }, { cwd: dir }))).toBe(exact);
+    readPlan = [10_000, 6_384, 0];
+    writeFileSync(file, exact, { mode: 0o600 });
+    expect(await remoteTokenOf(ctxOf({ "token-file": file }, { cwd: dir }))).toBe(exact);
+    readPlan = [MAX_TOKEN_BYTES, 1];
     writeFileSync(file, `${exact}y`, { mode: 0o600 });
     expect(await refusalOf(ctxOf({ "token-file": file }, { cwd: dir }))).toMatchObject({
       code: "remote.token-invalid",
     });
-    expect(closedFds).toHaveLength(2);
+    readPlan = [10_000, 6_385, 1];
+    expect(await refusalOf(ctxOf({ "token-file": file }, { cwd: dir }))).toMatchObject({
+      code: "remote.token-invalid",
+    });
+    expect(readPlan).toEqual([1]);
+    readPlan = undefined;
+    expect(closedFds).toHaveLength(4);
   });
 
   it("refuses a directory or group/world-readable --token-file and still closes the descriptor", async () => {
@@ -146,6 +180,7 @@ describe("remoteTokenOf", () => {
     closedFds.length = 0;
     expect(await refusalOf(ctxOf({ "token-file": dir }, { cwd: dir }))).toEqual({
       code: "remote.token-file-unsafe",
+      hasHint: false,
       message: "--token-file is not a regular file",
     });
     const file = join(dir, "open");
@@ -153,6 +188,7 @@ describe("remoteTokenOf", () => {
     chmodSync(file, 0o644);
     expect(await refusalOf(ctxOf({ "token-file": file }, { cwd: dir }))).toEqual({
       code: "remote.token-file-unsafe",
+      hasHint: true,
       message: "--token-file is readable by others than its owner",
       hint: "chmod 600 the file",
     });
@@ -169,6 +205,7 @@ describe("remoteTokenOf", () => {
   it("reads --token-stdin from string and Buffer chunks and refuses missing stdin", async () => {
     expect(await refusalOf(ctxOf({ "token-stdin": true }))).toEqual({
       code: "remote.token-missing",
+      hasHint: false,
       message: "--token-stdin has no stdin to read",
     });
     const stream = Readable.from(["part1.", Buffer.from("part2\n")]);
@@ -190,5 +227,24 @@ describe("remoteTokenOf", () => {
     expect(await refusalOf(ctxOf({ "token-stdin": true }, { stdin: twoChunks }))).toMatchObject({
       code: "remote.token-invalid",
     });
+    // Exact bound followed by one more byte must NOT break early before reading the extra byte
+    const exactPlusOne = Readable.from(["a".repeat(MAX_TOKEN_BYTES), "b"]);
+    expect(await refusalOf(ctxOf({ "token-stdin": true }, { stdin: exactPlusOne }))).toMatchObject({
+      code: "remote.token-invalid",
+    });
+    // Must stop reading after exceeding MAX_TOKEN_BYTES (bounded to 3 chunks max)
+    let pulledThird = false;
+    const chunks = ["a".repeat(10_000), "b".repeat(10_000), "c"];
+    const bounded = new Readable({
+      read() {
+        const next = chunks.shift();
+        if (chunks.length === 0 && next === "c") pulledThird = true;
+        this.push(next ?? null);
+      },
+    });
+    expect(await refusalOf(ctxOf({ "token-stdin": true }, { stdin: bounded }))).toMatchObject({
+      code: "remote.token-invalid",
+    });
+    expect(pulledThird).toBe(false);
   });
 });

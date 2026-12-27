@@ -141,6 +141,18 @@ describe("assertConfirmed", () => {
     );
     expect(error.advice.nextCommand).toBe("agboss threads stop --dry-run");
   });
+
+  it("never repeats non-boolean yes or dry-run values in the suggested command", () => {
+    const error = refusal(() => {
+      assertConfirmed(
+        contextOf({ yes: "1", "dry-run": "1", tenant: "acme" }, ["stop", "t-42"], false),
+        "threads stop",
+        "stops",
+      );
+    });
+
+    expect(error.advice.nextCommand).toBe("agboss threads stop t-42 --tenant acme --dry-run");
+  });
 });
 
 describe("idArgument", () => {
