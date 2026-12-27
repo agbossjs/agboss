@@ -157,6 +157,7 @@ export async function* framesOf(
       const step = await awaitedStep(pending, clock, drain?.signal);
       if (step === "drained") {
         isDrained = true;
+        // Stryker disable next-line OptionalChaining: equivalent: awaitedStep only returns "drained" when drain?.signal is defined and aborted
         drain?.leave();
         yield RETRY_FRAME;
         return;

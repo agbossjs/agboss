@@ -337,9 +337,19 @@ describe("cutCandidates and provenCutOf (#1613 AC2)", () => {
     const limits = { isLong: false, holdback: 1, openAt: 100 };
 
     // whole contradicts shown
-    expect(await provenCutOf("a. b", () => Promise.resolve("BAD:a. b"), limits, shown)).toBe(
-      NoCut.Unproven,
-    );
+    let wholeCalls = 0;
+    expect(
+      await provenCutOf(
+        "a. b",
+        (s) => {
+          wholeCalls += 1;
+          return Promise.resolve(s === "PRE:a. b" ? "BAD:whole" : s);
+        },
+        limits,
+        shown,
+      ),
+    ).toBe(NoCut.Unproven);
+    expect(wholeCalls).toBe(1);
     // single candidate that contradicts shown on prefix only (even if whole is "undefined")
     expect(
       await provenCutOf("a. b", (s) => Promise.resolve(s === "PRE:a. " ? "BAD" : s), limits, shown),
@@ -380,6 +390,8 @@ describe("ShownContext (#1613 AC2)", () => {
     expect(ctx.text).toEqual({ raw: "bbbccd", masked: "BBBCCD" });
     ctx.clear();
     expect(ctx.text).toEqual({ raw: "", masked: "" });
+    ctx.add({ raw: "z", masked: "Z" });
+    expect(ctx.text).toEqual({ raw: "z", masked: "Z" });
     expect(afterShown("nope", { raw: "x", masked: "X" })).toBeUndefined();
 
     const zero = new ShownContext(0);
@@ -558,5 +570,49 @@ describe("StreamObservabilityMasker failure, pacing, and backlog guards (#1613 A
     expect(huge.out.join("")).toBe(c1 + c2 + c3 + c4 + tail);
     expect(seen.some((s) => s.includes("aaaa"))).toBe(false);
     expect(seen.some((s) => s.includes("cccc"))).toBe(true);
+  });
+
+  it("batches synchronous pushes into one scheduled look and never sends > WINDOW_CAP to #finished()", async () => {
+    let batchCalls = 0;
+    const batched = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 100,
+        value: (t: string) => {
+          batchCalls += 1;
+          return Promise.resolve(`W(${String(t.length)}):${t}`);
+        },
+      }),
+    );
+    batched.masker.push(`One. ${"x".repeat(200)}`);
+    batched.masker.push("y".repeat(200));
+    await batched.masker.end();
+    // 1 look (whole + candidate prefix + candidate tail = 3 calls) + #finished() (1 call) = 4
+    expect(batchCalls).toBe(4);
+
+    const lengths: number[] = [];
+    let resolveFirstLook: (() => void) | undefined;
+    const firstLookDone = new Promise<void>((resolve) => {
+      resolveFirstLook = resolve;
+    });
+    const overWindow = masker(
+      maskOf({
+        isSyncOnly: false,
+        maxMatchLength: 100,
+        value: (t: string) => {
+          lengths.push(t.length);
+          if (lengths.length === 3) resolveFirstLook?.();
+          return Promise.resolve(`W(${String(t.length)}):${t}`);
+        },
+      }),
+    );
+    overWindow.masker.push(`One. ${"x".repeat(WINDOW_CAP - 10)}`);
+    await firstLookDone;
+    // #isScheduled is still true while the 3rd mask call settles: adding 20 chars pushes #text past WINDOW_CAP
+    // without scheduling a second look, so #drained(true) starts with #text.length > WINDOW_CAP.
+    overWindow.masker.push("y".repeat(20));
+    await overWindow.masker.end();
+    expect(overWindow.out).toEqual([MASK_FAILED]);
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(WINDOW_CAP);
   });
 });
