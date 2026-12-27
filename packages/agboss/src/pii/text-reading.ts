@@ -66,6 +66,7 @@ const isEscapedTwice = (text: string): boolean =>
   /\\\\(?:u[\da-f]{4}|x[\da-f]{2})|\\u\{|\\U[\dA-F]{8}/iu.test(text);
 const ESCAPE = /\\(?:u([\da-f]{4})|x([\da-f]{2}))/giu;
 const charOf = (long: string | undefined, short: string | undefined): string =>
+  // Stryker disable next-line StringLiteral: equivalent: ESCAPE always matches either `long` or `short`
   String.fromCharCode(parseInt(long ?? short ?? "", 16));
 
 /**

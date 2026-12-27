@@ -36,6 +36,7 @@ function bracketEndOf(text: string, start: number, slashes: number): number {
       if (!text.startsWith(sign, end)) return end;
       signs.lastIndex = end + sign.length;
     } else {
+      // Stryker disable next-line AssignmentOperator: equivalent: negating the balance counter preserves `open === 0`
       open += "[{".includes(sign) ? 1 : -1;
       if (open === 0) return signs.lastIndex;
     }
@@ -53,7 +54,10 @@ interface WrittenValue {
 
 /** The value after a match of `fieldsIn`. */
 function valueAfter(text: string, match: RegExpExecArray): WrittenValue {
-  const { slashes = "", bare, open } = match.groups ?? {};
+  const groups = match.groups ?? {};
+  // Stryker disable next-line StringLiteral: equivalent: `slashes` is a mandatory capture group in fieldsIn
+  const slashes = groups.slashes ?? "";
+  const { bare, open } = groups;
   const start = match.index + match[0].length;
   if (bare !== undefined) return { value: bare, end: start, close: `${slashes}"` };
   if (open === undefined)
@@ -76,9 +80,18 @@ export function textHiderOf(names: SensitiveNames): (text: string) => string {
     const fields = new RegExp(source, flags);
     let [shown, from] = ["", 0];
     for (let match = fields.exec(text); match !== null; match = fields.exec(text)) {
-      const { field = "", slashes = "", name = "" } = match.groups ?? {};
+      const groups = match.groups ?? {};
+      // Stryker disable next-line StringLiteral: equivalent: `field` is a mandatory capture group in fieldsIn
+      const field = groups.field ?? "";
+      // Stryker disable next-line StringLiteral: equivalent: `slashes` is a mandatory capture group in fieldsIn
+      const slashes = groups.slashes ?? "";
+      // Stryker disable next-line StringLiteral: equivalent: `name` is a mandatory capture group in fieldsIn
+      const name = groups.name ?? "";
       const { value, end, close } = valueAfter(text, match);
-      const placeholder = names.get(name)?.(value) ?? "";
+      // Stryker disable next-line OptionalChaining: equivalent: fieldsIn only matches keys of `names`
+      const masked = names.get(name)?.(value);
+      // Stryker disable next-line StringLiteral: equivalent: fieldsIn only matches keys of `names`, so `masked` is always defined
+      const placeholder = masked ?? "";
       shown += `${text.slice(from, match.index)}${field}${slashes}"${placeholder}${close}`;
       from = end;
       fields.lastIndex = end;
