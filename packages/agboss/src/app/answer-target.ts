@@ -38,6 +38,7 @@ export const permitsOf =
 export function channelOfPause(deps: AppDeps, pause: PauseRecord): PauseChannel | undefined {
   const { channels } = targetOfPause(deps, pause);
   if (pause.channel === undefined && channels.size === 0) return undefined;
+  // Stryker disable next-line StringLiteral: equivalent: channel names are non-empty key texts, so neither "" nor Stryker's sentinel is registered
   const channel = channels.get(pause.channel ?? "");
   if (channel === undefined)
     throw new OtherBuildError(`channel ${pause.channel ?? "(none recorded)"} is not in this build`);
@@ -75,6 +76,7 @@ export function goneChannelIn(
   if (pause.channel === undefined || own.length === 0 || own.some(isIn)) return undefined;
   const { rootExecutionId, tenantId, target, channel } = pause;
   const text = `the listener of channel ${asked} got an answer to a pause of execution ${rootExecutionId} that was asked through channel ${channel} (target ${target}), which is not in this build; the pause stays open — keep the old name until its pauses are answered, use the build that has it, or reassign it to a channel this one has with anyAssignee`;
+  // Stryker disable next-line OptionalChaining: equivalent: line 75 returns early when own.length === 0, so own[0] is always defined
   own[0]?.log.warn("pause.channel-not-found", text, {
     tenantId,
     executionId: rootExecutionId,

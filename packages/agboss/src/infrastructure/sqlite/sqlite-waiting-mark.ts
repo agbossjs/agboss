@@ -44,6 +44,7 @@ export function markedWaiting(
 /** How many tenants have a live `Queued` or `Running` row in either queue. */
 export const activeTenantCount = (database: DatabaseSync): number =>
   Number(
+    // Stryker disable next-line OptionalChaining: equivalent: ungrouped SELECT COUNT(*) always returns one row
     database
       .prepare(
         `SELECT COUNT(*) AS n FROM (

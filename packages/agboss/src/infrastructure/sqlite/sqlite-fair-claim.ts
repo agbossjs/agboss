@@ -108,6 +108,7 @@ function frontRowOf(
     )
     .all(...active.params, ...queue.eligible.params, ...filter.params);
   const level = rows.find((row) => row.is_level === 1);
+  // Stryker disable next-line OptionalChaining: equivalent: level !== undefined implies rows is non-empty, so rows[0] is defined
   return level !== undefined && level.depth === rows[0]?.depth ? Number(level.id) : undefined;
 }
 

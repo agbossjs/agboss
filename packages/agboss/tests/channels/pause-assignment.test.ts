@@ -121,6 +121,7 @@ describe("a verified actor", () => {
     expect(isVerifiedIn(copy, ["C"])).toBe(true);
     expect(isVerifiedIn({ ...actor }, ["C"])).toBe(false);
     expect(copiedActor(ann)).toStrictEqual({ id: "U1", orgId: "T1" });
+    expect(Object.isFrozen(copiedActor(ann))).toBe(false);
     expect(copiedActor({ id: "U1" })).toStrictEqual({ id: "U1" });
     expect(isVerifiedIn(copiedActor(ann), ["C"])).toBe(false);
   });

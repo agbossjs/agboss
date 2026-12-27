@@ -85,6 +85,7 @@ export function givenBackIn(
   const tenants = database.queueLevels.get(levelKeyOf(levelOfRow(queue, row)))?.tenants;
   const state = tenants?.get(row.tenantId);
   if (state === undefined || row.fairCharge === undefined) return;
+  // Stryker disable next-line OptionalChaining: equivalent: state !== undefined implies tenants !== undefined
   tenants?.set(row.tenantId, { ...state, virtualTime: state.virtualTime - row.fairCharge });
 }
 
