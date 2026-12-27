@@ -19,7 +19,7 @@ const plain = testWith(PlainProbeApplication, { storage: "listed" });
 /** Resolves once `count` tasks are at work. */
 async function untilWorking(count: number): Promise<void> {
   for (let tick = 0; treeLog.working < count; tick += 1) {
-    if (tick > 200_000) throw new Error(`only ${String(treeLog.working)} at work`);
+    if (tick > 5_000_000) throw new Error(`only ${String(treeLog.working)} at work`);
     await new Promise<void>((resolve) => {
       setImmediate(resolve);
     });

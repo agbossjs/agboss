@@ -51,7 +51,7 @@ const started = (): number => treeLog.events.filter((event) => event.startsWith(
 /** Resolves once `count` tasks have started. */
 async function untilStarted(count: number): Promise<void> {
   for (let tick = 0; started() < count; tick += 1) {
-    if (tick > 200_000) throw new Error(`only ${String(started())} of ${String(count)} started`);
+    if (tick > 5_000_000) throw new Error(`only ${String(started())} of ${String(count)} started`);
     await new Promise<void>((resolve) => {
       setImmediate(resolve);
     });

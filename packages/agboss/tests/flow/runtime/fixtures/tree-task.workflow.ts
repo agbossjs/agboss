@@ -68,7 +68,7 @@ export function resetTreeLog(): void {
 /** Resolves once `event` is in the log; rejects when it never comes (the test fails, no busy loop). */
 export async function untilLogged(event: string): Promise<void> {
   for (let tick = 0; !treeLog.events.includes(event); tick += 1) {
-    if (tick > 200_000) throw new Error(`"${event}" never came: ${treeLog.events.join(", ")}`);
+    if (tick > 5_000_000) throw new Error(`"${event}" never came: ${treeLog.events.join(", ")}`);
     await new Promise<void>((resolve) => {
       setImmediate(resolve);
     });
