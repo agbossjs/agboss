@@ -34,15 +34,13 @@ describe("describe a workflow", () => {
   });
 
   it("AC1: marks tools that wait for an approval when the pause seam is on", () => {
-    const resolvedGreetingsTools = Array.isArray(greetings.tools)
-      ? greetings.tools
-      : (greetings.tools as any)({});
     const paused: AssembledWorkflow = {
       ...greetings,
-      tools: [
-        { ...resolvedGreetingsTools[0], approval: "terminal-tool-approval" },
-        ...resolvedGreetingsTools.slice(1),
-      ],
+      tools: (services) => {
+        const [first, ...rest] = resolveTools(greetings, services);
+        if (first === undefined) throw new Error("expected a greeting tool");
+        return [{ ...first, approval: "terminal-tool-approval" }, ...rest];
+      },
     };
 
     expect(

@@ -1,5 +1,6 @@
 /** What a reply to the ask for missing inputs is read as without a model, and what the person is told it waits for. */
 import { describe, expect, it, vi } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 import {
   askInterpretersOf,
   askInterpreterViolations,
@@ -320,7 +321,7 @@ describe("the answer a model interpreter is asked for", () => {
       missingInputsDtoOf([
         {
           name: "a",
-          shape: { kind: Wrapper.List, variants: [] } as unknown as MissingInputField["shape"],
+          shape: asFixture<MissingInputField["shape"]>({ kind: Wrapper.List, variants: [] }),
         },
       ]),
     ).toBeUndefined();

@@ -133,12 +133,12 @@ describe("withoutRefusedArguments", () => {
 
   it("strips args of refused calls and drops only content blocks with a refused string id", () => {
     const move = new AIMessage({
-      content: [
+      content: asFixture<AIMessage["content"]>([
         { type: "text", text: "note" },
         { type: "tool_use", id: "c-refused", name: "pay", input: { secret: 1 } },
         { type: "tool_use", id: "c-ok", name: "read", input: { x: 2 } },
-        { type: "tool_use", id: 99 as unknown as string, name: "odd", input: {} },
-      ],
+        { type: "tool_use", id: 99, name: "odd", input: {} },
+      ]),
       tool_calls: [
         { id: "c-refused", name: "pay", args: { secret: 1 }, type: "tool_call" },
         { id: "c-ok", name: "read", args: { x: 2 }, type: "tool_call" },

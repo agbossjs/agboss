@@ -19,6 +19,7 @@ import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/exe
 import type { OutboundCallRecord } from "../../../src/infrastructure/outbound-call-record.js";
 import { OutboundCallStatus } from "../../../src/infrastructure/outbound-call-status.js";
 import { entryOf } from "../../flow/runtime/fixtures/compensation-entries.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 const mocks = vi.hoisted(() => ({
   recordedCallsListed: vi.fn(),
@@ -238,7 +239,7 @@ describe("openedUndos (#1843)", () => {
     if (outboundCalls === undefined) throw new Error("expected outboundCalls");
     vi.spyOn(outboundCalls, "findAllByTenantIdAndRootExecutionId")
       .mockResolvedValueOnce([callOf({ idempotencyKey: "call-1" })])
-      .mockResolvedValueOnce(undefined as unknown as readonly OutboundCallRecord[]);
+      .mockResolvedValueOnce(asFixture<readonly OutboundCallRecord[]>(undefined));
     await keepUnknownEffects({ trees, tree: TREE }, "root-1", [
       { name: "charge", callId: "call-1", executionId: "root-1", undoOf: "step-1" },
     ]);

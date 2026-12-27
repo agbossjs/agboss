@@ -1,7 +1,7 @@
 import { definedOf } from "../../../infrastructure/clock.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import type { InputFieldShape } from "../../decorators/declaration.js";
-import { Wrapper } from "../../dto-wrappers.js";
+import { isWrapper, Wrapper } from "../../dto-wrappers.js";
 import type { ComponentName } from "../../registry.js";
 import { undoOf as undoOfClass } from "../compensation.js";
 import { statesOf, witnessPath } from "../dataflow.js";
@@ -67,8 +67,7 @@ function missingMessage(
   const path = missing.path.join(" → ");
   const header = `${node.name}: compensateWith ${undoName} reads ${undoName}.${field} (${label})`;
   if (missing.status === SlotStatus.Maybe) {
-    // Stryker disable next-line ConditionalExpression: equivalent: a non-object InputFieldShape is a DtoClass function whose .kind is never Wrapper.History
-    const isHistory = typeof shape === "object" && shape.kind === Wrapper.History;
+    const isHistory = isWrapper(shape) && shape.kind === Wrapper.History;
     const remedy = isHistory
       ? `declare optional(${shapeLabel(shape.dto)}) on ${undoName}.${field} instead of ${label}`
       : `declare optional(${label}) on ${undoName}.${field}`;

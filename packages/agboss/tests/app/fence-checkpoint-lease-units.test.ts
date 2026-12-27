@@ -26,6 +26,7 @@ import type { LeaseTaking } from "../../src/app/execution-leases.js";
 import { seconds } from "../../src/units/index.js";
 
 import type { WaitingMark } from "../../src/app/waiting-mark.js";
+import { asFixture } from "../helpers/as-fixture.js";
 const TREE = { tenantId: "acme", rootExecutionId: "exec-1" } as const;
 const LEASE: ExecutionLease = {
   tenantId: "acme",
@@ -40,7 +41,7 @@ const CLOCK = { now: () => new Date(1_000), monotonicNow: () => 1_000 } as Clock
 const TURNS: LeaseTurns = { run: (fn) => fn() } as LeaseTurns;
 
 function makeTaking(over: Record<string, unknown> = {}): LeaseTaking {
-  return {
+  return asFixture<LeaseTaking>({
     repository: {
       acquire: vi.fn().mockResolvedValue(NEXT_LEASE),
       release: vi.fn().mockResolvedValue(undefined),
@@ -55,7 +56,7 @@ function makeTaking(over: Record<string, unknown> = {}): LeaseTaking {
     stopping: new AbortController().signal,
     events: undefined,
     ...over,
-  } as unknown as LeaseTaking;
+  });
 }
 
 describe("observed-pass-wait (#1852)", () => {
@@ -555,7 +556,7 @@ describe("lease-retake (#1852)", () => {
 describe("lease-yield-ops and lease-renew-ops (#1852)", () => {
   it("yields and reclaims leases across all branches", async () => {
     const setWaiting = vi.fn();
-    const waiting = { set: setWaiting } as unknown as WaitingMark;
+    const waiting = asFixture<WaitingMark>({ set: setWaiting });
     const markYielded = vi.fn();
     const forgetHolder = vi.fn();
     const onLost = vi.fn();

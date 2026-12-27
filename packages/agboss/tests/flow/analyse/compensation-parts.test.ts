@@ -153,7 +153,7 @@ describe("#1749 the limits of the parts", () => {
     expect(restShrinks.isTooLarge).toBe(true);
   });
 
-  it("skips pair walks as soon as any single group hits the state limit", () => {
+  it("skips pair walks once a single group hits the state limit", () => {
     // x has an early out-of-order with y (s -> x -> y -> ux -> uy), then blows up at each: 10.
     // y alone finishes well under each: 10. Walking the pair would emit `x before y`.
     const graph = graphOf(

@@ -5,6 +5,7 @@
 import { EventEmitter } from "node:events";
 import type { ServerResponse } from "node:http";
 import { describe, expect, it } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import {
   callerKeyOf,
@@ -438,7 +439,7 @@ describe("McpSessions: the idle clock", () => {
       inFlight: 1,
     });
     const fakeSignal = Object.assign(new EventTarget(), { aborted: false });
-    second.drainAt(fakeSignal as unknown as AbortSignal);
+    second.drainAt(asFixture<AbortSignal>(fakeSignal));
     fakeSignal.dispatchEvent(new Event("abort"));
     fakeSignal.dispatchEvent(new Event("abort"));
     expect(secondCloses).toBe(1);

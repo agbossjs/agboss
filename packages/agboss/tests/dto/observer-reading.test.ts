@@ -3,11 +3,11 @@ import { CIRCULAR, MAX_OBJECTS, Reading, TOO_DEEP } from "../../src/dto/observer
 import { MASK_FAILED } from "../../src/pii/detector-timeout.js";
 
 /** Builds a chain of `depth` nested objects from outermost to innermost. */
-function nested(depth: number): { value: object } {
+function nested(depth: number): Record<string, unknown> {
   const leaf = { value: "leaf" };
   let node: Record<string, unknown> = leaf;
   for (let level = 1; level < depth; level += 1) node = { next: node };
-  return node as unknown as { value: object };
+  return node;
 }
 
 function readDepth(value: unknown, reading: Reading): unknown {

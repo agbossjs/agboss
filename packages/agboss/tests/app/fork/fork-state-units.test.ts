@@ -192,7 +192,7 @@ describe("fork-checkpoint liveRecordOf", () => {
         },
         missingFile,
       ]);
-      expect((raw as unknown as { usedMask: unknown }).usedMask).toBe(mask);
+      expect(asFixture<{ usedMask: unknown }>(raw).usedMask).toBe(mask);
 
       // without pii or clock, falls back to systemClock and NO_OBSERVABILITY_MASK
       const bareDeps = asFixture<Parameters<typeof liveRecordOf>[0]>({
@@ -202,7 +202,7 @@ describe("fork-checkpoint liveRecordOf", () => {
       });
       const masked = await freshLiveRecordOf(bareDeps, state, false);
       expect(masked.startedAt).toBeDefined();
-      expect((masked as unknown as { usedMask: unknown }).usedMask).toBeDefined();
+      expect(asFixture<{ usedMask: unknown }>(masked).usedMask).toBeDefined();
     } finally {
       vi.doUnmock("../../../src/app/checkpoint-readable.js");
       vi.doUnmock("../../../src/app/execution-history.js");

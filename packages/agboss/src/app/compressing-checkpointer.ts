@@ -23,11 +23,6 @@ interface Compressed {
 
 const isCompressed = (value: object): value is Compressed => "$agboss-compressed" in value;
 
-/** A value of the application's own that carries the marker key: stored as an envelope too, so a read never mistakes it for one. */
-const carriesMarker = (value: unknown): boolean =>
-  // Stryker disable next-line ConditionalExpression: equivalent: only called on line 90 after null returned on line 88
-  typeof value === "object" && value !== null && isCompressed(value);
-
 /**
  * The application's checkpointer that compresses what a checkpoint holds (#1661), for a `@DatabaseStorage({ compression })`
  * with no `piiSecret` (with one, the sealing saver compresses before it seals): a channel value, a pending write and the
@@ -88,7 +83,7 @@ export class CompressingCheckpointSaver extends BaseCheckpointSaver {
   async #compressed(value: unknown): Promise<unknown> {
     if (value === undefined || value === null) return value;
     // nothing to compress and nothing to escape: the very value, with no serialisation spent on it
-    const isMarked = carriesMarker(value);
+    const isMarked = typeof value === "object" && isCompressed(value);
     if (!isMarked && !this.#codec.isCompressing) return value;
     const [type, bytes] = await this.serde.dumpsTyped(value);
     const plain = Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(bytes)]);

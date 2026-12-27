@@ -4,6 +4,7 @@
  * `storeLateWrites` contract validation.
  */
 import { describe, expect, it, vi } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { StepEntries } from "../../src/flow/runtime/step-entries.js";
 import { EffectOutcomeUnknownError } from "../../src/flow/runtime/hold-errors.js";
@@ -100,7 +101,7 @@ function makeTarget(
   return {
     nodeName,
     update: { ok: true },
-    saver: { putWrites } as unknown as LateWriteTarget["saver"],
+    saver: asFixture<LateWriteTarget["saver"]>({ putWrites }),
     graph: {
       nodes: {
         [nodeName]: {
@@ -635,7 +636,7 @@ describe("pass-wait-helpers and PassWait (#1852)", () => {
       clock,
       timeout: seconds(5),
       cleanupBound: bound,
-      interruption: undefined as unknown as AbortSignal,
+      interruption: asFixture<AbortSignal>(undefined),
       log,
     });
     expect(wait.cleanupBound).toBe(bound);
@@ -846,7 +847,7 @@ describe("storeLateWrites validation (#1852)", () => {
     const target: LateWriteTarget = {
       nodeName: "n",
       update: { ok: true },
-      saver: { putWrites } as unknown as LateWriteTarget["saver"],
+      saver: asFixture<LateWriteTarget["saver"]>({ putWrites }),
       graph: {
         nodes: {
           n: {

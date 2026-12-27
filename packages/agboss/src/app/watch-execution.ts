@@ -94,8 +94,10 @@ async function waited(
   moved: Promise<void>,
 ): Promise<boolean> {
   // an abort that came before the wait has no event left to wake it
-  // Stryker disable next-line BooleanLiteral: equivalent: the outer while exits immediately on request.signal?.aborted before reading #isWoken
-  if (request.signal?.aborted === true) return false;
+  if (request.signal?.aborted === true) {
+    // Stryker disable next-line BooleanLiteral: equivalent: the outer while exits immediately on request.signal?.aborted before reading #isWoken
+    return false;
+  }
   const stop = new AbortController();
   const abort = (): void => {
     stop.abort();

@@ -23,6 +23,7 @@ import type { CheckpointEntries } from "../../../src/flow/runtime/compensation/c
 import type { CompensationParts } from "../../../src/flow/runtime/compensation/registry.js";
 import { effectMadeBy, noteEffect } from "../../../src/flow/context/effect-makers.js";
 import { entryOf, TREE } from "./fixtures/compensation-entries.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { fencedRefusalOf } from "../../../src/app/lease-lost.js";
 import { GraphInterrupt } from "../../../src/langchain-adapter/graph.js";
 
@@ -355,9 +356,9 @@ describe("lost-step.ts", () => {
     const partsNoCallsWithByKey: Partial<CompensationParts> = {
       trees: {} as CompensationParts["trees"],
       outboundCalls: undefined,
-      effects: {
+      effects: asFixture<CompensationParts["effects"]>({
         outboundCalls: { findByKey: vi.fn() },
-      } as unknown as CompensationParts["effects"],
+      }),
     };
     await lossBehind(
       siteOf({ parts: partsNoCallsWithByKey as CompensationParts }),

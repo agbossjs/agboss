@@ -16,6 +16,7 @@ import {
 import { PiiKind } from "../../src/pii/kinds.js";
 import { validate } from "../../src/dto/schema.js";
 import { policySetOf } from "./policy-set.helpers.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 const EMAIL = "alice@example.com";
 const OTHER = "bob@example.com";
@@ -307,7 +308,7 @@ describe("a project's detector", () => {
       (t) => t,
     ) as HumanMessage;
     expect(walkedHuman).toBeInstanceOf(HumanMessage);
-    expect((walkedHuman as unknown as { tool_calls?: unknown }).tool_calls).toBeUndefined();
+    expect(asFixture<{ tool_calls?: unknown }>(walkedHuman).tool_calls).toBeUndefined();
 
     // clean-key cache boundary: stays intact at 4096, clears on 4097th key
     const askedKeys: string[] = [];

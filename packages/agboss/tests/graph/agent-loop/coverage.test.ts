@@ -163,7 +163,7 @@ describe("agent-loop coverage", () => {
   it("createAppDeps fallbacks", async () => {
     const bundle = await workflowOf(CodeReview);
     const built = await createAppDeps(bundle, {
-      gateway: { chatModel: () => ({}), embeddings: () => ({}) } as any,
+      gateway: { chatModel: () => ({}), embeddings: () => ({}) },
       connectMcp: async () => ({ close: async () => undefined }),
     });
     const deps = built;
@@ -227,7 +227,7 @@ describe("app-deps branches coverage", () => {
   it("channelOf throws on unknown channel", async () => {
     const bundle = await workflowOf(CodeReview);
     const built = await createAppDeps(bundle, {
-      gateway: { chatModel: () => ({}), embeddings: () => ({}) } as any,
+      gateway: { chatModel: () => ({}), embeddings: () => ({}) },
       connectMcp: async () => ({ close: async () => undefined }),
     });
     const deps = built;
@@ -268,7 +268,7 @@ describe("app-deps branches coverage", () => {
       new Map([["my-target", { channels: new Map([["my-channel", mockChannel]]) } as never]]);
 
     const built = await createAppDeps(bundle, {
-      gateway: { chatModel: () => ({}), embeddings: () => ({}) } as any,
+      gateway: { chatModel: () => ({}), embeddings: () => ({}) },
       connectMcp: async () => ({ close: async () => undefined }),
     });
 

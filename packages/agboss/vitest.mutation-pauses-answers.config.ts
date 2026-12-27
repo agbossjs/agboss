@@ -32,6 +32,7 @@ export default defineConfig({
       "tests/flow/pause-open-units.test.ts",
       "tests/flow/pause-record-deadlines.test.ts",
       "tests/flow/runtime/missing-input-{epoch,epoch-lift}.test.ts",
+      "tests/infrastructure/pause-answer-move.test.ts",
       "tests/infrastructure/pause-instants-labels-units.test.ts",
       "tests/infrastructure/pause-key-of-columns.test.ts",
       "tests/infrastructure/pause-records-shapes-units.test.ts",

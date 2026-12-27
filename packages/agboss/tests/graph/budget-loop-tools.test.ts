@@ -8,6 +8,7 @@ import { usd } from "../../src/units/index.js";
  * the budgets' exhausted one too and is released when the call ends, whatever way; a cancelled run starts none.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { newRunContext } from "../../src/core/run-context.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
@@ -329,7 +330,7 @@ describe("#1366: a call that never starts", () => {
     } as never);
 
     const failed = await broken(taskOf(), undefined);
-    const entry = (failed.results as unknown as Record<string, Record<string, unknown>>).c1;
+    const entry = asFixture<Record<string, Record<string, unknown>>>(failed.results).c1;
     expect(entry).toMatchObject({ failure: { message: "signal exploded" } });
     expect("searches" in (entry ?? {})).toBe(false);
   });
