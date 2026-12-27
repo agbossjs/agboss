@@ -14,7 +14,8 @@ export default defineConfig({
       "tests/app/history-known-values.test.ts",
       "tests/app/sealed-checkpointer-units.test.ts",
       "tests/app/sealed-checkpointer.test.ts",
-      "tests/app/{sealed-outbound-calls,outbound-call-masks}.test.ts",
+      "tests/app/outbound-call-masks.test.ts",
+      "tests/app/sealed-outbound-calls.test.ts",
       "tests/application/pii-secret-durable.test.ts",
       "tests/application/sealed-infrastructure.test.ts",
       "tests/dto/observability-summary-corners.test.ts",
@@ -27,6 +28,8 @@ export default defineConfig({
       "tests/logging/framework-lines.test.ts",
       "tests/pii/*.test.ts",
       "tests/run/file-processors-hash.test.ts",
+      "tests/sweep-1366h/graph/collect-node-1366h.test.ts",
+      "tests/sweep-1366h/graph/collect-node-file-limits.test.ts",
     ],
   },
 });

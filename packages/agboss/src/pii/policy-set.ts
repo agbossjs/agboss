@@ -203,6 +203,7 @@ export class PiiPolicySet {
     const found = this.policies.map((policy) => policy.findNow(text));
     if (found.includes(undefined)) return MASK_FAILED;
     const findings = [
+      // Stryker disable next-line ArrayDeclaration: equivalent: found.includes(undefined) returned MASK_FAILED above, so no element is undefined
       ...found.flatMap((each) => each ?? []),
       ...valueFindings(text, this.values, this.fieldKey, this.previous.fieldKey),
     ];

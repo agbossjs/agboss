@@ -92,6 +92,7 @@ export async function ranCallOf(
       );
     const ended = { output: given, hookGuides: call.guides, isReply: false };
     const { closed, reminders } = await closedCallOf(closing, ended);
+    // Stryker disable next-line OptionalChaining: equivalent: withheldResult is the only setter of isWithheld: true and always populates withheld
     const told = closed.isWithheld ? withheldOutput(given, closed.withheld?.cause) : given;
     return { closed, step, output: told, reminders };
   } catch (error) {

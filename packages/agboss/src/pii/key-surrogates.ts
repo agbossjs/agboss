@@ -163,8 +163,8 @@ function hasMaskAndDigest(key: string, labels: ReadonlySet<string>): boolean {
 
 /** Whether `key` is a placeholder of one of `labels` alone. */
 function isBareMask(key: string, labels: ReadonlySet<string>): boolean {
-  const label = BARE.exec(key)?.[1];
-  return label !== undefined && labels.has(label);
+  const known: ReadonlySet<string | undefined> = labels;
+  return known.has(BARE.exec(key)?.[1]);
 }
 
 /**
