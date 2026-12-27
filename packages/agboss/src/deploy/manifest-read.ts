@@ -37,7 +37,6 @@ function repeatedKeyOf(document: Document): string | undefined {
 }
 
 /** The first line of a parser's message: the rest is a picture of the source. */
-// Stryker disable next-line StringLiteral: split("\n")[0] is always a string
 const firstLineOf = (text: string): string => text.split("\n")[0] ?? "";
 
 /** Why a parsed document is not read; `undefined` for one that is. */

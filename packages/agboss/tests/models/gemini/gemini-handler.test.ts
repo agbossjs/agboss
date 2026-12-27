@@ -141,6 +141,44 @@ describe("#1518: AI Studio's request", () => {
     expect((error as GeminiApiError).status).toBe(401);
     expect(stub.seen).toHaveLength(1);
   });
+
+  it("tells credentialRefused only when the API says the key is invalid, passing the sent key", async () => {
+    const refused: string[] = [];
+    const invalidStub = scripted([
+      json({ error: { code: 400, status: "INVALID_ARGUMENT", message: "API_KEY_INVALID" } }, 400),
+    ]);
+    await failureOf(() =>
+      ask(
+        chat(
+          new GeminiHandler(AI_STUDIO),
+          connectionOf(invalidStub.fetch, {
+            credentialRefused: (credential) => {
+              refused.push(credential);
+            },
+          }),
+        ),
+      ),
+    );
+    expect(refused).toEqual(["KEY"]);
+
+    const otherRefused: string[] = [];
+    const badReqStub = scripted([
+      json({ error: { code: 400, status: "INVALID_ARGUMENT", message: "bad prompt" } }, 400),
+    ]);
+    await failureOf(() =>
+      ask(
+        chat(
+          new GeminiHandler(AI_STUDIO),
+          connectionOf(badReqStub.fetch, {
+            credentialRefused: (credential) => {
+              otherRefused.push(credential);
+            },
+          }),
+        ),
+      ),
+    );
+    expect(otherRefused).toEqual([]);
+  });
 });
 
 describe("#1518: the URL of a method", () => {

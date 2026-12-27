@@ -264,6 +264,22 @@ describe("#1519: VertexGeminiEmbeddingsDriver", () => {
     expect(outcome.usage.costSource).toBe("estimated");
   });
 
+  it("refuses a Vertex prediction whose vector length differs from dimensions, naming the vertex dialect", async () => {
+    const stub = scripted((url) =>
+      url === TOKEN_URL
+        ? token("vertex-token")
+        : json({
+            predictions: [{ embeddings: { values: [1, 2, 3], statistics: { token_count: 1 } } }],
+          }),
+    );
+    const gateway = gatewayOver([VertexEmbeddingsProvider], stub.fetch);
+    await expect(
+      present(gateway.embed)(
+        spec("vertex-embeddings-provider", "text-embedding-005", ["a"], { dimensions: 4 }),
+      ),
+    ).rejects.toThrow(/vertex-gemini-embeddings.*3 dimensions for text 0 where 4 were asked/);
+  });
+
   it("forwards connection headers through the shared GeminiTransport", async () => {
     const stub = scripted([
       json({ embeddings: [{ values: [1] }], usageMetadata: { promptTokenCount: 2 } }),

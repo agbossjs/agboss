@@ -108,6 +108,16 @@ describe("#1518: what the model says of itself", () => {
     expect(without.usage_metadata).toBeUndefined();
   });
 
+  it("a 200 answer with no usage that fails to parse carries estimated spend, never an undefined usage", async () => {
+    const stub = scripted([new Response("not json", { status: 200 })]);
+
+    const error = await failureOf(modelOn(stub.fetch).invoke([new HumanMessage("hello")]));
+
+    const spend = partialSpendOf(error);
+    expect(spend?.isEstimated).toBe(true);
+    expect(spend?.usage.inputTokens).toBeGreaterThan(0);
+  });
+
   it("a file Gemini does not read is the call's own refusal, naming the provider and the model", async () => {
     const stub = scripted([json(answer([{ text: "x" }]))]);
     const content = [

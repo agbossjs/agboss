@@ -20,6 +20,7 @@ import {
   type ForkSourceEffect,
 } from "@agboss/core";
 import { usd } from "@agboss/core/units";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import { ownerCallerOf, threadCallerOf } from "../../src/cli/thread-caller.js";
@@ -410,6 +411,91 @@ describe("recordsReaderOf", () => {
     );
   });
 
+  it("refuses --remote combined with --records directly in recordsReaderOf", () => {
+    expect(() =>
+      recordsReaderOf(ctxOf({ remote: "https://cp.example/control/v1", records: "x.jsonl" }).ctx),
+    ).toThrow("pass --remote or --records, not both");
+  });
+
+  it("returns only the source when threadId is empty or non-string, filters foreign tenants, and sends tenantId", async () => {
+    const src = recordOf("e-src", { tenantId: "acme", threadId: "t-acme" });
+    const foreign = recordOf("e-foreign", { tenantId: "other", threadId: "t-acme" });
+    const seen: string[] = [];
+    const makeCtx = (fetchFn: typeof fetch, tenant?: string): CommandContext =>
+      asFixture<CommandContext>({
+        values: {
+          remote: "https://cp.example/control/v1",
+          ...(tenant === undefined ? {} : { tenant }),
+        },
+        positionals: ["fork", "e-src"],
+        json: true,
+        io: {
+          cwd: tmpDir,
+          env: { AGBOSS_REMOTE_TOKEN: "tok" },
+          stdout: { write: () => true },
+          stderr: { write: () => true },
+          fetch: fetchFn,
+        },
+        say: () => undefined,
+        warn: () => undefined,
+      });
+
+    // 1. empty threadId skips listing; tenantId forwarded in GET /executions/:id
+    const readerEmpty = recordsReaderOf(
+      makeCtx((url) => {
+        seen.push(typeof url === "string" ? url : url instanceof URL ? url.href : url.url);
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, data: { ...src, threadId: "" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }, "acme"),
+    );
+    expect(await readerEmpty?.({ executionId: "e-src", tenantId: "acme" })).toHaveLength(1);
+    expect(seen).toHaveLength(1);
+    expect(new URL(seen[0] ?? "").searchParams.get("tenantId")).toBe("acme");
+
+    // 2. non-string threadId is rejected as unreadable by executionHistoryRecordOfJson
+    seen.length = 0;
+    const readerNum = recordsReaderOf(
+      makeCtx((url) => {
+        seen.push(typeof url === "string" ? url : url instanceof URL ? url.href : url.url);
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, data: { ...src, threadId: 123 } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }),
+    );
+    await expect(readerNum?.({ executionId: "e-src", tenantId: undefined })).rejects.toThrow(
+      "the control plane returned an unreadable execution record for e-src",
+    );
+    expect(seen).toHaveLength(1);
+
+    // 3. listing with empty items returns strictly [source]; foreign tenant row dropped; tenantId falls back to source.tenantId
+    seen.length = 0;
+    const readerList = recordsReaderOf(
+      makeCtx((url) => {
+        const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+        seen.push(href);
+        const isList = href.includes("/executions?");
+        const data = isList ? { items: [foreign] } : src;
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, data }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }),
+    );
+    const got = await readerList?.({ executionId: "e-src", tenantId: undefined });
+    expect(got).toHaveLength(1);
+    expect(got?.[0]?.executionId).toBe("e-src");
+    expect(new URL(seen[1] ?? "").searchParams.get("tenantId")).toBe("acme");
+  });
+
   it("filters by tenantId, reports not found, and reports ambiguous duplicates", async () => {
     const file = join(tmpDir, "multi.jsonl");
     const row = (executionId: string, tenantId: string) =>
@@ -532,6 +618,16 @@ describe("forkPlanOf", () => {
     expect(() =>
       forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, "ack-effects": ["a,none"] }).ctx),
     ).toThrow("--ack-effects none says there is no effect: pass it alone");
+    expect(() =>
+      forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, "ack-effects": ["none,a"] }).ctx),
+    ).toThrow("--ack-effects none says there is no effect: pass it alone");
+    expect(() =>
+      forkPlanOf(ctxOf({ "from-step": "a", "confirm-surrogate-live": true }).ctx),
+    ).toThrow("option --confirm-surrogate-live is for a fork with --live-effects");
+    expect(
+      forkPlanOf(ctxOf({ "from-step": "a", "surrogate-pii": true }).ctx).request,
+    ).toMatchObject({ surrogatePii: true });
+    expect(forkPlanOf(ctxOf({ "from-step": "a" }).ctx).request).not.toHaveProperty("surrogatePii");
     expect(() =>
       forkPlanOf(ctxOf({ "from-step": "a", "live-effects": true, "ack-effects": ["a,a"] }).ctx),
     ).toThrow("a is given twice by --ack-effects: give it once");
