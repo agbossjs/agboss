@@ -249,6 +249,13 @@ describe("hold-calls-pending units", () => {
     expect(dueAtOf(0, Number.NEGATIVE_INFINITY, [row])).toBeUndefined();
     expect(dueAtOf(NOW, 5000, [row])).toBe(NOW + 5000);
     expect(dueAtOf(NOW, 1000, [row])).toBe(start + 10_000);
+
+    // -0 + -0 is -0 while Date.parse("1970-01-01T00:00:00.000Z") + 0 is +0; strict > keeps -0
+    const atEpochZero = callRow({
+      attemptStartedAt: "1970-01-01T00:00:00.000Z",
+      timeout: 0,
+    });
+    expect(Object.is(dueAtOf(-0, -0, [atEpochZero]), -0)).toBe(true);
   });
 
   it("isLeftAlone returns false when onLift is not continues, and isResumingEpoch uses some", async () => {

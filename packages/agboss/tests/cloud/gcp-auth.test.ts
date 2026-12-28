@@ -187,4 +187,27 @@ describe("#1618: GcpAuth.workloadIdentity", () => {
       await expect(source.token()).rejects.toThrow(/no usable token/);
     },
   );
+  it.each(["invalid_grant", "invalid_client"])(
+    "calls keyRefused when the token endpoint refuses the key with %s",
+    async (error) => {
+      let refused = 0;
+      const clock = newClock();
+      const stub = routed(
+        on("POST", "https://oauth2.googleapis.com/token", () =>
+          Response.json({ error, error_description: "key disabled" }, { status: 400 }),
+        ),
+      );
+      const source = new GcpTokenSource({
+        auth: { kind: "service-account", credentials: serviceAccountJson() },
+        fetch: stub.fetch,
+        clock,
+        keyRefused: () => {
+          refused += 1;
+        },
+      });
+
+      await expect(source.token()).rejects.toThrow(error);
+      expect(refused).toBe(1);
+    },
+  );
 });

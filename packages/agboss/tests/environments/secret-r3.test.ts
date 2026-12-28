@@ -190,15 +190,86 @@ describe("environments-secrets r3: remaining killable survivors", () => {
         assertSealingValuesApart(app, sPrevSpace, {});
       }).toThrow(/to the letter\. Only a key nothing is sealed under yet/u);
 
-      // 2. Boolean JSON field does not match string "true", and texts starts empty (not "Stryker was here")
-      const sBool = await makeSecrets({ piiSecret: "true", otherBound: '{"ok":true}' });
+      // 2. Numeric JSON value in exponential notation (1e5 -> "100000") matches without substring overlap,
+      //    while nested objects never stringify to "[object Object]"
+      const sNumExp = await makeSecrets({ piiSecret: '{"n":1e5}', otherBound: "100000" });
       expect(() => {
-        assertSealingValuesApart(app, sBool, {});
+        assertSealingValuesApart(app, sNumExp, {});
       }).toThrow(/storage\.secret-shared/u);
+      const sNestedObj = await makeSecrets({
+        piiSecret: '{"nested":{"a":1}}',
+        otherBound: "[object Object]",
+      });
+      expect(() => {
+        assertSealingValuesApart(app, sNestedObj, {});
+      }).not.toThrow();
       const sNoLeak = await makeSecrets({ piiSecret: "{}", otherBound: "Stryker was here" });
       expect(() => {
         assertSealingValuesApart(app, sNoLeak, {});
       }).not.toThrow();
+
+      // 2b. idempotencySecret and policy secret outer-space messages name their previous* options
+      const idempRef = secret("IDEMP_R3");
+      const policyRef = secret("POLICY_R3");
+      const idempContract = defineEnv({ idempotencySecret: idempRef });
+      const policyContract = defineEnv({ secret: policyRef });
+      const idempApp = asFixture<AssembledApplication>({
+        name: "idemp-app",
+        piiPolicies: [],
+        workflows: [],
+        secretBindings: [
+          { contract: idempContract, key: "idempotencySecret", source: provider, target: "i1" },
+        ],
+      });
+      const policyApp = asFixture<AssembledApplication>({
+        name: "policy-app",
+        piiPolicies: [{ name: "UserPii" }],
+        workflows: [],
+        secretBindings: [
+          { contract: policyContract, key: "secret", source: provider, target: "p1" },
+        ],
+      });
+      const idempClock = new VirtualClock();
+      const idempMgr = new SecretRotationManager({ clock: idempClock, fetch: globalThis.fetch });
+      const idempB = binding(
+        "idempotencySecret",
+        customProvider("p", () => Promise.resolve({ value: " xy " })),
+        { secretId: "i1", isSealing: true },
+      );
+      const idempHeld = await idempMgr.start([idempB]);
+      const idempSecret = idempHeld.get(idempB);
+      await idempMgr.close();
+      const origRefs = refsSpy.getMockImplementation();
+      refsSpy.mockReturnValue([
+        { owner: "storage", path: "storage.idempotencySecret", reference: idempRef },
+      ]);
+      expect(() => {
+        assertSealingValuesApart(
+          idempApp,
+          new Map(idempSecret === undefined ? [] : [[idempRef, idempSecret]]),
+          {},
+        );
+      }).toThrow(/previousIdempotencySecret/u);
+
+      const polClock = new VirtualClock();
+      const polMgr = new SecretRotationManager({ clock: polClock, fetch: globalThis.fetch });
+      const polB = binding(
+        "secret",
+        customProvider("p", () => Promise.resolve({ value: " xy " })),
+        { secretId: "p1", isSealing: true },
+      );
+      const polHeld = await polMgr.start([polB]);
+      const polSecret = polHeld.get(polB);
+      await polMgr.close();
+      refsSpy.mockReturnValue([{ owner: "UserPii", path: "UserPii.secret", reference: policyRef }]);
+      expect(() => {
+        assertSealingValuesApart(
+          policyApp,
+          new Map(polSecret === undefined ? [] : [[policyRef, polSecret]]),
+          {},
+        );
+      }).toThrow(/previousSecret/u);
+      if (origRefs !== undefined) refsSpy.mockImplementation(origRefs);
 
       // 3. Unescaped JSON string value vs raw string (line 43: typeof parsed === "object" -> true)
       const sJsonString = await makeSecrets({
@@ -239,9 +310,10 @@ describe("environments-secrets r3: remaining killable survivors", () => {
         assertSealingValuesApart(app, sMissingInMap, { OTHER_R3: "val-two" });
       }).not.toThrow();
 
-      // 9. Unset sealing key ignores another secret holding "Stryker was here!"
+      // 9. Unset sealing key ignores another bound secret holding "Stryker was here!"
+      const sOtherPlaceholder = await makeSecrets({ otherBound: "Stryker was here!" });
       expect(() => {
-        assertSealingValuesApart(app, new Map(), { OTHER_R3: "Stryker was here!" });
+        assertSealingValuesApart(app, sOtherPlaceholder, {});
       }).not.toThrow();
 
       // 10. Violation attaches assembled.name
@@ -337,8 +409,9 @@ describe("environments-secrets r3: remaining killable survivors", () => {
     expect(s.reveal()).toBe("v2");
     expect(calls).toBe(3);
 
-    // 2. close() after fetch #3 started does not apply late result and does not arm again
+    // 2. close() right as an in-flight refresh resolves skips take() and does not arm again
     const closeClock = new VirtualClock();
+    const sleepSpy = vi.spyOn(closeClock, "sleep");
     let closeCalls = 0;
     let resolveLate: ((v: string) => void) | undefined;
     const lateProvider = customProvider("p", () => {
@@ -357,20 +430,17 @@ describe("environments-secrets r3: remaining killable survivors", () => {
     if (s2 === undefined) throw new Error("expected secret");
     await closeClock.advance(seconds(5));
     await flushMicrotasks();
+    const sleepsBeforeClose = sleepSpy.mock.calls.length;
     secretInvalidate(s2, "v1"); // queues isAgain = true
-    let closeResolved = false;
-    const closing = mgr2.close().then(() => {
-      closeResolved = true;
-    });
-    await flushMicrotasks();
-    expect(closeResolved).toBe(false);
     resolveLate?.("v2-late");
-    await closing;
+    await mgr2.close();
     expect(s2.reveal()).toBe("v1");
     expect(closeCalls).toBe(2); // #refresh did not start fetch #3 after close
+    expect(sleepSpy.mock.calls.length).toBe(sleepsBeforeClose);
 
-    // 3. Invalidating after close does not turn reveal() into SecretUnavailableError
+    // 3. Invalidating after close returns immediately without consulting clock or turning reveal() into SecretUnavailableError
     const clock3 = new VirtualClock();
+    const monoSpy3 = vi.spyOn(clock3, "monotonicNow");
     const mgr3 = new SecretRotationManager({ clock: clock3, fetch: globalThis.fetch });
     const failOnceProvider = customProvider("p", () => Promise.resolve({ value: "v1" }));
     const b3 = binding("K3", failOnceProvider, { refreshInterval: seconds(5) });
@@ -378,7 +448,9 @@ describe("environments-secrets r3: remaining killable survivors", () => {
     const s3 = held3.get(b3);
     if (s3 === undefined) throw new Error("expected secret");
     await mgr3.close();
+    monoSpy3.mockClear();
     secretInvalidate(s3, "v1");
+    expect(monoSpy3).not.toHaveBeenCalled();
     expect(s3.reveal()).toBe("v1");
     expect(SecretUnavailableError.code).toBe("environment.secret-unavailable");
 

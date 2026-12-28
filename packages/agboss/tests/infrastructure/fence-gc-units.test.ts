@@ -374,4 +374,42 @@ describe("#1689 security review: a sweep's mark on the in-memory store", () => {
     liftStaleMarks(database, 1_000_000);
     expect(database.treeEnds.get(KEY)?.collectedBy).toBe(COLLECTED);
   });
+
+  it("does not touch stores when every candidate tree already has a cached held verdict", async () => {
+    let probeReads = 0;
+    const store = {
+      get holdsDataOf() {
+        probeReads += 1;
+        return () => Promise.resolve(true);
+      },
+    };
+    const leases = {
+      deleteEndedTreeMetadataBefore: () => Promise.resolve([]),
+      deleteCollectableFencesBefore: async (
+        _cutoff: Date,
+        _limit: number,
+        holds: HoldsDataOfEach,
+      ) => {
+        await holds([tree("cached")]);
+        return [];
+      },
+    };
+    const expiry = fenceRowsExpiry({
+      endedTrees: {
+        leases,
+        isEnded: () => Promise.resolve(true),
+        isOwn: () => Promise.resolve(true),
+        horizon: seconds(60),
+        stores: { store },
+      },
+    });
+
+    await expiry.remove?.(at(0));
+    const readsAfterWarm = probeReads;
+    await expiry.remove?.(at(seconds(1)));
+
+    // Only fenceGcBlockersOf(stores) inspects holdsDataOf once on the warm pass;
+    // heldTreesOf(stores, [], isOver) is never called when open.length === 0.
+    expect(probeReads).toBe(readsAfterWarm + 1);
+  });
 });

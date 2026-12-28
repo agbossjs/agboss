@@ -14,7 +14,7 @@ import {
   resolvedGcpOf,
 } from "../../src/cloud/db-auth-resolve.js";
 import { CloudSqlIamAuth, RdsIamAuth, RedisIamAuth } from "../../src/cloud/db-iam-auth.js";
-import { MOST_REFRESH_GAP_MS } from "../../src/cloud/refreshing-cache.js";
+import { MOST_REFRESH_GAP_MS, RefreshingCache } from "../../src/cloud/refreshing-cache.js";
 import { keptKeysOf, renewedOnce, secretsRenewed } from "../../src/cloud/renewed-request.js";
 import { canonicalPlaceOf } from "../../src/cloud/secret-places.js";
 import {
@@ -1200,5 +1200,41 @@ describe("#1400: unreadable-records", () => {
     expect(outerSubjects.some((s) => s.endsWith(": r k98"))).toBe(true);
     expect(outerSubjects.some((s) => s.endsWith(": r k99"))).toBe(false);
     expect(outerSubjects.some((s) => s.endsWith(": r k101"))).toBe(false);
+  });
+});
+
+describe("#1618: RefreshingCache", () => {
+  it("coalesces onto an already-rejected #refreshing before finally clears it so expiry still rejects", async () => {
+    let now = 0;
+    const clock: Clock = {
+      now: () => new Date(now),
+      monotonicNow: () => now,
+      sleep: () => Promise.resolve(),
+    };
+    let rejectSecond: ((error: unknown) => void) | undefined;
+    let calls = 0;
+    const cache = new RefreshingCache<string>(() => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve({ value: "old", lifetimeMs: 1_000 });
+      return new Promise<never>((_, reject) => {
+        rejectSecond = reject;
+      });
+    }, clock);
+
+    expect(await cache.get()).toBe("old");
+    now = 995;
+    const first = cache.get();
+    const boom = new Error("exchange failed");
+    rejectSecond?.(boom);
+    // Advance past onReject (which sets #failed) but before .finally() clears #refreshing
+    await Promise.resolve();
+    await Promise.resolve();
+    now = 999; // 1 ms left
+    const second = cache.get();
+    now = 1_001; // expires while awaiting renewed
+
+    await expect(second).rejects.toBe(boom);
+    await expect(first).rejects.toBe(boom);
+    expect(calls).toBe(2);
   });
 });

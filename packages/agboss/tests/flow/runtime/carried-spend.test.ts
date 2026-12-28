@@ -215,6 +215,12 @@ describe("#899: the spend a failure carries", () => {
     expect(takeSpend(owned, b)).toEqual([]);
     expect(unrecordedSpendOf(owned, a)).toEqual([own]);
 
+    // Taking from a non-paid object does not mark it as taken if it later becomes a paid error
+    const laterPaid = Object.assign(new Error("plain"), { usage: [own] });
+    takeSpend(laterPaid, a);
+    Object.setPrototypeOf(laterPaid, StepError.Agent.prototype);
+    expect(unrecordedSpendOf(laterPaid, a)).toEqual([own]);
+
     // handSpendUp does not steal ownership from a third execution
     const thirdOwned = paid([own]);
     expect(unrecordedSpendOf(thirdOwned, c)).toEqual([own]);

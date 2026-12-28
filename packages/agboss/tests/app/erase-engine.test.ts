@@ -1823,11 +1823,14 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         executionStateOf: () => Promise.resolve({ status: DurableExecutionStatus.Running }),
         claimExecutionId: () => Promise.resolve(true),
       };
+      const onFailure = vi.fn();
       expect(
         await swept(blockedBackend.surface({ control: runningControl, stores: {} }), {
           onLeft: undefined,
+          onFailure,
         }),
       ).toBe(1);
+      expect(onFailure).not.toHaveBeenCalled();
       expect(
         (await erasureStatusIn(blockedBackend.surface({ control: runningControl }), "job-blocked"))
           ?.status,

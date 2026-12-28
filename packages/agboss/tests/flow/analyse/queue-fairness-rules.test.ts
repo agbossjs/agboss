@@ -133,6 +133,14 @@ describe("#1616 AC1: [limits.max-concurrent-per-tenant-invalid]", () => {
       queueFairnessViolations(
         options({
           executionLimits: { maxConcurrentSteps: -1 },
+          queueFairness: { maxConcurrentPerTenantOnInstance: 2 },
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      queueFairnessViolations(
+        options({
+          executionLimits: { maxConcurrentSteps: -1 },
           queueFairness: { maxConcurrentPerTenantOnInstance: 0 },
         }),
       ).map((v) => v.message),
@@ -319,6 +327,7 @@ describe("#1616 M2: [application.fair-queue-required]", () => {
       violationsOf(
         rest,
         provide(new InjectionToken<null>("null-token"), null),
+        provide(new InjectionToken<undefined>("undef-token"), undefined),
         provide(new InjectionToken<string>("str-token"), "not-an-object"),
       ),
     ).toEqual([]);

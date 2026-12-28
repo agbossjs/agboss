@@ -77,6 +77,19 @@ describe("#1400: the settings S3Driver declares", () => {
       sessionToken: secret("F_TOKEN"),
     });
   });
+
+  it("does not copy IAM timeout fields from a credentials auth object into settings", () => {
+    const options = {
+      accessKeyId: secret("F_ID"),
+      secretAccessKey: secret("F_SECRET"),
+      metadataTimeout: seconds(2),
+      exchangeTimeout: seconds(7),
+    };
+    const { settings } = S3Driver({ bucket: "files", auth: AwsAuth.credentials(options) });
+
+    expect(settings).not.toHaveProperty("metadataTimeout");
+    expect(settings).not.toHaveProperty("exchangeTimeout");
+  });
 });
 
 describe("#1400: the location the store reads", () => {

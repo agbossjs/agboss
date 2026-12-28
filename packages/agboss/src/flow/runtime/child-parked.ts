@@ -40,6 +40,7 @@ function pauseOf(error: unknown, signal: AbortSignal): Error | undefined {
   if (isGraphInterrupt(error) || handedOverOf(error, signal) !== undefined) return undefined;
   // the pause the run was refused by comes before the one it was aborted by
   const candidates: readonly unknown[] = signal.aborted ? [error, signal.reason] : [error];
+  // Stryker disable next-line MethodExpression: equivalent: errorChainOf ignores non-Error values, so isPause always returns false for them
   return candidates.filter((met) => met instanceof Error).find(isPause);
 }
 

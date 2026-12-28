@@ -89,6 +89,7 @@ function surgeOf(document: Parsed, reading: Reading): DeployUnit["surge"] {
   if (textAt(document, "kind") !== "Deployment") return undefined;
   if (textAt(document, "spec", "strategy", "type") === "Recreate") return undefined;
   const path = ["spec", "strategy", "rollingUpdate", "maxSurge"] as const;
+  // Stryker disable next-line StringLiteral: equivalent: mutant fallback text does not match /^(\d+)%$/
   const percent = /^(\d+)%$/.exec(textAt(document, ...path) ?? "")?.[1];
   if (percent !== undefined) return { percent: Number(percent) };
   const pods = reading.count(document, ...path);

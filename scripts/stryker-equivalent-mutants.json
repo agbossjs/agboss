@@ -1,1 +1,2112 @@
-[]
+[
+  {
+    "package": "agboss",
+    "file": "src/storage/storage-iam-rules.ts",
+    "mutator": "StringLiteral",
+    "line": "protocol: `${(",
+    "original": "`${(\n      match[1] ??\n      // Stryker disable next-line StringLiteral: regex group 1 is always captured on match\n      \"\"\n    ).toLowerCase()}:`",
+    "replacement": "``",
+    "nth": 1,
+    "reason": "MULTI_HOST_MONGO only matches mongodb:// or mongodb+srv://; parsed is local to iamUrlProblemsOf and disablesTls only compares parsed.protocol === \"redis:\", so \"\" gives the same false result"
+  },
+  {
+    "package": "agboss",
+    "file": "src/storage/storage-iam-rules.ts",
+    "mutator": "MethodExpression",
+    "line": "protocol: `${(",
+    "original": "(\n      match[1] ??\n      // Stryker disable next-line StringLiteral: regex group 1 is always captured on match\n      \"\"\n    ).toLowerCase()",
+    "replacement": "(match[1] ??\n// Stryker disable next-line StringLiteral: regex group 1 is always captured on match\n\"\").toUpperCase()",
+    "nth": 1,
+    "reason": "MULTI_HOST_MONGO only matches mongodb:// or mongodb+srv://; parsed is local to iamUrlProblemsOf and disablesTls only compares parsed.protocol === \"redis:\", so \"MONGODB:\" / \"MONGODB+SRV:\" give the same false result"
+  },
+  {
+    "package": "agboss",
+    "file": "src/storage/storage-iam-rules.ts",
+    "mutator": "LogicalOperator",
+    "line": "match[1] ??",
+    "original": "match[1] ??\n      // Stryker disable next-line StringLiteral: regex group 1 is always captured on match\n      \"\"",
+    "replacement": "match[1] &&\n// Stryker disable next-line StringLiteral: regex group 1 is always captured on match\n\"\"",
+    "nth": 1,
+    "reason": "MULTI_HOST_MONGO always captures a non-empty group 1, so match[1] && \"\" yields \"\", giving protocol \":\"; disablesTls only compares parsed.protocol === \"redis:\", which is still false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/arguments-check.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (typeof schema !== \"object\" || schema === null) throw new TypeError(\"no schema\");",
+    "original": "schema === null",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "for null, the next line Reflect.get(null, \"$async\") throws TypeError; every caller wraps compiled() in tried(), which catches and discards the error and message"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/arguments-check.ts",
+    "mutator": "StringLiteral",
+    "line": "if (typeof schema !== \"object\" || schema === null) throw new TypeError(\"no schema\");",
+    "original": "\"no schema\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "every caller wraps compiled() in tried(), which catches and discards the thrown error message"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/arguments-check.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (reading === undefined) throw new TypeError(\"another dialect\");",
+    "original": "reading === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when reading is undefined, the next line new reading.Dialect(OPTIONS) throws TypeError; every caller wraps compiled() in tried(), which catches and discards the error and message"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/arguments-check.ts",
+    "mutator": "CallExpression",
+    "line": "if (reading === undefined) throw new TypeError(\"another dialect\");",
+    "original": "throw new TypeError(\"another dialect\");",
+    "replacement": ";",
+    "nth": 1,
+    "reason": "when reading is undefined, the next line new reading.Dialect(OPTIONS) throws TypeError; every caller wraps compiled() in tried(), which catches and discards the error and message"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-command.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return isInline && flag !== -1 ? own[flag] : undefined;",
+    "original": "flag !== -1",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "when flag is -1, own[-1] evaluates to undefined, matching the false branch"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-command.ts",
+    "mutator": "UnaryOperator",
+    "line": "return isInline && flag !== -1 ? own[flag] : undefined;",
+    "original": "-1",
+    "replacement": "+1",
+    "nth": 1,
+    "reason": "flag is never 0 (at > 0); when flag is -1, own[-1] is undefined; when flag is 1, own.slice(1, 1) is [] so isInline is false and undefined is returned either way"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-helm.ts",
+    "mutator": "Regex",
+    "line": "const roleMatch = /^(all|ingress|api|worker)-deployment\\.yaml$/.exec(file.path);",
+    "original": "/^(all|ingress|api|worker)-deployment\\.yaml$/",
+    "replacement": "/(all|ingress|api|worker)-deployment\\.yaml$/",
+    "nth": 1,
+    "reason": "templateManifest is private and receives only file paths emitted by generateDeployment for Kubernetes ({all,ingress,api,worker}-deployment.yaml, migration-job.yaml, database-volume-claim.yaml, database-trigger-authentication.yaml, {all,worker}-scaled-object.yaml), none with a prefix before <role>-deployment.yaml"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-helm.ts",
+    "mutator": "Regex",
+    "line": "const roleMatch = /^(all|ingress|api|worker)-deployment\\.yaml$/.exec(file.path);",
+    "original": "/^(all|ingress|api|worker)-deployment\\.yaml$/",
+    "replacement": "/^(all|ingress|api|worker)-deployment\\.yaml/",
+    "nth": 1,
+    "reason": "templateManifest is private and receives only file paths emitted by generateDeployment for Kubernetes, none with a suffix after <role>-deployment.yaml"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-helm.ts",
+    "mutator": "Regex",
+    "line": "/^ {2}replicas: \\d+$/m,",
+    "original": "/^ {2}replicas: \\d+$/m",
+    "replacement": "/ {2}replicas: \\d+$/m",
+    "nth": 1,
+    "reason": "writeKubernetes emits at most one replicas: line per Deployment manifest, indented by exactly two spaces at line start"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-helm.ts",
+    "mutator": "Regex",
+    "line": "/^ {2}replicas: \\d+$/m,",
+    "original": "/^ {2}replicas: \\d+$/m",
+    "replacement": "/^ {2}replicas: \\d+/m",
+    "nth": 1,
+    "reason": "writeKubernetes emits the replicas count as plain digits directly followed by newline, so greedy \\d+ matches identically without $"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-helm.ts",
+    "mutator": "Regex",
+    "line": "/^ {4}agboss\\.dev\\/max-replicas: \"\\d+\"$/m,",
+    "original": "/^ {4}agboss\\.dev\\/max-replicas: \"\\d+\"$/m",
+    "replacement": "/ {4}agboss\\.dev\\/max-replicas: \"\\d+\"$/m",
+    "nth": 1,
+    "reason": "writeKubernetes emits exactly one agboss.dev/max-replicas annotation per Deployment manifest, indented by exactly four spaces at line start"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-helm.ts",
+    "mutator": "Regex",
+    "line": "/^ {4}agboss\\.dev\\/max-replicas: \"\\d+\"$/m,",
+    "original": "/^ {4}agboss\\.dev\\/max-replicas: \"\\d+\"$/m",
+    "replacement": "/^ {4}agboss\\.dev\\/max-replicas: \"\\d+\"/m",
+    "nth": 1,
+    "reason": "the quoted closing \" directly precedes newline in writeKubernetes output, so dropping $ matches the identical span"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-control.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (typeof code !== \"string\" || known?.has(code) !== true) return undefined;",
+    "original": "typeof code !== \"string\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "known is a ReadonlySet<string> (openCodes or ownCodes), so known.has(nonString) is always false and known?.has(code) !== true returns undefined"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-control.ts",
+    "mutator": "BooleanLiteral",
+    "line": "const envelope = { ok: false, error: { ...line, code, mayHaveRun: mayHaveRun === true } };",
+    "original": "false",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "envelope is local and passed only to openErasureOf and failureOf, neither of which reads envelope.ok"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-control.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const envelope = { ok: false, error: { ...line, code, mayHaveRun: mayHaveRun === true } };",
+    "original": "mayHaveRun === true",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "envelope is local and passed only to openErasureOf and failureOf, neither of which reads envelope.error.mayHaveRun"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-control.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const envelope = { ok: false, error: { ...line, code, mayHaveRun: mayHaveRun === true } };",
+    "original": "mayHaveRun === true",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "envelope is local and passed only to openErasureOf and failureOf, neither of which reads envelope.error.mayHaveRun"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-control.ts",
+    "mutator": "EqualityOperator",
+    "line": "const envelope = { ok: false, error: { ...line, code, mayHaveRun: mayHaveRun === true } };",
+    "original": "mayHaveRun === true",
+    "replacement": "mayHaveRun !== true",
+    "nth": 1,
+    "reason": "envelope is local and passed only to openErasureOf and failureOf, neither of which reads envelope.error.mayHaveRun"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-control.ts",
+    "mutator": "BooleanLiteral",
+    "line": "const envelope = { ok: false, error: { ...line, code, mayHaveRun: mayHaveRun === true } };",
+    "original": "true",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "envelope is local and passed only to openErasureOf and failureOf, neither of which reads envelope.error.mayHaveRun"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-outcome.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof entry === \"object\" && entry !== null;",
+    "original": "typeof entry === \"object\" && entry !== null",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isValidLeaf is used only before walkErrors (which marks sawNonObject for null and non-objects and rejects them on line 49) and on walk.entries (which contains only non-null objects admitted by isNonNullObject)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-outcome.ts",
+    "mutator": "LogicalOperator",
+    "line": "typeof entry === \"object\" && entry !== null;",
+    "original": "typeof entry === \"object\" && entry !== null",
+    "replacement": "typeof entry === \"object\" || entry !== null",
+    "nth": 1,
+    "reason": "isValidLeaf is used only before walkErrors (which marks sawNonObject for null and non-objects and rejects them on line 49) and on walk.entries (which contains only non-null objects admitted by isNonNullObject)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-outcome.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof entry === \"object\" && entry !== null;",
+    "original": "typeof entry === \"object\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isValidLeaf is used only before walkErrors (which marks sawNonObject for non-objects and rejects them on line 49) and on walk.entries (which contains only non-null objects)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-outcome.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof entry === \"object\" && entry !== null;",
+    "original": "entry !== null",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isValidLeaf is used only before walkErrors (which marks sawNonObject for null and rejects it on line 49) and on walk.entries (which contains only non-null objects)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-records.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof value === \"object\" &&",
+    "original": "typeof value === \"object\" &&\n  // Stryker disable next-line ConditionalExpression: eventOf catches the TypeError when isEvent reads value.sequence on null\n  value !== null",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isRecord is private to isEvent, called only on JSON.parse(text) inside eventOf's try/catch; primitives lack numeric sequence / string kind properties and null throws TypeError caught as undefined"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-records.ts",
+    "mutator": "LogicalOperator",
+    "line": "typeof value === \"object\" &&",
+    "original": "typeof value === \"object\" &&\n  // Stryker disable next-line ConditionalExpression: eventOf catches the TypeError when isEvent reads value.sequence on null\n  value !== null",
+    "replacement": "typeof value === \"object\" ||\n// Stryker disable next-line ConditionalExpression: eventOf catches the TypeError when isEvent reads value.sequence on null\nvalue !== null",
+    "nth": 1,
+    "reason": "isRecord is private to isEvent, called only on JSON.parse(text) inside eventOf's try/catch; primitives lack numeric sequence / string kind properties and null throws TypeError caught as undefined"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-records.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof value === \"object\" &&",
+    "original": "typeof value === \"object\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isRecord is private to isEvent, called only on JSON.parse(text) inside eventOf's try/catch; JSON primitives lack numeric sequence / string kind properties and fail the following checks"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/reply-answer.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const plain = missing === undefined ? undefined : readPlainReply(missing, reply, validate);",
+    "original": "missing === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "readPlainReply(undefined, ...) catches the TypeError from scalarAnswerOf(undefined) and returns { kind: \"unread\", cause }, so plain?.kind === \"read\" is false just like when plain is undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/channel-answers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(cause === undefined ? {} : { cause }),",
+    "original": "cause === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "argsOf and AGBossError both check cause !== undefined / options.cause === undefined, so passing explicit cause: undefined behaves identically to omitting cause"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/history-ttl.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return typeof ttl === \"number\" && ttl < ceiling ? [[workflow.config.name, ttl]] : [];",
+    "original": "typeof ttl === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "historyTtlOf returns Milliseconds | Ttl | undefined; after mapping Ttl.None to 0, non-number values are \"forever\" or undefined, which coerce to NaN so ttl < ceiling is always false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/storage/storage-iam-rules.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (entry === undefined || driver?.role !== role) return [];",
+    "original": "entry === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when entry is undefined, storageDriverOf(entry?.meta.driver) is undefined, so driver?.role is undefined and driver?.role !== role is always true (StorageRole has no undefined member)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/storage/storage-iam-rules.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (url === undefined) return;",
+    "original": "url === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "parseConnectionUrl(undefined) fails URL.canParse(undefined) and MULTI_HOST_MONGO.exec(\"undefined\"), returning undefined; iamUrlProblemsOf returns [] and assertIamSettings returns"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/arguments-check.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const errors = check === undefined ? undefined : tried(tool, () => check(args));",
+    "original": "check === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "check is undefined only when tried(compiled) already caught an error and added tool to unchecked, so calling check(args) throws TypeError inside tried() with no new log and returns undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-command.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return script !== undefined && /^(?:[\\w-]+:)?migrate$/.test(script);",
+    "original": "script !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "regex coerces undefined to \"undefined\", which does not match /^(?:[\\w-]+:)?migrate$/"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-command.ts",
+    "mutator": "OptionalChaining",
+    "line": "commands",
+    "original": "commands\n        .at(-1)\n        ?.push",
+    "replacement": "commands.at(-1).push",
+    "nth": 1,
+    "reason": "commands is initialized to [[]] and only pushed to (never popped or emptied), so commands.at(-1) is always a string[]"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-command.ts",
+    "mutator": "ConditionalExpression",
+    "line": "word !== undefined && /^[A-Za-z_]\\w*=/.test(word);",
+    "original": "word !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "regex coerces undefined to \"undefined\", which contains no \"=\" and fails /^[A-Za-z_]\\w*=/"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-facts.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof value === \"number\" && Number.isInteger(value) && value > 0 ? value : undefined;",
+    "original": "typeof value === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Number.isInteger(value) returns false for all non-number values per ECMAScript spec"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-facts.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (driver === undefined || kedaWakeQuery === undefined) return undefined;",
+    "original": "driver === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "kedaWakeQuery is driver?.kedaWakeQuery, so driver === undefined implies kedaWakeQuery === undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-kinds.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const target = targetsIn(document).find((one) => one === undefined || !others.has(one));",
+    "original": "one === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "others is a ReadonlySet<string>, so others.has(undefined) is always false and !others.has(undefined) is always true"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-kinds.ts",
+    "mutator": "StringLiteral",
+    "line": "return WORKLOAD.test(textAt(value, \"kind\") ?? \"\") ? [textAt(value, \"name\")] : [];",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "\"Stryker was here!\" does not match WORKLOAD (/^(?:.*\\/)?(?:Deployment|StatefulSet)$/)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-kustomize.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "const namespaces = [...(given.get(posix.normalize(file)) ?? [])];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "the 1-element fallback [\"Stryker was here\"] has length 1 < 2, so the next line (if (namespaces.length < 2) return []) still returns []"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-ours.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return serving.length === 1 || (serving.length > 0 && imagesOf(serving).size <= 1) ? units : [];",
+    "original": "serving.length === 1",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when serving.length === 1, serving.length > 0 is true and imagesOf(serving) has size <= 1, so the right disjunct is already true"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-ours.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return run.kind === \"migration\" || (run.kind === \"process\" && run.migratesFirst);",
+    "original": "run.kind === \"process\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "only CommandRun variant kind: \"process\" has migratesFirst; other kinds yield undefined (falsy)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-probe-rules.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (probe.path === undefined || unsure !== undefined)",
+    "original": "probe.path === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "the previous line sets unsure = \"asks no HTTP path\" when probe.path === undefined, so unsure !== undefined is already true"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-read.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (typeof found === \"number\" && Number.isInteger(found) && found >= 0) return found;",
+    "original": "typeof found === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Number.isInteger(found) returns false for all non-number values per ECMAScript spec"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-rules.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (limit === undefined || !hasBudget(facts, options)) return [];",
+    "original": "limit === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "limit is options.maxDbConnections and hasBudget checks options.maxDbConnections !== undefined, so limit === undefined implies !hasBudget"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-scaling.ts",
+    "mutator": "StringLiteral",
+    "line": "const kind = textAt(document, \"kind\") ?? \"\";",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "SCALERS.get returns undefined for both \"\" and \"Stryker was here!\""
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-units-cloud.ts",
+    "mutator": "StringLiteral",
+    "line": "const kind = textAt(document, \"kind\") ?? \"\";",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "neither \"\" nor \"Stryker was here!\" is \"Job\", \"Service\", or \"WorkerPool\""
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-units-cloud.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (container === undefined) return undefined;",
+    "original": "container === undefined",
+    "replacement": "false",
+    "nth": 2,
+    "reason": "ecsUnit returns on containers.length === 0 above, and appContainerOf only returns undefined when containers is empty"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-units.ts",
+    "mutator": "StringLiteral",
+    "line": "(textAt(document, \"apiVersion\") ?? \"\").startsWith(prefix);",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "none of the checked API prefixes (batch/, serving.knative.dev, run.googleapis.com) matches \"Stryker was here!\""
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-units.ts",
+    "mutator": "StringLiteral",
+    "line": "const kind = textAt(document, \"kind\") ?? \"\";",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "\"Stryker was here!\" is not \"Job\", \"Deployment\", or \"StatefulSet\""
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-helm.ts",
+    "mutator": "Regex",
+    "line": "/^( {2}labels:\\n)/m,",
+    "original": "/^( {2}labels:\\n)/m",
+    "replacement": "/( {2}labels:\\n)/m",
+    "nth": 1,
+    "reason": "writeKubernetes emits exactly one \"  labels:\\n\" line in migration-job.yaml, always at column 0"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-helm.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(image.digest === undefined ? {} : { digest: image.digest }),",
+    "original": "image.digest === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "yamlOf omits object properties whose value is undefined, so { digest: undefined } emits the same YAML as {}"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/generate-kubernetes.ts",
+    "mutator": "StringLiteral",
+    "line": "const path = file !== undefined && \"path\" in file ? file.path : \"\";",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "posix.isAbsolute is false for both \"\" and \"Stryker was here!\", so mountPath is DEFAULT_MOUNT (\"/data\") either way"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/keda-queries.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (options.application !== undefined && !LITERAL.test(options.application))",
+    "original": "options.application !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "LITERAL.test(undefined) coerces undefined to \"undefined\", which matches LITERAL, so !LITERAL.test(...) is false"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/deploy.ts",
+    "mutator": "StringLiteral",
+    "line": "const output = textOption(context.values, \"output\") ?? \"\";",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "delivered returns [] when --output is undefined, so written.length === 0 and output is never read"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/executions/fork-records.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(cursor === undefined ? {} : { cursor }),",
+    "original": "cursor === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "urlOf in remote-client.ts skips query parameter entries whose value is undefined, producing the identical URL"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/executions-stats.ts",
+    "mutator": "ConditionalExpression",
+    "line": "window: window === undefined ? undefined : textOption(context.values, \"window\"),",
+    "original": "window === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "windowOf returns undefined only when textOption(context.values, \"window\") is undefined, so both branches yield undefined"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/db-assigned-pauses.ts",
+    "mutator": "ConditionalExpression",
+    "line": "more: items.length > MAX_LISTED || cursor !== undefined,",
+    "original": "cursor !== undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "the do-while loop exits only when cursor === undefined || items.length > MAX_LISTED, so cursor !== undefined implies items.length > MAX_LISTED"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-options.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (variable !== undefined && !VARIABLE.test(variable))",
+    "original": "variable !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "VARIABLE.test(undefined) coerces undefined to \"undefined\", which matches VARIABLE (/^[A-Za-z_][A-Za-z0-9_]*$/u)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-options.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return given === undefined || given === \"\" ? undefined : given;",
+    "original": "given === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when given is undefined, the false branch returns given, which is undefined"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-records.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return typeof code === \"string\" && STREAM_REFUSALS.has(code)",
+    "original": "typeof code === \"string\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "STREAM_REFUSALS is a ReadonlySet<string>, so STREAM_REFUSALS.has(nonString) is always false"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-values.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return value === undefined || value === null ? undefined : (value as string | number | boolean);",
+    "original": "value === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when value is undefined, the false branch returns value, which is undefined"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/token-source.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const bytes = typeof chunk === \"string\" ? Buffer.from(chunk) : chunk;",
+    "original": "typeof chunk === \"string\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "for immutable Buffer chunks from stdin, Buffer.from(chunk) yields a copy with the exact same bytes before subarray/concat; it differs only if a producer mutates a reused Buffer between yields (where copying avoids aliasing corruption)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/threads.ts",
+    "mutator": "ConditionalExpression",
+    "line": "throw operatorErrorOf(error, name === \"stop\" || name === \"cancel\" ? name : undefined);",
+    "original": "name === \"stop\" || name === \"cancel\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "VERBS only has cancel, stop, pause, unpause, history; OWN_REFUSALS, operatorErrorByCode, and cameLate treat pause/unpause/history identically to undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-command.ts",
+    "mutator": "Regex",
+    "line": "/\\s*(?:(\\d?>&\\d(?=[\\s;&|]|$))|(&&|\\|\\||[;|&\\n])|((?<=^|[\\s;&|])\"?\\$(?:[A-Za-z_]\\w*|\\{[A-Za-z_]\\w*\\})\"?(?=[\\s;&|]|$))|((?:'[^']*'|\"[^\"$`\\\\]*\"|[^\\s'\"`$\\\\(){}<>;|&#*?])+))/y;",
+    "original": "/\\s*(?:(\\d?>&\\d(?=[\\s;&|]|$))|(&&|\\|\\||[;|&\\n])|((?<=^|[\\s;&|])\"?\\$(?:[A-Za-z_]\\w*|\\{[A-Za-z_]\\w*\\})\"?(?=[\\s;&|]|$))|((?:'[^']*'|\"[^\"$`\\\\]*\"|[^\\s'\"`$\\\\(){}<>;|&#*?])+))/y",
+    "replacement": "/\\s*(?:(\\d?>&\\d(?=[\\s;&|]|$))|(&&|\\|\\||[;|&\\n])|((?<=[\\s;&|])\"?\\$(?:[A-Za-z_]\\w*|\\{[A-Za-z_]\\w*\\})\"?(?=[\\s;&|]|$))|((?:'[^']*'|\"[^\"$`\\\\]*\"|[^\\s'\"`$\\\\(){}<>;|&#*?])+))/y",
+    "nth": 1,
+    "reason": "a variable at script index 0 is commands[0][0] (unwrapped[0] starts with \"$\"), which line 117 rejects as undefined; without ^, TOKEN fails to match \"$\" and line 106 also returns undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/actors/actor-shapes.ts",
+    "mutator": "ArrowFunction",
+    "line": "isErased: () => false,",
+    "original": "() => false",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "actorIdsOf discards the rewritten object and only collects actor ids passed to map.id; isErased only controls stripping externalRef/previousExternalRef, which never alters any actor id or assignee field"
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/actors/actor-shapes.ts",
+    "mutator": "BooleanLiteral",
+    "line": "isErased: () => false,",
+    "original": "false",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "actorIdsOf discards the rewritten object and only collects actor ids passed to map.id; isErased only controls stripping externalRef/previousExternalRef, which never alters any actor id or assignee field"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/erase-forks.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (markedAt !== undefined && (latest === undefined || markedAt > latest)) latest = markedAt;",
+    "original": "markedAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When markedAt is undefined, either latest is undefined (assigning undefined is a no-op) or latest is a number (undefined > number is false in JS, so no assignment runs)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/erase-forks.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (markedAt !== undefined && (latest === undefined || markedAt > latest)) latest = markedAt;",
+    "original": "markedAt > latest",
+    "replacement": "markedAt >= latest",
+    "nth": 1,
+    "reason": "Assigning latest = markedAt when markedAt === latest leaves latest with the same non-negative epoch millisecond value"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/admission.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    // not percent-encoded text: it names nobody\n    return false;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "Falling off the end of names() returns undefined, which is falsy just like false; its sole caller isExpected uses it only in boolean && composition"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/audit.ts",
+    "mutator": "StringLiteral",
+    "line": "const late = timeoutOn(clock, WRITE_WITHIN, () => new Error(\"the audit entry was not taken\"));",
+    "original": "\"the audit entry was not taken\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "late.signal.reason is never read; only the abort event listener runs and resolves false (line already carries a Stryker disable for ArrowFunction)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/ndjson.ts",
+    "line": "stall.signal.addEventListener(\"abort\", onClose, { once: true });",
+    "mutator": "BooleanLiteral",
+    "original": "true",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "An AbortSignal aborts at most once, so { once: false } invokes onClose at most once just like { once: true } (line already carries a Stryker disable for ObjectLiteral)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/refusal.ts",
+    "mutator": "StringLiteral",
+    "line": "() => new Error(\"the 413 close grace elapsed\"),",
+    "original": "\"the 413 close grace elapsed\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "grace.signal.reason is never read; only the abort event listener runs and destroys the socket (line already carries a Stryker disable for ArrowFunction)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/refusal.ts",
+    "mutator": "BooleanLiteral",
+    "line": "{ once: true },",
+    "original": "true",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "An AbortSignal aborts at most once, so { once: false } invokes the abort handler at most once just like { once: true } (line already carries a Stryker disable for ObjectLiteral)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/target.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    return undefined;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "Falling off the end of decoded() returns undefined, identical to return undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/aws-secrets-manager.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    // no cause: the parser's message quotes the text\n    throw ownStoreError({ message: NO_VALUE });\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "With an empty catch, body stays undefined and the very next line `if (!isRecord(body))` throws the exact same ownStoreError({ message: NO_VALUE }) without a cause"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/gcp-secret-manager.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    // no cause: the parser's message quotes the text\n    throw ownStoreError({ message: NO_VALUE });\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "With an empty catch, body stays undefined so data is undefined and `if (typeof data !== \"string\")` throws the exact same ownStoreError({ message: NO_VALUE }) without a cause"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/vault-auth.ts",
+    "mutator": "ConditionalExpression",
+    "line": "this.#granted = { token, isRenewable: auth.renewable === true && lease > 0 };",
+    "original": "lease > 0",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When lease is 0, #granting sets lifetimeMs to Infinity so the cache never expires; the only way #exchange runs again is rejected(token), which clears #granted before #exchange reads isRenewable"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/vault-auth.ts",
+    "mutator": "EqualityOperator",
+    "line": "this.#granted = { token, isRenewable: auth.renewable === true && lease > 0 };",
+    "original": "lease > 0",
+    "replacement": "lease >= 0",
+    "nth": 1,
+    "reason": "Line 141 already enforces lease >= 0, so lease > 0 differs from lease >= 0 only when lease === 0, where lifetimeMs is Infinity and #granted is cleared on rejected(token) before isRenewable is ever read"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/vault-secrets.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    // no cause: the parser's message quotes the text\n    throw ownStoreError({ message: NO_VALUE });\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "With an empty catch, body stays undefined so data is undefined and `if (!isRecord(data))` throws the exact same ownStoreError({ message: NO_VALUE }) without a cause"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/secret-store-bindings.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (given === undefined || typeof given !== \"object\") return given;",
+    "original": "typeof given !== \"object\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "resolvedReferenceOf returns every non-plain-object primitive (undefined, number, string, Ttl.Forever) unchanged, so passing given through resolveReferences returns the exact same value"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/secret-store-bindings.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (given === undefined || typeof given !== \"object\") return given;",
+    "original": "given === undefined || typeof given !== \"object\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "resolvedReferenceOf returns every non-plain-object primitive (undefined, number, string, Ttl.Forever) unchanged, so passing given through resolveReferences returns the exact same value"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/secret-store-bindings.ts",
+    "mutator": "LogicalOperator",
+    "line": "if (given === undefined || typeof given !== \"object\") return given;",
+    "original": "given === undefined || typeof given !== \"object\"",
+    "replacement": "given === undefined && typeof given !== \"object\"",
+    "nth": 1,
+    "reason": "resolvedReferenceOf returns every non-plain-object primitive (undefined, number, string, Ttl.Forever) unchanged, so passing given through resolveReferences returns the exact same value"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/secret-store-bindings.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (given === undefined || typeof given !== \"object\") return given;",
+    "original": "given === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "resolvedReferenceOf returns undefined unchanged, so passing undefined through resolveReferences({ interval: undefined }) returns undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/environments/secret-payload.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    // no cause: the parser's message quotes the text\n    return undefined;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "Falling off the end of objectOf() returns undefined, identical to return undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/environments/secret.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (access === undefined) throw new Error(\"unreachable: Secret's static block did not run\");",
+    "original": "access === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Secret's static block runs unconditionally at module load and sets access, and nothing ever resets access to undefined (line carries a Stryker disable for the unreachable StringLiteral)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-erasure-reach.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return root === undefined || database.rootTenants.get(root) !== lease.tenantId",
+    "original": "root === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "rootTenants maps string keys to tenantId strings, so get(undefined) is undefined !== lease.tenantId"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-start-blocks.ts",
+    "mutator": "ConditionalExpression",
+    "line": "(fence !== undefined && isStartBlockedInMemory(database, known))",
+    "original": "fence !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "With no fence, known has undefined ownerId/threadId, so only a Tenant scope matches — already caught on the line above"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/erase-actor.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (ring === undefined) throw noKey();",
+    "original": "ring === undefined",
+    "replacement": "false",
+    "nth": 2,
+    "reason": "eraseActorIn rejects missing keyring before calling private openedAndRun, and EraseSurface.keyring is readonly"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/sqlite/sqlite-actor-anonymise.ts",
+    "mutator": "ConditionalExpression",
+    "line": "table === PAUSES_ACTORS && column.shape === ActorShape.Pause",
+    "original": "table === PAUSES_ACTORS",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "PAUSES_ACTORS is the only ActorTable with a column of shape ActorShape.Pause"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/erase-run-settle.ts",
+    "mutator": "ConditionalExpression",
+    "line": "forkMarkedAt !== undefined &&",
+    "original": "forkMarkedAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "when forkMarkedAt is undefined, either progress.markedAt is defined (undefined > number is false) or both are undefined (waitAtOf calls clock.monotonicNow() once extra, assumed pure, and waitMarkedAt stays undefined so holdersStopped returns true immediately without reading marked)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/erase-scrub.ts",
+    "mutator": "EqualityOperator",
+    "line": "return [...unclean.values()].sort((a, b) => (a.file < b.file ? -1 : 1));",
+    "original": "a.file < b.file",
+    "replacement": "a.file <= b.file",
+    "nth": 1,
+    "reason": "unclean is a Map keyed by file, so every element in the sort has a distinct file string"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/erase-drain.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return waiting === undefined ? progress : rest;",
+    "original": "waiting === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "progress is JSON-deserialized so waiting is absent when undefined, matching rest"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/erase-forks.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(ownerId === undefined ? {} : { ownerId }),",
+    "original": "ownerId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "keys is only passed to scopeHas/blocksStart, which reads ownerId by value so { ownerId: undefined } equals {}"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/erase-forks.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(threadId === undefined ? {} : { threadId }),",
+    "original": "threadId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "keys is only passed to scopeHas/blocksStart, which reads threadId by value so { threadId: undefined } equals {}"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/body.ts",
+    "mutator": "StringLiteral",
+    "line": "/^application\\/json\\s*(;|$)/iu.test(req.headers[\"content-type\"] ?? \"\");",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "Neither \"\" nor \"Stryker was here!\" matches application/json"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/body.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (declared !== undefined && declared > max) {",
+    "original": "declared !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "undefined > max is always false in JS"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/known-callers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return until !== undefined && this.clock.monotonicNow() < until;",
+    "original": "until !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "calls clock.monotonicNow() on a miss (assumed pure), and monotonicNow() < undefined is always false in JS"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/known-callers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (oldest.done !== true) this.#until.delete(oldest.value);",
+    "original": "oldest.done !== true",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "#until.size > MAX_KNOWN guarantees the iterator yields a value"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/listener.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (found === undefined || params === undefined) {",
+    "original": "found === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "params is always undefined whenever found is undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/oidc-claims.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof value === \"string\" && keyTextRuleOf(value) === undefined;",
+    "original": "typeof value === \"string\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "keyTextRuleOf returns KeyTextRule.Length for every non-string value"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/rate-limit.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (oldest.done !== true) this.#buckets.delete(oldest.value);",
+    "original": "oldest.done !== true",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "#prune is only called when #buckets.size > MAX_BUCKETS"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/refusal.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(pauseIds === undefined ? {} : { pauseIds }),",
+    "original": "pauseIds === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "sendJson uses JSON.stringify, which omits pauseIds when undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/aws-secrets-manager.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(target.version === undefined ? {} : { VersionStage: target.version }),",
+    "original": "target.version === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "JSON.stringify omits properties whose value is undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/aws-secrets-manager.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(target.versionId === undefined ? {} : { VersionId: target.versionId }),",
+    "original": "target.versionId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "JSON.stringify omits properties whose value is undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/db-auth-resolve.ts",
+    "mutator": "StringLiteral",
+    "line": "{ method: \"GET\", path: \"/\", now, expiresInSeconds: AWS_TOKEN_SECONDS, ...target },",
+    "original": "\"/\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "canonicalPathOf normalizes \"\" and \"/\" identically to \"/\" and new URL resolves both to pathname \"/\""
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/renewed-request.ts",
+    "mutator": "StringLiteral",
+    "line": "const type = response.headers.get(\"content-type\") ?? \"\";",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "Neither \"\" nor \"Stryker was here!\" matches EVENTS_TYPE or JSON_TYPE"
+  },
+  {
+    "package": "agboss",
+    "file": "src/cloud/secret-places.ts",
+    "mutator": "StringLiteral",
+    "line": "? { store, id, account: ROLE_ARN.exec(roleArn ?? \"\")?.[1] }",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "Neither \"\" nor \"Stryker was here!\" matches ROLE_ARN, so account is undefined in both"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/problem-log.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (oldest !== undefined) this.#told.delete(oldest);",
+    "original": "oldest !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "key was just added so #told has at least one element"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/s3/s3-client.ts",
+    "mutator": "Regex",
+    "line": "url !== undefined && /^https?:$/.test(url.protocol) && url.username + url.password === \"\";",
+    "original": "/^https?:$/",
+    "replacement": "/^https?:/",
+    "nth": 1,
+    "reason": "URL.protocol is always a URL scheme followed by a single trailing colon (schemes cannot contain \":\"), so nothing can follow \":\" and /^https?:/ matches only \"http:\" and \"https:\", identical to /^https?:$/"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/unreadable-records.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const named = errors.filter((error) => error.ids === undefined || !unnamed.has(error.ids));",
+    "original": "error.ids === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "distinctOf filters out undefined so unnamed never contains undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/storage/s3-driver.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(sessionToken === undefined ? {} : { sessionToken }),",
+    "original": "sessionToken === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "AwsAuth.credentials drops undefined properties in frozen()"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/secret-coordinates.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (values === undefined) return \"$\" + setting.variable;",
+    "original": "values === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When values is undefined resolveReferences throws TypeError and catch returns \"$\" + setting.variable"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/secret-coordinates.ts",
+    "mutator": "ConditionalExpression",
+    "line": "{ kind: source.kind, settings, roleArn: role === undefined ? role : textOf(role, values) },",
+    "original": "role === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "textOf(undefined) is \"$(setting)\" which does not match ROLE_ARN, giving account undefined like roleArn undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/secret-rotation.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (keyed !== undefined) secrets.set(Reflect.get(keyed.contract, keyed.key), secret);",
+    "original": "keyed !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Every binding returned by manager.start was just inserted into bindings"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/storage-rotating-secrets.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "[...assembled.piiPolicies, ...assembled.workflows.flatMap((one) => one.pii?.classes ?? [])].map(",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "(\"Stryker was here\").name is undefined, never matching any string owner name"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/storage-secret-values.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return typeof parsed === \"object\" && parsed !== null ? texts : [];",
+    "original": "parsed !== null",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "For JSON null, reviver never pushes to texts so texts is already []"
+  },
+  {
+    "package": "agboss",
+    "file": "src/environments/secret-fetch.ts",
+    "mutator": "ConditionalExpression",
+    "line": "lease.ttl !== undefined && Number.isFinite(lease.ttl) && lease.ttl > 0 ? lease.ttl : undefined;",
+    "original": "lease.ttl !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Number.isFinite(undefined) is false in JS"
+  },
+  {
+    "package": "agboss",
+    "file": "src/environments/secret-payload.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (defaultKey !== undefined && keys.includes(defaultKey)) return defaultKey;",
+    "original": "defaultKey !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Object.keys returns strings so keys.includes(undefined) is always false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/environments/secret-runtime.ts",
+    "mutator": "ConditionalExpression",
+    "line": "group.lastInvalidatedAt !== undefined &&",
+    "original": "group.lastInvalidatedAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "now - undefined is NaN and NaN < invalidateGap is false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/environments/secret-runtime.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (first === undefined) return;",
+    "original": "first === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "groupsOf always pushes at least one binding into every group"
+  },
+  {
+    "package": "agboss",
+    "file": "src/environments/secret.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (typeof target === \"object\" && \"secretId\" in target) {",
+    "original": "typeof target === \"object\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "String targets returned above, SecretBindingTarget excludes other primitives and functions, and assertDirectBinding rejects null/undefined, so target is always a non-null object here"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/sqlite/sqlite-rewrite.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (erasure !== undefined && erasure === this.#unrecorded) return;",
+    "original": "erasure !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "#record is called only when #tried returned a problem with isRecorded !== true; #tried returns early unless isRecorded || isAsked || this.#unrecorded !== undefined, so when erasure is undefined (isAsked is false) this.#unrecorded is always defined and erasure === this.#unrecorded is false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/calls-asked.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (value === undefined) return undefined;",
+    "original": "value === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When value is undefined, finiteNumberIn uses optional chaining and checks typeof === \"number\", returning undefined for both heldAt and holdEpoch so askLiftedOf still returns undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/calls-asked.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return typeof found === \"number\" && Number.isFinite(found) ? found : undefined;",
+    "original": "typeof found === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Number.isFinite returns false without type coercion for every non-number value, so the typeof guard is redundant."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/observed-pass.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (found === undefined || found === error) return error;",
+    "original": "found === error",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When found === error, isExecutionCancelled(error) and isPaidError(error) are disjoint, so ownSpendOf returns [] without mutating owners or calling showOn; carrySpend(error, unrecordedSpendOf(error, scope), scope) computes spendNotIn(joinedSpend([], spend), spend), which is empty by call id or object identity, so carrySpend returns without mutating anything."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/context/frame-hold.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const held = of !== undefined && hold.unknown?.has(of) === true ? hold.error : holdIn(hold);",
+    "original": "of !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "hold.unknown is a Map<string, UnknownCall> populated exclusively with string keys from stepIdentityOf(run.key), so hold.unknown?.has(undefined) is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/unknown-calls.ts",
+    "mutator": "OptionalChaining",
+    "line": "parts?.log?.warn(",
+    "original": "parts?.log",
+    "replacement": "parts.log",
+    "nth": 1,
+    "reason": "Line 153 returns early whenever parts?.trees is undefined, so parts is guaranteed defined when line 160 runs."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/late-write-flush.ts",
+    "mutator": "StringLiteral",
+    "line": "return (await retakeOrFail(ctx, [target, ...remaining], error)) ? \"continue\" : \"stop\";",
+    "original": "\"continue\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "Sole caller flushSingle only tests next === \"stop\", so any other string (including \"\") behaves identically."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/pass-wait-helpers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "scopeKey === undefined && executionId === undefined",
+    "original": "scopeKey === undefined && executionId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When both scopeKey and executionId are undefined, the fallback predicate evaluates (true || ...) && (true || ...), which always returns true without touching entry properties."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/outbound-call-unknown.ts",
+    "mutator": "ConditionalExpression",
+    "line": "now !== undefined && (now.status !== found.status || now.attemptOwner !== found.attemptOwner)",
+    "original": "now !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When now is undefined, reading now.status throws a TypeError that is caught by the enclosing try/catch returning false, matching the original return value."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/outbound-call-unknown.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    // not readable now: what the lookup said stands, and the call's outcome is not known\n    return false;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "Private isMovedOn is only called from unsettledBy as `if (await isMovedOn(run, found)) return undefined;`, where returning undefined is falsy just like false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-effects.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "...(exits.next === undefined ? [] : [exits.next]),",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "Private edgesOf is only called by nextOf, which maps edge.to (undefined for a string), and reachableNodes drops keys missing from graph.nodes via ?? []."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-effects.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "return [...(exits === undefined ? [] : edgesOf(exits).map((edge) => edge.to)), ...launched];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "nextOf only feeds reachableNodes, which drops \"Stryker was here\" via graph.nodes.get(id) ?? [] because no node has that id."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const child = node.component === deps.graph.type ? deps : deps.childDepsOf?.(node.component);",
+    "original": "node.component === deps.graph.type",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "effectsOfFork seeds above with [deps.graph.type] and recurses with [...above, node.component] as deps switches to child, so line 63 already returns [] whenever node.component === deps.graph.type."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-surrogates.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return typeof input === \"function\" ? (input as DtoClass) : undefined;",
+    "original": "typeof input === \"function\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "WorkflowStartInput is always a DtoClass function, a ListWrapper object, or a plain field-map object; non-function variants have no Symbol.metadata so fieldsOf(input) returns [] just like dto === undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-counters.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return on === undefined || next === undefined || launched !== undefined ? null : { ...on, next };",
+    "original": "next === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Private sidePathAfter is only called via countersWith from countersAfter, which passes entered: string to mainStepsOf, so next is always a string and never undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-project.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return writer !== undefined && order.has(writer);",
+    "original": "writer !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "order is a Map<string, number> keyed exclusively by strings from stepKey(step), so order.has(undefined) is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-visits.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (frontier !== undefined && isMainPath(graph, frontier))",
+    "original": "frontier !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isMainPath checks graph.nodes.has(nodeId), and graph.nodes only has string keys, so isMainPath(graph, undefined) is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-source.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (found === undefined || workflow === undefined)",
+    "original": "found === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Line 229 defines workflow = found && workflowNamed(...), so whenever found === undefined, workflow is also undefined and the second branch already triggers."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/graph-proof.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const component = typeof value === \"function\" ? componentOf(value) : undefined;",
+    "original": "typeof value === \"function\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Private partsOf is only called from line 28 inside if (typeof value === \"function\"), so typeof value === \"function\" is always true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/analyse/compensation-walk.ts",
+    "mutator": "ConditionalExpression",
+    "line": "finding.kind !== CompensationFindingKind.OutOfOrder && finding.finish,",
+    "original": "finding.kind !== CompensationFindingKind.OutOfOrder",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Both callers of private claimOf in withoutDoubled skip OutOfOrder findings before calling claimOf."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/analyse/compensation-walk.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (finding.kind === CompensationFindingKind.OutOfOrder || !finding.isRepeated)",
+    "original": "finding.kind === CompensationFindingKind.OutOfOrder",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "OutOfOrder findings never carry an isRepeated property, so !finding.isRepeated is !undefined (true) for every OutOfOrder finding."
+  },
+  {
+    "package": "agboss",
+    "file": "src/testing/detached-workflow.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (contract === undefined || !STORE_CONTRACTS.includes(contract) || dep === contract) continue;",
+    "original": "contract === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "STORE_CONTRACTS holds only Class constructors (never undefined), so when contract === undefined, !STORE_CONTRACTS.includes(contract) is always true, making contract === undefined || !STORE_CONTRACTS.includes(contract) identical to false || !STORE_CONTRACTS.includes(contract)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/testing/detached-workflow.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (found !== undefined) return found.kind === \"class\" ? found.cls : undefined;",
+    "original": "found.kind === \"class\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Registration is { kind: \"value\"; value: unknown } | { kind: \"class\"; cls: Class } (src/components/container/registrations.ts); value entries have no cls property, so found.cls is already undefined when found.kind !== \"class\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/testing/fuzz/failing-launch.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (quorum.kind !== QuorumKind.Count) return false;",
+    "original": "quorum.kind !== QuorumKind.Count",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Quorum is CountQuorum | GroupsQuorum; GroupsQuorum has no min property, so quorum.min >= all evaluates undefined >= all which is always false and short-circuits to return false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/testing/workflow-proofs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "application: storage === undefined ? bare : detachedApplicationOf(application, storage),",
+    "original": "storage === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "detached() is unexported and its callers pass own.application directly into TestEnvironment/fuzzWorkflowPaths/verifyWorkflowRecovery. When storage === undefined, bare and detachedApplicationOf(application, undefined) both create a fresh subclass registered in applications and ownStores with identical amended options; the unused detachment passed into bare is never referenced again."
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/gemini/vertex-flavour.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (key !== undefined) connection.credentialRefused?.(key);",
+    "original": "key !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "GcpTokenSource only passes keyRefused to accountExchangeOf (auth.kind === \"service-account\"); metadataExchangeOf does not receive it. When auth.kind === \"service-account\", resolvedOf calls secretOf, which throws if connection.apiKey is undefined before GcpTokenSource is constructed, so keyRefused can never run with key === undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/written-turn.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (compensation === undefined) return undefined;",
+    "original": "compensation === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When compensation === undefined, evaluating compensation.interrupted?.() throws TypeError synchronously inside the try block before await, which the empty catch block immediately catches and returns undefined with no side effects."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/retention-sources.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...ttls.map(({ ttl }) => (ttl === Ttl.None ? 0 : typeof ttl === \"number\" ? ttl : undefined)),",
+    "original": "ttl === Ttl.None",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Ttl.None is \"none\" (not a number), so skipping the branch yields undefined instead of 0. treeMetadataHorizonOf filters out undefined and takes Math.max(MIN_TREE_METADATA_HORIZON, ...); since MIN_TREE_METADATA_HORIZON is 2 * EXECUTION_LEASE (60000 ms > 0), 0 and undefined produce the exact same maximum."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/ended-tree-gc.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "const found = open.length === 0 ? [] : [...(await ask(open))];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "When open.length === 0, every entry in known is true, so the subsequent loop takes the known[at] === true ? true branch on every iteration and never calls found.shift(); the empty array contents are never read."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/ended-tree-own.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "const found = asked.length === 0 ? [] : [...(await ask(asked))];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "When asked.length === 0, every entry in own is false, so the subsequent loop takes the : true branch on every iteration and never calls found.shift(); the empty array contents are never read."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-fence-gc.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "return tree === undefined ? [] : [treeKeyOf(tree.tenantId, tree.rootExecutionId)];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "The returned Set is only queried with keys built by treeKeyOf (which always contain \"\\u0000\"), so the sentinel \"Stryker was here\" can never match any entry."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-fence-gc.ts",
+    "mutator": "ConditionalExpression",
+    "line": "leaseEndedAt !== undefined &&",
+    "original": "leaseEndedAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "TreeFenceRow.leaseEndedAt is number | undefined; when undefined, the immediately following expression leaseEndedAt < cutoff evaluates undefined < cutoff (NaN < cutoff), which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/local-disk-erase.ts",
+    "mutator": "StringLiteral",
+    "line": "return parsedOf(Buffer.from(bytes).toString(\"utf8\")).ownerId === ownerId ? \"own\" : \"other\";",
+    "original": "\"own\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "ownershipOf is unexported and its sole caller removeOneIndexed tests only ownership === \"other\" and ownership === \"missing\"; any value other than those two (including \"\") takes the same removal branch."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/hold-action-plan.ts",
+    "mutator": "EqualityOperator",
+    "line": "return kept > now && kept < now + after ? kept : now + after;",
+    "original": "kept < now + after",
+    "replacement": "kept <= now + after",
+    "nth": 1,
+    "reason": "When kept === now + after (and kept > now), returning kept yields the exact same number as returning now + after; cannot be isolated with a next-line comment because the same line has two EqualityOperator mutants (kept > now and kept < now + after)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/hold-calls-asked.ts",
+    "mutator": "ConditionalExpression",
+    "line": "callId === undefined || isAskable !== true ? [] : [callId],",
+    "original": "callId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "If any effect has callId === undefined, !effects.every(isToSettle) on the next line returns [] before asksOf is called (isToSettle requires callId !== undefined); cannot be isolated with a next-line comment because the line has multiple ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/hold-calls-pending.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (!Number.isFinite(started)) return undefined;",
+    "original": "!Number.isFinite(started)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "call.timeout is already verified finite and non-negative on the previous line, so a non-finite started produces a non-finite end and returns undefined; cannot be isolated with a next-line comment because the condition has both ConditionalExpression -> true and -> false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/hold-calls-pending.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (extra.some((row) => row === undefined)) return undefined;",
+    "original": "extra.some((row) => row === undefined)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "If any extra entry is undefined, line 80 drops it and the missing callId is absent from pendingKeys, so line 83 returns undefined with no side effects; line 77 already holds a Stryker disable comment and line 78 has multiple ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/hold-calls-pending.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (extra.some((row) => row === undefined)) return undefined;",
+    "original": "row === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "If any extra entry is undefined, line 80 drops it and the missing callId is absent from pendingKeys, so line 83 returns undefined with no side effects; line 77 already holds a Stryker disable comment and line 78 has multiple ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/hold-calls-pending.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const all = [...matched, ...extra.filter((row) => row !== undefined)];",
+    "original": "row !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Line 78 already returned undefined if any element of extra was undefined, so every element reaching this filter satisfies row !== undefined; line 79 already holds a Stryker disable comment."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/hold-calls-pending.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return dueAt !== undefined && dueAt <= now && !(await isHolderAlive(sources, fresh));",
+    "original": "dueAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When dueAt is undefined, undefined <= now evaluates to false for every value of now (including NaN and infinities) and still short-circuits before isHolderAlive; cannot be isolated with a next-line comment because the line has multiple ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/hold-calls-pending.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (found === undefined) return { isKnown: false };",
+    "original": "found === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When found is undefined, evaluating found.threadId throws TypeError before records.statusHistory is called, and the enclosing catch returns { isKnown: false }; cannot be isolated with a next-line comment because the line has both ConditionalExpression -> true and -> false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/app-http-routes.ts",
+    "mutator": "ConditionalExpression",
+    "line": "entries.find((entry) => entry.kind === PathKind.Exact && entry.path === pathname)?.target ??",
+    "original": "entry.kind === PathKind.Exact",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "checkedMounts guarantees no two entries share a path and no Prefix overlaps an Exact entry, and isUnder(pathname, pathname) is always true, so matching a Prefix entry with entry.path === pathname in the first find returns the exact same target as the second find; line has multiple ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/app-http-serve.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (!path.startsWith(\"/\") || path.startsWith(\"//\")) return undefined;",
+    "original": "!path.startsWith(\"/\") || path.startsWith(\"//\")",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "URL.parse(path, 'http://adapter')?.pathname on the next line always rejects paths not starting with '/' (http/opaque pathnames never equal the full input without leading '/') and paths starting with '//' (parsed as scheme-relative authority); line has multiple mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/app-http-serve.ts",
+    "mutator": "LogicalOperator",
+    "line": "if (!path.startsWith(\"/\") || path.startsWith(\"//\")) return undefined;",
+    "original": "!path.startsWith(\"/\") || path.startsWith(\"//\")",
+    "replacement": "!path.startsWith(\"/\") && path.startsWith(\"//\")",
+    "nth": 1,
+    "reason": "Mutating || to && makes the guard always false (no string both omits '/' and starts with '//'), which is equivalent because URL.parse(path, 'http://adapter')?.pathname === path rejects all such inputs; line has multiple mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/app-http-serve.ts",
+    "mutator": "StringLiteral",
+    "line": "if (!path.startsWith(\"/\") || path.startsWith(\"//\")) return undefined;",
+    "original": "\"/\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "path.startsWith('') is always true so !path.startsWith('') is always false, and URL.parse(path, 'http://adapter')?.pathname === path rejects every path not starting with '/'; line has multiple mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/app-http-serve.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (path.includes(\"#\")) return undefined;",
+    "original": "path.includes(\"#\")",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "In the WHATWG URL parser, '#' always enters fragment state, so URL.parse(path, 'http://adapter')?.pathname never contains '#' and can never equal path; cannot be isolated with a next-line comment because the line has both ConditionalExpression -> true and -> false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/app-http-serve.ts",
+    "mutator": "StringLiteral",
+    "line": "kind !== \"detail\"",
+    "original": "\"detail\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "detailOf never sets answer.report, so when answer.report !== undefined, kind is always 'liveness' or 'readiness' (neither 'detail' nor ''); line 105 already holds a Stryker disable comment."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/child-effects-kept.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (trees === undefined) return false;",
+    "original": "trees === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "isEnding is private and only called inside toldOfLate's try/catch; when trees is undefined, interruptOf swallows its rejection and returns undefined, then trees.findByIdInTree on line 72 throws TypeError, which toldOfLate catches with no log and runs finally { leave?.(); } just like returning false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/child-effects-kept.ts",
+    "mutator": "ConditionalExpression",
+    "line": "queue !== undefined &&",
+    "original": "queue !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isEnding is private and only called inside toldOfLate's try/catch; when queue is undefined, queue.findByTenantIdAndExecutionId throws TypeError, which toldOfLate catches with no log and runs finally { leave?.(); } just like returning false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/effects-under-way.ts",
+    "mutator": "StringLiteral",
+    "line": "const name = typeof value === \"object\" && value !== null && \"name\" in value ? value.name : \"\";",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "Local name is only tested with !TOLD_TO_STOP.has(name) && !HELD_AT_STEP.has(name); both are module-level ReadonlySets of fixed error names containing neither \"\" nor \"Stryker was here!\", so both yield true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/effects-under-way.ts",
+    "mutator": "ConditionalExpression",
+    "line": "launch === undefined ||",
+    "original": "launch === undefined ||\n    // Stryker disable next-line ConditionalExpression: null?.node is undefined so branch?.node !== task.name handles null\n    launch === null",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When launch is undefined or null, branch is undefined so branch?.node is undefined; since task.name is a string, branch?.node !== task.name is always true, so the overall || condition is unchanged."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/effects-under-way.ts",
+    "mutator": "LogicalOperator",
+    "line": "launch === undefined ||",
+    "original": "launch === undefined ||\n    // Stryker disable next-line ConditionalExpression: null?.node is undefined so branch?.node !== task.name handles null\n    launch === null",
+    "replacement": "launch === undefined &&\n// Stryker disable next-line ConditionalExpression: null?.node is undefined so branch?.node !== task.name handles null\nlaunch === null",
+    "nth": 1,
+    "reason": "launch cannot be both undefined and null, so && is always false; when launch is undefined or null, branch is undefined so branch?.node !== task.name is always true, and for any non-nullish launch both === checks are false either way."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/effects-under-way.ts",
+    "mutator": "ConditionalExpression",
+    "line": "launch === undefined ||",
+    "original": "launch === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When launch is undefined, branch is undefined so branch?.node !== task.name is always true; for all other values launch === undefined is already false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/effects-under-way.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    return undefined;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "childEffectsOf is async; falling off the end of catch {} resolves to undefined, identical to return undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/effects-under-way.ts",
+    "mutator": "ConditionalExpression",
+    "line": "deps === undefined ||",
+    "original": "deps === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When deps is undefined, saver = deps?.pause?.checkpointer is also undefined, so saver === undefined still triggers return undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/effects-under-way.ts",
+    "mutator": "OptionalChaining",
+    "line": "const saver = deps?.pause?.checkpointer;",
+    "original": "deps?.pause",
+    "replacement": "deps.pause",
+    "nth": 1,
+    "reason": "Executed inside childEffectsOf's try/catch; if deps is undefined or null, throwing TypeError is caught and returns undefined, identical to the explicit undefined guard on line 204-208."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/effects-under-way.ts",
+    "mutator": "OptionalChaining",
+    "line": "const saver = deps?.pause?.checkpointer;",
+    "original": "deps?.pause?.checkpointer",
+    "replacement": "deps?.pause.checkpointer",
+    "nth": 1,
+    "reason": "Executed inside childEffectsOf's try/catch; if deps?.pause is undefined or null, throwing TypeError is caught and returns undefined, identical to the explicit undefined guard on line 206-208."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/execution-history-owed.ts",
+    "mutator": "ConditionalExpression",
+    "line": "one.leaseExecutionId === other.leaseExecutionId && one.waitsFor === other.waitsFor;",
+    "original": "one.leaseExecutionId === other.leaseExecutionId",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isSameWait is private and only called at line 56 after one.leaseExecutionId !== report.leaseExecutionId short-circuits false, guaranteeing one.leaseExecutionId === other.leaseExecutionId is always true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/child-losses.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof value === \"object\" && value !== null;",
+    "original": "typeof value === \"object\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isRecord is private and only called in stepIn via stepsIn(loss: ExecutionTreeValue); for any non-null non-object JSON value (boolean, number, string), destructuring { place, name, executionId } yields undefined, so the typeof string check on line 81 still returns undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/child-losses.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...{ place, ...(hasCalled === true ? { hasCalled } : {}) },",
+    "original": "hasCalled === true",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "stepIn is private and only feeds runLostEffectsOf (which never reads hasCalled) and lossAt (which only checks ?.hasCalled === true); strict equality with true is false both when hasCalled is omitted and when it holds any value other than true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/queued-child-run.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(executionSignal === undefined ? {} : { executionSignal }),",
+    "original": "executionSignal === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "site is local and only passed to runContextOf, which immediately destructures executionSignal and itself applies ...(executionSignal === undefined ? {} : { executionSignal }), producing the same RunContext."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/answer-assignee.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(cause === undefined ? {} : { cause }),",
+    "original": "cause === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "PauseError.PermissionDenied passes options through argsOf (which destructures cause out of facts and has no more.cause) and AGBossError (which checks options.cause === undefined ? undefined : { cause: options.cause }), so { cause: undefined } is identical to omitting cause."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/answer-target.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n      return false;\n    }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "isIn is local and only passed to own.some(isIn); falling off catch {} returns undefined, which Array.prototype.some coerces to false, identical to return false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/pause-log-repair.ts",
+    "mutator": "ConditionalExpression",
+    "line": "resolvedAt !== undefined && resolvedAt < cutoff ? resolvedAt : cutoff;",
+    "original": "resolvedAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When resolvedAt is undefined, undefined < cutoff evaluates NaN < cutoff.getTime(), which is always false and still returns cutoff."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/overlaps.ts",
+    "mutator": "EqualityOperator",
+    "line": "? lengthOf(first) > lengthOf(second)",
+    "original": "lengthOf(first) > lengthOf(second)",
+    "replacement": "lengthOf(first) >= lengthOf(second)",
+    "nth": 1,
+    "reason": "Guarded by lengthOf(first) !== lengthOf(second) on line 17; for unequal JS numbers (including Infinity and NaN), (a > b) === (a >= b)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/overlaps.ts",
+    "mutator": "ConditionalExpression",
+    "line": ": first.rank !== second.rank",
+    "original": "first.rank !== second.rank",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When first.rank === second.rank, mutant falls into first.rank < second.rank (false) instead of first.start < second.start. withSafeParts pre-sorts ascending by start (byStart in overlap-actions.ts), and V8 TimSort always invokes compare(right, left) with origIndex(right) > origIndex(left), so first.start >= second.start and first.start < second.start is always false in Node/V8."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/overlaps.ts",
+    "mutator": "EqualityOperator",
+    "line": "? first.rank < second.rank",
+    "original": "first.rank < second.rank",
+    "replacement": "first.rank <= second.rank",
+    "nth": 1,
+    "reason": "Guarded by first.rank !== second.rank on line 19; for unequal JS numbers (including Infinity and NaN), (a < b) === (a <= b)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/overlaps.ts",
+    "mutator": "ConditionalExpression",
+    "line": ": first.start < second.start;",
+    "original": "first.start < second.start",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "withSafeParts pre-sorts ascending by start (byStart in overlap-actions.ts), and V8 TimSort always invokes compare(right, left) with origIndex(right) > origIndex(left), so for equal (isBlocked, length, rank) elements first.start >= second.start and first.start < second.start is always false in Node/V8."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/overlaps.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (other.start >= range.end) break;",
+    "original": "other.start >= range.end",
+    "replacement": "other.start > range.end",
+    "nth": 1,
+    "reason": "When other.start === range.end, mutant does one extra iteration: pushes { start, end: range.end } iff start < range.end (matching line 45), sets start = other.end > range.end (kept elements are disjoint, sorted, and have end > start via line 67 filter), so the next item breaks and line 45 is false. Identical parts output."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/key-surrogates.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return label !== undefined && labels.has(label);",
+    "original": "label !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "labelsOf builds a ReadonlySet<string> containing only strings (ALL_KINDS ids, UNKNOWN_KIND_LABEL, lowercased policy labels, lowercased value labels). labels.has(undefined) is always false, so true && labels.has(label) equals label !== undefined && labels.has(label) for all inputs."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/known-records.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (typeof error !== \"object\" || error === null) return;",
+    "original": "typeof error !== \"object\" || error === null",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When typeof error !== \"object\" || error === null, walkErrors(error, { includeErrors: true, anyObject: true, includeNonErrors: false }) rejects error in admitItem without reading any property and returns { entries: [], complete: true, threw: false, sawNonObject: true }. mayQuote returns false (never calling hide), hiddenOr does not throw, and quotedBy.set is skipped — identical return undefined and no side effects."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/known-records.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (typeof error !== \"object\" || error === null) return;",
+    "original": "typeof error !== \"object\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Same proof as whole-line ConditionalExpression: for typeof error !== \"object\", walkErrors returns { entries: [], complete: true, threw: false } without reading properties, so mayQuote returns false and quotedBy.set is never called."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/known-records.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (typeof error !== \"object\" || error === null) return;",
+    "original": "error === null",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Same proof as whole-line ConditionalExpression: for error === null, walkErrors returns { entries: [], complete: true, threw: false } without reading properties, so mayQuote returns false and quotedBy.set is never called."
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/known-values.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return one === undefined ? HIDDEN_TEXT : mask(one.action, one.label, one.text);",
+    "original": "one === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "known is a private Map never mutated after construction; all is compiled with flag \"gu\" (case-sensitive) from escaped literals of known's keys (quoted escapes all regex metacharacters) with zero-width lookbehind/lookahead only. Every match found equals an exact key of known, so one is always defined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/workflow-shapes.ts",
+    "mutator": "ArrayDeclaration",
+    "line": ": [],",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "components in src/components/metadata.ts is a WeakMap; componentOf(\"Stryker was here\") returns undefined without throwing and is dropped by line 24 (component?.kind === \"tool\"). Cannot hold a disable comment because prettier collapses comments after `:` onto `: // ...`, which stryker-disables.mjs rejects."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/queue-fairness-wiring.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (base === undefined || !this.isSplitCounted) return base;",
+    "original": "base === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "claim() returns undefined only when balancing is Fifo and maxConcurrentPerTenant is undefined, so isWaitMarked (countsRowsAtWork) and therefore isSplitCounted are false and !this.isSplitCounted already returns base (undefined)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/queue-fairness-wiring.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (asked === undefined) return undefined;",
+    "original": "asked === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When asked is undefined, maxConcurrentPerTenant must be undefined so #again is undefined (making #again?.soon() a no-op). holdingScopeOf(queue, undefined) then throws TypeError destructuring asked before touching queue, and the sole caller skippedWhileWaiting swallows the rejection via .catch(() => undefined) and returns false, matching returning undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/queue-fairness-wiring.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (cap === undefined) return [];",
+    "original": "cap === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "remoteChildSignals.isParentWaiting(k) is a pure Map.has() read, and when cap is undefined the filter c >= undefined evaluates c >= NaN (always false for every number), so the method still returns []."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-child-queue-ops.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "const queued = isolatedClaimable(stored === undefined ? [] : [stored], eligibility);",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "isolatedClaimable filters by child.status === ExecutionRecordStatus.Queued (short-circuiting before mayClaim). The string sentinel has status undefined, so isolatedClaimable always returns []."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-tenant-queue.ts",
+    "mutator": "EqualityOperator",
+    "line": "return (active.get(tenantId) ?? 0) + (Number.isFinite(ext) && ext > 0 ? ext : 0);",
+    "original": "ext > 0",
+    "replacement": "ext >= 0",
+    "nth": 1,
+    "reason": "The only value where ext > 0 and ext >= 0 differ is zero (0 or -0), and adding 0 or -0 to a finite non-negative count yields the identical number (+0 when sum is 0)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/lease-place.ts",
+    "mutator": "LogicalOperator",
+    "line": "return a === undefined || b === undefined || a !== b;",
+    "original": "a === undefined || b === undefined",
+    "replacement": "a === undefined && b === undefined",
+    "nth": 1,
+    "reason": "Boolean tautology for all values a, b: if exactly one of a or b is undefined then a !== b is already true, so (a === undefined || b === undefined || a !== b) === ((a === undefined && b === undefined) || a !== b)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/lease-place.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return a === undefined || b === undefined || a !== b;",
+    "original": "a === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Boolean tautology for all values a, b: if a is undefined, either b is undefined (second disjunct true) or b is defined (a !== b true), so false || b === undefined || a !== b is identical."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/lease-place.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return a === undefined || b === undefined || a !== b;",
+    "original": "b === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Boolean tautology for all values a, b: if b is undefined, either a is undefined (first disjunct true) or a is defined (a !== b true), so a === undefined || false || a !== b is identical."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/sqlite/sqlite-tenant-queue-state.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (fairness === undefined || !keepsVirtualTime(fairness) || !isLiveRow(claimed))",
+    "original": "fairness === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "keepsVirtualTime(undefined) returns false with no side effects, so !keepsVirtualTime(fairness) already evaluates true whenever fairness is undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/sqlite/sqlite-waiting-tenants.ts",
+    "mutator": "OptionalChaining",
+    "line": "return { tenants: Number(row?.tenants), shares: Number(row?.shares) };",
+    "original": "row?.tenants",
+    "replacement": "row.tenants",
+    "nth": 1,
+    "reason": "Ungrouped aggregate SELECT COUNT(*) AS tenants, ... AS shares FROM waiting w always returns exactly one row in SQLite, so row is never undefined (same invariant as line 78)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/sqlite/sqlite-waiting-tenants.ts",
+    "mutator": "OptionalChaining",
+    "line": "return { tenants: Number(row?.tenants), shares: Number(row?.shares) };",
+    "original": "row?.shares",
+    "replacement": "row.shares",
+    "nth": 1,
+    "reason": "Ungrouped aggregate SELECT COUNT(*) AS tenants, ... AS shares FROM waiting w always returns exactly one row in SQLite, so row is never undefined (same invariant as line 78)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/tenant-fairness.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (maxConcurrentPerTenant !== undefined && active >= maxConcurrentPerTenant) continue;",
+    "original": "maxConcurrentPerTenant !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When maxConcurrentPerTenant is undefined, active >= undefined evaluates active >= NaN, which is always false for every number."
+  }
+]

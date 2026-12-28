@@ -787,4 +787,73 @@ describe("#1852 PassWait unit guarantees", () => {
     expect(sleeps).toEqual([seconds(15), seconds(2)]);
     leaveCleanup();
   });
+
+  it("#openNow returns empty list without throwing if stepEntries disappears after hasOpen", async () => {
+    const stepEntries = new StepEntries();
+    const leaveVisit = stepEntries.visits.enter(makeFrame("scope-1", "pay-action"));
+    const fake = makeFakeClock();
+    const { log, warnings } = makeLog();
+    const lease = {
+      signal: AbortSignal.abort(new Error("lost")),
+      scopeKey: "scope-1",
+      leaveToExpire: vi.fn(),
+    };
+    let reads = 0;
+    const options = {
+      tree: TREE,
+      scopeKey: "scope-1",
+      get stepEntries(): StepEntries | undefined {
+        reads += 1;
+        // Reads 1 (hasOpen in #runSettle), 2 (#waitForSteps local), 3 (hasOpen in #waitForSteps) see it;
+        // read 4 (#openNow) sees undefined.
+        return reads <= 3 ? stepEntries : undefined;
+      },
+      lease,
+      clock: fake.clock,
+      timeout: seconds(5),
+      interruption: new AbortController().signal,
+      log,
+    };
+    try {
+      await new PassWait(options).settle();
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.message).toContain("while unknown still ran");
+    } finally {
+      leaveVisit();
+    }
+  });
+
+  it("#waitForSteps returns immediately without warning when stepEntries is undefined on entry", async () => {
+    const stepEntries = new StepEntries();
+    const leaveVisit = stepEntries.visits.enter(makeFrame("scope-1", "pay-action"));
+    const fake = makeFakeClock();
+    const { log, warnings } = makeLog();
+    const lease = {
+      signal: AbortSignal.abort(new Error("lost")),
+      scopeKey: "scope-1",
+      leaveToExpire: vi.fn(),
+    };
+    let reads = 0;
+    const options = {
+      tree: TREE,
+      scopeKey: "scope-1",
+      get stepEntries(): StepEntries | undefined {
+        reads += 1;
+        // Read 1 (hasOpen in #runSettle) sees open step; read 2 (#waitForSteps local) sees undefined;
+        // read 3 (hasOpen in #waitForSteps if guard is mutated away) sees open step again.
+        return reads === 2 ? undefined : stepEntries;
+      },
+      lease,
+      clock: fake.clock,
+      timeout: seconds(5),
+      interruption: new AbortController().signal,
+      log,
+    };
+    try {
+      await new PassWait(options).settle();
+      expect(warnings).toEqual([]);
+    } finally {
+      leaveVisit();
+    }
+  });
 });

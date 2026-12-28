@@ -1442,3 +1442,89 @@ describe("storeLateWrites validation (#1852)", () => {
     );
   });
 });
+
+describe("PassWait idle and cleared-interruption guards (#1852)", () => {
+  it("does not read interruption when idle (no open steps and no pending writes)", async () => {
+    const { clock } = makeClock();
+    const interruption = vi.fn(() => undefined);
+    const wait = new PassWait({
+      tree: TREE,
+      scopeKey: "s1",
+      stepEntries: undefined,
+      lease: undefined,
+      clock,
+      timeout: seconds(5),
+      interruption,
+      log: undefined,
+    });
+    await wait.settle();
+    expect(interruption).not.toHaveBeenCalled();
+  });
+
+  it("flushes pending writes instead of stopping when interruption clears before #stopIfInterrupted", async () => {
+    const { clock } = makeClock();
+    const log = makeLog();
+    const entries = new StepEntries();
+    const aborted = new AbortController();
+    aborted.abort(new Error("transient stop"));
+    const live = new AbortController();
+    let reads = 0;
+    // Call 1 (#waitForSteps): aborted so awaitPools exits with entry still open.
+    // Call 2 (#stopIfInterrupted): no longer aborted, so wait must flush rather than stop.
+    const interruption = vi.fn(() => {
+      reads += 1;
+      return reads === 1 ? aborted.signal : live.signal;
+    });
+    const lease = { signal: new AbortController().signal, scopeKey: "s1", leaveToExpire: vi.fn() };
+    const putWrites = vi.fn().mockResolvedValue(undefined);
+    const wait = new PassWait({
+      tree: TREE,
+      scopeKey: "s1",
+      stepEntries: entries,
+      lease,
+      clock,
+      timeout: seconds(5),
+      interruption,
+      log,
+    });
+    let releaseBody: () => void = () => undefined;
+    const bodyGate = new Promise<void>((r) => {
+      releaseBody = r;
+    });
+    const frame = {
+      execution: {
+        executionId: "e1",
+        threadId: "t1",
+        tenant: { tenantId: "acme" },
+        workflow: { name: "wf", version: "1", startedVersion: "1" },
+        values: {},
+        signal: live.signal,
+        lease: {
+          scopeKey: "s1",
+          leaseExecutionId: "exec-1",
+          assertHeld: () => undefined,
+          signal: lease.signal,
+        },
+      },
+      step: { nodeId: "n1", component: { name: "n1", kind: "action" }, visitNumber: 1 },
+      services: {},
+    } as never;
+    const work = entries.track(frame, () => bodyGate);
+    wait.capture(makeTarget("n1", putWrites));
+
+    try {
+      await wait.settle();
+      expect(wait.hasUnstored).toBe(false);
+      expect(lease.leaveToExpire).not.toHaveBeenCalled();
+      expect(putWrites).toHaveBeenCalledOnce();
+      expect(log.warn).not.toHaveBeenCalledWith(
+        "compensation.step-still-running",
+        expect.stringContaining("is stopping"),
+        expect.anything(),
+      );
+    } finally {
+      releaseBody();
+      await work;
+    }
+  });
+});

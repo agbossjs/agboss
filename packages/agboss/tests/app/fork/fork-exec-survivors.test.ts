@@ -13,6 +13,7 @@ import { ForkReplay } from "../../../src/app/fork-replay.js";
 import { guardsBefore, undoneBefore } from "../../../src/app/fork-skipped.js";
 import { isOpaque, maskedStateOf, surrogatedRecord } from "../../../src/app/fork-surrogates.js";
 import type { ForkRehydrated } from "../../../src/app/fork-types.js";
+import * as forkCheckpoint from "../../../src/app/fork-checkpoint.js";
 import { forkIn, type ForkSources } from "../../../src/app/fork.js";
 import { ExecutionStatus } from "../../../src/app/types.js";
 import { Tool } from "../../../src/components/index.js";
@@ -1361,6 +1362,124 @@ describe("forkIn edge cases", () => {
     expect("ownerId" in noOwnerOpts).toBe(false);
     expect("signal" in noOwnerOpts).toBe(false);
     expect("onStream" in noOwnerOpts).toBe(false);
+  });
+
+  it("preserves raw record fileTranscripts and defaults missing fileTranscripts to {} when isRaw is true", async () => {
+    const execute = vi.fn<ForkSources["execute"]>(() =>
+      Promise.resolve(
+        asFixture<Awaited<ReturnType<ForkSources["execute"]>>>({
+          status: ExecutionStatus.Finished,
+          output: {},
+        }),
+      ),
+    );
+    const wf = asFixture<BuiltApp>({
+      deps: {
+        config: {
+          name: "wf",
+          version: "1.0.0",
+          defaults: {},
+          agents: {},
+          modelBindings: {},
+          profiles: [],
+        },
+        contexts: { application: { name: "app", profiles: [] } },
+        graph: {
+          type: class Wf {
+            readonly tag = "wf";
+          },
+          branchNodes: new Set(),
+          starts: ["start"],
+          flow: [],
+          launches: [],
+          nodes: new Map([
+            [
+              "start",
+              {
+                id: "start",
+                kind: ComponentKind.WorkflowStart,
+                component: class Start {
+                  readonly tag = "start";
+                },
+                declaration: { kind: ComponentKind.WorkflowStart, options: {} },
+                exits: exitsOf(),
+                fields: [],
+              },
+            ],
+          ]),
+        },
+        prompts: {},
+        routers: [],
+        turns: {
+          findByTenantIdAndRunId: () =>
+            Promise.resolve({
+              status: "paused",
+              workflow: "wf",
+              threadId: "thread-1",
+              configVersion: "1.0.0",
+              replayOf: null,
+            }),
+          threadOwner: () => Promise.resolve({ owner: "ann" }),
+          lastTurns: () => Promise.resolve([]),
+        },
+      },
+      bundle: { toolClasses: [] },
+    });
+    const sources = asFixture<ForkSources>({
+      history: {
+        findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+        findAllByTenantIdAndThreadId: () => Promise.resolve([]),
+      },
+      workflows: [wf],
+      marks: { treesOfScope: () => Promise.resolve({ items: [] }) },
+      outboundCalls: { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]) },
+      auditLog: { record: () => Promise.resolve() },
+      newThreadId: () => "thread-new",
+      withProfile: () => Promise.resolve({ workflows: [wf], close: () => Promise.resolve() }),
+      execute,
+    });
+    const withStart: ExecutionHistoryRecord = asFixture<ExecutionHistoryRecord>({
+      ...BASE_RECORD,
+      steps: [
+        {
+          step: { nodeId: "start", visitNumber: 1, component: { name: "start" } },
+          state: { scope: [] },
+        },
+      ],
+    });
+    const liveSpy = vi.spyOn(forkCheckpoint, "liveRecordOf");
+    try {
+      liveSpy.mockResolvedValueOnce(
+        asFixture<ExecutionHistoryRecord>({ ...withStart, fileTranscripts: { f1: "spoken" } }),
+      );
+      await forkIn(sources, {
+        tenantId: "tenant-1",
+        executionId: "exec-1",
+        fromStep: "start",
+        ownerId: "ann",
+        surrogatePii: false,
+      });
+      const rawRunWith = execute.mock.calls[0]?.[2]?.configurable?.[FORK_RUN_KEY];
+      expect(rawRunWith).toBeInstanceOf(ForkRun);
+      if (rawRunWith instanceof ForkRun)
+        expect(rawRunWith.initialState().fileTranscripts).toEqual({ f1: "spoken" });
+
+      execute.mockClear();
+      liveSpy.mockResolvedValueOnce(withStart);
+      await forkIn(sources, {
+        tenantId: "tenant-1",
+        executionId: "exec-1",
+        fromStep: "start",
+        ownerId: "ann",
+        surrogatePii: false,
+      });
+      const rawRunEmpty = execute.mock.calls[0]?.[2]?.configurable?.[FORK_RUN_KEY];
+      expect(rawRunEmpty).toBeInstanceOf(ForkRun);
+      if (rawRunEmpty instanceof ForkRun)
+        expect(rawRunEmpty.initialState().fileTranscripts).toEqual({});
+    } finally {
+      liveSpy.mockRestore();
+    }
   });
 });
 
