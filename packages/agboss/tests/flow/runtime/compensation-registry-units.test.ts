@@ -5,7 +5,11 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { CompensationEntryStatus } from "../../../src/flow/compensation.js";
-import { CompensationRegistry } from "../../../src/flow/runtime/compensation/registry.js";
+import {
+  CompensationRegistry,
+  type UndoEnd,
+} from "../../../src/flow/runtime/compensation/registry.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { closedOf, entryOf, TREE } from "./fixtures/compensation-entries.js";
 
 const OTHER_TREE = { tenantId: "acme", rootExecutionId: "root-2" };
@@ -21,6 +25,21 @@ describe("#633: the registry's trees and reads", () => {
     expect(registry.entriesOf(OTHER_TREE, all).map((entry) => entry.key)).toEqual(["c"]);
     const ofChild = registry.entriesOf(TREE, (entry) => entry.executionId === "child-1");
     expect(ofChild.map((entry) => entry.key)).toEqual(["b"]);
+  });
+
+  it("reopen restores known entries without consulting seals, and ignores untracked trees", () => {
+    const registry = new CompensationRegistry();
+    const reopened = entryOf("a");
+    registry.write(TREE, [closedOf(reopened)]);
+    const late = vi.fn();
+    registry.seal(TREE, all, late);
+
+    registry.reopen(TREE, [reopened]);
+    registry.reopen(OTHER_TREE, [entryOf("ignored")]);
+
+    expect(late).not.toHaveBeenCalled();
+    expect(registry.entriesOf(TREE, all)).toEqual([reopened]);
+    expect(registry.entriesOf(OTHER_TREE, all)).toEqual([]);
   });
 });
 
@@ -56,6 +75,35 @@ describe("the undos that run now", () => {
 
   it("none runs: settled at once", async () => {
     await expect(new CompensationRegistry().undosSettled(TREE)).resolves.toEqual(new Set());
+  });
+
+  it("keeps the tree's running undos map until the last concurrent undo finishes", async () => {
+    const registry = new CompensationRegistry();
+    const entry = entryOf("a");
+    const finishes: (() => void)[] = [];
+    const undo = () =>
+      new Promise<UndoEnd>((resolve) => {
+        finishes.push(() => {
+          resolve(asFixture<UndoEnd>({ entry, usage: [] }));
+        });
+      });
+
+    const first = registry.undoOnce(TREE, "a", undo);
+    const second = registry.undoOnce(TREE, "b", undo);
+    const flushed = () => new Promise((resolve) => setImmediate(resolve));
+
+    finishes[0]?.();
+    await first;
+    await flushed();
+
+    const isSettled = vi.fn((awaited: ReadonlySet<string>) => [...awaited]);
+    const settled = registry.undosSettled(TREE).then(isSettled);
+    await flushed();
+    expect(isSettled).not.toHaveBeenCalled();
+
+    finishes[1]?.();
+    await second;
+    await expect(settled).resolves.toEqual(["b"]);
   });
 });
 
@@ -185,5 +233,67 @@ describe("#1934: queued children without a root pass on the same instance", () =
 
     expect(registry.trackedTrees).toBe(0);
     expect(registry.nextSequence(TREE, 0)).toBe(1);
+  });
+
+  it("tracks overlapping root passes and ignores duplicate leave calls on roots and children", () => {
+    const registry = new CompensationRegistry();
+    const leaveRoot1 = registry.enterRoot(TREE);
+    const leaveRoot2 = registry.enterRoot(TREE);
+
+    // calling the first root's leave twice must not drop the second root's hold
+    leaveRoot1();
+    leaveRoot1();
+    const leaveChild1 = registry.enterChild(TREE, "child-lease-1");
+    registry.write(TREE, [entryOf("a", { executionId: "child-1" })], "child-lease-1");
+    leaveChild1();
+    expect(registry.entriesOf(TREE, all).map((entry) => entry.key)).toEqual(["a"]);
+
+    // overlapping works on the same child scope: duplicate leave of the first work keeps the second alive
+    const leaveSame1 = registry.enterChild(TREE, "child-lease-same");
+    const leaveSame2 = registry.enterChild(TREE, "child-lease-same");
+    registry.write(TREE, [entryOf("same", { executionId: "child-2" })], "child-lease-same");
+    leaveRoot2();
+    leaveSame1();
+    leaveSame1();
+    expect(registry.entriesOf(TREE, all).map((entry) => entry.key)).toEqual(["a", "same"]);
+
+    leaveSame2();
+    expect(registry.entriesOf(TREE, all).map((entry) => entry.key)).toEqual(["a"]);
+
+    // after both roots left, a newly finished child drops its entries immediately
+    const leaveAfter = registry.enterChild(TREE, "child-lease-3");
+    registry.write(TREE, [entryOf("c", { executionId: "child-3" })], "child-lease-3");
+    leaveAfter();
+    expect(registry.entriesOf(TREE, all).map((entry) => entry.key)).toEqual(["a"]);
+  });
+
+  it("keeps a remaining child active across forget when another child leaves, and drops forgotten entries when the child finishes", () => {
+    const registry = new CompensationRegistry();
+    const leaveRoot = registry.enterRoot(TREE);
+    const leaveFirst = registry.enterChild(TREE, "child-lease-1");
+    const leaveSecond = registry.enterChild(TREE, "child-lease-2");
+    registry.write(TREE, [entryOf("b", { executionId: "child-2" })], "child-lease-2");
+
+    // first child leaves while second child is still active: #atWork must keep second child
+    leaveFirst();
+    registry.forget(TREE);
+    expect(registry.entriesOf(TREE, all).map((entry) => entry.key)).toEqual(["b"]);
+
+    // even though the root pass is still active, forget marked child-lease-2 as forgotten so its leave drops its entry
+    leaveSecond();
+    expect(registry.entriesOf(TREE, all)).toEqual([]);
+    leaveRoot();
+  });
+
+  it("keeps a tree's sequence across forget while a child with no entries is still at work", () => {
+    const registry = new CompensationRegistry();
+    const leave = registry.enterChild(TREE, "child-lease-1");
+    expect(registry.nextSequence(TREE, 5)).toBe(6);
+
+    registry.forget(TREE);
+
+    expect(registry.nextSequence(TREE, 0)).toBe(7);
+    leave();
+    expect(registry.trackedTrees).toBe(0);
   });
 });
