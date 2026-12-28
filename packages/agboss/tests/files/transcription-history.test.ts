@@ -3,17 +3,30 @@
  * of its thread: it is shown as its descriptor, `(transcription incomplete)`, and one attempt is remembered — until
  * the file policy's `ttl` ends, the transcriber or its settings change, or the file is sent again.
  */
-import { afterEach, describe, expect } from "vitest";
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { FileError } from "../../src/core/error-families/remote-errors.js";
+import { resolvedFilesOf } from "../../src/files/file-settings.js";
+import { DEFAULT_FILE_LIMITS } from "../../src/files/file-policy.js";
+import { transcriptKeyOf } from "../../src/files/file-views.js";
+import { sourceViewOf } from "../../src/files/incomplete-transcripts.js";
+import type { FileBatch, FileRuntime } from "../../src/files/visit-files.js";
+import { NO_REDACTION } from "./runtime-parts.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { kilobytes, megabytes, seconds } from "../../src/units/index.js";
 import { FileTranscriber, type TranscriptionResult } from "../../src/files/file-transcriber.js";
 import { FileSource, FileView, ModelFiles } from "../../src/files/model-files.js";
 import { sha256Of } from "../../src/files/file-bytes.js";
 import { Injectable } from "../../src/index.js";
-import { IN_MEMORY_DATABASE } from "../../src/infrastructure/in-memory-database.js";
+import {
+  IN_MEMORY_DATABASE,
+  InMemoryDatabase,
+} from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { bytes as byteSize, usd } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
-import { RecordingLogger } from "../helpers/log.js";
+import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
 import { requestText } from "../pii/boundary.helpers.js";
 import { PNG_BYTES, readerApplication } from "./reader.factory.js";
 
@@ -73,6 +86,7 @@ describe("#899: a history file with no whole transcription", () => {
   afterEach(() => {
     HalfTranscriber.calls = 0;
     HalfTranscriber.isMended = false;
+    resetLogged();
   });
 
   test("is shown as its descriptor, and paid for once in the thread", async ({
@@ -98,6 +112,11 @@ describe("#899: a history file with no whole transcription", () => {
       expect(requestText(request)).toMatch(/scan\.png.*\(transcription incomplete\)/u);
       expect(requestText(request)).not.toContain("the text");
     }
+    const warnings = logged.filter((entry) => entry.code === "files.transcription-incomplete");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain(
+      ": a file of an earlier turn has no whole transcription (page 2 was filtered): its model reads the descriptor only",
+    );
   });
 
   test("is tried again when it is sent again", async ({ app, mockModel }) => {
@@ -117,5 +136,128 @@ describe("#899: a history file with no whole transcription", () => {
 
     expect(HalfTranscriber.calls).toBe(2);
     expect(requestText(agent.requests[2] ?? agent.onlyRequest)).toContain("the text");
+  });
+});
+
+describe("#899: sourceViewOf mark storage and errors", () => {
+  const content = {
+    mediaType: "image/png",
+    filename: "scan.png",
+    bytes: PNG_BYTES,
+    sha256: sha256Of(PNG_BYTES),
+  };
+  const makeBatch = (options: {
+    store: InMemoryFileRepository;
+    transcribe: FileRuntime["transcribe"];
+    withLog?: boolean;
+  }): { batch: FileBatch; runtime: FileRuntime } => {
+    const runtime: FileRuntime = {
+      agent: "history-agent",
+      settings: resolvedFilesOf({
+        agent: {},
+        defaults: undefined,
+        limits: DEFAULT_FILE_LIMITS,
+        hasPiiPolicy: false,
+      }),
+      maxResultSize: kilobytes(8),
+      ...(options.withLog === false
+        ? {}
+        : {
+            log: {
+              info: () => undefined,
+              warn: () => undefined,
+              error: () => undefined,
+            },
+          }),
+      context: () => ({
+        store: options.store,
+        tenantId: "t",
+        ownerId: "owner-1",
+        signal: new AbortController().signal,
+        clock: new VirtualClock(new Date(0)),
+        transport: () => Promise.reject(new Error("no network")),
+        allowedOrigins: [],
+        fetchTimeout: seconds(1),
+        maxFileSize: megabytes(1),
+      }),
+      transcribe: options.transcribe,
+      transcriberKey: () => "tk",
+      ...NO_REDACTION,
+    };
+    const batch: FileBatch = {
+      runtime,
+      files: [],
+      tally: { count: 0, bytes: 0 },
+      cache: {},
+      first: 1,
+      beforeModelCall: () => undefined,
+      tallySpend: (records) => records,
+    };
+    return { batch, runtime };
+  };
+
+  it("saves the mark with the exact sha256-40 id and text/plain mediaType, tolerates Conflict, and works without a logger", async () => {
+    const saved: Parameters<InMemoryFileRepository["save"]>[0][] = [];
+    const store = new InMemoryFileRepository(new InMemoryDatabase());
+    store.save = (file) => {
+      saved.push(file);
+      return Promise.reject(new FileError.Conflict({ fileId: file.fileId }));
+    };
+    const { batch, runtime } = makeBatch({
+      store,
+      withLog: false,
+      transcribe: () => Promise.resolve({ text: "half", incomplete: "cut" }),
+    });
+
+    const result = await sourceViewOf(
+      batch,
+      { fromTurn: "turn-1", field: "document", producer: "history", descriptor: named("scan") },
+      { content, view: FileView.Transcription, heading: "H" },
+      {},
+    );
+
+    const expectedId = `transcription-incomplete-${createHash("sha256")
+      .update(`turn-1|${transcriptKeyOf(runtime, content, "")}`)
+      .digest("hex")
+      .slice(0, 40)}`;
+    expect(result).toEqual({
+      pieces: [{ kind: "text", text: "H (transcription incomplete)" }],
+      tokens: {},
+    });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.fileId).toBe(expectedId);
+    expect(saved[0]?.mediaType).toBe("text/plain");
+  });
+
+  it("rethrows non-Conflict errors from store.save and non-TranscriptionIncomplete errors from viewOf", async () => {
+    const saveFailure = new Error("disk full");
+    const store = new InMemoryFileRepository(new InMemoryDatabase());
+    store.save = () => Promise.reject(saveFailure);
+    const conflictBatch = makeBatch({
+      store,
+      transcribe: () => Promise.resolve({ text: "half", incomplete: "cut" }),
+    });
+    await expect(
+      sourceViewOf(
+        conflictBatch.batch,
+        { fromTurn: "turn-1", field: "document", producer: "history", descriptor: named("scan") },
+        { content, view: FileView.Transcription, heading: "H" },
+        {},
+      ),
+    ).rejects.toBe(saveFailure);
+
+    const transcribeFailure = new Error("provider down");
+    const errBatch = makeBatch({
+      store: new InMemoryFileRepository(new InMemoryDatabase()),
+      transcribe: () => Promise.reject(transcribeFailure),
+    });
+    await expect(
+      sourceViewOf(
+        errBatch.batch,
+        { fromTurn: "turn-1", field: "document", producer: "history", descriptor: named("scan") },
+        { content, view: FileView.Transcription, heading: "H" },
+        {},
+      ),
+    ).rejects.toBe(transcribeFailure);
   });
 });

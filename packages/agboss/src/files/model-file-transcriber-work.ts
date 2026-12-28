@@ -25,6 +25,7 @@ const INCOMPLETE: Readonly<Record<NonNullable<ReturnType<typeof unfinishedReason
     "it was cut at the model's token limit: raise `transcriptionMaxTokens`, or split the file",
   [FinishReason.ContentFilter]: "the provider's content filter stopped it",
   [FinishReason.ToolCalls]: "the model stopped to call a tool",
+  // Stryker disable next-line StringLiteral: unfinishedReasonOf returns undefined for FinishReason.Stop, so this exhaustive entry is unreachable
   [FinishReason.Stop]: "the model stopped",
   unknown: "the model stopped for a reason the framework does not know",
 };
