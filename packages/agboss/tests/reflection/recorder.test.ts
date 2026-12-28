@@ -1,6 +1,6 @@
 /** #1664: the recorder writes a run's rollup and never fails the run for it. */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ErasureInProgressError } from "../../src/core/erasure-errors.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -321,6 +321,23 @@ describe("the recorder's queue (#1664)", () => {
 
       expect(await negativeOf(store)).toBe(0);
       expect(warnings.map(({ code }) => code)).toEqual(["reflection.failed"]);
+    });
+
+    it("an ended run refused as erased is dropped quietly without warning or retry", async () => {
+      const { store } = newRecorder();
+      const recordRunDelta = vi.fn(() =>
+        Promise.reject(erasedWriteOf({ tenantId: "acme", rootExecutionId: "one" }, "recordRun")),
+      );
+      const marked: ReflectionRollupRepository = Object.create(store, {
+        recordRunDelta: { value: recordRunDelta },
+      });
+      const recorder = new ReflectionRecorder(marked, SETTINGS, log);
+      recorder.recordEnded(run("one"));
+      await recorder.flush();
+      await recorder.flush();
+
+      expect(recordRunDelta).toHaveBeenCalledTimes(1);
+      expect(warnings).toEqual([]);
     });
   });
 

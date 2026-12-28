@@ -311,7 +311,7 @@ describe("slotsToLookAt — former slots", () => {
     const bad = await slotsToLookAt(
       recordWith({
         passedSlotAt: date(10),
-        passedRest: { until: date(30), cadence: "not a cadence" },
+        passedRest: { until: date(30), since: date(5), cadence: "not a cadence" },
       }),
       declared,
       at(50),

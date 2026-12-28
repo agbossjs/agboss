@@ -9,7 +9,7 @@ import { declaredScheduleOf } from "../../src/schedules/declared-schedule.js";
 import { CLOSURES_LOOKED_BEHIND, dueSlotsOf } from "../../src/schedules/due-slots.js";
 import { everySlots } from "../../src/schedules/interval-slots.js";
 import type { RawSlots } from "../../src/schedules/raw-slots.js";
-import { slotsOf } from "../../src/schedules/schedule-cadence.js";
+import { slotsOf, slotsOfSpec } from "../../src/schedules/schedule-cadence.js";
 import { nextDueSlot } from "../../src/schedules/schedule-calendar.js";
 import { plannedNextOf } from "../../src/schedules/schedule-next.js";
 import { withScheduleOverlay } from "../../src/schedules/schedule-overlay.js";
@@ -278,6 +278,7 @@ describe("schedule-calendar, calendar-probes, overlay, next, cadence", () => {
     const overSame = withScheduleOverlay(cron, { enabled: false });
     expect(overSame.cron).toBe("0 9 * * *");
     expect(overSame.enabled).toBe(false);
+    expect("undefined" in overSame).toBe(false);
   });
 
   it("slotsOf throws for missing interval or invalid cron", () => {
@@ -285,6 +286,8 @@ describe("schedule-calendar, calendar-probes, overlay, next, cadence", () => {
       "a schedule without a cron has an interval",
     );
     expect(() => slotsOf({ cron: "not a cron", timeZone: "UTC" })).toThrow(TypeError);
+    expect(slotsOfSpec("x every 1000 ms")).toBeUndefined();
+    expect(slotsOfSpec("every 0 ms")).toBeUndefined();
   });
 });
 

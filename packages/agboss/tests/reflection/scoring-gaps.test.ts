@@ -518,8 +518,10 @@ describe("score-request, score-turn, and score-sample (#1664)", () => {
     };
     const hJudgeClass = await hashOf({ judges: [JudgeA, "j2"] });
     const hJudgeName = await hashOf({ judges: ["JudgeA", "j2"] });
+    const hJudgeOther = await hashOf({ judges: ["other", "j2"] });
     const hJudgeNone = await hashOf({ judges: undefined });
     expect(hJudgeClass).toBe(hJudgeName);
+    expect(hJudgeClass).not.toBe(hJudgeOther);
     expect(hJudgeClass).not.toBe(hJudgeNone);
     expect(await hashOf({ sampleRate: 0.2 })).not.toBe(await hashOf({ sampleRate: 0.8 }));
     expect(await hashOf({ maxTokens: 5 })).not.toBe(await hashOf({ maxTokens: 50 }));
@@ -950,26 +952,38 @@ describe("PairScorer branches (#1664)", () => {
       await scoreThrice(unk.scorer, recordOf("e1"), llmJudge, piiEmpty);
       expect(unk.spend.isUnknown).toBe(true);
 
-      // told by judge's own caller keeps isUnknown false even when verdict throws x3
+      // told by judge's own caller keeps isUnknown false even when verdict throws a plain Error x3;
+      // another caller's usage still counts as unknown cost x3
+      const scoreThriceWithSpent = async (scorer: PairScorer, caller: string) => {
+        for (let i = 0; i < 3; i += 1) {
+          verdictSpy.mockImplementationOnce((_deps, _judge, _turn, _provider, _loader, spent) => {
+            spent?.push(usageOf(caller, 0.02, 8));
+            return Promise.reject(new Error("late fail"));
+          });
+          await scorer.scored(recordOf("e1"), llmJudge);
+        }
+      };
       const told = makeScorer({ settings: SETTINGS });
-      const toldErr = new PiiError.DetectionFailed({
-        message: "late fail",
-        usage: [usageOf("judge:llm-j", 0.02, 8)],
-      });
-      await scoreThrice(told.scorer, recordOf("e1"), llmJudge, toldErr);
+      await scoreThriceWithSpent(told.scorer, "judge:llm-j");
       expect(told.spend.isUnknown).toBe(false);
 
-      // deltaOf: buildId/profile defaults, refused key, and exact expiresAt === now boundary
+      const otherCaller = makeScorer({ settings: SETTINGS });
+      await scoreThriceWithSpent(otherCaller.scorer, "judge:other-j");
+      expect(otherCaller.spend.isUnknown).toBe(true);
+
+      // deltaOf: buildId/profile defaults when endedAt is undefined (uses running fallback), refused key, and exact expiresAt === now boundary
       const deltaSettled: Record<string, unknown>[] = [];
+      const noEndDeltaRun = recordOf("e1", { endedAt: undefined });
       const withDelta = makeScorer({
         settings: SETTINGS,
+        findBy: () => Promise.resolve(noEndDeltaRun),
         settleScore: (...args: unknown[]) => {
           deltaSettled.push(args[0] as Record<string, unknown>);
           return Promise.resolve(true);
         },
       });
       verdictSpy.mockResolvedValueOnce({ verdict: { passed: true }, usage: [] } as never);
-      await withDelta.scorer.scored(recordOf("e1"), llmJudge);
+      await withDelta.scorer.scored(noEndDeltaRun, llmJudge);
       expect(deltaSettled[0]?.delta).toMatchObject({ buildId: "unknown", profile: "base" });
 
       const exactExpiry = new Date(Date.parse(recordOf("e1").endedAt ?? "") + SETTINGS.rollupTtlMs);

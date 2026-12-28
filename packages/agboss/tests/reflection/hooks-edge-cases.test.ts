@@ -58,6 +58,7 @@ import {
 } from "../../src/infrastructure/pause-record.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { certificateProblemsOf, judgeEnvOf } from "../../src/reflection/certificate-check.js";
+import * as certificateCheckModule from "../../src/reflection/certificate-check.js";
 import { certifiedJudgeOf } from "../../src/reflection/certify.js";
 import {
   admittedJudgeOf,
@@ -1026,7 +1027,13 @@ describe("judge-certificate, certificate-check and instance-certificates (#1664)
       },
       envOverrides: [],
     });
-    await expect(checkCertificates(uncertifiedInvalid, {})).resolves.toBeUndefined();
+    const assertCertsSpy = vi.spyOn(certificateCheckModule, "assertCertificates");
+    try {
+      await expect(checkCertificates(uncertifiedInvalid, {})).resolves.toBeUndefined();
+      expect(assertCertsSpy).not.toHaveBeenCalled();
+    } finally {
+      assertCertsSpy.mockRestore();
+    }
 
     // judgeFactsOf returns undefined for non-declarative judge, missing workflow, and missing criterion
     const desk = new Desk();

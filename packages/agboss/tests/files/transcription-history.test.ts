@@ -9,7 +9,10 @@ import { FileError } from "../../src/core/error-families/remote-errors.js";
 import { resolvedFilesOf } from "../../src/files/file-settings.js";
 import { DEFAULT_FILE_LIMITS } from "../../src/files/file-policy.js";
 import { transcriptKeyOf } from "../../src/files/file-views.js";
-import { sourceViewOf } from "../../src/files/incomplete-transcripts.js";
+import {
+  sourceViewOf,
+  TRANSCRIPTION_INCOMPLETE_CODE,
+} from "../../src/files/incomplete-transcripts.js";
 import type { FileBatch, FileRuntime } from "../../src/files/visit-files.js";
 import { NO_REDACTION } from "./runtime-parts.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -150,6 +153,7 @@ describe("#899: sourceViewOf mark storage and errors", () => {
     store: InMemoryFileRepository;
     transcribe: FileRuntime["transcribe"];
     withLog?: boolean;
+    warn?: (code: string, message: string) => void;
   }): { batch: FileBatch; runtime: FileRuntime } => {
     const runtime: FileRuntime = {
       agent: "history-agent",
@@ -165,7 +169,7 @@ describe("#899: sourceViewOf mark storage and errors", () => {
         : {
             log: {
               info: () => undefined,
-              warn: () => undefined,
+              warn: options.warn ?? (() => undefined),
               error: () => undefined,
             },
           }),
@@ -259,5 +263,27 @@ describe("#899: sourceViewOf mark storage and errors", () => {
         {},
       ),
     ).rejects.toBe(transcribeFailure);
+  });
+
+  it("logs incomplete history transcriptions under files.transcription-incomplete", async () => {
+    const warnings: { code: string; message: string }[] = [];
+    const { batch } = makeBatch({
+      store: new InMemoryFileRepository(new InMemoryDatabase()),
+      transcribe: () => Promise.resolve({ text: "half", incomplete: "cut" }),
+      warn: (code, message) => {
+        warnings.push({ code, message });
+      },
+    });
+
+    await sourceViewOf(
+      batch,
+      { fromTurn: "turn-1", field: "document", producer: "history", descriptor: named("scan") },
+      { content, view: FileView.Transcription, heading: "H" },
+      {},
+    );
+
+    expect(TRANSCRIPTION_INCOMPLETE_CODE).toBe("files.transcription-incomplete");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.code).toBe("files.transcription-incomplete");
   });
 });

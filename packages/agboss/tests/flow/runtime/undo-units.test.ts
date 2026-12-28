@@ -709,11 +709,13 @@ describe("undo: missing input, caught hold, interrupt services, held input, and 
 
   it("rethrows a hold that the undo action caught and returned from", async () => {
     const held = damagedCall(new Error("caught hold"));
+    const { seen, observer } = observerOf();
     behaviour.run = () => {
       keepStepHold(held);
       return Promise.resolve({ ok: true });
     };
-    await expect(undoneBy(BOOKED, siteOf())).rejects.toBe(held);
+    await expect(undoneBy(BOOKED, siteOf({ observer }))).rejects.toBe(held);
+    expect(seen.map(([name]) => name)).toEqual(["onCompensationStart", "onActionStart"]);
   });
 
   it("wires interruptBound (with interruptTimeout override or fallback, sleep, now), interruptCleanupFailed, and held()", async () => {

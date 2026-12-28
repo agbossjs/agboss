@@ -451,21 +451,21 @@ describe("#1878: reclaimedLease (child-takeover.ts)", () => {
       parent: {},
       piiPolicies: [],
     };
+    const loadsTyped = overrides.serdeLoads ?? vi.fn(() => Promise.resolve(defaultRun));
+    const rootOf = vi.fn(() => (overrides.hasRoot === false ? undefined : { deps: rootDeps }));
     const parts = asFixture<Parameters<typeof reclaimedLease>[0]>({
       trees,
       leases,
       records,
       queue: { findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)) },
-      serde: {
-        loadsTyped: overrides.serdeLoads ?? vi.fn(() => Promise.resolve(defaultRun)),
-      },
+      serde: { loadsTyped },
       registry: {
-        rootOf: vi.fn(() => (overrides.hasRoot === false ? undefined : { deps: rootDeps })),
+        rootOf,
         depsOf: vi.fn(() => (overrides.hasChild === false ? undefined : childDeps)),
       },
       log: { warn },
     });
-    return { parts, trees, leases, raiseFrameworkHold, warn };
+    return { parts, trees, leases, loadsTyped, rootOf, raiseFrameworkHold, warn };
   }
 
   it("returns undefined when the tree is still or no lease is acquired", async () => {
@@ -478,14 +478,29 @@ describe("#1878: reclaimedLease (child-takeover.ts)", () => {
   });
 
   it("returns lease when there is no previousToken, or root/child deps are missing", async () => {
+    const read = vi.fn(() => Promise.resolve());
     const lease = {
       taken: { token: 1 },
+      reading: { streak: { counted: 1, spared: 0 }, isAtLimit: true, read },
       release: vi.fn(() => Promise.resolve()),
       lost: new AbortController().signal,
     };
     const noPrev = makeChildRig({ lease });
     expect(await reclaimedLease(noPrev.parts, asFixture(row))).toBe(lease);
+    expect(noPrev.rootOf).not.toHaveBeenCalled();
+    expect(noPrev.loadsTyped).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(noPrev.raiseFrameworkHold).not.toHaveBeenCalled();
     expect(lease.release).not.toHaveBeenCalled();
+
+    const noTakenLease = {
+      release: vi.fn(() => Promise.resolve()),
+      lost: new AbortController().signal,
+    };
+    const noTaken = makeChildRig({ lease: noTakenLease });
+    expect(await reclaimedLease(noTaken.parts, asFixture(row))).toBe(noTakenLease);
+    expect(noTaken.rootOf).not.toHaveBeenCalled();
+    expect(noTakenLease.release).not.toHaveBeenCalled();
 
     const prevLease = {
       taken: { token: 2, previousToken: 1 },
@@ -698,6 +713,12 @@ describe("#1878: unbegun-takeover.ts and undo-takeover.ts", () => {
       reading: { streak: undefined, isAtLimit: false, read },
     }).counted([entry("b", 2, CompensationEntryStatus.Open, "undo-b")]);
     expect(read).toHaveBeenCalledOnce();
+
+    // no taken lease -> no throw, read still called
+    await undoTakeoverOf(parts, state, {
+      reading: { streak: undefined, isAtLimit: false, read },
+    }).counted([entry("b", 2, CompensationEntryStatus.Open, "undo-b")]);
+    expect(read).toHaveBeenCalledTimes(2);
 
     // no open entries -> no throw
     await undoTakeoverOf(parts, state, {

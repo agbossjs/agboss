@@ -907,5 +907,50 @@
     "anchor": "this.parts.deps.compensation?.log?.warn(",
     "kind": "runtime-error",
     "reason": "when compensation has no log, the mutant throws TypeError inside the unawaited ending.catch handler, which crashes Stryker's Vitest runner with 'TypeError: Cannot convert object to primitive value'; cancel-bound-units.test.ts covers a compensation config without a log"
+  },
+  {
+    "shard": "recovery-pass",
+    "file": "src/app/recover-root.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "await gate(root, { stamps: false, isPointKnown: treesReadBy(deps).has(runId) });",
+    "kind": "runtime-error",
+    "reason": "emptying the gate options drops stamps: false and isPointKnown, so decideResume reads the checkpoint and calls stamp without holding a lease; in the cold run Stryker's Vitest runner crashed with 'TypeError: Cannot convert object to primitive value' ('Test runner crashed'), counted as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "root-queue-sqlite",
+    "file": "src/infrastructure/sqlite/sqlite-root-queue-withdraw.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const served = <T>(step: (database: DatabaseSync) => T): Promise<T> => connection.serve(() => connection.transaction(() => step(connection.database)));",
+    "kind": "wall-clock",
+    "reason": "served returns undefined, so markedRootsErased awaits undefined, gets erased = undefined, evaluates undefined < MARKED_BATCH as false, and loops forever in drained(); reproduced alone in a fresh Stryker process as a wall-clock Timeout (2097.7 s)"
+  },
+  {
+    "shard": "resume",
+    "file": "src/core/order.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"\"",
+    "anchor": "const ENGLISH = new Intl.Collator(\"en\");",
+    "kind": "runtime-error",
+    "reason": "new Intl.Collator(\"\") runs at module load and throws RangeError ('Incorrect locale information provided') outside any test in tests/resume/build-store.test.ts, tests/resume/resting-point.test.ts, and tests/resume/resume-flow-facts.test.ts, which Stryker counts as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "recovery-wakes",
+    "file": "src/infrastructure/root-wakes.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "const tracked = work.finally(() => { this.#atWork.delete(tracked);",
+    "kind": "wall-clock",
+    "reason": "emptying the finally callback leaves every settled promise in this.#atWork, so settled() loops forever on while (this.#atWork.size > 0) await Promise.all(this.#atWork); run alone in a fresh Stryker process it timed out at 1791.7 s"
+  },
+  {
+    "shard": "recovery-wakes",
+    "file": "src/infrastructure/root-wakes.ts",
+    "mutator": "CallExpression",
+    "replacement": ";",
+    "anchor": "this.#atWork.delete(tracked); });",
+    "kind": "wall-clock",
+    "reason": "removing this.#atWork.delete(tracked) leaves every settled promise in this.#atWork, so settled() loops forever on while (this.#atWork.size > 0) await Promise.all(this.#atWork); run alone in a fresh Stryker process it timed out at 1039.6 s"
   }
 ]
