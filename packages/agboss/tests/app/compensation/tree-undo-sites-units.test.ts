@@ -250,6 +250,10 @@ describe("#633: undoSiteOf", () => {
       name: "desk-workflow",
       startedVersion: "1.0.0",
     });
+    expect(stray.execution.parent).toMatchObject({
+      execution: { executionId: "root-1" },
+      step: { nodeId: "", visitNumber: 1 },
+    });
   });
 
   it("the application's clock and bound; the built-in ones without", () => {

@@ -8,7 +8,7 @@ import type { FileContent } from "../../src/files/file-bytes.js";
 import { sha256Of } from "../../src/files/file-bytes.js";
 import type { FileMask, MaskedFileText } from "../../src/files/file-mask.js";
 import { resolvedFilesOf } from "../../src/files/file-settings.js";
-import { transcriptKeyOf, viewOf } from "../../src/files/file-views.js";
+import { needsTranscriber, transcriptKeyOf, viewOf } from "../../src/files/file-views.js";
 import { FileView } from "../../src/files/model-files.js";
 import type { FileBatch, FileRuntime } from "../../src/files/visit-files.js";
 import { CostSource } from "../../src/finops/cost-source.js";
@@ -59,6 +59,7 @@ function setup(
     usage?: UsageRecord;
     said?: string;
     mask?: (text: string) => MaskedFileText;
+    previousPolicyHash?: string;
     cache?: Record<string, string>;
   } = {},
 ) {
@@ -91,6 +92,9 @@ function setup(
       ? undefined
       : {
           policyHash: "ph",
+          ...(options.previousPolicyHash === undefined
+            ? {}
+            : { previousPolicyHash: options.previousPolicyHash }),
           known: {},
           mask: (text) => Promise.resolve(mask(text)),
           redaction: { kinds: [], values: [], blocked: [], isModelChecked: false },
@@ -239,5 +243,50 @@ describe("a transcription view under masking", () => {
     expect(result.made?.entry).toBe("a [X]");
     expect(calls.spent).toEqual([usageOf("pii")]);
     expect(result.viewed?.mediaType).toBe("text/plain");
+  });
+
+  it("prefers the current policy hash over previousPolicyHash, and ignores an undefined cache key when no previous hash exists", async () => {
+    const content = image();
+    const currentKey = `${content.sha256}:tk:inherited:ph`;
+    const previousKey = `${content.sha256}:tk:inherited:old-ph`;
+    const trapKey = `${content.sha256}:tk:inherited:undefined`;
+    const both = setup({
+      mask: masking,
+      previousPolicyHash: "old-ph",
+      cache: { [currentKey]: "current text", [previousKey]: "old text" },
+    });
+    const current = await viewOf(both.batch, content, FileView.Transcription, "H", {});
+    expect(current.pieces).toEqual([
+      { kind: "text", text: "H" },
+      { kind: "text", text: "current text", isMasked: true },
+    ]);
+    expect(both.calls.transcribed).toEqual([]);
+
+    const noPrev = setup({
+      mask: masking,
+      said: "fresh text",
+      cache: { [trapKey]: "wrong trap text" },
+    });
+    const fresh = await viewOf(noPrev.batch, content, FileView.Transcription, "H", {});
+    expect(fresh.pieces).toEqual([
+      { kind: "text", text: "H" },
+      { kind: "text", text: "fresh text", isMasked: true },
+    ]);
+    expect(noPrev.calls.transcribed).toEqual([content]);
+  });
+});
+
+describe("needsTranscriber", () => {
+  it("is true only for a transcription view of a file with no own text and no cached transcript", () => {
+    const content = image();
+    const plain = textFile("already text");
+    const empty = setup();
+    const cached = setup({ cache: { [`${content.sha256}:tk:inherited:`]: "cached text" } });
+
+    expect(needsTranscriber(empty.batch, content, FileView.Transcription)).toBe(true);
+    expect(needsTranscriber(empty.batch, content, FileView.Original)).toBe(false);
+    expect(needsTranscriber(empty.batch, content, FileView.Redacted)).toBe(false);
+    expect(needsTranscriber(empty.batch, plain, FileView.Transcription)).toBe(false);
+    expect(needsTranscriber(cached.batch, content, FileView.Transcription)).toBe(false);
   });
 });

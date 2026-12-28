@@ -97,6 +97,7 @@ export function parseCron(expression: string): CronSpec | CronProblem {
     return { problem: `a cron has 5 fields, "${expression}" has ${String(parts.length)}` };
   const sets: ReadonlySet<number>[] = [];
   for (const [at, kind] of FIELDS.entries()) {
+    // Stryker disable next-line StringLiteral: equivalent: parts.length === 5 and FIELDS has indices 0..4, so parts[at] is never undefined
     const set = fieldOf(parts[at] ?? "", kind);
     if (typeof set === "string") return { problem: set };
     sets.push(set);

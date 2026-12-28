@@ -35,6 +35,7 @@ function instantOf(zone: string, local: number): number {
   const windows = offsetWindows(zone, start - 2 * DAY, start + STRETCH + 2 * DAY);
   const window = definedOf(
     windows.find((candidate) => local - candidate.offset < candidate.end),
+    // Stryker disable next-line StringLiteral: equivalent: unreachable invariant message for offsets under 15 h inside a ±2-day window
     "the windows cover two days either side of a local time, an offset is under 15 hours",
   );
   return Math.max(local - window.offset, window.start);

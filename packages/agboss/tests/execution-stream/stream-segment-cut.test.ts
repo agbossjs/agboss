@@ -119,9 +119,15 @@ describe("provenCutOf", () => {
   });
 
   it("a mask that says something else of the text shown before proves nothing", async () => {
+    const asked: string[] = [];
+    const mask = (text: string): Promise<string> => {
+      asked.push(text);
+      return Promise.resolve(text.toUpperCase());
+    };
     const shown = { raw: "ab. ", masked: "AX. " };
 
-    expect(await provenCutOf(`cd. ${pad}`, upper, limitsOf(false), shown)).toBe(NoCut.Unproven);
+    expect(await provenCutOf(`cd. ${pad}`, mask, limitsOf(false), shown)).toBe(NoCut.Unproven);
+    expect(asked).toHaveLength(1);
   });
 
   it("a mask that fails rejects", async () => {
@@ -143,5 +149,7 @@ describe("ShownContext", () => {
     expect(context.text).toEqual({ raw: "long one", masked: "LONG ONE" });
     context.clear();
     expect(context.text).toEqual({ raw: "", masked: "" });
+    context.add({ raw: "z", masked: "Z" });
+    expect(context.text).toEqual({ raw: "z", masked: "Z" });
   });
 });

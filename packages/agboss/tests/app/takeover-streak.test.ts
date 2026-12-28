@@ -1,7 +1,14 @@
 /** #1878: the count of takeovers without progress, in the tree's keys: each takeover once, a position and a lift each begin it anew. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DeathKind } from "../../src/app/takeover-owed.js";
-import { countedTakeover, forgottenTakeovers } from "../../src/app/takeover-streak.js";
+import {
+  countedTakeover,
+  forgottenTakeovers,
+  heldDetailOf,
+  isOfTakeovers,
+  keptHeldDetail,
+} from "../../src/app/takeover-streak.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 
@@ -62,9 +69,66 @@ describe("#1878: countedTakeover", () => {
 
     expect(counts.map(({ counted }) => counted).toSorted()).toEqual([1, 2, 3]);
   });
+
+  it("stores takeovers at sequential 1-based keys with exact value format", async () => {
+    const trees = storeOf();
+
+    expect(await count(countedTakeover(trees, TREE, HERE))).toBe(1);
+    expect(await count(countedTakeover(trees, TREE, HERE))).toBe(2);
+    expect(await trees.findByIdInTree(TREE, "@agboss/takeover/root-1/here/0/1")).toBe("counted ");
+    expect(await trees.findByIdInTree(TREE, "@agboss/takeover/root-1/here/0/2")).toBe("counted ");
+    expect(await trees.findByIdInTree(TREE, "@agboss/takeover/root-1/here/0/0")).toBeUndefined();
+  });
+
+  it("treats unknown kind prefixes and non-string stored values as counted", async () => {
+    const trees = storeOf();
+    await trees.saveIfAbsentInTree(TREE, "@agboss/takeover/root-1/here/0/1", "legacy");
+    await trees.saveIfAbsentInTree(TREE, "@agboss/takeover/root-1/here/0/2", 42);
+
+    expect(await countedTakeover(trees, TREE, HERE)).toStrictEqual({ counted: 3, spared: 0 });
+  });
+});
+
+describe("#1878: isOfTakeovers", () => {
+  it("recognizes only TakeoverLimit and TakeoverCeiling", () => {
+    expect(isOfTakeovers(HoldReason.TakeoverLimit)).toBe(true);
+    expect(isOfTakeovers(HoldReason.TakeoverCeiling)).toBe(true);
+    expect(isOfTakeovers(HoldReason.EffectOutcomeUnknown)).toBe(false);
+  });
+});
+
+describe("#1878: keptHeldDetail and heldDetailOf", () => {
+  it("writes only when the detail changes, reads the last one, and ignores non-strings", async () => {
+    const trees = storeOf();
+    const saves = vi.spyOn(trees, "saveIfAbsentInTree");
+
+    expect(await heldDetailOf(trees, TREE)).toBeUndefined();
+    await keptHeldDetail(trees, TREE, "first detail");
+    await keptHeldDetail(trees, TREE, "first detail");
+    expect(saves).toHaveBeenCalledTimes(1);
+    expect(await trees.findByIdInTree(TREE, "@agboss/takeover-held/0/1")).toBeUndefined();
+
+    await keptHeldDetail(trees, TREE, "second detail");
+    expect(await trees.findByIdInTree(TREE, "@agboss/takeover-held/0/1")).toBe("second detail");
+    expect(await heldDetailOf(trees, TREE)).toBe("second detail");
+
+    const dirty = storeOf();
+    await dirty.saveIfAbsentInTree(TREE, "@agboss/takeover-held/0/0", 123);
+    expect(await heldDetailOf(dirty, TREE)).toBeUndefined();
+  });
 });
 
 describe("#1878: forgottenTakeovers", () => {
+  it("does not probe lift(-1) when there are no prior lifts", async () => {
+    const trees = storeOf();
+    const reads = vi.spyOn(trees, "findByIdInTree");
+
+    await forgottenTakeovers(trees, TREE, 0);
+
+    expect(reads).not.toHaveBeenCalledWith(TREE, "@agboss/takeover-lift/-1");
+    expect(await trees.findByIdInTree(TREE, "@agboss/takeover-lift/0")).toBe(0);
+  });
+
   it("begins every count of the tree anew, each lift once more", async () => {
     const trees = storeOf();
     const child = { ...HERE, executionId: "child-1" };

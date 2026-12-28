@@ -1,13 +1,18 @@
 /** #1850 — the effects of unknown outcome a tree is held for: kept once, bounded, and told by a hold before a lift counts. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   areEffectsTold,
+  isSame,
+  isToSettle,
   keepUnknownEffects,
   markEffectsTold,
   namedEffects,
+  shownEffect,
+  unacknowledgedEffects,
   UNKNOWN_EFFECTS_MAX,
   unknownEffectsOf,
 } from "../../../src/flow/runtime/compensation/unknown-effects.js";
+import { mixedText } from "../../../src/flow/runtime/compensation/foreign-effects.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 
@@ -116,5 +121,189 @@ describe("#1850: the unknown effects of a tree", () => {
 
   it("named in one line", () => {
     expect(namedEffects([PAY, MAIL])).toBe("pay-action of child-1, mail-action (call call-1)");
+    const mixed = { own: [], others: [{ name: "charge", executionId: "e-1" }] };
+    expect(
+      namedEffects([
+        {
+          name: "pay-action",
+          step: "pay-action:1",
+          timesAsked: 2,
+          mixed,
+        },
+      ]),
+    ).toBe(`pay-action (step pay-action:1) (asked again: 2) (${mixedText(mixed)})`);
+  });
+
+  it("isToSettle requires a callId and neither needsUndoByHand nor mixed", () => {
+    const mixed = { own: [], others: [{ name: "charge", executionId: "e-1" }] };
+    expect(isToSettle({ name: "pay", callId: "c-1" })).toBe(true);
+    expect(isToSettle({ name: "pay" })).toBe(false);
+    expect(isToSettle({ name: "pay", callId: "c-1", needsUndoByHand: true })).toBe(false);
+    expect(isToSettle({ name: "pay", callId: "c-1", mixed })).toBe(false);
+  });
+
+  it("shownEffect preserves only present public fields and drops internal fields", () => {
+    expect(shownEffect({ name: "pay", run: 1, undoOf: "u-1", isAskable: true })).toStrictEqual({
+      name: "pay",
+    });
+    const mixed = { own: [], others: [{ name: "charge", executionId: "e-1" }] };
+    expect(
+      shownEffect({
+        name: "pay",
+        executionId: "e-1",
+        step: "pay:1",
+        callId: "c-1",
+        needsUndoByHand: true,
+        mixed,
+        run: 1,
+        undoOf: "u-1",
+        isAskable: true,
+      }),
+    ).toStrictEqual({
+      name: "pay",
+      executionId: "e-1",
+      step: "pay:1",
+      callId: "c-1",
+      needsUndoByHand: true,
+      mixed,
+    });
+  });
+
+  it("validates stored effect lists and individual fields strictly at the store boundary", async () => {
+    const at = placeOf();
+    await at.trees.saveIfAbsentInTree(at.tree, "@agboss/effects-unknown/0", null);
+    await at.trees.saveIfAbsentInTree(at.tree, "@agboss/effects-unknown/1", {
+      effects: "not-an-array",
+    });
+    const validMixed = { own: ["pay"], others: [{ name: "charge", executionId: "e-2" }] };
+    await at.trees.saveIfAbsentInTree(at.tree, "@agboss/effects-unknown/2", {
+      of: "child-1",
+      effects: [
+        null,
+        { executionId: "missing-name" },
+        {
+          name: "bad-fields",
+          executionId: 123,
+          step: 456,
+          callId: 789,
+          run: "1",
+          mixed: "invalid",
+          undoOf: 42,
+          needsUndoByHand: false,
+          isAskable: false,
+        },
+        {
+          name: "good-fields",
+          executionId: "e-1",
+          step: "good:1",
+          callId: "c-1",
+          run: 2,
+          mixed: validMixed,
+          undoOf: "u-1",
+          needsUndoByHand: true,
+          isAskable: true,
+        },
+        {
+          name: "good-fields",
+          executionId: "e-1",
+          step: "good:1",
+          callId: "c-1",
+          run: 3,
+          mixed: validMixed,
+          undoOf: "u-1",
+          needsUndoByHand: true,
+          isAskable: true,
+        },
+        { name: "bad-run", run: "1" },
+        { name: "bad-run", run: "1" },
+      ],
+    });
+    expect(await unknownEffectsOf(at)).toStrictEqual({
+      count: 3,
+      effects: [
+        { name: "bad-fields" },
+        {
+          name: "good-fields",
+          executionId: "e-1",
+          step: "good:1",
+          callId: "c-1",
+          mixed: validMixed,
+          undoOf: "u-1",
+          needsUndoByHand: true,
+          isAskable: true,
+        },
+        { name: "bad-run" },
+        { name: "bad-run" },
+      ],
+    });
+  });
+
+  it("deduplicates told effects by key only when run is defined", async () => {
+    const at = placeOf();
+    await keepUnknownEffects(at, "child-1", [
+      PAY,
+      PAY,
+      { ...PAY, run: 1 },
+      { ...PAY, run: 2 },
+      { ...MAIL, run: 1 },
+    ]);
+    expect((await unknownEffectsOf(at)).effects).toStrictEqual([
+      PAY,
+      PAY,
+      { name: "pay-action", executionId: "child-1" },
+      { name: "mail-action", callId: "call-1" },
+    ]);
+  });
+
+  it("isSame checks name, executionId, callId, needsUndoByHand, run, mixed, and step", () => {
+    const base = { name: "pay", executionId: "e-1", callId: "c-1", step: "pay:1", run: 1 };
+    const mixed = { own: [], others: [{ name: "charge", executionId: "e-2" }] };
+    expect(isSame(base, { ...base })).toBe(true);
+    expect(isSame(base, { ...base, name: "other" })).toBe(false);
+    expect(isSame(base, { ...base, executionId: "e-2" })).toBe(false);
+    expect(isSame(base, { ...base, callId: "c-2" })).toBe(false);
+    expect(isSame(base, { ...base, needsUndoByHand: true })).toBe(false);
+    expect(isSame(base, { ...base, run: undefined })).toBe(true);
+    expect(isSame({ ...base, run: undefined }, base)).toBe(false);
+    expect(isSame(base, { ...base, run: 2 })).toBe(false);
+    expect(isSame(base, { ...base, mixed })).toBe(false);
+    expect(isSame({ ...base, step: undefined }, base)).toBe(true);
+    expect(isSame(base, { ...base, step: "pay:2" })).toBe(false);
+  });
+
+  it("newIn does not drop the last known effect when an incoming effect does not match", async () => {
+    const at = placeOf();
+    const other = { name: "other-action", executionId: "child-1" };
+    await keepUnknownEffects(at, "child-1", [PAY, MAIL]);
+    await keepUnknownEffects(at, "child-1", [other, MAIL]);
+    expect((await unknownEffectsOf(at)).effects).toStrictEqual([PAY, MAIL, other]);
+  });
+
+  it("keepUnknownEffects preserves optional fields, ignores malformed/other lists, and stores told=true", async () => {
+    const at = placeOf();
+    await at.trees.saveIfAbsentInTree(at.tree, "@agboss/effects-unknown/0", null);
+    await at.trees.saveIfAbsentInTree(at.tree, "@agboss/effects-unknown/1", {
+      of: "child-2",
+      effects: [PAY],
+    });
+    const askable = { ...PAY, isAskable: true as const, undoOf: "u-1" };
+    expect(await keepUnknownEffects(at, "child-1", [askable])).toBe(true);
+    expect((await unknownEffectsOf(at)).effects).toStrictEqual([PAY, askable]);
+    await markEffectsTold(at);
+    expect(await at.trees.findByIdInTree(at.tree, "@agboss/effects-told/3")).toBe(true);
+  });
+
+  it("unacknowledgedEffects skips isStanding when no lists exist and honors hold state otherwise", async () => {
+    const empty = placeOf();
+    const isStanding = vi.fn(() => Promise.resolve(true));
+    expect(await unacknowledgedEffects(empty, isStanding)).toEqual([]);
+    expect(isStanding).not.toHaveBeenCalled();
+
+    const at = placeOf();
+    await keepUnknownEffects(at, "child-1", [PAY]);
+    expect(await unacknowledgedEffects(at, () => Promise.resolve(false))).toEqual([PAY]);
+    await markEffectsTold(at);
+    expect(await unacknowledgedEffects(at, () => Promise.resolve(false))).toEqual([]);
+    expect(await unacknowledgedEffects(at, () => Promise.resolve(true))).toEqual([PAY]);
   });
 });

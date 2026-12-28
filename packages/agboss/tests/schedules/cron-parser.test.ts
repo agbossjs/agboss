@@ -54,6 +54,10 @@ describe("#1615 cron grammar", () => {
     expect(sorted(parsed.months)).toEqual([1, 2, 3, 12]);
     expect(sorted(parsed.daysOfWeek)).toEqual([0, 3, 4, 5]);
     expect(sorted(spec("0 0 * * SAT").daysOfWeek)).toEqual([6]);
+    expect(sorted(spec("0 0 * FEB,APR,MAY,JUN,JUL,AUG,SEP,OCT,NOV *").months)).toEqual([
+      2, 4, 5, 6, 7, 8, 9, 10, 11,
+    ]);
+    expect(sorted(spec("0 0 * * TUE,THU").daysOfWeek)).toEqual([2, 4]);
   });
 
   it("reads 0 and 7 as Sunday", () => {
@@ -93,9 +97,11 @@ describe("#1615 cron grammar", () => {
     ["*/0 * * * *", "the step of"],
     ["*/-1 * * * *", "the step of"],
     ["*/x * * * *", "the step of"],
+    ["*/2x * * * *", "the step of"],
     ["*/ * * * *", "the step of"],
     ["*/2/3 * * * *", "has two steps"],
     ["5/15 * * * *", "has a step but no range"],
+    ["1-99 * * * *", "is out of range"],
     ["30-10 * * * *", "runs backwards"],
     ["1-2-3 * * * *", "is not a range"],
     ["1,,2 * * * *", "is out of range"],
@@ -119,6 +125,7 @@ describe("#1615 cron grammar", () => {
     expect(cronCanMatch(spec("0 0 31 2 *"))).toBe(false);
     expect(cronCanMatch(spec("0 0 30 2 *"))).toBe(false);
     expect(cronCanMatch(spec("0 0 31 1,2 *"))).toBe(true);
+    expect(cronCanMatch(spec("0 0 1,31 2 *"))).toBe(true);
     expect(cronCanMatch(spec("0 0 31 2 1"))).toBe(true);
     expect(cronCanMatch(spec("0 0 31 * *"))).toBe(true);
   });

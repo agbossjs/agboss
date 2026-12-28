@@ -9,7 +9,8 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { sha256Of, type FileContent } from "../../src/files/file-bytes.js";
 import { redacted } from "../../src/files/model-image-redactor-work.js";
-import { REDACTOR_SYSTEM } from "../../src/files/redactor-prompts.js";
+import { REDACTOR_SYSTEM, REDACTOR_VERIFY_SYSTEM } from "../../src/files/redactor-prompts.js";
+import { SILENT_LOG } from "../../src/infrastructure/logger.js";
 import { PiiKind } from "../../src/pii/kinds.js";
 import { seconds } from "../../src/units/index.js";
 import { usd } from "../../src/units/index.js";
@@ -91,6 +92,19 @@ describe("what the redaction model is told", () => {
       "When a datum continues on another line, give a region for each of its lines.",
     );
     expect(REDACTOR_SYSTEM).toMatch(/err wider, never tighter\.$/u);
+  });
+
+  it("the verify system message tells the model what to report and what to leave out, in sentences", () => {
+    expect(REDACTOR_VERIFY_SYSTEM).toContain(
+      "You are given the kinds of data that had to be covered and the exact values that had to be covered wherever they appear.",
+    );
+    expect(REDACTOR_VERIFY_SYSTEM).toContain(
+      'The target is the name of the kind the value or fragment belongs to, or "value" for one of the exact values. When you cannot tell the kind of a fragment, use the likeliest kind listed.',
+    );
+    expect(REDACTOR_VERIFY_SYSTEM).toContain(
+      "Give one region per place, and an empty list when nothing is left readable.",
+    );
+    expect(REDACTOR_VERIFY_SYSTEM).toContain("solid black boxes. This pass verifies");
   });
 
   it("one call: that system message, the kinds and the values as text, the upright image, the call's signal", async () => {
@@ -294,5 +308,31 @@ describe("what fails closed, and why", () => {
       expect(result.found).toEqual([]);
       expect(result.file.sha256).not.toBe((await imageOf("png")).sha256);
     }
+  });
+
+  it("reports unreadable when reading regions fails with an unexpected error", async () => {
+    const failingLog = {
+      ...SILENT_LOG,
+      warn: () => {
+        throw new Error("logger failed");
+      },
+    };
+    const error = await reasonOf(
+      redacted(
+        {
+          model: new RecordingModel(
+            '{"regions":[{"target":"unexpected-kind","x":0.1,"y":0.1,"w":0.2,"h":0.2}]}',
+          ),
+          settings,
+        },
+        "reader-agent",
+        await imageOf("png"),
+        optionsOf({ values: [] }),
+        undefined,
+        failingLog,
+      ),
+    );
+
+    expect(error.reason).toBe("the redaction model's answer is not usable: unreadable");
   });
 });

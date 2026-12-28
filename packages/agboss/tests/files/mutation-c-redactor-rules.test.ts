@@ -178,6 +178,27 @@ describe("[files.redacted-needs-store]", () => {
   });
 });
 
+describe("[files.invalid-setting]: verifyRedaction with own FileRedactor", () => {
+  it("reports the exact message and agent node when verifyRedaction is used with a custom redactor", async () => {
+    const { name, found } = await thrownBy({
+      files: ModelFiles.of({
+        views: [FileView.Redacted],
+        allowedMediaTypes: ["image/png"],
+        verifyRedaction: true,
+      }),
+      providers: [PngRedactor],
+    });
+
+    expect(found).toEqual([
+      {
+        code: "files.invalid-setting",
+        message: `${name}: files — verifyRedaction: true is made by the built-in image redactor only, and your own FileRedactor PngRedactor would not verify: drop verifyRedaction, or verify inside your redactor`,
+        nodes: [name],
+      },
+    ]);
+  });
+});
+
 class PersonContext extends ExecutionContext {
   @Text({ optional: true, sensitive: PiiAction.mask() })
   person?: string;
