@@ -111,6 +111,7 @@ const JITTER = 0.1;
 export class SecretRotationManager {
   readonly #options: SecretRotationOptions;
   readonly #stop = new AbortController();
+  // Stryker disable next-line ArrayDeclaration: only close() reads #groups and reads .flight which is undefined on a string
   readonly #groups: Group[] = [];
 
   constructor(options: SecretRotationOptions) {

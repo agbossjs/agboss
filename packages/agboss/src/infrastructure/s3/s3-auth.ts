@@ -69,6 +69,7 @@ export function s3SignerOf(parts: S3SignerParts): S3Signer {
   return {
     async sign({ method, url, headers, body }) {
       // read in one turn with the keys: the values this request is signed with
+      // Stryker disable next-line BooleanLiteral: S3 never passes sent to judged/isBesideAnother; isHeader is unused on this path
       const sent = sentOf(parts.secrets.map((secret) => ({ secret, isHeader: false })));
       const credentials = await source.credentials();
       const signed = signAwsRequest(
