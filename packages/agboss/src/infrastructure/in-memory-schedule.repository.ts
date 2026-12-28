@@ -102,6 +102,7 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     application: string,
     definitions: readonly ScheduleDefinition[],
     build?: ScheduleBuild,
+    // Stryker disable next-line ArrayDeclaration: gone.buildId is undefined on a string and never matches from.buildId in isSameBuild
     { rolledBack = [] }: ScheduleDeclareOptions = {},
   ): Promise<ScheduleDeclareOutcome> {
     return stepOf(() => {
