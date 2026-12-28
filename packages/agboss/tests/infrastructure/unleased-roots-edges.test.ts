@@ -45,6 +45,15 @@ import { dueHoldActionsIn } from "../../src/infrastructure/in-memory-due-holds.j
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import {
+  childDemandIn,
+  countingUnleasedRoots,
+  unleasedRootsIn,
+} from "../../src/infrastructure/in-memory-demand.js";
+import {
+  liveLeasesOn,
+  retiredLeasesOn,
+} from "../../src/infrastructure/sqlite/sqlite-lease-filters.js";
+import {
   childDemandByRootIn,
   childDemandRootsIn,
 } from "../../src/infrastructure/in-memory-split-demand.js";
@@ -53,6 +62,7 @@ import { waitingIn, waitingPageIn } from "../../src/infrastructure/in-memory-wak
 import {
   forgetErasureRefusalsIn,
   forgetTreeRefusalsIn,
+  isRefused,
   refusedIn,
   refusedWorkIn,
   sweptRefusalsIn,
@@ -86,7 +96,10 @@ import type { ClusterWakeDemand } from "../../src/infrastructure/wake-demand.js"
 import type { OwnBuild } from "../../src/app/own-build.js";
 import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { ErasureKind, ErasureStatus } from "../../src/infrastructure/execution-erasure.js";
 import type { ErasureJob } from "../../src/infrastructure/execution-erasure.js";
+import type { ErasureJobRow } from "../../src/infrastructure/in-memory-erasure-leases.js";
+import type { StoredMailbox } from "../../src/infrastructure/pause-mailboxes.js";
 import { HoldReason, type HeldTree } from "../../src/infrastructure/execution-hold.js";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import type {
@@ -1203,5 +1216,1095 @@ describe("in-memory and SQLite split demand, wake queues, clauses, and refusals 
     ).toBe(true);
     expect(refusedWorkOn(db, nowMs)).toHaveLength(2);
     expect(records).toBeDefined();
+  });
+
+  it("kills remaining unleased-roots mutants across child-demand-paged, cluster-demand, in-memory stores, sqlite stores, and gauges", async () => {
+    // --- child-demand-paged.ts ---
+    // Duplicate child across two roots is counted once when unleased & unretired
+    const dupList = vi.fn().mockResolvedValueOnce({
+      items: [
+        { tenantId: "t", rootExecutionId: "r-1", queued: 0, runningExecutionIds: ["shared"] },
+        { tenantId: "t", rootExecutionId: "r-2", queued: 0, runningExecutionIds: ["shared"] },
+      ],
+    });
+    const dupFilter = vi.fn().mockResolvedValue([
+      { tenantId: "t", rootExecutionId: "r-1", acceptsQueuedChildren: true, isRunning: true },
+      { tenantId: "t", rootExecutionId: "r-2", acceptsQueuedChildren: true, isRunning: true },
+    ]);
+    const dupLive = vi.fn().mockResolvedValue(new Set());
+    const dupRes = await childDemandByRoot(
+      asFixture<PagedChildDemandStores>({
+        childQueue: { listDemandByRoot: dupList },
+        records: { filterChildDemandRoots: dupFilter },
+        executionLeases: { filterLiveLeases: dupLive },
+      }),
+      {},
+      { childDemandPageSize: 10, childDemandMaxRoots: 10 },
+    );
+    expect(dupRes.unleasedRunning).toBe(1);
+    expect(dupList.mock.calls[0]?.[0]).toEqual({});
+    expect("buildId" in (dupList.mock.calls[0]?.[0] as object)).toBe(false);
+    expect("primaryBuildId" in (dupList.mock.calls[0]?.[0] as object)).toBe(false);
+
+    // children.length === 0 returns 0 without reading filterLiveLeases
+    await expect(
+      childDemandByRoot(
+        asFixture<PagedChildDemandStores>({
+          childQueue: {
+            listDemandByRoot: vi.fn().mockResolvedValue({
+              items: [
+                { tenantId: "t", rootExecutionId: "r-1", queued: 1, runningExecutionIds: [] },
+              ],
+            }),
+          },
+          records: {
+            filterChildDemandRoots: vi.fn().mockResolvedValue([
+              {
+                tenantId: "t",
+                rootExecutionId: "r-1",
+                acceptsQueuedChildren: true,
+                isRunning: true,
+              },
+            ]),
+          },
+          executionLeases: { filterLiveLeases: undefined },
+        }),
+        {},
+        {},
+      ),
+    ).resolves.toEqual({ queued: 1, unleasedRunning: 0, isTruncated: false });
+
+    // children.length exact multiple of pageSize does not issue an empty chunk call
+    const exactLive = vi.fn().mockResolvedValue(new Set());
+    await childDemandByRoot(
+      asFixture<PagedChildDemandStores>({
+        childQueue: {
+          listDemandByRoot: vi.fn().mockResolvedValue({
+            items: [
+              {
+                tenantId: "t",
+                rootExecutionId: "r-1",
+                queued: 0,
+                runningExecutionIds: ["c1", "c2"],
+              },
+            ],
+          }),
+        },
+        records: {
+          filterChildDemandRoots: vi.fn().mockResolvedValue([
+            {
+              tenantId: "t",
+              rootExecutionId: "r-1",
+              acceptsQueuedChildren: true,
+              isRunning: true,
+            },
+          ]),
+        },
+        executionLeases: { filterLiveLeases: exactLive },
+      }),
+      {},
+      { childDemandPageSize: 2, childDemandMaxRoots: 10 },
+    );
+    expect(exactLive).toHaveBeenCalledTimes(1);
+
+    // Duplicate-only page skips filterChildDemandRoots
+    const onlyDupFilter = vi
+      .fn()
+      .mockResolvedValue([
+        { tenantId: "t", rootExecutionId: "r-1", acceptsQueuedChildren: true, isRunning: true },
+      ]);
+    await childDemandByRoot(
+      asFixture<PagedChildDemandStores>({
+        childQueue: {
+          listDemandByRoot: vi
+            .fn()
+            .mockResolvedValueOnce({
+              items: [
+                { tenantId: "t", rootExecutionId: "r-1", queued: 1, runningExecutionIds: [] },
+              ],
+              nextCursor: "c1",
+            })
+            .mockResolvedValueOnce({
+              items: [
+                { tenantId: "t", rootExecutionId: "r-1", queued: 9, runningExecutionIds: [] },
+              ],
+            }),
+        },
+        records: { filterChildDemandRoots: onlyDupFilter },
+        executionLeases: { filterLiveLeases: vi.fn() },
+      }),
+      {},
+      { childDemandPageSize: 2, childDemandMaxRoots: 10 },
+    );
+    expect(onlyDupFilter).toHaveBeenCalledTimes(1);
+
+    // 2-page scan respects remaining = maxRoots - scanned AND slices page.items to remaining
+    const twoPageList = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [
+          { tenantId: "t", rootExecutionId: "r-1", queued: 1, runningExecutionIds: [] },
+          { tenantId: "t", rootExecutionId: "r-2", queued: 1, runningExecutionIds: [] },
+        ],
+        nextCursor: "c1",
+      })
+      .mockResolvedValueOnce({
+        items: [
+          { tenantId: "t", rootExecutionId: "r-3", queued: 2, runningExecutionIds: [] },
+          { tenantId: "t", rootExecutionId: "r-4", queued: 50, runningExecutionIds: [] },
+        ],
+      });
+    const twoPageFilter = vi.fn((trees: readonly { tenantId: string; rootExecutionId: string }[]) =>
+      Promise.resolve(
+        trees.map((tree) => ({ ...tree, acceptsQueuedChildren: true, isRunning: true })),
+      ),
+    );
+    const twoPageRes = await childDemandByRoot(
+      asFixture<PagedChildDemandStores>({
+        childQueue: { listDemandByRoot: twoPageList },
+        records: { filterChildDemandRoots: twoPageFilter },
+        executionLeases: { filterLiveLeases: vi.fn() },
+      }),
+      {},
+      { childDemandPageSize: 2, childDemandMaxRoots: 3 },
+    );
+    expect(twoPageList).toHaveBeenNthCalledWith(
+      2,
+      {},
+      { limit: 1, maxRunningIds: 1000, after: "c1" },
+    );
+    expect(twoPageRes).toEqual({ queued: 4, unleasedRunning: 0, isTruncated: true });
+
+    // Non-empty short page advances scanned by batch.length, not pageSize
+    const shortList = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [
+          { tenantId: "t", rootExecutionId: "r-1", queued: 1, runningExecutionIds: [] },
+          { tenantId: "t", rootExecutionId: "r-2", queued: 1, runningExecutionIds: [] },
+        ],
+        nextCursor: "c1",
+      })
+      .mockResolvedValueOnce({
+        items: [{ tenantId: "t", rootExecutionId: "r-3", queued: 3, runningExecutionIds: [] }],
+      });
+    const shortRes = await childDemandByRoot(
+      asFixture<PagedChildDemandStores>({
+        childQueue: { listDemandByRoot: shortList },
+        records: { filterChildDemandRoots: twoPageFilter },
+        executionLeases: { filterLiveLeases: vi.fn() },
+      }),
+      {},
+      { childDemandPageSize: 5, childDemandMaxRoots: 4 },
+    );
+    expect(shortList).toHaveBeenCalledTimes(2);
+    expect(shortRes).toEqual({ queued: 5, unleasedRunning: 0, isTruncated: false });
+
+    // --- cluster-demand.ts ---
+    const im = makeInMemory();
+    const countDue = vi.fn().mockResolvedValue(5);
+    const schedStores: DemandStores & { readonly schedules: ScheduleRepository } = {
+      clock: im.clock,
+      childQueue: im.childQueue,
+      rootQueue: im.rootQueue,
+      records: im.records,
+      executionLeases: im.leases,
+      pausedExecutions: im.pauses,
+      schedules: asFixture<ScheduleRepository>({ countDue }),
+    };
+    const wrapped = withSchedules(schedStores, "shop");
+    expect(await wrapped.dueSchedules?.(im.clock.now())).toBe(5);
+    expect(countDue).toHaveBeenCalledExactlyOnceWith("shop");
+
+    const ownBuild = asFixture<OwnBuild>({
+      application: "shop",
+      ref: { buildId: "b1", buildSequence: 1 },
+      sources: { buildId: "b1" },
+      records: { listBuilds: () => Promise.resolve([]) },
+    });
+    rememberOwnBuild(schedStores, ownBuild);
+    rememberOwnBuild(schedStores, undefined);
+    expect(await applicationUnclaimableOf(schedStores)()).toEqual({
+      unregistered: 0,
+      offline: 0,
+    });
+
+    // --- in-memory-child-execution-queue.repository.ts ---
+    expect(InMemoryChildExecutionQueueRepository.claimsFairly).toBe(true);
+    const worker = im.childQueue.asWorker("worker-2");
+    expect(worker).toBeInstanceOf(InMemoryChildExecutionQueueRepository);
+    await im.childQueue.saveIfAbsent(
+      queuedChild("c-wait", {
+        tenantId: "t",
+        rootExecutionId: "r-wait",
+        queuedAt: im.clock.now(),
+      }),
+    );
+    const claimed = await worker.claimFirstByStatusQueuedOrderByDepthDesc();
+    expect(claimed?.instanceId).toBe("worker-2");
+    const waitLease = im.db.executionLeases.get(treeKeyOf("t", "c-wait"));
+    const waitToken = waitLease?.lease.token ?? 0;
+    im.db.executionLeases.set(
+      treeKeyOf("t", "c-wait"),
+      asFixture<ExecutionLeaseRow>({
+        ...waitLease,
+        released: false,
+        lease: {
+          tenantId: "t",
+          rootExecutionId: "c-wait",
+          token: waitToken + 1,
+          holderInstanceId: "worker-2",
+          acquiredAt: im.clock.now(),
+          expiresAt: new Date(im.clock.now().getTime() + 60_000),
+        },
+      }),
+    );
+    expect(await im.childQueue.markWaitingForChildren("t", "c-wait", true, waitToken + 1)).toBe(
+      true,
+    );
+    await im.childQueue.eraseData({
+      scope: { kind: ErasureKind.Tenant, tenantId: "t" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
+    });
+    expect(await im.childQueue.findByTenantIdAndExecutionId("t", "c-wait")).toBeUndefined();
+
+    // --- in-memory-demand.ts ---
+    const mirIm = makeInMemory();
+    const mirNow = mirIm.clock.now();
+    await seedRoot(
+      {
+        records: mirIm.records,
+        rootQueue: mirIm.rootQueue,
+        childQueue: mirIm.childQueue,
+        leases: mirIm.leases,
+        pausedExecutions: mirIm.pauses,
+      },
+      { runId: "mir-root", status: ExecutionRecordStatus.Running },
+    );
+    mirIm.db.executionLeases.set(
+      treeKeyOf("default", "mir-root"),
+      asFixture<ExecutionLeaseRow>({
+        released: false,
+        lease: {
+          tenantId: "default",
+          rootExecutionId: "mir-root",
+          token: 1,
+          holderInstanceId: "h",
+          acquiredAt: mirNow,
+          expiresAt: new Date(CLUSTER_LEASE_EXPIRY.getTime()),
+        },
+      }),
+    );
+    mirIm.db.childQueue.set(
+      treeKeyOf("default", "mir-child"),
+      queuedChild("mir-child", {
+        tenantId: "default",
+        rootExecutionId: "mir-root",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: mirNow,
+      }),
+    );
+    mirIm.db.executionLeases.set(
+      treeKeyOf("default", "mir-child"),
+      asFixture<ExecutionLeaseRow>({
+        released: false,
+        lease: {
+          tenantId: "default",
+          rootExecutionId: "mir-child",
+          token: 1,
+          holderInstanceId: "h",
+          acquiredAt: mirNow,
+          expiresAt: new Date(CLUSTER_LEASE_EXPIRY.getTime()),
+        },
+      }),
+    );
+    expect(unleasedRootsIn(mirIm.db, mirNow, {}).clusterLeased).toEqual([
+      { tenantId: "default", rootExecutionId: "mir-root" },
+    ]);
+    expect(childDemandIn(mirIm.db, mirNow, {}).clusterLeased).toEqual([
+      { tenantId: "default", rootExecutionId: "mir-child" },
+    ]);
+    // Paused root with undefined pauseRows and empty statusTransitions returns unfinishedMoves: 0
+    await seedRoot(
+      {
+        records: mirIm.records,
+        rootQueue: mirIm.rootQueue,
+        childQueue: mirIm.childQueue,
+        leases: mirIm.leases,
+        pausedExecutions: mirIm.pauses,
+      },
+      { runId: "paused-root", status: ExecutionRecordStatus.Paused },
+    );
+    const savedPauseRows = mirIm.db.pauseRows;
+    mirIm.db.pauseRows = undefined;
+    expect(unleasedRootsIn(mirIm.db, mirNow, {}).unfinishedMoves).toBe(0);
+    mirIm.db.pauseRows = savedPauseRows;
+    expect(unleasedRootsIn(mirIm.db, mirNow, {}).unfinishedMoves).toBe(0);
+    // countingUnleasedRoots with undefined onDatabase keeps existing demandRecords
+    const existingRecords = mirIm.db.demandRecords;
+    countingUnleasedRoots(mirIm.db, mirIm.clock, { onDatabase: undefined });
+    expect(mirIm.db.demandRecords).toBe(existingRecords);
+
+    expect(mrChildOrNull()).toBeDefined();
+    function mrChildOrNull() {
+      return mirIm.db.childQueue.get(treeKeyOf("default", "mir-child"));
+    }
+  });
+
+  it("kills remaining in-memory split demand, wake queues, wake refusals, sqlite stores, and gauge mutants", async () => {
+    const sdIm = makeInMemory();
+    const sdNow = sdIm.clock.now();
+    const d1 = new Date(sdNow.getTime());
+    const d1Copy = new Date(sdNow.getTime());
+    const d2 = new Date(sdNow.getTime() + 1000);
+    sdIm.db.childQueue.set(
+      treeKeyOf("t", "c-z"),
+      queuedChild("c-z", {
+        tenantId: "t",
+        rootExecutionId: "r-1",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: d2,
+        buildId: "b1",
+      }),
+    );
+    sdIm.db.childQueue.set(
+      treeKeyOf("t", "c-a"),
+      queuedChild("c-a", {
+        tenantId: "t",
+        rootExecutionId: "r-1",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: d1,
+      }),
+    );
+    sdIm.db.childQueue.set(
+      treeKeyOf("t", "c-live"),
+      queuedChild("c-live", {
+        tenantId: "t",
+        rootExecutionId: "r-1",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: d1,
+      }),
+    );
+    sdIm.db.executionLeases.set(
+      treeKeyOf("t", "c-live"),
+      asFixture<ExecutionLeaseRow>({
+        released: false,
+        lease: {
+          tenantId: "t",
+          rootExecutionId: "c-live",
+          token: 1,
+          holderInstanceId: "live",
+          acquiredAt: sdNow,
+          expiresAt: new Date(sdNow.getTime() + 60_000),
+        },
+      }),
+    );
+    sdIm.db.childQueue.set(
+      treeKeyOf("t", "c-done"),
+      queuedChild("c-done", {
+        tenantId: "t",
+        rootExecutionId: "r-done",
+        status: ExecutionRecordStatus.Answered,
+        queuedAt: d1,
+      }),
+    );
+    const runOnly = childDemandByRootIn(sdIm.db, sdNow, {}, { limit: 10, maxRunningIds: 2 });
+    expect(runOnly.isTruncated).toBeUndefined();
+    expect("isTruncated" in runOnly).toBe(false);
+    expect(runOnly.items).toHaveLength(1);
+    expect(runOnly.items[0]?.runningExecutionIds).toEqual(["c-a", "c-z"]);
+    expect("oldestQueuedAt" in (runOnly.items[0] as object)).toBe(false);
+
+    // oldestQueuedAt preserves earliest Date reference on tie
+    await sdIm.childQueue.saveIfAbsent(
+      queuedChild("q-1", { tenantId: "t", rootExecutionId: "r-q", queuedAt: d1 }),
+    );
+    await sdIm.childQueue.saveIfAbsent(
+      queuedChild("q-2", { tenantId: "t", rootExecutionId: "r-q", queuedAt: d1Copy }),
+    );
+    await sdIm.childQueue.saveIfAbsent(
+      queuedChild("q-refused", { tenantId: "t", rootExecutionId: "r-q", queuedAt: d2 }),
+    );
+    const qv = versionIn(sdIm.db, {
+      kind: WakeRefusalKind.QueuedChild,
+      tenantId: "t",
+      rowId: "q-refused",
+    });
+    if (qv === undefined) throw new Error("expected queued child version");
+    refusedIn(
+      sdIm.db,
+      {
+        kind: WakeRefusalKind.QueuedChild,
+        tenantId: "t",
+        rowId: "q-refused",
+        rootExecutionId: "r-q",
+        application: "app",
+        version: qv,
+        reason: WakeRefusalReason.Failed,
+        wait: REFUSED_BY_FAILURE,
+      },
+      sdNow,
+    );
+    const qPage = childDemandByRootIn(sdIm.db, sdNow, {}, { limit: 10 });
+    const rq = qPage.items.find((one) => one.rootExecutionId === "r-q");
+    expect(rq?.queued).toBe(2);
+    expect(rq?.oldestQueuedAt).toBe(d1);
+
+    // remainingIds decrements across roots on one page
+    sdIm.db.childQueue.set(
+      treeKeyOf("t", "r2-a"),
+      queuedChild("r2-a", {
+        tenantId: "t",
+        rootExecutionId: "r-2",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: d1,
+      }),
+    );
+    sdIm.db.childQueue.set(
+      treeKeyOf("t", "r2-b"),
+      queuedChild("r2-b", {
+        tenantId: "t",
+        rootExecutionId: "r-2",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: d1,
+      }),
+    );
+    const capped = childDemandByRootIn(sdIm.db, sdNow, {}, { limit: 10, maxRunningIds: 3 });
+    expect(capped.isTruncated).toBe(true);
+    expect(capped.items.find((i) => i.rootExecutionId === "r-1")?.runningExecutionIds).toHaveLength(
+      2,
+    );
+    expect(capped.items.find((i) => i.rootExecutionId === "r-2")?.runningExecutionIds).toHaveLength(
+      1,
+    );
+
+    // --- in-memory-wake-queues.ts ---
+    const wqIm = makeInMemory();
+    const wqNow = wqIm.clock.now();
+    wqIm.db.rootQueue.set(
+      treeKeyOf("t", "null-payload"),
+      asFixture<QueuedRootExecution>({
+        tenantId: "t",
+        executionId: "null-payload",
+        status: ExecutionRecordStatus.Queued,
+        payload: null,
+        queuedAt: wqNow,
+      }),
+    );
+    wqIm.db.rootQueue.set(
+      treeKeyOf("t", "no-claimed-at"),
+      asFixture<QueuedRootExecution>({
+        tenantId: "t",
+        executionId: "no-claimed-at",
+        status: ExecutionRecordStatus.Running,
+        payload: {},
+        claimedAt: undefined,
+        queuedAt: wqNow,
+      }),
+    );
+    expect(waitingIn(wqIm.db, WakeRefusalKind.QueuedRoot, wqNow, {})).toEqual([]);
+    await wqIm.rootQueue.enqueue(queuedRoot("one", { tenantId: "t", queuedAt: wqNow }));
+    expect(
+      waitingPageIn(wqIm.db, WakeRefusalKind.QueuedRoot, wqNow, { query: {}, limit: 0 }),
+    ).toEqual({ items: [] });
+    expect(
+      waitingPageIn(wqIm.db, WakeRefusalKind.QueuedRoot, wqNow, { query: {}, limit: 1 }),
+    ).toEqual({ items: [expect.objectContaining({ rowId: "one" })] });
+    const savedWqPauses = wqIm.db.pauseRows;
+    wqIm.db.pauseRows = undefined;
+    expect(waitingIn(wqIm.db, WakeRefusalKind.Notice, wqNow, {})).toEqual([]);
+    wqIm.db.pauseRows = savedWqPauses;
+    // Orphan mailbox (no pause record) shows only when buildId is undefined; future mailbox excluded
+    wqIm.db.pauseRows = {
+      pauses: () => [],
+      mailboxes: () => [
+        asFixture<StoredMailbox>({
+          tenantId: "t",
+          pauseId: "orphan",
+          recipient: "listener:a",
+          isDead: false,
+          delivered: 0,
+          notices: [{}],
+          nextAttemptAt: new Date(wqNow.getTime() - 1),
+          headWrittenAt: wqNow,
+        }),
+        asFixture<StoredMailbox>({
+          tenantId: "t",
+          pauseId: "future",
+          recipient: "listener:b",
+          isDead: false,
+          delivered: 0,
+          notices: [{}],
+          nextAttemptAt: new Date(wqNow.getTime() + 60_000),
+          headWrittenAt: wqNow,
+        }),
+        asFixture<StoredMailbox>({
+          tenantId: "t",
+          pauseId: "no-head",
+          recipient: "listener:c",
+          isDead: false,
+          delivered: 0,
+          notices: [{}],
+          nextAttemptAt: new Date(wqNow.getTime() - 1),
+          headWrittenAt: undefined,
+        }),
+      ],
+      hasOpen: () => false,
+    };
+    expect(waitingIn(wqIm.db, WakeRefusalKind.Notice, wqNow, {})).toEqual([
+      expect.objectContaining({ rowId: "orphan:listener:a", rootExecutionId: "" }),
+    ]);
+    expect(waitingIn(wqIm.db, WakeRefusalKind.Notice, wqNow, { buildId: "b1" })).toEqual([]);
+    // Erased pause's notice is excluded
+    wqIm.db.treeFences.set(
+      treeKeyOf("t", "erased-root"),
+      asFixture<TreeFenceRow>({ erasedAt: wqNow.getTime() }),
+    );
+    wqIm.db.pauseRows = {
+      pauses: () => [
+        asFixture<PauseRecord>({
+          tenantId: "t",
+          pauseId: "p-erased",
+          rootExecutionId: "erased-root",
+        }),
+      ],
+      mailboxes: () => [
+        asFixture<StoredMailbox>({
+          tenantId: "t",
+          pauseId: "p-erased",
+          recipient: "listener:x",
+          isDead: false,
+          delivered: 0,
+          notices: [{}],
+          nextAttemptAt: new Date(wqNow.getTime() - 1),
+          headWrittenAt: wqNow,
+        }),
+      ],
+      hasOpen: () => false,
+    };
+    expect(waitingIn(wqIm.db, WakeRefusalKind.Notice, wqNow, {})).toEqual([]);
+
+    expect(wqIm.db.erasureJobs.size).toBe(0);
+  });
+
+  it("kills remaining wake-refusals, sqlite stores, and gauge mutants", async () => {
+    const wrIm = makeInMemory();
+    const wrNow = wrIm.clock.now();
+    // Empty wakeRefusals short-circuits without consulting rootQueue
+    const getSpy = vi.spyOn(wrIm.db.rootQueue, "get");
+    expect(
+      isRefused(
+        wrIm.db,
+        { kind: WakeRefusalKind.QueuedRoot, tenantId: "t", rowId: "x" },
+        {},
+        wrNow,
+      ),
+    ).toBe(false);
+    expect(getSpy).not.toHaveBeenCalled();
+    getSpy.mockRestore();
+
+    wrIm.db.pauseRows = undefined;
+    expect(
+      versionIn(wrIm.db, { kind: WakeRefusalKind.Expiry, tenantId: "t", rowId: "p1" }),
+    ).toBeUndefined();
+    expect(
+      versionIn(wrIm.db, { kind: WakeRefusalKind.Notice, tenantId: "t", rowId: "p1:r" }),
+    ).toBeUndefined();
+    expect(
+      versionIn(wrIm.db, { kind: WakeRefusalKind.Erasure, tenantId: "t", rowId: "missing" }),
+    ).toBeUndefined();
+    wrIm.db.pauseRows = {
+      pauses: () => [
+        asFixture<PauseRecord>({
+          tenantId: "other",
+          pauseId: "p1",
+          expiresAt: new Date(1000),
+        }),
+        asFixture<PauseRecord>({
+          tenantId: "t",
+          pauseId: "p2",
+          expiresAt: new Date(2000),
+        }),
+      ],
+      mailboxes: () => [
+        asFixture<StoredMailbox>({
+          tenantId: "other",
+          pauseId: "p1",
+          recipient: "r",
+          headWrittenAt: new Date(1),
+        }),
+        asFixture<StoredMailbox>({
+          tenantId: "t",
+          pauseId: "p2",
+          recipient: "r",
+          headWrittenAt: new Date(2),
+        }),
+      ],
+      hasOpen: () => false,
+    };
+    expect(
+      versionIn(wrIm.db, { kind: WakeRefusalKind.Expiry, tenantId: "t", rowId: "p1" }),
+    ).toBeUndefined();
+    expect(
+      versionIn(wrIm.db, { kind: WakeRefusalKind.Notice, tenantId: "t", rowId: "p1:r" }),
+    ).toBeUndefined();
+
+    // Two distinct rows with the same (kind, reason) aggregate into count: 2
+    await wrIm.rootQueue.enqueue(queuedRoot("same-1", { tenantId: "t", queuedAt: wrNow }));
+    await wrIm.rootQueue.enqueue(queuedRoot("same-2", { tenantId: "t", queuedAt: wrNow }));
+    await wrIm.rootQueue.enqueue(queuedRoot("same-1", { tenantId: "t2", queuedAt: wrNow }));
+    const wrV = String(wrNow.getTime());
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.QueuedRoot,
+        tenantId: "t",
+        rowId: "same-1",
+        rootExecutionId: "same-1",
+        application: "app",
+        version: wrV,
+        reason: WakeRefusalReason.Failed,
+        wait: REFUSED_BY_FAILURE,
+      },
+      wrNow,
+    );
+    // Tenant mismatch is not refused
+    expect(
+      isRefused(
+        wrIm.db,
+        { kind: WakeRefusalKind.QueuedRoot, tenantId: "t2", rowId: "same-1" },
+        {},
+        wrNow,
+      ),
+    ).toBe(false);
+    // Active refusal keeps its original reason; expired refusal replaces its reason
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.QueuedRoot,
+        tenantId: "t",
+        rowId: "same-1",
+        rootExecutionId: "same-1",
+        application: "app",
+        version: wrV,
+        reason: WakeRefusalReason.Unknown,
+        wait: REFUSED_BY_FAILURE,
+      },
+      wrNow,
+    );
+    expect(refusedWorkIn(wrIm.db, wrNow)).toEqual([
+      { kind: WakeRefusalKind.QueuedRoot, reason: WakeRefusalReason.Failed, count: 1 },
+    ]);
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.QueuedRoot,
+        tenantId: "t",
+        rowId: "same-1",
+        rootExecutionId: "same-1",
+        application: "app",
+        version: wrV,
+        reason: WakeRefusalReason.Unknown,
+        wait: REFUSED_BY_FAILURE,
+      },
+      new Date(wrNow.getTime() + REFUSED_BY_FAILURE.first + 1),
+    );
+    expect(
+      refusedWorkIn(wrIm.db, new Date(wrNow.getTime() + REFUSED_BY_FAILURE.first + 1)),
+    ).toEqual([{ kind: WakeRefusalKind.QueuedRoot, reason: WakeRefusalReason.Unknown, count: 1 }]);
+    // Same (kind, reason) across two rows -> count: 2
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.QueuedRoot,
+        tenantId: "t",
+        rowId: "same-2",
+        rootExecutionId: "same-2",
+        application: "app",
+        version: wrV,
+        reason: WakeRefusalReason.Unknown,
+        wait: REFUSED_BY_FAILURE,
+      },
+      new Date(wrNow.getTime() + REFUSED_BY_FAILURE.first + 1),
+    );
+    expect(
+      refusedWorkIn(wrIm.db, new Date(wrNow.getTime() + REFUSED_BY_FAILURE.first + 1)),
+    ).toEqual([{ kind: WakeRefusalKind.QueuedRoot, reason: WakeRefusalReason.Unknown, count: 2 }]);
+    // forgetTreeRefusalsIn respects tenantId
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.QueuedRoot,
+        tenantId: "t2",
+        rowId: "same-1",
+        rootExecutionId: "same-1",
+        application: "app",
+        version: wrV,
+        reason: WakeRefusalReason.Failed,
+        wait: REFUSED_BY_FAILURE,
+      },
+      wrNow,
+    );
+    forgetTreeRefusalsIn(wrIm.db, { tenantId: "t", rootExecutionId: "same-1" });
+    expect(
+      isRefused(
+        wrIm.db,
+        { kind: WakeRefusalKind.QueuedRoot, tenantId: "t2", rowId: "same-1" },
+        {},
+        wrNow,
+      ),
+    ).toBe(true);
+    // forgetErasureRefusalsIn checks both kind === Erasure and rowId === jobId
+    wrIm.db.erasureJobs.set(
+      "job-1",
+      asFixture<ErasureJobRow>({
+        job: {
+          jobId: "job-1",
+          status: ErasureStatus.Blocked,
+          epoch: 1,
+          selector: { tenantId: "t" },
+        },
+        leaseUntil: 0,
+      }),
+    );
+    wrIm.db.erasureJobs.set(
+      "job-2",
+      asFixture<ErasureJobRow>({
+        job: {
+          jobId: "job-2",
+          status: ErasureStatus.Blocked,
+          epoch: 1,
+          selector: { tenantId: "t" },
+        },
+        leaseUntil: 0,
+      }),
+    );
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.Erasure,
+        tenantId: "t",
+        rowId: "job-1",
+        rootExecutionId: "",
+        application: "app",
+        version: "1",
+        reason: WakeRefusalReason.Failed,
+        wait: REFUSED_ERASURE,
+      },
+      wrNow,
+    );
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.Erasure,
+        tenantId: "t",
+        rowId: "job-2",
+        rootExecutionId: "",
+        application: "app",
+        version: "1",
+        reason: WakeRefusalReason.Failed,
+        wait: REFUSED_ERASURE,
+      },
+      wrNow,
+    );
+    await wrIm.rootQueue.enqueue(queuedRoot("job-1", { tenantId: "t", queuedAt: wrNow }));
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.QueuedRoot,
+        tenantId: "t",
+        rowId: "job-1",
+        rootExecutionId: "job-1",
+        application: "app",
+        version: wrV,
+        reason: WakeRefusalReason.Failed,
+        wait: REFUSED_BY_FAILURE,
+      },
+      wrNow,
+    );
+    forgetErasureRefusalsIn(wrIm.db, "job-1");
+    expect(
+      isRefused(
+        wrIm.db,
+        { kind: WakeRefusalKind.Erasure, tenantId: "t", rowId: "job-1" },
+        {},
+        wrNow,
+      ),
+    ).toBe(false);
+    expect(
+      isRefused(
+        wrIm.db,
+        { kind: WakeRefusalKind.Erasure, tenantId: "t", rowId: "job-2" },
+        {},
+        wrNow,
+      ),
+    ).toBe(true);
+    expect(
+      isRefused(
+        wrIm.db,
+        { kind: WakeRefusalKind.QueuedRoot, tenantId: "t", rowId: "job-1" },
+        {},
+        wrNow,
+      ),
+    ).toBe(true);
+    // Build-scoped refusal with demandRecords === undefined is not active and is swept
+    wrIm.db.demandRecords = undefined;
+    await wrIm.rootQueue.enqueue(queuedRoot("build-only", { tenantId: "t", queuedAt: wrNow }));
+    refusedIn(
+      wrIm.db,
+      {
+        kind: WakeRefusalKind.QueuedRoot,
+        tenantId: "t",
+        rowId: "build-only",
+        rootExecutionId: "build-only",
+        application: "app",
+        build: { buildId: "b1", buildSequence: 1 },
+        version: wrV,
+        reason: WakeRefusalReason.Incompatible,
+        wait: REFUSED_BY_BUILD,
+      },
+      wrNow,
+    );
+    expect(
+      isRefused(
+        wrIm.db,
+        { kind: WakeRefusalKind.QueuedRoot, tenantId: "t", rowId: "build-only" },
+        { buildId: "b1" },
+        wrNow,
+      ),
+    ).toBe(false);
+    expect(sweptRefusalsIn(wrIm.db)).toBeGreaterThanOrEqual(1);
+
+    // --- wake-refusals.ts ---
+    const mismatchVersion = refusalOver(
+      { version: "2", attempts: 3, nextAttemptAt: wrNow.getTime() + 10_000, buildSequence: 0 },
+      {
+        kind: WakeRefusalKind.Root,
+        tenantId: "t",
+        rowId: "r",
+        rootExecutionId: "r",
+        application: "app",
+        version: "1",
+        versionBefore: "0",
+        reason: WakeRefusalReason.Failed,
+        wait: REFUSED_BY_FAILURE,
+      },
+      wrNow.getTime(),
+    );
+    expect(mismatchVersion).toMatchObject({ isKept: false, attempts: 1 });
+    const mismatchSeq = refusalOver(
+      { version: "1", attempts: 3, nextAttemptAt: wrNow.getTime() + 10_000, buildSequence: 2 },
+      {
+        kind: WakeRefusalKind.Root,
+        tenantId: "t",
+        rowId: "r",
+        rootExecutionId: "r",
+        application: "app",
+        build: { buildId: "b1", buildSequence: 3 },
+        version: "1",
+        reason: WakeRefusalReason.Incompatible,
+        wait: REFUSED_BY_BUILD,
+      },
+      wrNow.getTime(),
+    );
+    expect(mismatchSeq).toMatchObject({ isKept: false, attempts: 1 });
+
+    // --- sqlite-lease-filters.ts, sqlite-split-demand-roots.ts, sqlite-split-demand.ts, sqlite-wake-queues.ts, sqlite-wake-refusals.ts ---
+    const sq = makeSqlite();
+    const sqNow = sq.clock.now();
+    const sqMs = sqNow.getTime();
+    const sdb = sq.conn.database;
+    const prepSpy = vi.spyOn(sdb, "prepare");
+    expect(liveLeasesOn(sdb, sqMs, [])).toEqual(new Set());
+    expect(retiredLeasesOn(sdb, [])).toEqual(new Set());
+    expect(childDemandRootsOf(sdb, sqMs, [], {})).toEqual([]);
+    expect(prepSpy).not.toHaveBeenCalled();
+    prepSpy.mockRestore();
+
+    // stop_mode makes a held root movable; missing tern record gives isRunning: false; null bundle fails workflow filter
+    sdb
+      .prepare(
+        `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, hold_reason, stop_mode)
+         VALUES ('t', 'held-stop', 'checkpoint-unreadable', 'immediate')`,
+      )
+      .run();
+    expect(
+      childDemandRootsOf(sdb, sqMs, [{ tenantId: "t", rootExecutionId: "held-stop" }], {}),
+    ).toEqual([
+      {
+        tenantId: "t",
+        rootExecutionId: "held-stop",
+        acceptsQueuedChildren: true,
+        isRunning: false,
+      },
+    ]);
+    expect(
+      childDemandRootsOf(sdb, sqMs, [{ tenantId: "t", rootExecutionId: "held-stop" }], {
+        workflows: ["wf"],
+      }),
+    ).toEqual([
+      {
+        tenantId: "t",
+        rootExecutionId: "held-stop",
+        acceptsQueuedChildren: false,
+        isRunning: false,
+      },
+    ]);
+
+    // Queued-only root skips runningIdsByRoot query and omits oldestQueuedAt on running-only root
+    await sq.childQueue.saveIfAbsent(
+      queuedChild("sq-q1", { tenantId: "t", rootExecutionId: "sq-rq", queuedAt: sqNow }),
+    );
+    const qOnlyPrep = vi.spyOn(sdb, "prepare");
+    const qOnly = childDemandByRootOf(sdb, sqMs, {}, { limit: 10 });
+    expect(qOnly.items).toHaveLength(1);
+    expect(qOnlyPrep).toHaveBeenCalledTimes(1);
+    qOnlyPrep.mockRestore();
+
+    await sq.childQueue.saveIfAbsent(
+      queuedChild("sq-r1", {
+        tenantId: "t",
+        rootExecutionId: "sq-rr",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: sqNow,
+      }),
+    );
+    await sq.childQueue.saveIfAbsent(
+      queuedChild("sq-r2", {
+        tenantId: "t",
+        rootExecutionId: "sq-rr",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: sqNow,
+      }),
+    );
+    await sq.childQueue.saveIfAbsent(
+      queuedChild("sq-r3", {
+        tenantId: "t",
+        rootExecutionId: "sq-rr",
+        status: ExecutionRecordStatus.Running,
+        queuedAt: sqNow,
+      }),
+    );
+    sdb
+      .prepare(
+        "UPDATE child_execution_queue SET status = 'running' WHERE execution_id IN ('sq-r1', 'sq-r2', 'sq-r3')",
+      )
+      .run();
+    const exactSq = childDemandByRootOf(sdb, sqMs, {}, { limit: 10, maxRunningIds: 3 });
+    expect(exactSq.isTruncated).toBeUndefined();
+    const sqRr = exactSq.items.find((i) => i.rootExecutionId === "sq-rr");
+    expect(sqRr?.runningExecutionIds).toHaveLength(3);
+    expect("oldestQueuedAt" in (sqRr as object)).toBe(false);
+    const truncSq = childDemandByRootOf(sdb, sqMs, {}, { limit: 10, maxRunningIds: 2 });
+    expect(truncSq.isTruncated).toBe(true);
+    expect(
+      truncSq.items.find((i) => i.rootExecutionId === "sq-rr")?.runningExecutionIds,
+    ).toHaveLength(2);
+
+    // sqlite-wake-queues.ts limit: 0 with 1 row has no next cursor
+    await sq.rootQueue.enqueue(queuedRoot("sq-one", { tenantId: "t", queuedAt: sqNow }));
+    expect(waitingPageOf(sdb, WakeRefusalKind.QueuedRoot, sqMs, { query: {}, limit: 0 })).toEqual({
+      items: [],
+    });
+    expect(waitingPageOf(sdb, WakeRefusalKind.QueuedRoot, sqMs, { query: {}, limit: 1 })).toEqual({
+      items: [expect.objectContaining({ rowId: "sq-one" })],
+    });
+
+    // sqlite-wake-refusals.ts kept branch updates row_version to the new version
+    sdb
+      .prepare(
+        `INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch, expires_at, released)
+         VALUES ('t', 'lr', 'h', 1, ?, 0)`,
+      )
+      .run(sqMs + 60_000);
+    expect(
+      refusedOn(
+        sdb,
+        {
+          kind: WakeRefusalKind.Root,
+          tenantId: "t",
+          rowId: "lr",
+          rootExecutionId: "lr",
+          application: "app",
+          version: "1",
+          reason: WakeRefusalReason.Failed,
+          wait: REFUSED_BY_FAILURE,
+        },
+        sqMs,
+      ),
+    ).toBe(true);
+    sdb
+      .prepare(
+        "UPDATE execution_leases SET lease_epoch = 2 WHERE tenant_id = 't' AND root_execution_id = 'lr'",
+      )
+      .run();
+    expect(
+      refusedOn(
+        sdb,
+        {
+          kind: WakeRefusalKind.Root,
+          tenantId: "t",
+          rowId: "lr",
+          rootExecutionId: "lr",
+          application: "app",
+          version: "2",
+          versionBefore: "1",
+          reason: WakeRefusalReason.Failed,
+          wait: REFUSED_BY_FAILURE,
+        },
+        sqMs + 100,
+      ),
+    ).toBe(true);
+    const updatedRow = sdb
+      .prepare(
+        "SELECT row_version FROM agboss_wake_refusals WHERE tenant_id = 't' AND kind = 'root' AND row_id = 'lr'",
+      )
+      .get() as { row_version: string };
+    expect(updatedRow.row_version).toBe("2");
+
+    // --- cluster-demand-gauges.ts ---
+    const gMap = new Map<string, ObservableGauge>();
+    const gMeter = asFixture<Meter>({
+      createObservableGauge: (name: string) => {
+        const g = asFixture<ObservableGauge>({ name });
+        gMap.set(name, g);
+        return g;
+      },
+    });
+    const gObs: { name: string; value: number }[] = [];
+    const gResult = asFixture<Parameters<ReturnType<typeof demandGaugesOf>["callback"]>[0]>({
+      observe: (g: ObservableGauge, value: number) => {
+        gObs.push({ name: String((g as { name?: string }).name), value });
+      },
+    });
+    const gWarn = vi.fn();
+    const gReg = demandGaugesOf(gMeter, {
+      demand: () =>
+        Promise.resolve({
+          unleasedRunningRoots: 0,
+          unfinishedMoves: 0,
+          queuedRoots: 0,
+          queuedChildren: 0,
+          unleasedRunningChildren: 0,
+          duePauseActions: 0,
+          dueHoldActions: 0,
+          dueSchedules: 4,
+          unfinishedErasures: 0,
+          totalWakeDemand: 4,
+          isTruncated: true,
+        }),
+      refused: () => Promise.resolve(undefined as never),
+      unclaimable: () => Promise.resolve(undefined),
+      log: { ...silentLog, warn: gWarn },
+    });
+    await gReg.callback(gResult);
+    expect(gObs.find((o) => o.name === "agboss.cluster.schedules.due")?.value).toBe(4);
+    expect(gWarn).toHaveBeenCalledWith(
+      "metrics.wake-demand-truncated",
+      "the wake demand scan reached childDemandMaxRoots: totalWakeDemand is fail-closed (>= 1) — raise childDemandMaxRoots or investigate backlog",
+    );
+    expect(gObs.some((o) => o.name === "agboss.cluster.roots.unclaimable")).toBe(false);
+    expect(gObs.some((o) => o.name === "agboss.cluster.work.refused")).toBe(false);
+    expect(seconds(1)).toBe(1000);
   });
 });

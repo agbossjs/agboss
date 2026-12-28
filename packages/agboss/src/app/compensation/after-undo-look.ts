@@ -53,5 +53,6 @@ export async function refreshedEntries(
       if (attempt === 1) await new Promise<void>(setImmediate);
     }
   }
+  // Stryker disable next-line ArrayDeclaration: unreachable; the loop throws when attempt > LATE_WRITE_MAX_RETRIES
   return [];
 }

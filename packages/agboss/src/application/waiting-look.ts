@@ -104,6 +104,7 @@ class WaitingLook {
   async #left(kind: WaitingKind, verdictOf: Verdict): Promise<void> {
     const { leases, own, signal, workflows } = this.sources;
     // the notices of another application on the store are its own workers' to deliver
+    // Stryker disable next-line OptionalChaining: equivalent; run() returns when own.ref is undefined
     const query = { primaryBuildId: own.ref?.buildId, workflows: [...workflows] };
     let after: string | undefined;
     do {

@@ -132,6 +132,7 @@ function placeOf(
 ): Pick<ExecutionFacts, "parent" | "itemIndex"> {
   const child = sites.children.get(executionId);
   const parentId = child?.parentExecutionId ?? sites.state.runId;
+  // Stryker disable next-line StringLiteral: equivalent; depsOfNamespace breaks on an unknown node name and returns deps, as for ""
   const own = depsOfNamespace(sites.deps, sites.namespaces.get(parentId) ?? "");
   const namespace = sites.namespaces.get(executionId) ?? "";
   const launch = child?.launchedBy ?? { nodeId: launchingNodeOf(namespace), visitNumber: 1 };
