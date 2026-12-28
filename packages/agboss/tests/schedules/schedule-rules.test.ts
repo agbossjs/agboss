@@ -516,8 +516,8 @@ describe("#1615: violation details, messages, and decorator defaults", () => {
     Object.defineProperty(throwingInput, "value", {
       enumerable: true,
       get() {
-        // eslint-disable-next-line @typescript-eslint/only-throw-error -- intentionally throws a non-Error value to test refusalOf fallback
-        throw "non-error-thrown";
+        const notAnError: unknown = "non-error-thrown";
+        throw notAnError;
       },
     });
     const cls = scheduleOf({ start: MapStart });
