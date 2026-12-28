@@ -249,12 +249,13 @@ describe("take-end: strict pre-pass checks", () => {
     for (const undos of [undefined, [] as const]) {
       vi.clearAllMocks();
       const { parts } = makeParts({ markedOf: { isCancelRequested: false, undos } });
-      const { lease } = makeLease();
+      const { lease, undoMarksOf } = makeLease(["u-1"]);
 
       const out = await endedAtTakeOf(parts, STATE, lease, { isBeforePass: true });
 
       expect(out).toBeUndefined();
       expect(mocks.frozenOutputOf).not.toHaveBeenCalled();
+      expect(undoMarksOf).not.toHaveBeenCalled();
       expect(mocks.partsEndedAtTake).not.toHaveBeenCalled();
     }
   });

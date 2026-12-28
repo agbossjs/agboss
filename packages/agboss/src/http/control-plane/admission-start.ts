@@ -75,6 +75,7 @@ function limitsOf(
   log: FrameworkLog,
 ): Pick<Admission, "buckets" | "tries" | "known"> {
   if (options.rateLimit === undefined)
+    // Stryker disable next-line ObjectLiteral: callers only read .buckets, .tries, and .known, all undefined either way
     return { buckets: undefined, tries: undefined, known: undefined };
   const limit = checkedRateLimit(options.rateLimit);
   warnOfDefaults(log, options);

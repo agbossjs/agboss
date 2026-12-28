@@ -23,6 +23,7 @@ class StreamAbandonedError extends Error {}
 /** Resolves when the socket takes more; rejects when it closes or takes nothing for `STALL`. */
 function drained(res: ServerResponse, clock: Clock): Promise<void> {
   return new Promise((resolve, reject) => {
+    // Stryker disable next-line ArrowFunction: stall.signal.reason is never read
     const stall = timeoutOn(clock, STALL, () => new StreamAbandonedError());
     const done = (error?: Error): void => {
       stall.release();
@@ -39,6 +40,7 @@ function drained(res: ServerResponse, clock: Clock): Promise<void> {
     };
     res.once("drain", onDrain);
     res.once("close", onClose);
+    // Stryker disable next-line ObjectLiteral: AbortSignal aborts at most once
     stall.signal.addEventListener("abort", onClose, { once: true });
   });
 }

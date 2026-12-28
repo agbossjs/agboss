@@ -29,6 +29,7 @@ const readEach = (
   names: readonly string[] | undefined,
   read: (text: string) => unknown,
 ): [string, unknown][] =>
+  // Stryker disable next-line ArrayDeclaration: refuseUnknown runs first and rejects any param not listed in spec
   (names ?? []).flatMap((name) => {
     const value = query.get(name);
     return value === null ? [] : [[name, read(value)]];
@@ -51,6 +52,7 @@ export function queryOf(query: URLSearchParams, spec: QuerySpec): Record<string,
     ...readEach(query, spec.texts, (text) => text),
     ...readEach(query, spec.numbers, wholeNumber),
     ...readEach(query, spec.flags, flag),
+    // Stryker disable next-line ArrayDeclaration: refuseUnknown runs first and rejects any param not listed in spec
     ...(spec.lists ?? [])
       .filter((name) => query.has(name))
       .map((name): [string, unknown] => [name, query.getAll(name)]),

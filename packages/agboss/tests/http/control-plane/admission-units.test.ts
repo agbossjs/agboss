@@ -2,6 +2,7 @@
  * Focused unit tests for control-plane admission, audit, authenticator decorator,
  * known-callers, rate-limit, tries, and oidc-claims helpers.
  */
+import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import type { AnyTenantApp } from "../../../src/app/types.js";
@@ -167,6 +168,15 @@ describe("control-plane admission", () => {
     ).resolves.toBeUndefined();
     expect(badHeader.getStatus()).toBe(403);
     expect(badHeader.getBody()).toMatchObject({ error: { code: "control.actor-mismatch" } });
+
+    const known = new KnownCallers(clock);
+    const rememberSpy = vi.spyOn(known, "remember");
+    const noCredAdmission: Admission = { ...admission, known, credentialKey: () => undefined };
+    const noCredRes = makeRes();
+    await expect(
+      admitted(noCredAdmission, makeReq(), noCredRes.res, "GET /x"),
+    ).resolves.toBeDefined();
+    expect(rememberSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -208,6 +218,18 @@ describe("control-plane audit", () => {
       log,
     );
     expect(p1("t1", "u1")).not.toBe(p2("t1", "u1"));
+    expect(() =>
+      pseudonymizer(
+        asFixture({
+          auditKey: secret("MISSING_AUDIT_KEY"),
+          env: {},
+          authenticator: {
+            authenticate: () => Promise.resolve(ControlPlaneAuthResult.unauthenticated("no")),
+          },
+        }),
+        log,
+      ),
+    ).toThrowError(/auditKey/);
   });
 
   it("bounds audit write wait on clock timeout, releases timer when settled, and pseudonymizes up to 10 bypassed assignees", async () => {
@@ -219,7 +241,7 @@ describe("control-plane audit", () => {
         return new Promise<boolean>(() => undefined);
       },
     };
-    const pseudonymOf = (tenant: string, id: string) => `${tenant}:${id}`;
+    const pseudonymOf = vi.fn((tenant: string, id: string) => `${tenant}:${id}`);
     const audit = new ChangeAudit(
       { pipeline, clock, pseudonymOf },
       asFixture<ChangeRoute>({ action: "pause.answer" }),
@@ -240,7 +262,9 @@ describe("control-plane audit", () => {
       JSON.stringify(Array.from({ length: 10 }, (_, i) => `acme:u${String(i)}`)),
     );
     expect(own.bypassedAssigneeCount).toBe(12);
+    expect(pseudonymOf).toHaveBeenCalledTimes(10);
 
+    const sleepSpy = vi.spyOn(clock, "sleep");
     const fastAudit = new ChangeAudit(
       { pipeline: { taken: () => Promise.resolve(true) }, clock, pseudonymOf },
       asFixture<ChangeRoute>({ action: "pause.answer" }),
@@ -248,6 +272,7 @@ describe("control-plane audit", () => {
       "req-2",
     );
     await expect(fastAudit.attempted(asFixture<Change>({ tenantId: "acme" }))).resolves.toBe(true);
+    expect(sleepSpy.mock.calls[0]?.[1]?.aborted).toBe(true);
   });
 });
 
@@ -298,11 +323,15 @@ describe("control-plane KnownCallers", () => {
     expect(known.has("first")).toBe(false);
 
     known.remember("oldest");
-    for (let i = 0; i < 9_999; i += 1) known.remember(`k-${String(i)}`);
+    known.remember("second");
+    known.remember("oldest");
+    for (let i = 0; i < 9_998; i += 1) known.remember(`k-${String(i)}`);
     expect(known.has("oldest")).toBe(true);
+    expect(known.has("second")).toBe(true);
 
     known.remember("overflow");
-    expect(known.has("oldest")).toBe(false);
+    expect(known.has("second")).toBe(false);
+    expect(known.has("oldest")).toBe(true);
     expect(known.has("k-0")).toBe(true);
     expect(known.has("overflow")).toBe(true);
 
@@ -327,12 +356,14 @@ describe("control-plane TokenBuckets", () => {
 
     const overLimit = new TokenBuckets({ burst: 1, perSecond: 1 }, clock);
     overLimit.take("oldest");
-    for (let i = 0; i < 9_999; i += 1) overLimit.take(`k-${String(i)}`);
+    overLimit.take("second");
+    overLimit.take("oldest");
+    for (let i = 0; i < 9_998; i += 1) overLimit.take(`k-${String(i)}`);
     overLimit.take("overflow");
-    // 10,001 buckets: k-0 is retained (check before oldest, since wait("oldest") re-inserts it)
+    // 10,001 buckets: refreshed oldest stays, unrefreshed second is evicted
     expect(overLimit.wait("k-0")).toBe(1);
-    // oldest was evicted so it starts fresh with a full bucket
-    expect(overLimit.wait("oldest")).toBeUndefined();
+    expect(overLimit.wait("oldest")).toBe(1);
+    expect(overLimit.wait("second")).toBeUndefined();
   });
 });
 
@@ -366,7 +397,7 @@ describe("control-plane tries reserved()", () => {
     const { known, makeAdmission, reserve } = setup();
     const tryA = reserve(makeAdmission("cred-A"));
     const pairA = tryA.pair ?? "";
-    expect(pairA).not.toBe("");
+    expect(pairA).toBe(`10.0.0.1\0${createHash("sha256").update("cred-A").digest("hex")}`);
     known.remember(pairA);
 
     const admB = makeAdmission("cred-B");
@@ -390,6 +421,7 @@ describe("control-plane tries reserved()", () => {
 
     knownTry3.refused();
     expect(known.has(pair)).toBe(false);
+    expect(admKnown.tries?.known.wait(pair)).toBeUndefined();
     expect(admKnown.tries?.credential.wait(pair)).toBe(1);
     admKnown.tries?.address.take("10.0.0.1");
     expect(admKnown.tries?.address.wait("10.0.0.1")).toBe(1);
@@ -401,8 +433,12 @@ describe("control-plane tries reserved()", () => {
     const s1 = reserve(admNoCred);
     reserve(admNoCred);
     expect(reserved(admNoCred, makeReq())).toMatchObject({ wait: expect.any(Number) });
+    const credRefundSpy = admNoCred.tries
+      ? vi.spyOn(admNoCred.tries.credential, "refund")
+      : undefined;
     s1.refund();
     expect(admNoCred.tries?.address.wait("10.0.0.1")).toBeUndefined();
+    expect(credRefundSpy).not.toHaveBeenCalled();
 
     const admFullAddr = makeAdmission("cred-C");
     admFullAddr.tries?.address.take("10.0.0.1");
@@ -445,6 +481,20 @@ describe("control-plane oidc-claims", () => {
     expect(ok.kind).toBe(ControlPlaneAuthKind.Authenticated);
     if (ok.kind === ControlPlaneAuthKind.Authenticated) {
       expect([...(ok.principal.grants ?? [])]).toStrictEqual(["override-assignee"]);
+    }
+
+    const strictPolicy = asFixture<ClaimsPolicy>({
+      ...policy,
+      grantMap: { "123": "override-assignee", "bad-grant": "not-a-grant" },
+    });
+    const noGrants = principalOf(
+      { ...base, sub: "alice", roles: ["viewer", 123, "toString", "bad-grant"] },
+      strictPolicy,
+      now,
+    );
+    expect(noGrants.kind).toBe(ControlPlaneAuthKind.Authenticated);
+    if (noGrants.kind === ControlPlaneAuthKind.Authenticated) {
+      expect(noGrants.principal.grants).toBeUndefined();
     }
   });
 });

@@ -65,13 +65,20 @@ const deadline = () => new AbortController().signal;
 describe("an instance's reflection recorder (#1664)", () => {
   it("records the run a crash left out when the instance starts", async () => {
     const { parts, history, totals } = instance();
-    await history.save(kept("lost"));
+    const record = kept("lost");
+    const threadOwner = vi.spyOn(parts.infrastructure.records, "threadOwner");
+    await history.save(record);
 
     reflectionLifeOf(parts, APPLICATION);
 
     await vi.waitFor(async () => {
       expect(await totals()).toBe(1);
     });
+    expect(threadOwner).toHaveBeenCalledWith(
+      record.workflow.name,
+      record.tenantId,
+      record.threadId,
+    );
   });
 
   it("repeats no run another application kept on the store", async () => {
@@ -169,13 +176,19 @@ describe("an instance's reflection recorder (#1664)", () => {
     });
   });
 
-  it("reads no history when the instance does not repeat, and is nothing when it records nothing", () => {
+  it("reads no history when the instance does not repeat, and is nothing when it records nothing", async () => {
     const { parts, history } = instance();
     const query = vi.spyOn(history, "query");
+    const control = instance();
+    const controlQuery = vi.spyOn(control.history, "query");
 
     expect(reflectionLifeOf(parts, undefined)).toBeDefined();
     expect(reflectionLifeOf({ ...parts, reflection: undefined }, APPLICATION)).toBeUndefined();
+    reflectionLifeOf(control.parts, APPLICATION);
 
+    await vi.waitFor(() => {
+      expect(controlQuery).toHaveBeenCalled();
+    });
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -203,7 +216,7 @@ describe("an instance's reflection recorder (#1664)", () => {
   });
 
   it("still counts a run when reading its pauses rejects, and uses now when endedAt is missing", async () => {
-    const { parts, history, totals } = instance({ business: NOW });
+    const { parts, store, history, totals } = instance({ business: NOW });
     const failingParts = asFixture<Parameters<typeof reflectionLifeOf>[0]>({
       ...parts,
       infrastructure: {
@@ -220,6 +233,9 @@ describe("an instance's reflection recorder (#1664)", () => {
     await vi.waitFor(async () => {
       expect(await totals()).toBe(1);
     });
+    expect(await store.queryBuckets({ scope: "primary" })).toMatchObject([
+      { totalRuns: 1, pausesOpened: 0, pausesClosed: 0 },
+    ]);
 
     const askedAt = new Date("2026-01-05T09:00:02.000Z");
     const openPause = { tenantId: "acme", rootExecutionId: "no-end", pauseId: "p-open", askedAt };
@@ -234,13 +250,38 @@ describe("an instance's reflection recorder (#1664)", () => {
         true,
       );
     });
+
+    const endedAt = "2026-01-05T07:00:00.000Z";
+    const withEndPause = {
+      tenantId: "acme",
+      rootExecutionId: "with-end",
+      pauseId: "p-end",
+      askedAt,
+    };
+    const withEnd = instance({ business: NOW }, [withEndPause]);
+    await withEnd.history.save({ ...kept("with-end"), endedAt });
+
+    reflectionLifeOf(withEnd.parts, APPLICATION);
+
+    await vi.waitFor(async () => {
+      const buckets = await withEnd.store.queryBuckets({ scope: "primary" });
+      expect(
+        buckets.some((b) => b.pausesClosed === 1 && b.bucketStartMs === Date.parse(endedAt)),
+      ).toBe(true);
+    });
   });
 
   it("skips querying history when closed before repeat-ended finishes loading", async () => {
     const { parts, history } = instance();
     const query = vi.spyOn(history, "query");
+    const control = instance();
+    const controlQuery = vi.spyOn(control.history, "query");
     const life = reflectionLifeOf(parts, APPLICATION);
     await life?.close(deadline());
+    reflectionLifeOf(control.parts, APPLICATION);
+    await vi.waitFor(() => {
+      expect(controlQuery).toHaveBeenCalled();
+    });
     expect(query).not.toHaveBeenCalled();
   });
 

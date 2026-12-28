@@ -267,7 +267,15 @@ describe("score claim, settlement, and score request checks", () => {
       reasonOf(() => {
         assertReflectionScoreSettlement({
           ...baseSettlement(),
-          delta: deltaOf({ tenantId: "other" }),
+          delta: deltaOf({ tenantId: "other", rootExecutionId: "run-1" }),
+        });
+      }),
+    ).toBe("the settlement's delta is of another run");
+    expect(
+      reasonOf(() => {
+        assertReflectionScoreSettlement({
+          ...baseSettlement(),
+          delta: deltaOf({ tenantId: "acme", rootExecutionId: "other" }),
         });
       }),
     ).toBe("the settlement's delta is of another run");

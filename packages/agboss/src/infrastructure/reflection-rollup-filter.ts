@@ -56,4 +56,5 @@ export const selectsAnomaly = (
     [filter.variantId, sample.variantId ?? ""],
   ]) &&
   (filter.sinceMs === undefined || sample.recordedAt.getTime() >= filter.sinceMs) &&
+  // Stryker disable next-line StringLiteral: inScope treats any scope other than "shadow-only" and "include-canaries" identically to "primary"
   inScope(filter.scope ?? "primary", sample);

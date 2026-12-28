@@ -87,6 +87,32 @@ describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
   );
 });
 
+describe("#1616: uncapped fair claim avoids scanning running rows", () => {
+  it.each([QueueBalancingStrategy.TenantRoundRobin, QueueBalancingStrategy.TenantWeighted])(
+    "fairRowOf and hasRowUnderCap skip active counts when %s has no cap",
+    (strategy) => {
+      const { database } = connectionTo(temporarySqlitePath());
+      const prepared = vi.spyOn(database, "prepare");
+      fairRowOf(
+        database,
+        { table: "root_execution_queue", eligible: { sql: "", params: [] } },
+        { strategy },
+        0,
+      );
+      hasRowUnderCap(database, "root_execution_queue", { strategy }, 0);
+      const sqls = prepared.mock.calls.map(([sql]) => sql);
+      prepared.mockRestore();
+      const withActive = sqls.filter((sql) => sql.includes("active (tenant_id, n) AS"));
+      expect(withActive.length).toBeGreaterThan(0);
+      expect(
+        withActive.every((sql) =>
+          sql.includes("active (tenant_id, n) AS (SELECT NULL, 0 WHERE 0)"),
+        ),
+      ).toBe(true);
+    },
+  );
+});
+
 describe("#1616: the order of a root claim with no fairness", () => {
   it("is the time queued, then the id, whichever tenant and whichever row came first", async () => {
     const path = temporarySqlitePath();

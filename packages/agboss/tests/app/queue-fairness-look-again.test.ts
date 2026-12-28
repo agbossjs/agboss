@@ -113,6 +113,30 @@ describe("#1616: when the wiring looks again", () => {
     off();
   });
 
+  it("claimed passes only the put-back tenant in excludeTenantIds when none were excluded", async () => {
+    const { wiring } = rigOf(CAP_OF_ONE);
+    wiring.putBack("root", { tenantId: "tenant-a", executionId: "r-1" });
+    const seen: (readonly string[] | undefined)[] = [];
+    const result = await wiring.claimed("root", (fairness) => {
+      seen.push(fairness?.excludeTenantIds);
+      return Promise.resolve("claimed");
+    });
+    expect(result).toBe("claimed");
+    expect(seen).toEqual([["tenant-a"]]);
+  });
+
+  it("skippedWhileWaiting returns false without calling hasQueuedUnderCap when askedFor is undefined", async () => {
+    const { wiring } = rigOf(CAP_OF_ONE);
+    vi.spyOn(wiring, "askedFor").mockReturnValueOnce(undefined);
+    const hasQueuedUnderCap = vi.fn(() => Promise.resolve(false));
+    const skipped = await wiring.skippedWhileWaiting("root", {
+      countByStatus: () => Promise.resolve({ queued: 1 }),
+      hasQueuedUnderCap,
+    });
+    expect(skipped).toBe(false);
+    expect(hasQueuedUnderCap).not.toHaveBeenCalled();
+  });
+
   it("a look is nobody's call (#1865): it sees nothing of the run whose end freed the place", async () => {
     const request = new AsyncLocalStorage<string>();
     const { clock, wiring, look, off } = rigOf(CAP_OF_ONE);

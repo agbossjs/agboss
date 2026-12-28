@@ -100,6 +100,26 @@ describe("answer-spend", () => {
         cancelSpent,
       ),
     ).rejects.toBe(cancel);
+
+    const unreadSpent: UsageRecord[] = [];
+    const unreadCause = new Error("unread inner");
+    const unreadGuardrail = {
+      guardrail: { name: "g", isModel: false },
+      decide: (_checked: unknown, paid: UsageRecord[]) => {
+        paid.push(USAGE);
+        return Promise.reject(new AnswerUnreadError([USAGE], unreadCause));
+      },
+    };
+    const unreadCaught = await checkedAnswer(
+      [unreadGuardrail as never],
+      { kind: "tool", content: "hi", side: "output" } as never,
+      undefined as never,
+      unreadSpent,
+    ).catch((error: unknown) => error);
+    expect(unreadCaught).toBeInstanceOf(AnswerUnreadError);
+    expect((unreadCaught as AnswerUnreadError).usage).toEqual([]);
+    expect((unreadCaught as AnswerUnreadError).cause).toBe(unreadCause);
+    expect(unreadSpent).toEqual([USAGE]);
   });
 
   it("sentToGuardrail returns empty object when none carried and decisions when carried", async () => {
