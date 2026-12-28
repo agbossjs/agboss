@@ -22,9 +22,10 @@ const givenUp = (): AbortSignal => {
 
 function askedWith(...answers: readonly (ChildTreeRefusal | undefined)[]) {
   const left = [...answers];
-  const refusalOf = vi.fn((_child: unknown) =>
-    Promise.resolve(left.length > 1 ? left.shift() : left[0]),
-  );
+  const refusalOf = vi.fn((_child: unknown) => {
+    if (left.length === 0) return Promise.reject(new Error("unexpected refusalOf call"));
+    return Promise.resolve(left.shift());
+  });
   const sleep = vi.fn((_wait: number, _signal: AbortSignal) => Promise.resolve());
   const lost = new AbortController();
   const lease = { signal: lost.signal };
