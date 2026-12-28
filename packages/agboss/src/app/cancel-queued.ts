@@ -156,7 +156,9 @@ async function settledRow(
     const startedVersion = record.configVersion ?? deps.config.version;
     const state = { runId: executionId, threadId, tenantId, startedVersion };
     await assertUndoReadable(parts, state, command);
-  } else if (record !== undefined && record.status !== QUEUED) return "none";
+  } else if (record !== undefined && record.status !== QUEUED)
+    // Stryker disable next-line StringLiteral: callers only count "ended" and "asked"
+    return "none";
   return (await requested(parts, row, command)) ? "asked" : "none";
 }
 

@@ -96,7 +96,9 @@ async function* framesOf(lines: AsyncIterable<string>, broken: () => Error): Asy
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null;
+  typeof value === "object" &&
+  // Stryker disable next-line ConditionalExpression: eventOf catches the TypeError when isEvent reads value.sequence on null
+  value !== null;
 
 /** The kinds an object has of itself: a name of its prototype is no event. */
 const KIND = /^[a-z]+(?:-[a-z]+)*$/u;

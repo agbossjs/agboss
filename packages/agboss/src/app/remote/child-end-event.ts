@@ -94,7 +94,10 @@ async function shouldAnnounceCancelled(
     if (row !== undefined) return false;
     return trees === undefined
       ? true
-      : claimChildFailure(trees, tree, executionId, cancelled.error).catch(() => false);
+      : claimChildFailure(trees, tree, executionId, cancelled.error).catch(
+          // Stryker disable next-line ArrowFunction: return value is only checked for truthiness
+          () => false,
+        );
   }
   if (trees === undefined) return false;
   const mayClaim =

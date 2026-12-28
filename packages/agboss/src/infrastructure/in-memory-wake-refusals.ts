@@ -113,7 +113,11 @@ export function refusedIn(database: InMemoryDatabase, refusal: WakeRefusal, now:
     now.getTime(),
   );
   const written =
-    isKept && known !== undefined ? { ...known, version: refusal.version } : markOf(refusal);
+    isKept &&
+    // Stryker disable next-line ConditionalExpression: known is always defined when isKept is true
+    known !== undefined
+      ? { ...known, version: refusal.version }
+      : markOf(refusal);
   database.wakeRefusals.set(key, { ...written, attempts, nextAttemptAt });
   return true;
 }

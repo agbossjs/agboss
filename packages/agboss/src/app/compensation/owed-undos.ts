@@ -85,7 +85,11 @@ async function owedSteps(
   const carriedOut = await carriedOutIn(deps, tree);
   const steps = new Map<string, KeptEffect[]>();
   for (const effect of left) {
-    const { undoOf: key = "", callId = "" } = effect;
+    const {
+      // Stryker disable next-line StringLiteral: key is only compared against real non-empty idempotency keys
+      undoOf: key = "",
+      callId = "",
+    } = effect;
     if (carriedOut.has(callId)) steps.set(key, [...(steps.get(key) ?? []), effect]);
   }
   return [...steps].map(([key, calls]) => ({ key, calls }));

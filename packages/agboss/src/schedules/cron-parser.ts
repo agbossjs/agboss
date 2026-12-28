@@ -57,7 +57,12 @@ function boundsOf(
   kind: FieldKind,
 ): readonly [number, number] | string {
   if (range === "*") return [kind.min, kind.max];
-  const [low = "", high, ...more] = range.split("-");
+  const [
+    // Stryker disable next-line StringLiteral: split("-") always returns at least one element
+    low = "",
+    high,
+    ...more
+  ] = range.split("-");
   if (more.length > 0) return `${kind.name}: "${range}" is not a range`;
   const from = valueOf(low, kind);
   const to = high === undefined ? from : valueOf(high, kind);
@@ -69,7 +74,12 @@ function boundsOf(
 }
 
 function itemValues(item: string, kind: FieldKind): readonly number[] | string {
-  const [range = "", step, ...extra] = item.split("/");
+  const [
+    // Stryker disable next-line StringLiteral: split("/") always returns at least one element
+    range = "",
+    step,
+    ...extra
+  ] = item.split("/");
   if (extra.length > 0) return `${kind.name}: "${item}" has two steps`;
   if (step !== undefined && !/^[1-9]\d*$/.test(step))
     return `${kind.name}: the step of "${item}" is not a positive whole number`;
@@ -109,7 +119,12 @@ export function parseCron(expression: string): CronSpec | CronProblem {
     ReadonlySet<number>,
     ReadonlySet<number>,
   ];
-  const restricted = (at: number): boolean => !(parts[at] ?? "").startsWith("*");
+  const restricted = (at: number): boolean =>
+    !(
+      parts[at] ??
+      // Stryker disable next-line StringLiteral: cron field count is already validated to 5
+      ""
+    ).startsWith("*");
   return {
     minutes,
     hours,

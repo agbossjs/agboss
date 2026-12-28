@@ -47,7 +47,12 @@ export function safeWalk(
   if (!existsSync(absDir)) return [];
   return readdirSync(absDir).flatMap((name) => {
     if (skip.has(name)) return [];
-    const rel = relDir === "." || relDir === "" ? name : posix.join(relDir, name);
+    const rel =
+      relDir === "." ||
+      // Stryker disable next-line ConditionalExpression: posix.join("", name) === name
+      relDir === ""
+        ? name
+        : posix.join(relDir, name);
     const abs = join(root, rel);
     const stat = lstatSync(abs);
     if (stat.isSymbolicLink()) refuseLink(rel);

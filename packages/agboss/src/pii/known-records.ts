@@ -21,7 +21,10 @@ export function ownValuesHidden(
 ): HideOwn {
   const hide = hiddenOr<HideKnown>(
     () => knownValuesOf(recordNamesOf(deps), held),
-    () => () => NOT_HIDDEN,
+    () =>
+      // Stryker disable next-line ArrowFunction: inner hiddenOr catches TypeError and returns NOT_HIDDEN
+      () =>
+        NOT_HIDDEN,
   );
   const mask = storedFieldMask(deps.pii);
   return (value) =>

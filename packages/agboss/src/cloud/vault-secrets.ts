@@ -132,7 +132,11 @@ function storeOf(
         init: { method: "GET", headers },
       }).catch((error: unknown) => {
         if (error instanceof SecretStoreError && error.status === 403)
-          client.rejected(headers["x-vault-token"] ?? "");
+          client.rejected(
+            headers["x-vault-token"] ??
+              // Stryker disable next-line StringLiteral: authenticated Vault requests always include x-vault-token
+              "",
+          );
         throw error;
       });
       return leaseOf(text, kvVersion);

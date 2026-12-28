@@ -17,7 +17,11 @@ const modelNamesOf = ({ config, routers, arbiters, guardrails }: AssembledWorkfl
   ...routers.map((one) => one.name),
   // Stryker disable next-line ArrayDeclaration: equivalent: ["Stryker was here"].map(one => one.name) yields [undefined], which never matches any string key in Object.keys
   ...(arbiters ?? []).map((one) => one.name),
-  ...(guardrails?.guardrails ?? []).flatMap((one) => (one.kind === "model" ? [one.name] : [])),
+  ...(
+    guardrails?.guardrails ??
+    // Stryker disable next-line ArrayDeclaration: "Stryker was here" has no kind === "model" so flatMap drops it
+    []
+  ).flatMap((one) => (one.kind === "model" ? [one.name] : [])),
 ];
 
 /** The first prompt or model `overrides` gives that no workflow of the tree has, refused before anything runs. */

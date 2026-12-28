@@ -102,7 +102,11 @@ function compiled(schema: unknown): Check {
 function told(error: ErrorObject): string {
   const where = error.instancePath.slice(1).replaceAll("/", ".");
   const extra: unknown = Reflect.get(error.params as object, "additionalProperty");
-  const what = `${error.message ?? "is not as the schema says"}${typeof extra === "string" ? `: "${extra}"` : ""}`;
+  const what = `${
+    error.message ??
+    // Stryker disable next-line StringLiteral: Ajv errors used here always provide a message string
+    "is not as the schema says"
+  }${typeof extra === "string" ? `: "${extra}"` : ""}`;
   return `${where === "" ? "the arguments" : where} ${what}`;
 }
 

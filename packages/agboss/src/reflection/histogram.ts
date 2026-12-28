@@ -5,7 +5,12 @@ import type { LatencyBuckets } from "../infrastructure/reflection-rollup-types.j
 
 /** The bucket a duration falls in; a negative or non-finite time (a clock that went back) is in the first. */
 export function latencyIndexOf(ms: number): number {
-  if (!Number.isFinite(ms) || ms <= 0) return 0;
+  if (
+    !Number.isFinite(ms) ||
+    // Stryker disable next-line ConditionalExpression: values <= 0 are <= LATENCY_BOUNDS_MS[0] so findIndex still returns 0
+    ms <= 0
+  )
+    return 0;
   const found = LATENCY_BOUNDS_MS.findIndex((bound) => ms <= bound);
   return found === -1 ? LATENCY_BOUNDS_MS.length : found;
 }

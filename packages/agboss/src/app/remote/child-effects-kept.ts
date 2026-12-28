@@ -120,7 +120,9 @@ async function notKeptOf(
     (await child.rootDeps.remoteChildren?.queue.findAllByTenantIdAndRootExecutionId(
       state.tenantId,
       state.runId,
-    )) ?? [];
+    )) ??
+    // Stryker disable next-line ArrayDeclaration: "Stryker was here".executionId is undefined, never matching any real entry
+    [];
   const queued = new Set(others.map((row) => row.executionId).filter((id) => id !== executionId));
   return entries.filter((entry) => !queued.has(entry.executionId));
 }

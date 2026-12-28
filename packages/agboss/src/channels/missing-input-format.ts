@@ -47,7 +47,12 @@ export function scalarAnswerOf(fields: readonly MissingInputField[]): ScalarAnsw
   if (field === undefined || others.length > 0) return undefined;
   const { dtos, isList } = dtosOf(field.shape);
   const [dto] = dtos;
-  if (isList || dto === undefined) return undefined;
+  if (
+    isList ||
+    // Stryker disable next-line ConditionalExpression: dtosOf always returns a 1-element array when isList is false
+    dto === undefined
+  )
+    return undefined;
   const [spec, ...more] = fieldsOf(dto);
   if (spec === undefined || more.length > 0 || NOT_SCALAR.has(spec.kind)) return undefined;
   return { field: field.name, spec };

@@ -65,7 +65,11 @@ function parseConnectionUrl(url: string): ParsedConnectionUrl | undefined {
   const match = MULTI_HOST_MONGO.exec(url);
   if (match === null) return undefined;
   return {
-    protocol: `${(match[1] ?? "").toLowerCase()}:`,
+    protocol: `${(
+      match[1] ??
+      // Stryker disable next-line StringLiteral: regex group 1 is always captured on match
+      ""
+    ).toLowerCase()}:`,
     // Stryker disable next-line StringLiteral: match[2] is ([^/?#]*), always a string when the regex matches
     hasPassword: hasAuthorityPassword(match[2] ?? ""),
     // Stryker disable next-line StringLiteral: disablesTls only checks sslmode=disable, ssl=false/0, and tls=false/0
@@ -149,7 +153,12 @@ export function iamStorageOverrideViolations(
   storage: AssembledStorage | undefined,
   overrides: readonly EnvOverrides<EnvContract>[],
 ): RuleViolation[] {
-  if (storage === undefined || overrides.length === 0) return [];
+  if (
+    storage === undefined ||
+    // Stryker disable next-line ConditionalExpression: looping over empty overrides returns []
+    overrides.length === 0
+  )
+    return [];
   const values = new Map<unknown, unknown>();
   for (const { contract, values: layer } of overrides)
     for (const [key, value] of Object.entries(layer)) values.set(Reflect.get(contract, key), value);

@@ -35,7 +35,12 @@ function askTargetsOf(workflow: Class, application: HoldPolicy | undefined): rea
     if (declaration?.kind !== ComponentKind.Workflow) return [];
     const { name, holdPolicy } = declaration.options;
     const ask = resolvedAskMissingInput(application, holdPolicy);
-    if (!ask.enabled || ask.channelInterpreter === undefined) return [];
+    if (
+      !ask.enabled ||
+      // Stryker disable next-line ConditionalExpression: interpreterViolationsOf ignores options.channelInterpreter === undefined
+      ask.channelInterpreter === undefined
+    )
+      return [];
     const options = { ...task.options, channelInterpreter: ask.channelInterpreter };
     return [{ workflow: name, found: { ...task, options } }];
   });

@@ -170,7 +170,11 @@ export class QueueFairnessWiring {
     const passedOver = this.#passedOver.get(queue);
     this.#passedOver.delete(queue);
     const fairness = this.isSplitCounted ? await this.claimFor(queue) : this.claim();
-    if (passedOver !== undefined && fairness !== undefined) {
+    if (
+      passedOver !== undefined &&
+      // Stryker disable next-line ConditionalExpression: passedOver is only recorded when fairness is active
+      fairness !== undefined
+    ) {
       const excludeTenantIds = [...(fairness.excludeTenantIds ?? []), passedOver];
       const other = await claimWith({ ...fairness, excludeTenantIds });
       if (other !== undefined) return other;

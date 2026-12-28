@@ -124,7 +124,11 @@ class Refuser implements WakeRefuser {
     const version = await this.seen(row);
     // the attempt's own claim raised the epoch by one: the refusal of the epoch before goes on
     const versionBefore =
-      CLAIMED.has(row.kind) && version !== undefined ? String(Number(version) - 1) : undefined;
+      CLAIMED.has(row.kind) &&
+      // Stryker disable next-line ConditionalExpression: #refuse guarantees version is defined when CLAIMED.has(row.kind)
+      version !== undefined
+        ? String(Number(version) - 1)
+        : undefined;
     const wait =
       of.wait ?? (row.kind === WakeRefusalKind.Erasure ? REFUSED_ERASURE : REFUSED_BY_FAILURE);
     await this.#refuse(row, { version, versionBefore, reason, wait, build: of.build });

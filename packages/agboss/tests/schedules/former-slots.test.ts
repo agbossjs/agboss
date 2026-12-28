@@ -427,4 +427,28 @@ describe("slotsToLookAt — former slots", () => {
     );
     expect(noOne.former?.kept).toBeUndefined();
   });
+
+  it("returns zero count and undefined latest when a single former slot falls outside (after, upTo]", async () => {
+    const declared = optionsWith(everySlots(10 * MINUTE));
+    const single = await slotsToLookAt(
+      recordWith({
+        passedSlotAt: date(10),
+        passedRest: { until: date(30), cadence: "not a cadence" },
+      }),
+      declared,
+      at(50),
+    );
+    expect(single.former?.options.slots.within(at(0), at(10))).toEqual({
+      count: 1,
+      latest: at(10),
+    });
+    expect(single.former?.options.slots.within(at(10), at(15))).toEqual({
+      count: 0,
+      latest: undefined,
+    });
+    expect(single.former?.options.slots.within(at(0), at(9))).toEqual({
+      count: 0,
+      latest: undefined,
+    });
+  });
 });
