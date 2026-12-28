@@ -23,6 +23,7 @@ import { WaitingRuns } from "./waiting-run.js";
  * then gives the slot up. A write under a claim that another instance took over since is refused, and nothing is done twice.
  */
 
+// Stryker disable next-line StringLiteral: equivalent: activeOf is only called when record.activeExecutionId is defined
 const activeOf = ({ tenantId, activeExecutionId = "" }: ScheduleRecord): NamedRoot => ({
   tenantId,
   executionId: activeExecutionId,
