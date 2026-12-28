@@ -52,4 +52,27 @@ describe("#1458: the marks of a lease row as the app asks them", () => {
       expect(repository[method]?.mock.calls[0]).toEqual(args.slice(0, ARITY[method]));
     },
   );
+
+  it("names StopOptions and PauseExecutionOptions when given an invalid mode", async () => {
+    const repository = {
+      requestStop: vi.fn(),
+      requestPause: vi.fn(),
+    };
+    const marks = leaseMarksOf(asFixture<ExecutionLeaseRepository>(repository));
+    const tree = { tenantId: "acme", rootExecutionId: "root-1" };
+
+    const invalidMode: unknown = "invalid";
+    await expect(
+      Reflect.apply(marks.requestStop, marks, [tree, invalidMode]),
+    ).rejects.toMatchObject({
+      dto: "StopOptions",
+    });
+    await expect(
+      Reflect.apply(marks.requestPause, marks, [tree, { mode: invalidMode }]),
+    ).rejects.toMatchObject({
+      dto: "PauseExecutionOptions",
+    });
+    expect(repository.requestStop).not.toHaveBeenCalled();
+    expect(repository.requestPause).not.toHaveBeenCalled();
+  });
 });

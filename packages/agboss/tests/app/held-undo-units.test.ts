@@ -184,6 +184,9 @@ describe("#1763: an undo that cannot go on", () => {
     expect(adviceOf(undefined, HoldReason.TakeoverCeiling)).toBe(
       `${HoldReason.TakeoverCeiling}: find out why, then lift the hold, or stop it (app.stop), which undoes nothing more`,
     );
+    expect(adviceOf(locked, HoldReason.CheckpointUnreadable)).toMatch(
+      /restore the PII secret or the row/,
+    );
   });
 
   it("isHeldForCalls matches only HoldUndoBlocked wrapping call errors or EffectOutcomeUnknownError with areCalls", () => {
@@ -313,7 +316,8 @@ describe("#1852: heldStopStatusOf", () => {
     expect(await heldStopStatusOf(deps, TREE, stoppedLease)).toBe("stopped");
     expect(await heldStopStatusOf(deps, TREE, clearLease)).toBe("clear");
     expect(await heldStopStatusOf(deps, TREE, brokenLease)).toBe("missing");
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(await heldStopStatusOf(deps, TREE, undefined)).toBe("missing");
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -396,18 +400,48 @@ describe("#1763: cutOffBy, heldStoppedResultOf, and leftUndone", () => {
       reason: CompensationReason.ExecutionFailed,
       entries: new Set(),
     });
+
+    const missingMarkPart = depsWith({
+      [UNWINDING_KEY]: { undoId: "u-1", cause: { name: "E" } },
+    });
+    expect(await cutOffBy(missingMarkPart, STATE, onlyPartAndFinished)).toStrictEqual({
+      reason: CompensationReason.ExecutionFailed,
+      entries: new Set(),
+    });
   });
 
   it("heldStoppedResultOf falls back to reasonOfCause when nothing was cut off", async () => {
-    const deps = depsWith({
-      [UNWINDING_KEY]: { undoId: "u-1", cause: { name: "E" } },
-    });
+    const openEntry = {
+      key: "k-open",
+      action: "a-open",
+      compensator: "c-open",
+      sequence: 1,
+      status: CompensationEntryStatus.Open,
+    };
+    const deps = depsWith(
+      {
+        [UNWINDING_KEY]: { undoId: "u-1", cause: { name: "E" } },
+      },
+      {
+        compensation: {
+          trees: { findByIdInTree: () => Promise.resolve(undefined) },
+          registry: { entriesOf: () => [openEntry] },
+        },
+      },
+    );
     const lease = asFixture<Parameters<typeof heldStoppedResultOf>[3]>({
       undoMarksOf: () => Promise.resolve({ isHeldStop: false }),
     });
-    const cause = new Error("stop");
+    const cause = new ExecutionCancelledError({ message: "stop" });
     const result = await heldStoppedResultOf(deps, STATE, cause, lease);
-    expect(result).toStrictEqual({ error: cause, compensations: [] });
+    expect(result.error).toBe(cause);
+    expect(result.compensations).toMatchObject([
+      {
+        compensator: { kind: "action", name: "c-open" },
+        status: "failed",
+        reason: CompensationReason.ExecutionCancelled,
+      },
+    ]);
   });
 
   it("leftUndone orders newest-first, filters by cut entries, skips all-foreign open entries, and warns on read failure", async () => {
@@ -462,6 +496,7 @@ describe("#1763: cutOffBy, heldStoppedResultOf, and leftUndone", () => {
         typeof one.compensator === "string" ? one.compensator : one.compensator.name,
       ),
     ).toEqual(["c3", "c2", "c1"]);
+    expect(all.map((one) => one.status)).toEqual(["failed", "completed", "failed"]);
 
     const partial = await leftUndone(deps, STATE, {
       reason: CompensationReason.ExecutionFailed,

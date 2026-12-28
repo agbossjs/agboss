@@ -28,6 +28,8 @@ import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { workTenantId } from "../../src/flow/context/tenant-scope.js";
 import { RequestChecks } from "../../src/app/request-checks.js";
+import { deferredCauseOf, deferredPause } from "../../src/app/deferred-end.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { stopTransitionOf, writeStopRequest } from "../../src/app/stop-requests.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
@@ -509,6 +511,43 @@ describe("the stop request", () => {
     };
     expect(await kindAfter({ hold: { reason: "checkpoint-unreadable" } })).toContain("was stopped");
     expect(await kindAfter({})).toContain("was cancelled");
+
+    const heldTrees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const heldLeases = {
+      requestStop: () => Promise.resolve(true),
+      markedOf: () => Promise.resolve({ isCancelRequested: true, isHeldStop: true }),
+    } as never;
+    await writeStopRequest({ leases: heldLeases, trees: heldTrees }, TREE, request);
+    expect(await heldTrees.findByIdInTree(TREE, HELD_STOP_KEY)).toStrictEqual({
+      kind: "stop",
+      requestedAt: "t",
+      ownerId: null,
+      mode: "after-step",
+    });
+
+    const plainTrees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const plainLeases = {
+      requestStop: () => Promise.resolve(true),
+      markedOf: () => Promise.resolve({ isCancelRequested: true, isHeldStop: false }),
+    } as never;
+    await writeStopRequest({ leases: plainLeases, trees: plainTrees }, TREE, request);
+    expect(await plainTrees.findByIdInTree(TREE, HELD_STOP_KEY)).toBeUndefined();
+  });
+
+  it("throws AlreadyTerminal when requestStop rejects because the tree is already ending", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const leases = {
+      requestStop: () => Promise.resolve(false),
+      markedOf: () => Promise.resolve({ isCancelRequested: false }),
+    } as never;
+    const request = { requestedAt: "t", ownerId: null, mode: InterruptMode.AfterStep };
+
+    await expect(writeStopRequest({ leases, trees }, TREE, request)).rejects.toSatisfy(
+      (error) =>
+        error instanceof ExecutionError.AlreadyTerminal &&
+        error.message ===
+          `execution ${TREE.rootExecutionId} is not stopped: it is ending and what it did is being undone — if it stays at rest, its hold was lifted halfway: lift it again`,
+    );
   });
 });
 
@@ -581,5 +620,12 @@ describe("interruptOfMarks, HELD_STOP_KEY, outranked fallback, withReasonAsked, 
     // MAX_ERROR_WALK is 4096; exceed it to require limit: Number.POSITIVE_INFINITY
     for (let i = 0; i < 4100; i += 1) err = new Error(`wrap-${String(i)}`, { cause: err });
     expect(isStop(err)).toBe(true);
+  });
+
+  it("deferredCauseOf traverses arbitrarily deep error chains", () => {
+    const cause = new Error("original");
+    let err: Error = deferredPause(new Error("deferred"), cause);
+    for (let i = 0; i < 4100; i += 1) err = new Error(`wrap-${String(i)}`, { cause: err });
+    expect(deferredCauseOf(err)).toBe(cause);
   });
 });

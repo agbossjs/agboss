@@ -207,9 +207,16 @@ describe("#1763: the entries kept for the undo a hold puts off", () => {
   it("warns when an open entry has no checkpoint and guards missing compensation/pause/entries", async () => {
     const { deps, log, registry, saver } = await setup();
     const getSpy = vi.spyOn(saver, "getTuple");
+    const listSpy = vi.spyOn(saver, "list");
     expect(await keptEntries(asFixture<Parameters<typeof keptEntries>[0]>({ log }), STATE)).toEqual(
       [],
     );
+    expect(
+      await keptEntries(
+        asFixture<Parameters<typeof keptEntries>[0]>({ pause: { checkpointer: saver }, log }),
+        STATE,
+      ),
+    ).toEqual([]);
     expect(
       await keptEntries(
         asFixture<Parameters<typeof keptEntries>[0]>({ compensation: { registry }, log }),
@@ -222,14 +229,33 @@ describe("#1763: the entries kept for the undo a hold puts off", () => {
     ).toEqual([]);
     expect(
       await entriesNotKept(
+        asFixture<Parameters<typeof entriesNotKept>[0]>({ pause: { checkpointer: saver }, log }),
+        STATE,
+      ),
+    ).toEqual([]);
+    expect(
+      await entriesNotKept(
         asFixture<Parameters<typeof entriesNotKept>[0]>({ compensation: { registry }, log }),
         STATE,
       ),
     ).toEqual([]);
     expect(await entriesNotKept(deps, STATE)).toEqual([]);
     expect(getSpy).not.toHaveBeenCalled();
+    expect(listSpy).not.toHaveBeenCalled();
 
     registry.write(TREE, [{ ...entryOf("orphan", Open, 1), executionId: "missing-exec" }]);
+    expect(
+      await keptEntries(
+        asFixture<Parameters<typeof keptEntries>[0]>({ compensation: { registry }, log }),
+        STATE,
+      ),
+    ).toEqual([]);
+    expect(
+      await entriesNotKept(
+        asFixture<Parameters<typeof entriesNotKept>[0]>({ compensation: { registry }, log }),
+        STATE,
+      ),
+    ).toEqual([]);
     const homeless = await keptEntries(deps, STATE);
     expect(homeless.map((entry) => entry.key)).toEqual(["orphan"]);
     expect(log.error).toHaveBeenCalledExactlyOnceWith(

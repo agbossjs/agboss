@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { inRunOnce } from "../../src/app/idempotency-scope.js";
 import type { AnyTenantApp } from "../../src/app/types.js";
 import { throughTheDoor } from "../../src/application/app-door.js";
+import { runInFrame, type FrameSpec } from "../../src/flow/context/frame.js";
 import { IdempotencyError } from "../../src/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
@@ -100,5 +101,37 @@ describe("#1894 the application's door", () => {
     const direct = { resolve: () => "one", hasTool: () => true, watchExecution: () => "events" };
 
     expect(throughTheDoor(asFixture<AnyTenantApp>(direct))).toMatchObject(direct);
+  });
+
+  it("names app.<method> when a refused method is called inside an undo re-run frame", async () => {
+    const { called, call } = doored();
+    const frame = asFixture<FrameSpec>({
+      execution: {
+        executionId: "root-1",
+        threadId: "t-1",
+        tenant: { tenantId: "acme" },
+        signal: new AbortController().signal,
+        lease: {
+          scopeKey: "acme:root-1",
+          tenantId: "acme",
+          leaseExecutionId: "root-1",
+          token: 1,
+        },
+      },
+      step: {
+        nodeId: "pay",
+        visitNumber: 1,
+        copyNumber: 1,
+        idempotencyKey: "k-1",
+        isForUndo: true,
+      },
+      whole: new AbortController().signal,
+      services: {},
+    });
+
+    await expect(runInFrame(frame, () => call.cancel("t-1"))).rejects.toSatisfy(
+      (error) => error instanceof Error && error.message.includes("app.cancel"),
+    );
+    expect(called).toEqual([]);
   });
 });

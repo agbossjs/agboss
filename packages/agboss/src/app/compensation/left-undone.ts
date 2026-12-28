@@ -58,6 +58,7 @@ export async function cutOffBy(
   if (under !== undefined && under.undoId === undefined) return { reason };
   const marks = await lease.undoMarksOf?.(tree);
   if (marks?.isHeldStop !== true) return undefined;
+  // Stryker disable next-line ArrayDeclaration: "Stryker was here" has undefined state, so filter drops it
   const begunNow = (marks.undos ?? []).filter((undo) => undo.state === UndoState.Begun);
   return begunCutOf(deps, state, begunNow, reason);
 }

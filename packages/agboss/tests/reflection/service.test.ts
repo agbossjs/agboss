@@ -525,7 +525,7 @@ describe("ReflectionService.detectHotspots (#1664)", () => {
   });
 
   it("names no sample runs for a hotspot kind without an anomaly ring", async () => {
-    const { recorder, service } = world();
+    const { recorder, service, store } = world();
     await recordNow(
       recorder,
       runOf([visit("a", 10, { usd: 0.9 }), visit("b", 10, { usd: 0.1 })], {
@@ -533,10 +533,12 @@ describe("ReflectionService.detectHotspots (#1664)", () => {
       }),
     );
     await recordNow(recorder, runOf(spun, { ...failed, executionId: "spin-1" }));
+    const listSpy = vi.spyOn(store, "listAnomalies");
 
     const cost = (await hotspotsOf(service, {})).find((one) => one.kind === "cost-pareto-hotspot");
     expect(cost).toBeDefined();
     expect(cost?.sampleExecutionIds).toEqual([]);
+    expect(listSpy.mock.calls.every(([query]) => query.bucketKind !== undefined)).toBe(true);
   });
 
   it("leaves the canaries out unless the experiment is named, and takes thresholds", async () => {

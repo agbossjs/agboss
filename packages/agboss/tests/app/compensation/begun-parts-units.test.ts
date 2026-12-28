@@ -208,6 +208,7 @@ describe("partsOfStopped", () => {
 
     expect(records).toEqual([]);
     expect(mocks.unwound).not.toHaveBeenCalled();
+    expect(mocks.checkpointOf).not.toHaveBeenCalled();
     expect(mocks.assertNoneLost).toHaveBeenCalledWith(
       deps,
       expect.objectContaining({ tree: TREE }),
@@ -220,6 +221,10 @@ describe("partsOfStopped", () => {
       callOf(vi.fn().mockResolvedValue(undefined)),
     );
     expect(undefMarks).toEqual([]);
+
+    mocks.checkpointOf.mockClear();
+    expect(await partsOfStopped(deps, STATE, callOf(undefined))).toEqual([]);
+    expect(mocks.checkpointOf).not.toHaveBeenCalled();
   });
 
   it("uses COMPENSATION_TIMEOUT and skips registry/trees safely when deps.compensation is absent", async () => {

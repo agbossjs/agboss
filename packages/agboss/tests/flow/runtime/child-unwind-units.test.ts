@@ -454,6 +454,11 @@ describe("#633: the child's undo's end", () => {
     expect(isCancelled).toHaveBeenCalledTimes(2);
 
     mocks.unwound.mockClear();
+    const compNoCancel = siteOf({ budgets: false }).site;
+    await unwoundChild(compNoCancel, compNoCancel.error);
+    expect(await unwindAsked().isWholeRoot?.()).toBe(false);
+
+    mocks.unwound.mockClear();
     const noCancel = siteOf({ withParts: false, budgets: false }).site;
     await unwoundChild(noCancel, noCancel.error);
     expect(await unwindAsked().isWholeRoot?.()).toBe(false);

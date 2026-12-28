@@ -444,15 +444,15 @@ describe("judge-human-drift and the ranking", () => {
   it("ranks high severity before medium even when the medium kind comes earlier in the rule order", () => {
     const hotspots = found(
       {
-        a: node({ visits: 20, spendMicros: 50, toolSpins: 0 }),
-        b: node({ visits: 20, spendMicros: 1, toolSpins: 10 }),
+        a: node({ visits: 20, spendMicros: 80, toolSpins: 0 }),
+        b: node({ visits: 20, spendMicros: 1, toolSpins: 1 }),
       },
       { totalSpendMicros: 100 },
     );
 
     expect(hotspots.map((one) => [one.kind, one.severity, one.node])).toEqual([
-      ["tool-spin-hotspot", "high", "b"],
-      ["cost-pareto-hotspot", "medium", "a"],
+      ["cost-pareto-hotspot", "high", "a"],
+      ["tool-spin-hotspot", "medium", "b"],
     ]);
   });
 

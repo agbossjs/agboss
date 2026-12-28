@@ -146,6 +146,8 @@ describe("undo-names", () => {
       entries: [entryOf("e1")],
       leaseExecutionId: "child-1",
     });
+    const rawDefault = await trees.findByIdInTree(TREE, `@agboss/undo/${undo.undoId}`);
+    expect(rawDefault).toMatchObject({ excluded: [] });
     const readDefault = await partMarkOf(trees, TREE, undo.undoId);
     expect(readDefault).toStrictEqual({
       entries: ["e1"],
@@ -254,9 +256,35 @@ describe("undone-entry", () => {
 
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "compensation.undo-skipped",
-      expect.stringContaining("the undo of"),
+      expect.stringContaining(
+        "its own effects: none known; not its own: charge, made by execution other-1",
+      ),
       { executionId: "child-1", tenantId: "acme" },
     );
+
+    vi.mocked(leftEntryOf).mockResolvedValueOnce(undefined);
+    vi.mocked(undone).mockResolvedValueOnce(
+      asFixture<Awaited<ReturnType<typeof undone>>>({
+        entry,
+        record: { skipped: { others: [{ name: "charge", executionId: "other-1" }] } },
+      }),
+    );
+    const resNoParts = await undoneOrLeft(siteWith({ parts: undefined }), entry, beginning);
+    expect("record" in resNoParts).toBe(true);
+
+    vi.mocked(leftEntryOf).mockResolvedValueOnce(undefined);
+    vi.mocked(undone).mockResolvedValueOnce(
+      asFixture<Awaited<ReturnType<typeof undone>>>({
+        entry,
+        record: { skipped: { others: [{ name: "charge", executionId: "other-1" }] } },
+      }),
+    );
+    const resNoLog = await undoneOrLeft(
+      siteWith({ parts: { registry: { entriesOf }, log: undefined } }),
+      entry,
+      beginning,
+    );
+    expect("record" in resNoLog).toBe(true);
   });
 
   it("handles skipped === undefined, missing parts, known left entries, and default keptAsLeft payload", async () => {
