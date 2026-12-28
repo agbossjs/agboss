@@ -20,7 +20,8 @@ export function coreStrykerConfig(shards, shardName) {
     incrementalFile: `reports/stryker-incremental-${shard}.json`,
     reporters: ["clear-text", "progress", "json"],
     jsonReporter: { fileName: `reports/mutation/${shard}.json` },
-    thresholds: { high: 100, low: 95, break: 100 },
+    // #1609: scripts/stryker-equivalents.mjs --report gates survivors (allowing proven equivalents); Stryker itself does not break
+    thresholds: { high: 100, low: 95, break: null },
     // #1367: timeoutFactor x the covering tests' net time + timeoutMS is above 3 x the whole run (stryker-timeouts-ms.mjs)
     timeoutMS: timeoutOf(shard),
     timeoutFactor: 3,

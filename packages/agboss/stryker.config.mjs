@@ -19,7 +19,7 @@ import * as observability from "../../scripts/stryker-ranges-observability.mjs";
  * mutator whose one mutant on the next line is equivalent, with the reason, #619, #1353: `scripts/stryker-disables.mjs`
  * fails a disable that hides two, none, or sits in a range; an invariant is
  * read with `definedOf`, not an `if` whose other side never runs). The score is gated
- * in CI (`thresholds.break`). The modules are split in shards, one CI job each (#626: a cold run of
+ * in CI by `scripts/stryker-equivalents.mjs --report` (`thresholds.break: null`; #1609). The modules are split in shards, one CI job each (#626: a cold run of
  * one set took about 50 min): `MUTATION_SHARD` picks one — its modules, the tests that kill them
  * and its own incremental file (`reports/stryker-incremental-<shard>.json`, cached by CI per shard).
  * Locally: `MUTATION_SHARD=<shard> npm run test:mutation` (3 workers at most).

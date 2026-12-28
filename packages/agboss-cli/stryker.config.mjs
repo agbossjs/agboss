@@ -8,7 +8,8 @@ import { SHARDS } from "./stryker-shards.mjs";
  * Mutation testing of the CLI's trust-model code, as the core's `packages/agboss/stryker.config.mjs` does it for the
  * core (#1048, #1485, #1467): every mutant is killed by a test or justified in writing where it stands (a `Stryker
  * disable` comment naming one mutator whose one mutant on the next line is equivalent, with the reason, #619, #1353:
- * `scripts/stryker-disables.mjs` audits it for every package). The score is gated in CI (`thresholds.break`). The
+ * `scripts/stryker-disables.mjs` audits it for every package). The score is gated in CI by
+ * `scripts/stryker-equivalents.mjs --report` (`thresholds.break: null`; #1609). The
  * shards (`stryker-shards.mjs`) are one CI job each, named `cli-<shard>` there: `MUTATION_SHARD` picks one (the name
  * with or without `cli-`) — its files, the tests that kill them and its own incremental file
  * (`reports/stryker-incremental-cli-<shard>.json`, cached by CI per shard).
@@ -84,7 +85,8 @@ export default {
   incrementalFile: `reports/stryker-incremental-cli-${shard}.json`,
   reporters: ["clear-text", "progress", "json"],
   jsonReporter: { fileName: `reports/mutation/cli-${shard}.json` },
-  thresholds: { high: 100, low: 95, break: 100 },
+  // #1609: scripts/stryker-equivalents.mjs --report gates survivors (allowing proven equivalents); Stryker itself does not break
+  thresholds: { high: 100, low: 95, break: null },
   // #1367: timeoutFactor x the covering tests' net time + timeoutMS is above 3 x the whole run (stryker-timeouts-ms.mjs)
   timeoutMS: timeoutOf(`cli-${shard}`),
   timeoutFactor: 3,
