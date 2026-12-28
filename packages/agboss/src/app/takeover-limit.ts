@@ -100,6 +100,7 @@ async function sourcesOf(
   const { tenantId, rootExecutionId: runId } = tree;
   const pauses = deps.pause?.pauses;
   const isPending =
+    // Stryker disable next-line ArrowFunction: equivalent — positionOf only passes isPending to Array.prototype.some, where undefined and false are both falsy
     pauses === undefined ? () => false : await pendingPausesOf(pauses, { tenantId, runId });
   return { tenantId, isPending, queue: deps.remoteChildren?.queue };
 }
