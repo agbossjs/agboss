@@ -2398,5 +2398,455 @@
     "replacement": "false",
     "nth": 1,
     "reason": "When value is undefined, value.trim() throws TypeError inside the try block and the empty catch block immediately returns undefined with no side effects. Line 56 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/enqueue-ended.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(cause === undefined ? {} : { cause }),",
+    "original": "cause === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "AlreadyTerminal argsOf destructures cause (so { cause: undefined } gives cause === undefined) and AGBossError constructor passes options.cause === undefined ? undefined : { cause: options.cause } to super()."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-root-queue-variants.ts",
+    "mutator": "EqualityOperator",
+    "line": "return [...groups].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, group]) => group);",
+    "original": "a < b",
+    "replacement": "a <= b",
+    "nth": 1,
+    "reason": "groups is a Map, so every pair of keys [a] and [b] passed to sort satisfies a !== b; a < b and a <= b agree on all distinct keys."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-root-queue-variants.ts",
+    "mutator": "EqualityOperator",
+    "line": ": left.variantId < right.variantId",
+    "original": "left.variantId < right.variantId",
+    "replacement": "left.variantId <= right.variantId",
+    "nth": 1,
+    "reason": "This ternary is the false branch of left.variantId === right.variantId, so left.variantId !== right.variantId always holds; < and <= agree."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/root-leftovers.ts",
+    "mutator": "StringLiteral",
+    "line": "return row?.status === ExecutionRecordStatus.Failed ? \"failed\" : \"cancelled\";",
+    "original": "\"cancelled\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "#leftAs is private and its callers only test result !== undefined (lines 61, 84) and result === \"failed\" (line 86); \"\" matches \"cancelled\" on both."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/cancel-queued.ts",
+    "mutator": "StringLiteral",
+    "line": "return end === \"ended\" ? \"ended\" : \"none\";",
+    "original": "\"none\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "settledWithdrawn is private and its return value only feeds count(\"ended\") and count(\"asked\") in interruptedQueued; \"\" is neither \"ended\" nor \"asked\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/cancel-queued.ts",
+    "mutator": "StringLiteral",
+    "line": "return (await requested(parts, row, command)) ? \"asked\" : \"none\";",
+    "original": "\"none\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "settledRow is private and its return value only feeds count(\"ended\") and count(\"asked\") in interruptedQueued; \"\" is neither \"ended\" nor \"asked\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/lease-erased.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const isErased = gone.status === \"fulfilled\" && gone.value === TreeGone.Erased;",
+    "original": "gone.status === \"fulfilled\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "gone comes from Promise.allSettled; a rejected result has no value property, so gone.value is undefined and undefined === TreeGone.Erased is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/lease-erased.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const taken = answer.status === \"fulfilled\" ? answer.value : undefined;",
+    "original": "answer.status === \"fulfilled\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "answer comes from Promise.allSettled; a rejected result has no value property, so answer.value is already undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/lease-erased.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (gone.status === \"fulfilled\" && gone.value === TreeGone.Erased) return undefined;",
+    "original": "gone.status === \"fulfilled\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "gone comes from Promise.allSettled; a rejected result has no value property, so gone.value is undefined and undefined === TreeGone.Erased is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/a2a/server/a2a-sse-write.ts",
+    "mutator": "StringLiteral",
+    "line": "case \"drained\":",
+    "original": "\"drained\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "step is { value: T } | \"drained\" after \"idle\" returns on line 98; if case \"drained\" does not match, default returns (\"drained\").value, which is undefined. Cannot use a next-line comment because line 103 already has a ConditionalExpression disable comment."
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/made-change.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof error === \"object\" && error !== null && left.has(error);",
+    "original": "typeof error === \"object\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "WeakSet.prototype.has returns false without throwing for all non-objects (primitives, functions) and null, so guarding with typeof error === \"object\" does not change the result."
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/made-change.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof error === \"object\" && error !== null && left.has(error);",
+    "original": "typeof error === \"object\" && error !== null",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "WeakSet.prototype.has returns false without throwing for all non-objects and null, so removing both guards yields the same boolean."
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/made-change.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof error === \"object\" && error !== null && left.has(error);",
+    "original": "error !== null",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "WeakSet.prototype.has(null) returns false without throwing, so removing error !== null yields the same boolean."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/change.ts",
+    "mutator": "StringLiteral",
+    "line": "new ControlPlaneRefusal(200, \"control.stream-failed\", \"the stream failed\", { mayHaveRun });",
+    "original": "\"the stream failed\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "streamFailed is private and only passed to audit.outcome as end.refusal; ChangeAudit only reads refusal.status, refusal.code, and refusal.mayHaveRun, never refusal.message."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/change.ts",
+    "mutator": "ConditionalExpression",
+    "line": "(Object.keys(partialTarget).length === 0",
+    "original": "Object.keys(partialTarget).length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When partialTarget is {}, audit.outcome reads identical values from undefined and from { target: {}, run: ... } (no tenantId, empty target entries, no result/forgets/bypasses/isDryRun)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/change.ts",
+    "mutator": "ArrowFunction",
+    "line": ": { target: partialTarget, run: () => Promise.resolve(undefined) });",
+    "original": "() => Promise.resolve(undefined)",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "audit.outcome never calls change.run. Prettier does not keep a next-line comment on the inline arrow expression."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/mutation-input.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (value !== undefined && (typeof value !== \"number\" || !Number.isInteger(value) || value < 0))",
+    "original": "typeof value !== \"number\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Number.isInteger performs no coercion and returns false for every non-number, so !Number.isInteger(value) is already true whenever typeof value !== \"number\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/mutation-input.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (typeof value === \"number\" && Number.isFinite(value) && value > 0 && value <= max)",
+    "original": "typeof value === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Number.isFinite performs no coercion and returns false for every non-number, so Number.isFinite(value) implies typeof value === \"number\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-erase.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return { selection, ...(first === undefined ? {} : { forgets: first }) };",
+    "original": "first === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "selectionOf is private and its sole caller destructures { selection, forgets } without enumerating keys; forgets is undefined either way."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-experiments-change.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (tenantScope !== \"*\" && keyTextRuleOf(tenantScope) !== undefined)",
+    "original": "tenantScope !== \"*\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "keyTextRuleOf(\"*\") returns undefined (\"*\" passes all key-text rules), so checking keyTextRuleOf(tenantScope) !== undefined without skipping \"*\" gives the same false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-experiments-change.ts",
+    "mutator": "StringLiteral",
+    "line": "if (tenantScope !== \"*\" && keyTextRuleOf(tenantScope) !== undefined)",
+    "original": "\"*\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "keyTextRuleOf(\"*\") is undefined (same false result) and selectorField already rejected \"\" on line 76 (and keyTextRuleOf(\"\") is Length !== undefined)."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-experiments.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (page.length < pageLimit || last === undefined) break;",
+    "original": "last === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "pageLimit = Math.max(base.limit, 100) >= 100; if page.length >= pageLimit then page is non-empty and page.at(-1) is an ExperimentRecord, never undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-pauses.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof one === \"object\" &&",
+    "original": "typeof one === \"object\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isGroup is private and only reached via isNamed (which already handled strings) on JSON.parse output; null is rejected by one !== null, and booleans/numbers have Object.keys(one).join() === \"\" !== \"group\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-reflection-change.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const from = since === undefined ? undefined : instantOf(since);",
+    "original": "since === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "instantOf(undefined) tests ISO_8601 against \"undefined\" and checks !Number.isNaN(new Date(undefined).getTime()), both false, so it returns undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-reflection.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (untilMs !== undefined && untilMs <= sinceMs) throw invalid(\"until is after since\");",
+    "original": "untilMs !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When untilMs is undefined, undefined <= sinceMs evaluates NaN <= sinceMs, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/thread-executions.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof pageSize !== \"number\" ||",
+    "original": "typeof pageSize !== \"number\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Number.isSafeInteger performs no coercion and returns false for every non-number, so !Number.isSafeInteger(pageSize) is already true whenever typeof pageSize !== \"number\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/thread-executions.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return ordered.length > pageSize && last !== undefined",
+    "original": "last !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "threadLimitOf guarantees pageSize >= 1; when ordered.length > pageSize, ordered.slice(0, pageSize) has length pageSize >= 1 so last = slice.at(-1) is never undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/describe/schedules.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const grid = meta.calendar === undefined ? undefined : gridOf(meta.calendar);",
+    "original": "meta.calendar === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "gridOf(undefined) skips typeof === \"function\" and calls isWorkingWeek(undefined), which calls WeakMap.prototype.has(undefined) === false and returns undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/due-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "upTo < from ? 0 : slots.within(from, upTo).count + 1;",
+    "original": "upTo < from",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Every call site of countOf satisfies upTo >= from: line 89 has first <= slot (from firstOfClosure), line 107 has upTo = within(from, now).latest ?? from >= from, line 117 has last = upTo or within(from - 1, pendingFrom - 1).latest >= from."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "next: (after) => (kept !== undefined && after < kept ? kept : slots.next(Math.max(after, floor))),",
+    "original": "kept !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When kept is undefined, after < undefined evaluates after < NaN, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const isKeptIn = kept !== undefined && after < kept && kept <= upTo;",
+    "original": "kept !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When kept is undefined, after < undefined evaluates after < NaN, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const kept = next !== undefined && next <= since ? next : undefined;",
+    "original": "next !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When next is undefined, undefined <= since evaluates NaN <= since, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const isLookedAt = lastSlotAt !== undefined && lastSlotAt > cadenceSince;",
+    "original": "lastSlotAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When lastSlotAt is undefined, undefined > cadenceSince evaluates NaN > number, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "passedSlotAt !== undefined && lastSlotAt !== undefined && passedSlotAt <= lastSlotAt;",
+    "original": "passedSlotAt !== undefined && lastSlotAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "If either passedSlotAt or lastSlotAt is undefined, passedSlotAt <= lastSlotAt evaluates with NaN and is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "LogicalOperator",
+    "line": "passedSlotAt !== undefined && lastSlotAt !== undefined && passedSlotAt <= lastSlotAt;",
+    "original": "passedSlotAt !== undefined && lastSlotAt !== undefined",
+    "replacement": "passedSlotAt !== undefined || lastSlotAt !== undefined",
+    "nth": 1,
+    "reason": "The mutant replaces the left operand of &&, producing (passedSlotAt !== undefined || lastSlotAt !== undefined) && passedSlotAt <= lastSlotAt; if either is undefined, passedSlotAt <= lastSlotAt is false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "passedSlotAt !== undefined && lastSlotAt !== undefined && passedSlotAt <= lastSlotAt;",
+    "original": "lastSlotAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When lastSlotAt is undefined, passedSlotAt <= undefined evaluates number <= NaN, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return count - (kept !== undefined && kept <= upTo ? 1 : 0);",
+    "original": "kept !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When kept is undefined, undefined <= upTo evaluates NaN <= upTo, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "after < only && only <= upTo ? { count: 1, latest: only } : { count: 0, latest: undefined };",
+    "original": "after < only",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "withinOne is private and only used in known = { next: () => undefined, within: withinOne(first) }; every call site (latestIn, latestOfBoth, told) passes after = first - 1 < first = only."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "EqualityOperator",
+    "line": "after < only && only <= upTo ? { count: 1, latest: only } : { count: 0, latest: undefined };",
+    "original": "after < only",
+    "replacement": "after <= only",
+    "nth": 1,
+    "reason": "withinOne is private and only called with after = first - 1 < first = only, so after < only and after <= only are both always true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/former-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "passedSlotAt !== undefined && lastSlotAt !== undefined && passedSlotAt <= lastSlotAt;",
+    "original": "passedSlotAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When passedSlotAt is undefined, undefined <= lastSlotAt evaluates NaN <= number, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-cadence.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (cron === undefined || cadenceProblem({ cron, timeZone }) !== undefined) return undefined;",
+    "original": "cron === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When cron is undefined, cadenceProblem({ cron: undefined, timeZone }) always returns a problem object (\"neither cron nor every\"), which is !== undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-calendar.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (working < slot) return { none: \"calendar-goes-back\", checkedUntil: slot };",
+    "original": "working < slot",
+    "replacement": "working <= slot",
+    "nth": 1,
+    "reason": "Line 92 immediately above already returned when working === slot, so working !== slot always holds at line 93."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-calendar.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const isAlone = found.passed === 1 && (found.next === undefined || found.next > working);",
+    "original": "found.passed === 1",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isAlone is only read when defers is true; in passClosed, if latest !== undefined then next = latest <= working so the right clause is false, and if latest === undefined then count === 0 so passed = count + 1 === 1."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-calendar.ts",
+    "mutator": "ConditionalExpression",
+    "line": "while (slotAt !== undefined && slotAt <= until) {",
+    "original": "slotAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When slotAt is undefined, undefined <= until evaluates NaN <= until, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-input-rules.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (declared?.kind !== ComponentKind.WorkflowStart || !starts.has(meta.start))",
+    "original": "declared?.kind !== ComponentKind.WorkflowStart",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "inputViolations is only called from schedule-rules.ts with starts = startsOf(options), which only holds WorkflowStart classes; any other class makes !starts.has(meta.start) true."
   }
 ]
