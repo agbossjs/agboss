@@ -889,5 +889,14 @@
     "anchor": "> = defineFamily({",
     "kind": "runtime-error",
     "reason": "defineFamily gets no options: it throws while the module loads ('Cannot convert undefined or null to object'), outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "erasure-sqlite-stores",
+    "file": "src/infrastructure/sqlite/sqlite-erase-marked.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "(database) => Number(database.prepare(sql).run(MARKED_BATCH).changes);",
+    "kind": "wall-clock",
+    "reason": "changesOf returns () => undefined, so owing(batch) returns undefined, erased < MARKED_BATCH is undefined < 200 (false), and drained loops forever awaiting step; reproduced alone in a fresh Stryker process as a wall-clock Timeout (1409.7 s)"
   }
 ]

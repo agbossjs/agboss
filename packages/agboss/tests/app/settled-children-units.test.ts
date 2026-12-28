@@ -17,7 +17,7 @@ import {
   spendOnlyWaitOf,
   stillRunningRecordOf,
 } from "../../src/app/remote/children-spend-wait.js";
-import { closedKeyOf } from "../../src/app/remote/children-ahead.js";
+import { closedKeyOf, overOf } from "../../src/app/remote/children-ahead.js";
 import { takeChildLease } from "../../src/app/remote/child-take.js";
 import * as childTake from "../../src/app/remote/child-take.js";
 import * as lookPacing from "../../src/app/remote/look-pacing.js";
@@ -975,6 +975,106 @@ describe("#1872 Option A: non-undoable remote children wait bounded by one lease
     expect(
       findClosedSpy.mock.calls.filter(([, key]) => key === closedKeyOf("run-open")),
     ).toHaveLength(1);
+    findClosedSpy.mockRestore();
+  });
+
+  it("overOf excludes running/queued rows even when they are undoable and meant", async () => {
+    const clock = new VirtualClock();
+    const database = new InMemoryDatabase();
+    const queue = new InMemoryChildExecutionQueueRepository(clock, APPLICATION, database);
+    const repository = new InMemoryExecutionLeaseRepository(
+      storeClockOf(clock),
+      APPLICATION,
+      database,
+    );
+    const leases = executionLeasesOf(repository, clock, NO_LOSS);
+    const trees = new InMemoryExecutionTreeRepository(database);
+    const undoableDeps = {
+      graph: {
+        nodes: new Map([
+          [
+            "pay",
+            { declaration: { kind: ComponentKind.Action, options: { compensateWith: Date } } },
+          ],
+        ]),
+      },
+    };
+    const parts = {
+      queue,
+      leases,
+      clock,
+      timeout: seconds(10),
+      serde: {},
+      trees,
+      log: { warn: vi.fn() },
+      registry: { depsOf: () => undoableDeps },
+    };
+    const runningRow: QueuedChildExecution = {
+      ...ROW,
+      executionId: "still-running",
+      workflow: "undo",
+      status: ExecutionRecordStatus.Running,
+    };
+    const queuedRow: QueuedChildExecution = {
+      ...ROW,
+      executionId: "still-queued",
+      workflow: "undo",
+      status: ExecutionRecordStatus.Queued,
+    };
+    const failedRow: QueuedChildExecution = {
+      ...ROW,
+      executionId: "already-failed",
+      workflow: "undo",
+      status: ExecutionRecordStatus.Failed,
+    };
+    const call = { tree: TREE, signal: new AbortController().signal };
+    const over = await overOf(parts as never, call, [runningRow, queuedRow, failedRow]);
+    expect(over.map((row) => row.executionId)).toEqual(["already-failed"]);
+  });
+
+  it("settledChildren does not treat a Running row as queued if closedKey appears concurrently after aheadOf", async () => {
+    const clock = new VirtualClock();
+    const database = new InMemoryDatabase();
+    const queue = new InMemoryChildExecutionQueueRepository(clock, APPLICATION, database);
+    const repository = new InMemoryExecutionLeaseRepository(
+      storeClockOf(clock),
+      APPLICATION,
+      database,
+    );
+    const leases = executionLeasesOf(repository, clock, NO_LOSS);
+    const trees = new InMemoryExecutionTreeRepository(database);
+    const parts = {
+      queue,
+      leases,
+      clock,
+      timeout: seconds(10),
+      serde: {},
+      trees,
+      log: { warn: vi.fn() },
+      registry: { depsOf: () => ({ graph: { nodes: new Map() } }) },
+    };
+    await queue.saveIfAbsent({ ...ROW, executionId: "race-run", workflow: "plain" });
+    const claimed = await queue.claimFirstByStatusQueuedOrderByDepthDesc();
+    if (claimed?.status !== ExecutionRecordStatus.Running)
+      throw new Error("expected race-run to be Running");
+    const findClosedSpy = vi.spyOn(trees, "findByIdInTree");
+    let closedReads = 0;
+    findClosedSpy.mockImplementation((_tree, key) => {
+      if (key === closedKeyOf("race-run")) {
+        closedReads += 1;
+        return Promise.resolve(closedReads === 1 ? undefined : true);
+      }
+      return Promise.resolve(undefined);
+    });
+    const takeSpy = vi.spyOn(childTake, "takeChildLease");
+    await settledChildren(parts as never, {
+      tree: TREE,
+      isEvery: true,
+      signal: new AbortController().signal,
+    });
+    expect(takeSpy.mock.calls.some(([, row]) => row.executionId === "race-run")).toBe(true);
+    expect(closedReads).toBe(1);
+    takeSpy.mockRestore();
     findClosedSpy.mockRestore();
   });
 });

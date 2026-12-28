@@ -451,6 +451,13 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
       maxConcurrentPerTenant: 1,
     });
 
+    // split-counted with Fifo and no caps returns undefined without calling splitClaimFor
+    const splitFifoNoCap = new QueueFairnessWiring(
+      { balancing: QueueBalancingStrategy.Fifo },
+      { rootQueue: rootQueueOf(BackendA), childQueue: childQueueOf(BackendB) },
+    );
+    expect(await splitFifoNoCap.claimFor("root")).toBeUndefined();
+
     // skippedWhileWaiting returns false without reading queue when hasCaps is false even if claim() !== undefined
     const rrNoCap = new QueueFairnessWiring({ balancing: TenantRoundRobin });
     const rrCountSpy = vi.fn(() => Promise.resolve({ queued: 5 }));

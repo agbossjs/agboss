@@ -250,4 +250,23 @@ describe("reflection-memory and reflection-sqlite row & boundary checks (#1664)"
     const remaining = await store.queryBuckets(ALL);
     expect(remaining.map((b) => b.workflow)).toEqual(["newer"]);
   });
+
+  it("in-memory updateScoreRequest preserves kept.expiresAt reference when claimedUntil equals it", async () => {
+    const db = new InMemoryDatabase();
+    const store = new InMemoryReflectionRollupRepository(db);
+    const expiresAt = new Date(5000);
+    const req = requestClaimOf({
+      tenantId: "acme",
+      requestKey: "rk-eq",
+      claimedAt: new Date(1000),
+      claimedUntil: new Date(2000),
+      expiresAt,
+    });
+    expect((await store.claimScoreRequest(req)).isClaimed).toBe(true);
+    expect(
+      await store.updateScoreRequest(requestUpdateOf(req, { claimedUntil: new Date(5000) })),
+    ).toBe(true);
+    const saved = db.reflectionScoreRequests.get(JSON.stringify(["acme", "rk-eq"]));
+    expect(saved?.expiresAt).toBe(expiresAt);
+  });
 });
