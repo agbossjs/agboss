@@ -141,6 +141,7 @@ export async function envelopeOfCall(
     return failure(command, "mcp-cli.cwd-not-found", `cwd ${cwd} is not a directory`);
   const { io } = serving.options;
   let stdout = "";
+  // Stryker disable next-line ArrayDeclaration: equivalent: ioOf always assigns withheld before turnOf resolves and withheldWarnings reads it
   let withheld: readonly string[] = [];
   const ioOf = (): CliIo => {
     const given = environmentFor(serving, entry, cwd);

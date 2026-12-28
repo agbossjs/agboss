@@ -44,14 +44,22 @@ describe("own-execution", () => {
 
   it("outside-step closes a pass asker when inPassOf ends and reads currentFrame when inside one", async () => {
     const own = { tenantId: "acme", rootExecutionId: "r-pass" };
-    let deferred:
-      (() => Promise<readonly { tenantId: string; rootExecutionId: string }[]>) | undefined;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let lateTrees: Promise<readonly { tenantId: string; rootExecutionId: string }[]> | undefined;
     await inPassOf(own, async () => {
       expect(askingTrees()).toStrictEqual([own]);
-      deferred = () => outsideStep(() => Promise.resolve(askingTrees()));
-      return Promise.resolve();
+      lateTrees = outsideStep(async () => {
+        expect(askingTrees()).toStrictEqual([own]);
+        await gate;
+        return askingTrees();
+      });
+      await Promise.resolve();
     });
-    expect(await deferred?.()).toStrictEqual([]);
+    release();
+    expect(await lateTrees).toStrictEqual([]);
 
     const frame = asFixture<FrameSpec>({
       execution: {

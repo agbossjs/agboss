@@ -54,6 +54,7 @@ function isNeeded(name: string, { spec }: Pick<ToolEntry, "spec">): boolean {
     isHarmless(name) ||
     SYSTEM.has(name.toUpperCase()) ||
     isOurs(name) ||
+    // Stryker disable next-line ArrayDeclaration: equivalent: "Stryker was here".name is undefined, never equal to any string key
     (spec.environmentVariables ?? []).some((one) => one.name === name) ||
     (spec.network !== "offline" && OUTBOUND.test(name))
   );
