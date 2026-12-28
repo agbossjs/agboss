@@ -211,7 +211,9 @@ export const SHARDS = {
   // #1624: the operator commands — scripts/stryker-ranges-cli-operator.mjs
   operator: operatorShards.operatorShard(),
   // #1625: the MCP server, rename / remove, `agboss test` and `generate openapi --sync` — scripts/stryker-ranges-cli-day2.mjs
-  day2: day2Shards.day2Shard(),
+  "day2-mcp": day2Shards.day2McpShard(),
+  "day2-refactor": day2Shards.day2RefactorShard(),
+  "day2-test": day2Shards.day2TestShard(),
   // #1617: `agboss deploy generate | check` — scripts/stryker-ranges-deploy.mjs
   deploy: deployShards.cliDeployShard(),
   // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs
