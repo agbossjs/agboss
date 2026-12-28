@@ -1199,12 +1199,14 @@ describe("bodyTextOf (#1353)", () => {
 });
 
 describe("wireFetchOf abort reason and wireErrorOf non-Error cause", () => {
-  it("rethrows init.signal.reason when fetcher rejects after signal aborted", async () => {
+  it("rethrows init.signal.reason when fetcher aborts and rejects in flight", async () => {
     const controller = new AbortController();
     const reason = new Error("caller aborted");
-    controller.abort(reason);
     const wire = wireFetchOf(
-      () => Promise.reject(new TypeError("network failed")),
+      () => {
+        controller.abort(reason);
+        return Promise.reject(new TypeError("network failed"));
+      },
       () => Promise.resolve({}),
       originPolicyOf("a", "https://agent.example/a2a"),
     );

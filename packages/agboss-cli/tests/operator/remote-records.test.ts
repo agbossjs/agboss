@@ -276,6 +276,23 @@ describe("#1626 AC5: agboss executions watch --remote", () => {
     expect([exit, body.error?.code]).toEqual([1, "remote.stream-broken"]);
   });
 
+  it("ignores non-blank comment and retry lines inside a multi-line data frame", async () => {
+    const payload = JSON.stringify(event(1, "text-delta", { delta: "ok" }));
+    const split = payload.indexOf(",") + 1;
+    plane.answerWith = (_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(
+        `data: ${payload.slice(0, split)}\n: keep-alive\nretry: 1000\ndata: ${payload.slice(split)}\n\n`,
+      );
+    };
+    const { exit, body, stdout, stderr } = await plane.run(["executions", "watch", "e1"]);
+    expect(exit, stderr).toBe(0);
+    expect(JSON.parse(stdout.split("\n")[0] ?? "")).toEqual(
+      event(1, "text-delta", { delta: "ok" }),
+    );
+    expect(body.result).toEqual({ events: 1 });
+  });
+
   it("--no-follow is refused: the control plane streams until the execution ends", async () => {
     const { exit, body } = await plane.run([
       ...["executions", "watch", "e1", "--no-follow", "--tenant", "acme"],

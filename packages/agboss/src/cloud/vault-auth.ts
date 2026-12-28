@@ -165,6 +165,7 @@ export class VaultClient {
       {
         method: "POST",
         host: STS.host,
+        // Stryker disable next-line StringLiteral: canonicalPathOf normalizes empty path and "/" identically to "/"
         path: "/",
         headers: base,
         body: STS_BODY,

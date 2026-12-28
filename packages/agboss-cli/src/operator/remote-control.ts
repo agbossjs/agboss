@@ -113,6 +113,7 @@ function namedFailureOf(call: RemoteCall, line: KindLine | undefined): Error | u
   if (line?.kind !== "error") return undefined;
   const { code, mayHaveRun } = line;
   const known = mayHaveRun === true ? call.openCodes : call.ownCodes;
+  // Stryker disable next-line OptionalChaining: equivalent: namedFailureOf is only called with eraseCall, which always sets ownCodes and openCodes
   if (typeof code !== "string" || known?.has(code) !== true) return undefined;
   const envelope = { ok: false, error: { ...line, code, mayHaveRun: mayHaveRun === true } };
   return openErasureOf(envelope).jobId === undefined ? undefined : failureOf(200, envelope, call);

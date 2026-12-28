@@ -118,6 +118,7 @@ function wakeProblem(unit: DeployUnit, facts: DeployFacts): readonly DeployProbl
 
 /** R7: an instance runs `maxConcurrentSteps` at once, so that is the work to add one for. */
 const thresholdProblems = (unit: DeployUnit, facts: DeployFacts): readonly DeployProblem[] =>
+  // Stryker disable next-line ArrayDeclaration: a placeholder string has undefined isCompared and is filtered out
   (unit.triggers ?? [])
     .filter(({ isCompared, threshold }) => isCompared && threshold !== facts.maxConcurrentSteps)
     .map(({ type, threshold }) => ({

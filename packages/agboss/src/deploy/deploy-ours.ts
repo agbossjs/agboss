@@ -29,6 +29,7 @@ const marksOf = (document: Parsed): ReadonlyMap<string, Parsed | undefined> =>
 
 /** The words of each container; what is wrong with them is said where the workload is read. */
 const commandsIn = (document: Parsed): readonly (readonly string[])[] =>
+  // Stryker disable next-line StringLiteral: the discarded Reading's file name is never read
   containersIn(document).map((one) => commandOf(one, new Reading("")));
 
 /** The words of the process each container starts, a shell's script read through. */

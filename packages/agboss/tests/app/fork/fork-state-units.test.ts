@@ -99,7 +99,7 @@ describe("fork-checkpoint liveRecordOf", () => {
     const mask = asFixture<ObservabilityMask>({
       maskValue: vi.fn((v: unknown) => ({ value: v, masked: [] })),
     });
-    const noIdFile = { $agbossFile: true, mediaType: "text/plain" };
+    const noIdFile = { $agbossFile: true, mediaType: "text/plain", inline: "YWJj" };
     const foundFile = { $agbossFile: true, fileId: "f-found", mediaType: "text/plain" };
     const missingFile = { $agbossFile: true, fileId: "f-missing", mediaType: "text/plain" };
     const answers = { findByTenantIdAndRunId: () => Promise.resolve(undefined) };

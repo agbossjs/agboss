@@ -152,6 +152,7 @@ export class PassWait {
     const warnTimer = timeoutOn(clock, timeout, timeoutError);
     const onWarn = () => {
       if (!stop.signal.aborted && this.hasOpen())
+        // Stryker disable next-line StringLiteral: equivalent: warnStillRunning uses the waiting message for any kind other than lost or stopping
         warnStillRunning(this.#options, this.#openNow(), "waiting");
     };
     warnTimer.signal.addEventListener("abort", onWarn);
@@ -172,6 +173,7 @@ export class PassWait {
     this.#pending.length = 0;
     if (this.#options.leaveOnInterruption ?? true)
       this.#options.lease?.leaveToExpire(interruption.reason);
+    // Stryker disable next-line BooleanLiteral: equivalent: #pending is cleared above, so falling through to #flushPending immediately returns
     return true;
   }
 

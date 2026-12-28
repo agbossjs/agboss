@@ -123,6 +123,7 @@ async function markCutOffStep(
   const trees = parts?.trees;
   if (trees === undefined) return;
   await keptForNext(
+    // Stryker disable next-line OptionalChaining: equivalent: line 124 returns early whenever parts?.trees is undefined
     { runId: tree.rootExecutionId, tenantId: tree.tenantId, log: parts?.log },
     `the cut-off mark of step ${stepKey}`,
     () => trees.saveIfAbsentInTree(tree, cutOffByCancelKey(stepKey), true),

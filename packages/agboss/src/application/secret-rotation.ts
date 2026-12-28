@@ -41,6 +41,7 @@ const forwarding = (sinkOf: () => FrameworkLog): FrameworkLog => ({
   info: (...line) =>
     // Stryker disable next-line BlockStatement: SecretRotationManager never calls log.info
     {
+      // Stryker disable next-line CallExpression: SecretRotationManager never calls log.info
       sinkOf().info(...line);
     },
   warn: (...line) => {
@@ -49,6 +50,7 @@ const forwarding = (sinkOf: () => FrameworkLog): FrameworkLog => ({
   error: (...line) =>
     // Stryker disable next-line BlockStatement: SecretRotationManager never calls log.error
     {
+      // Stryker disable next-line CallExpression: SecretRotationManager never calls log.error
       sinkOf().error(...line);
     },
 });

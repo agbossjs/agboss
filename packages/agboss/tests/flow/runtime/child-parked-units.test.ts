@@ -144,9 +144,9 @@ describe("#1341c: the pause a child stopped for", () => {
     const { parent, record } = parentOf();
     const met = pause();
 
-    await expect(assertNotParked(parent, IDENTITY, "not-an-error", abortedBy(met))).rejects.toBe(
-      met,
-    );
+    await expect(
+      assertNotParked(parent, IDENTITY, { cause: pause() }, abortedBy(met)),
+    ).rejects.toBe(met);
     expect(record.mock.calls).toEqual([[[]]]);
   });
 });
