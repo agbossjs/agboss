@@ -2,6 +2,7 @@
  * In-process unit tests closing survivor gaps in `src/mcp-cli/` (#1625, #1626, shard `cli-day2`).
  */
 const readFileSyncSpy = vi.fn<(...args: unknown[]) => unknown>();
+const statSyncState: { failOn?: string } = {};
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
@@ -9,6 +10,14 @@ vi.mock("node:fs", async (importOriginal) => {
     readFileSync: (...args: Parameters<typeof actual.readFileSync>) => {
       readFileSyncSpy(...args);
       return actual.readFileSync(...args);
+    },
+    statSync: (...args: Parameters<typeof actual.statSync>) => {
+      if (statSyncState.failOn !== undefined && args[0] === statSyncState.failOn) {
+        const error = new Error("EACCES: permission denied") as NodeJS.ErrnoException;
+        error.code = "EACCES";
+        throw error;
+      }
+      return actual.statSync(...args);
     },
   };
 });
@@ -148,6 +157,9 @@ describe("call-env: system, CI, outbound, file filtering, size boundary, and esc
     const unreadable = join(root, "unreadable.ts");
     writeFileSync(unreadable, "IN_UNREADABLE");
     chmodSync(unreadable, 0);
+    const statFails = join(root, "stat-fails.ts");
+    writeFileSync(statFails, "IN_STAT_FAILS");
+    statSyncState.failOn = statFails;
 
     try {
       const env: NodeJS.ProcessEnv = {
@@ -163,10 +175,12 @@ describe("call-env: system, CI, outbound, file filtering, size boundary, and esc
         AT_LIMIT: "1",
         OVER_LIMIT: "1",
         IN_UNREADABLE: "1",
+        IN_STAT_FAILS: "1",
         Stryker: "1",
       };
       const { env: kept, withheld } = environmentOf(env, { spec: leaf() }, root);
       expect(readFileSyncSpy).not.toHaveBeenCalledWith(join(root, "broken.ts"), "utf8");
+      expect(readFileSyncSpy).not.toHaveBeenCalledWith(statFails, "utf8");
       expect(Object.keys(kept).sort()).toEqual(["AT_LIMIT", "IN_MJS", "IN_TSX", "IN_YML"]);
       expect([...withheld].sort()).toEqual([
         "IN_BAK",
@@ -175,6 +189,7 @@ describe("call-env: system, CI, outbound, file filtering, size boundary, and esc
         "IN_DIST",
         "IN_DOT",
         "IN_FOO_ENV",
+        "IN_STAT_FAILS",
         "IN_UNREADABLE",
         "OVER_LIMIT",
         "Stryker",
@@ -186,6 +201,7 @@ describe("call-env: system, CI, outbound, file filtering, size boundary, and esc
         Object.keys(environmentOf({ IN_TRAILING_DOT: "1" }, { spec: leaf() }, root).env),
       ).toEqual(["IN_TRAILING_DOT"]);
     } finally {
+      statSyncState.failOn = undefined;
       chmodSync(unreadable, 0o644);
     }
   });

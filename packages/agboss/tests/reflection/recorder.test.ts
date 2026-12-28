@@ -200,6 +200,25 @@ describe("the recorder's queue (#1664)", () => {
     expect(recorder.droppedRollups).toBe(0);
   });
 
+  it("does not drop a rollup added right before flush finishes when deadline is not aborted", async () => {
+    const { store, real, asked, open } = gatedStore();
+    const { recorder } = newRecorder(store);
+
+    recorder.recordEnded(run("first"));
+    await until(() => asked.length > 0, "the first write is asked");
+    const hook = recorder.written().then(() => {
+      recorder.recordEnded(run("late"));
+    });
+    const flushing = recorder.flush();
+    open();
+    await Promise.all([hook, flushing]);
+    await recorder.written();
+
+    expect(recorder.droppedRollups).toBe(0);
+    expect(warnings).toEqual([]);
+    expect((await real.queryBuckets(ALL))[0]?.totalRuns).toBe(2);
+  });
+
   it("writes a run again when its write failed after it was kept: it is one run", async () => {
     const { store } = newRecorder();
     let calls = 0;

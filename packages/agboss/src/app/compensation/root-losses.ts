@@ -184,7 +184,9 @@ async function callsInside(
     (await compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(
       tenantId,
       rootExecutionId,
-    )) ?? [];
+    )) ??
+    // Stryker disable next-line ArrayDeclaration: equivalent — "Stryker was here" has undefined executionId and status, never matching a string executionId or Pending
+    [];
   return calls.flatMap(({ status, name, idempotencyKey: callId, executionId, step }) => {
     const visit = paying.find(
       (each) => each.executionId === executionId && isSameVisit(each, step),

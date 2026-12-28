@@ -514,11 +514,18 @@ describe("schedule-sync", () => {
           slotAt: at(0),
           rest: { until: at(2), cadence: "unknown" },
         },
+        {
+          schedule: "uncounted-undefined-cadence",
+          tenantId: "t-1",
+          slotAt: at(0),
+          rest: { until: at(2), cadence: undefined as never },
+        },
       ],
     });
     const sync = makeSync(refOf(1), [], () => Promise.resolve([]));
     await sync.run();
     expect(entries[0]?.message).toContain("of a cadence this build cannot read (unknown)");
+    expect(entries[1]?.message).toContain("of a cadence this build cannot read ()");
   });
 
   it("skips refused schedules in expected check so a refused schedule does not loop declarations", async () => {

@@ -244,6 +244,7 @@ describe("mixedText", () => {
 describe("mixed-kept, mixed-steps, skipped-undo, and step-effects units", () => {
   it("keptMixedOf validates records, truncates long text, drops malformed items, and omits empty optional arrays", () => {
     expect(keptMixedOf(null)).toBeUndefined();
+    expect(keptMixedOf({ own: [], others: [] })).toStrictEqual({ own: [], others: [] });
     expect(
       keptMixedOf({
         own: ["a".repeat(TEXT_MAX + 10), 42],

@@ -3728,5 +3728,45 @@
     "replacement": "{}",
     "nth": 1,
     "reason": "falling off the end of eventOf returns undefined, identical to return undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (matches(stepKey)) return true;",
+    "original": "matches(stepKey)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "callKeyDigestUnder is HMAC-SHA256 over the length-prefixed injective identityOf(tenantId, name, idempotencyKey), and nearKeys holds distinct step keys; matches(stepKey) and matches(other) for other !== stepKey can both be true only on an HMAC-SHA256 collision (even across the up-to-two secrets)."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/mcp-cli/call-remote.ts",
+    "mutator": "OptionalChaining",
+    "line": "? isText(remote?.base) && isText(remote?.token)",
+    "original": "remote?.token",
+    "replacement": "remote.token",
+    "nth": 1,
+    "reason": "isText(remote?.base) on the left of && returns false whenever remote is null or undefined (typeof undefined !== \"string\"), so && short-circuits and remote.token is never evaluated unless remote is non-nullish"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/cancel-queued.ts",
+    "mutator": "StringLiteral",
+    "line": "if (end === \"live\") return (await requested(parts, row, command)) ? \"asked\" : \"none\";",
+    "original": "\"none\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "settledWithdrawn is private and its return value only feeds count(\"ended\") and count(\"asked\") in interruptedQueued; \"\" is neither \"ended\" nor \"asked\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/cancel-queued.ts",
+    "mutator": "StringLiteral",
+    "line": "return (await endedLeftover(parts.deps, tree, command)) ? \"ended\" : \"none\";",
+    "original": "\"none\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "settledRecord is private and its return value only feeds count(\"ended\") and count(\"asked\") in interruptedQueued; \"\" is neither \"ended\" nor \"asked\"."
   }
 ]

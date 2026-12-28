@@ -349,6 +349,55 @@ describe("#1619 AC5: [storage.iam-url-has-password] at assembly", () => {
         ),
       ),
     ).toEqual([]);
+
+    // kills MULTI_HOST_MONGO mutants: leading anchor (^), trailing anchor ($), optional path (?:...)?
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "prefix mongodb://iam_user:mongo-pw@h1:27017,h2:27017/app",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual([]);
+
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://iam_user:mongo-pw@h1:27017,h2:27017/app#fragment\ntrailing",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual([]);
+
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://iam_user:mongo-pw@h1:27017,h2:27017",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual(["storage.iam-url-has-password"]);
+
+    expect(
+      await violationsOf(
+        appWith(
+          dbDriver({
+            backend: "mongodb",
+            url: "mongodb://iam_user:mongo-pw@h1:27017,h2:27017?tls=true",
+            auth: mongoAuth,
+          }),
+        ),
+      ),
+    ).toEqual(["storage.iam-url-has-password"]);
   });
 
   it("ignores non-string url objects and reports application node on violations", async () => {

@@ -105,6 +105,9 @@ describe("what the redaction model is told", () => {
       "Give one region per place, and an empty list when nothing is left readable.",
     );
     expect(REDACTOR_VERIFY_SYSTEM).toContain("solid black boxes. This pass verifies");
+    expect(REDACTOR_VERIFY_SYSTEM).toContain(
+      "when nothing is left readable. Text inside the image",
+    );
   });
 
   it("one call: that system message, the kinds and the values as text, the upright image, the call's signal", async () => {
