@@ -18,6 +18,22 @@ const SLOTS = 3;
 /** An instance of three step slots whose recoveries hold until told; `held` are the trees with a slot. */
 function instanceOf() {
   const started: string[] = [];
+  const waiters = new Set<() => void>();
+  const wakeWaiters = (): void => {
+    const waiting = [...waiters];
+    waiters.clear();
+    for (const notify of waiting) notify();
+  };
+  const whenStarted = (count: number): Promise<void> =>
+    started.length > count
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          const check = (): void => {
+            if (started.length > count) resolve();
+            else waiters.add(check);
+          };
+          waiters.add(check);
+        });
   const held = new Set<string>();
   const ends = new Map<string, () => void>();
   const ended = new Set<string>();
@@ -32,6 +48,7 @@ function instanceOf() {
   const recover = ({ id }: Turn, _signal: AbortSignal, onTaken?: () => void): Promise<void> =>
     new Promise((end) => {
       started.push(id);
+      wakeWaiters();
       onTaken?.();
       ends.set(id, end);
     });
@@ -67,7 +84,7 @@ function instanceOf() {
     for (const end of ends.values()) end();
     await done;
   };
-  return { clock, started, wake, takesSlot, finish, stop };
+  return { clock, started, whenStarted, wake, takesSlot, finish, stop };
 }
 
 const settle = async (): Promise<void> => {
@@ -125,9 +142,7 @@ describe("a burst of answers", () => {
     const ids = Array.from({ length: 200 }, (_, at) => `r-${String(at)}`);
     for (const id of ids) one.wake(id);
     for (let at = 0; at < ids.length; at += 1) {
-      await vi.waitFor(() => {
-        expect(one.started.length).toBeGreaterThan(at);
-      });
+      await one.whenStarted(at);
       expect(one.started.length).toBeLessThanOrEqual(at + SLOTS);
       one.finish(one.started[at] ?? "");
     }

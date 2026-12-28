@@ -126,35 +126,53 @@ describe("#899: the built-in transcriber says when its model did not finish", ()
       Promise.resolve(new AIMessage({ content: "TEXT", response_metadata }) as never);
     const file = { mediaType: "image/png", bytes: PNG_BYTES, sha256: sha256Of(PNG_BYTES) };
     const options = { signal: new AbortController().signal, tenantId: "t" };
-    const warnings: string[] = [];
-    const log = { ...SILENT_LOG, warn: (code: string) => void warnings.push(code) };
-    const { incomplete } = await transcribed({ model, settings }, file, options, log);
-    return { incomplete, warnings };
+    const warnings: { code: string; message: string }[] = [];
+    const log = {
+      ...SILENT_LOG,
+      warn: (code: string, message: string) => void warnings.push({ code, message }),
+    };
+    const result = await transcribed({ model, settings }, file, options, log);
+    return { result, incomplete: result.incomplete, warnings };
   };
 
   it.each([
-    [{ finish_reason: "length" }, "token limit"],
-    [{ finish_reason: "content_filter" }, "content filter"],
-    [{ finish_reason: "tool_calls" }, "call a tool"],
-    [{ stop_reason: "pause_turn" }, "does not know"],
+    [
+      { finish_reason: "length" },
+      "it was cut at the model's token limit: raise `transcriptionMaxTokens`, or split the file",
+    ],
+    [{ finish_reason: "content_filter" }, "the provider's content filter stopped it"],
+    [{ finish_reason: "tool_calls" }, "the model stopped to call a tool"],
+    [
+      { stop_reason: "pause_turn" },
+      "the model stopped for a reason the framework does not know: pause_turn",
+    ],
   ])("%j", async (metadata, said) => {
     const { incomplete, warnings } = await incompleteAfter(metadata);
-    expect(incomplete).toContain(said);
+    expect(incomplete).toBe(said);
     expect(warnings).toEqual([]);
   });
 
   it.each([[{ finish_reason: "stop" }], [{ finish_reason: "end_turn" }]])(
     "%j is whole",
     async (metadata) => {
-      expect(await incompleteAfter(metadata)).toEqual({ incomplete: undefined, warnings: [] });
+      const { result, incomplete, warnings } = await incompleteAfter(metadata);
+      expect(incomplete).toBeUndefined();
+      expect("incomplete" in result).toBe(false);
+      expect(warnings).toEqual([]);
     },
   );
 
   it("takes a text with no reason as whole, and says so in the log", async () => {
-    expect(await incompleteAfter({})).toEqual({
-      incomplete: undefined,
-      warnings: ["files.transcription-end-unknown"],
-    });
+    const { result, incomplete, warnings } = await incompleteAfter({});
+    expect(incomplete).toBeUndefined();
+    expect("incomplete" in result).toBe(false);
+    expect(warnings).toEqual([
+      {
+        code: "files.transcription-end-unknown",
+        message:
+          "test/transcriber: its provider gave no reason for the end of a transcription — taken as whole, a cut one would not be noticed",
+      },
+    ]);
   });
 
   it("names the provider's own word when it is one, never a text", async () => {

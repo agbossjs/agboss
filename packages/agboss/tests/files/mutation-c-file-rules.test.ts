@@ -280,6 +280,26 @@ describe("[pii.original-file]", () => {
 
     for (const { found } of [original, open, noFiles, noPolicy]) expect(found).toEqual([]);
   });
+
+  it("AnswerFiles.Any is not reported when the original is a view even with a masking policy, nor for default answerFiles", async () => {
+    const originalWithMask = await thrownBy(
+      withFiles(
+        { views: [FileView.Original], answerFiles: AnswerFiles.Any },
+        { piiPolicies: [CardsPolicy], output: FetchedDto },
+      ),
+    );
+    const defaultWithMask = await thrownBy(
+      withFiles(
+        { views: [FileView.Transcription] },
+        { piiPolicies: [CardsPolicy], output: FetchedDto },
+      ),
+    );
+
+    expect(originalWithMask.found.map((item) => item.message)).toEqual([
+      `${originalWithMask.name}: FileView.Original sends the file to its model unmasked while rules-cards-pii-policy apply to it — use FileView.Transcription, set files: PiiFileAction.AllowOriginal on the policy, or exclude the policy`,
+    ]);
+    expect(defaultWithMask.found.map((item) => item.code)).toEqual(["files.answer-file-unseen"]);
+  });
 });
 
 describe("[pii.redacted-needs-kinds]", () => {

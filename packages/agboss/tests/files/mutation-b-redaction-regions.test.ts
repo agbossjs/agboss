@@ -38,11 +38,13 @@ describe("the answer's JSON: bare, or in a code fence", () => {
     const refused = "the answer is not one regions list and nothing else";
     expect(refusal(`text\n${fenced}`)).toBe(refused);
     expect(refusal(`${fenced}\nmore`)).toBe(refused);
+    expect(refusal(`${answerOf(BOX)} extra`)).toBe(refused);
   });
 
   it("surrounding white space that JSON itself does not allow is trimmed", () => {
     expect(regionsOf(`${NBSP}${answerOf(BOX)}${NBSP}`, KNOWN)).toEqual([BOX]);
     expect(regionsOf(`\`\`\`json\n${answerOf(BOX)}${NBSP}\`\`\``, KNOWN)).toEqual([BOX]);
+    expect(regionsOf(`{"regions":${NBSP}${JSON.stringify([BOX])}${NBSP}}`, KNOWN)).toEqual([BOX]);
   });
 
   it("an answer that is no JSON is refused as no regions list, never with the parser's words", () => {

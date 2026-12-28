@@ -40,6 +40,7 @@ const DEFAULT_LIMITS: RedactorLimits = { maxPixels: MAX_INPUT_PIXELS, maxRegions
 const STEP_SITE: RedactionSite & { readonly isVerified: boolean } = {
   tallySpend: reportToFrame,
   beforeModelCall: () => undefined,
+  // Stryker disable next-line ArrowFunction: STEP_SITE is module-private and refuseFound is only awaited (await undefined === await Promise.resolve())
   refuseFound: () => Promise.resolve(),
   isVerified: false,
 };

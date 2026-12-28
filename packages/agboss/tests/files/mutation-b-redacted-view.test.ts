@@ -307,4 +307,22 @@ describe("a copy made once is read again, never made twice", () => {
 
     expect(error).toMatchObject({ code: "files.unavailable" });
   });
+
+  it("ignores an undefined cache key when previousRedactionDigestOf is absent", async () => {
+    const redactor = countingRedactor();
+    const content = png(PNG_BYTES, "card.png");
+    const trapKey = `redacted:${content.sha256}:rk:kinds-only:undefined`;
+    const cached = batchOf(runtimeOf(redactor), maskOf(), {
+      [trapKey]: JSON.stringify({
+        mediaType: "image/png",
+        sha256: sha256Of(Buffer.from("wrong")),
+        inline: Buffer.from("wrong").toString("base64"),
+      }),
+    });
+
+    const view = await redactedViewOf(cached, content, HEADING);
+
+    expect(redactor.calls).toHaveLength(1);
+    expect(view.made).toBeDefined();
+  });
 });
