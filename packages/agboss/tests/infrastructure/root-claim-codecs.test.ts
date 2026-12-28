@@ -208,6 +208,8 @@ describe("#1689: in-memory-root-over", () => {
     expect(isRootOver(db, root)).toBe(false);
     db.treeEnds.set(key, { collectedBy: COLLECTED });
     expect(isRootOver(db, root)).toBe(true);
+    db.treeEnds.set(key, { collectedBy: COLLECTED + 1 });
+    expect(isRootOver(db, root)).toBe(true);
     db.treeEnds.set(key, { endedToken: 1 });
     expect(isRootOver(db, root)).toBe(true);
   });
@@ -362,9 +364,15 @@ describe("#1665: in-memory-root-queue-variants", () => {
       treeKeyOf("default", "q-mid"),
       row("q-mid", { experimentId: "exp", variantId: "b", queuedAt: at(25) }),
     );
+    const sameTimeFirst = at(20);
+    const sameTimeSecond = at(20);
     db.rootQueue.set(
       treeKeyOf("default", "q-a"),
-      row("q-a", { experimentId: "exp", variantId: "a", queuedAt: at(20) }),
+      row("q-a", { experimentId: "exp", variantId: "a", queuedAt: sameTimeFirst }),
+    );
+    db.rootQueue.set(
+      treeKeyOf("default", "q-a-tie"),
+      row("q-a-tie", { experimentId: "exp", variantId: "a", queuedAt: sameTimeSecond }),
     );
     db.rootQueue.set(
       treeKeyOf("default", "q-erased"),
@@ -390,9 +398,10 @@ describe("#1665: in-memory-root-queue-variants", () => {
 
     const queued = queuedOfVariantsIn(db);
     expect(queued.map((q) => [q.variantId, q.queued, q.oldestQueuedAt.getTime()])).toStrictEqual([
-      ["a", 1, at(20).getTime()],
+      ["a", 2, at(20).getTime()],
       ["b", 3, at(10).getTime()],
     ]);
+    expect(queued[0]?.oldestQueuedAt).toBe(sameTimeFirst);
 
     const h1 = new Date(Date.UTC(2026, 0, 5, 1, 0, 0));
     const h2 = new Date(Date.UTC(2026, 0, 5, 2, 0, 0));

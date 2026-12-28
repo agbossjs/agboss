@@ -309,6 +309,7 @@ describe("remote/root-parked", () => {
     });
     expect(w.queueSpies.unparkByTenantIdAndExecutionId).toHaveBeenCalledTimes(1);
     expect(w.queueSpies.unparkByTenantIdAndExecutionId).toHaveBeenCalledWith("t-1", "r-free");
+    expect(w.leaseSpies.markedOf).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -507,6 +508,7 @@ describe("pause-queued", () => {
     const running = baseRow({ executionId: "r-run", status: ExecutionRecordStatus.Running });
     const queued = baseRow({ executionId: "r-q", status: ExecutionRecordStatus.Queued });
     const vanished = baseRow({ executionId: "r-gone", status: ExecutionRecordStatus.Queued });
+    const callOrder: string[] = [];
     const w = makeWorld({
       rootQueue: {
         findOpenByThread: vi.fn(() => Promise.resolve([running, queued, vanished])),
@@ -518,12 +520,20 @@ describe("pause-queued", () => {
       },
       turns: {
         findByTenantIdAndRunId: vi.fn(() => Promise.resolve(undefined)),
+        appendIfRunAbsent: vi.fn((record: { runId: string }) => {
+          callOrder.push(`append:${record.runId}`);
+          return Promise.resolve({ turn: baseTurn({ runId: record.runId }), isNew: true });
+        }),
       },
+    });
+    const orderedMark = vi.fn((tree: { rootExecutionId: string }) => {
+      callOrder.push(`mark:${tree.rootExecutionId}`);
+      return Promise.resolve();
     });
     const res = await pausedQueued(
       { deps: w.deps, leases: w.leases, rootQueue: w.rootQueue },
       { tenantId: "t-1", threadId: "th-1", ownerId: "owner-1" },
-      mark,
+      orderedMark,
     );
     expect(res.state).toBe(PauseRequestState.Pausing);
     // running row must NOT have recordBeforeWithdrawal called before mark
@@ -533,6 +543,8 @@ describe("pause-queued", () => {
     expect(w.turns.appendIfRunAbsent).toHaveBeenCalledWith(
       expect.objectContaining({ runId: "r-q" }),
     );
+    // unclaimed row's record must be written before mark
+    expect(callOrder.indexOf("append:r-q")).toBeLessThan(callOrder.indexOf("mark:r-q"));
 
     const wOnlyGone = makeWorld({
       rootQueue: {
@@ -620,6 +632,7 @@ describe("pause-queued", () => {
       {},
     );
     expect(liftRes.output?.executionId).toBe("r-first");
+    expect(wLift.leaseSpies.unpause).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -738,6 +751,7 @@ describe("run-queued-root", () => {
     });
     await queuedRootRunnerOf(wPaused.queuedParts)(baseRow());
     expect(wPaused.queueSpies.parkByTenantIdAndExecutionId).toHaveBeenCalled();
+    expect(wPaused.turns.completeIfStatus).not.toHaveBeenCalled();
 
     // 6. handed over throws inside runTaken -> returns undefined without releasing lease
     const release = vi.fn(() => Promise.resolve());
@@ -791,6 +805,76 @@ describe("run-queued-root", () => {
     });
     expect(await queuedRootRunnerOf(wLostEnd.queuedParts)(baseRow())).toBeUndefined();
     expect(lostEndRelease).not.toHaveBeenCalled();
+
+    // 9. preparedRoot throws (via createThread on lost worker):
+    // 9a. unanswered store error -> { kind: "unstarted" } and releases lease
+    const prepTimeoutRelease = vi.fn(() => Promise.resolve());
+    const wPrepTimeout = makeWorld({
+      leases: {
+        tryHold: vi.fn(() =>
+          Promise.resolve(
+            makeLease({
+              taken: { token: 5, previousToken: 4 },
+              release: prepTimeoutRelease,
+            }),
+          ),
+        ),
+      },
+      turns: {
+        findByTenantIdAndRunId: vi.fn(() => Promise.resolve(baseTurn())),
+        threadOwner: vi.fn(() => Promise.resolve(undefined)),
+        createThread: vi.fn(() => Promise.reject(timeoutErr)),
+      },
+    });
+    expect(await queuedRootRunnerOf(wPrepTimeout.queuedParts)(baseRow())).toEqual({
+      kind: "unstarted",
+    });
+    expect(prepTimeoutRelease).toHaveBeenCalledTimes(1);
+
+    // 9b. non-store non-handed-over error -> rethrows and releases lease
+    const prepBoomRelease = vi.fn(() => Promise.resolve());
+    const prepBoom = new Error("createThread hard failure");
+    const wPrepBoom = makeWorld({
+      leases: {
+        tryHold: vi.fn(() =>
+          Promise.resolve(
+            makeLease({
+              taken: { token: 5, previousToken: 4 },
+              release: prepBoomRelease,
+            }),
+          ),
+        ),
+      },
+      turns: {
+        threadOwner: vi.fn(() => Promise.resolve(undefined)),
+        createThread: vi.fn(() => Promise.reject(prepBoom)),
+      },
+    });
+    await expect(queuedRootRunnerOf(wPrepBoom.queuedParts)(baseRow())).rejects.toBe(prepBoom);
+    expect(prepBoomRelease).toHaveBeenCalledTimes(1);
+
+    // 9c. handed-over error from preparedRoot -> returns undefined without releasing lease
+    const prepHandedRelease = vi.fn(() => Promise.resolve());
+    const wPrepHanded = makeWorld({
+      leases: {
+        tryHold: vi.fn(() =>
+          Promise.resolve(
+            makeLease({
+              taken: { token: 5, previousToken: 4 },
+              release: prepHandedRelease,
+            }),
+          ),
+        ),
+      },
+      turns: {
+        threadOwner: vi.fn(() => Promise.resolve(undefined)),
+        createThread: vi.fn(() =>
+          Promise.reject(new ExecutionLeaseLostError({ rootExecutionId: "exec-1" })),
+        ),
+      },
+    });
+    expect(await queuedRootRunnerOf(wPrepHanded.queuedParts)(baseRow())).toBeUndefined();
+    expect(prepHandedRelease).not.toHaveBeenCalled();
   });
 });
 
@@ -923,6 +1007,7 @@ describe("unbegun-root", () => {
         recovery,
       ),
     ).toEqual({ isLeft: false });
+    expect(wDone.leaseSpies.tryHold).not.toHaveBeenCalled();
 
     const wHeld = makeWorld({
       rootQueue: {
@@ -994,6 +1079,143 @@ describe("unbegun-root", () => {
     );
     expect(wParkedMoved.turns.completeUnderLease).not.toHaveBeenCalled();
 
+    // parked row that vanishes before parkedPutRight re-reads must not throw or call completeUnderLease
+    const wParkedGone = makeWorld({
+      rootQueue: {
+        findByTenantIdAndExecutionId: vi
+          .fn()
+          .mockResolvedValueOnce(baseRow({ status: ExecutionRecordStatus.Paused }))
+          .mockResolvedValueOnce(undefined),
+      },
+      turns: {
+        findByTenantIdAndRunId: vi.fn(() =>
+          Promise.resolve(baseTurn({ status: ExecutionRecordStatus.Running })),
+        ),
+      },
+    });
+    await lookedAtQueued(
+      {
+        deps: wParkedGone.deps,
+        rootQueue: wParkedGone.rootQueue,
+        leases: asFixture<ExecutionLeases>(wParkedGone.leases),
+        trees: wParkedGone.trees,
+      },
+      STATE,
+      recovery,
+    );
+    expect(wParkedGone.turns.completeUnderLease).not.toHaveBeenCalled();
+
+    // unparked row with claimedAt undefined must not call requeueIfClaimed
+    const wUnclaimed = makeWorld({
+      rootQueue: {
+        findByTenantIdAndExecutionId: vi.fn(() =>
+          Promise.resolve(baseRow({ status: ExecutionRecordStatus.Queued, claimedAt: undefined })),
+        ),
+      },
+      turns: {
+        findByTenantIdAndRunId: vi.fn(() =>
+          Promise.resolve(baseTurn({ status: ExecutionRecordStatus.Queued })),
+        ),
+      },
+    });
+    await lookedAtQueued(
+      {
+        deps: wUnclaimed.deps,
+        rootQueue: wUnclaimed.rootQueue,
+        leases: asFixture<ExecutionLeases>(wUnclaimed.leases),
+        trees: wUnclaimed.trees,
+      },
+      STATE,
+      recovery,
+    );
+    expect(wUnclaimed.queueSpies.requeueIfClaimed).not.toHaveBeenCalled();
+
+    // isStopped === true (unreadable mark) with claimedAt set must not call putRight/requeueIfClaimed
+    const wStopped = makeWorld({
+      rootQueue: {
+        findByTenantIdAndExecutionId: vi.fn(() =>
+          Promise.resolve(baseRow({ status: ExecutionRecordStatus.Running, claimedAt: NOW })),
+        ),
+      },
+      leases: {
+        markedOf: vi.fn(() => Promise.reject(new Error("unreadable"))),
+      },
+    });
+    await lookedAtQueued(
+      {
+        deps: wStopped.deps,
+        rootQueue: wStopped.rootQueue,
+        leases: asFixture<ExecutionLeases>(wStopped.leases),
+        trees: wStopped.trees,
+      },
+      STATE,
+      recovery,
+    );
+    expect(wStopped.queueSpies.requeueIfClaimed).not.toHaveBeenCalled();
+
+    // isBegun === true with lease.taken undefined must release lease and omit it
+    const begunNoTakenRelease = vi.fn(() => Promise.resolve());
+    const wBegunNoTaken = makeWorld({
+      checkpointCreatedAt: NOW.toISOString(),
+      rootQueue: {
+        findByTenantIdAndExecutionId: vi.fn(() =>
+          Promise.resolve(baseRow({ status: ExecutionRecordStatus.Running, claimedAt: NOW })),
+        ),
+      },
+      leases: {
+        tryHold: vi.fn(() =>
+          Promise.resolve(makeLease({ taken: undefined, release: begunNoTakenRelease })),
+        ),
+      },
+    });
+    const begunNoTakenRes = await lookedAtQueued(
+      {
+        deps: wBegunNoTaken.deps,
+        rootQueue: wBegunNoTaken.rootQueue,
+        leases: asFixture<ExecutionLeases>(wBegunNoTaken.leases),
+        trees: wBegunNoTaken.trees,
+      },
+      STATE,
+      recovery,
+    );
+    expect(begunNoTakenRes).toEqual({ isLeft: false });
+    expect(begunNoTakenRelease).toHaveBeenCalledTimes(1);
+    expect(wBegunNoTaken.queueSpies.requeueIfClaimed).not.toHaveBeenCalled();
+
+    // isBegun === true with lease.taken.previousToken undefined must release lease and omit it
+    const begunNoPrevRelease = vi.fn(() => Promise.resolve());
+    const wBegunNoPrev = makeWorld({
+      checkpointCreatedAt: NOW.toISOString(),
+      rootQueue: {
+        findByTenantIdAndExecutionId: vi.fn(() =>
+          Promise.resolve(baseRow({ status: ExecutionRecordStatus.Running, claimedAt: NOW })),
+        ),
+      },
+      leases: {
+        tryHold: vi.fn(() =>
+          Promise.resolve(
+            makeLease({
+              taken: { token: 5, previousToken: undefined },
+              release: begunNoPrevRelease,
+            }),
+          ),
+        ),
+      },
+    });
+    const begunNoPrevRes = await lookedAtQueued(
+      {
+        deps: wBegunNoPrev.deps,
+        rootQueue: wBegunNoPrev.rootQueue,
+        leases: asFixture<ExecutionLeases>(wBegunNoPrev.leases),
+        trees: wBegunNoPrev.trees,
+      },
+      STATE,
+      recovery,
+    );
+    expect(begunNoPrevRes).toEqual({ isLeft: false });
+    expect(begunNoPrevRelease).toHaveBeenCalledTimes(1);
+    expect(wBegunNoPrev.queueSpies.requeueIfClaimed).not.toHaveBeenCalled();
+
     const wBegunLost = makeWorld({
       checkpointCreatedAt: NOW.toISOString(),
       rootQueue: {
@@ -1048,6 +1270,29 @@ describe("unpause-unbegun", () => {
         {},
       ),
     ).toBeUndefined();
+    expect(wTerm.leaseSpies.hold).not.toHaveBeenCalled();
+
+    const wGoneAfterHold = makeWorld({
+      rootQueue: {
+        findByTenantIdAndExecutionId: vi
+          .fn()
+          .mockResolvedValueOnce(baseRow({ status: ExecutionRecordStatus.Running }))
+          .mockResolvedValueOnce(undefined),
+      },
+    });
+    expect(
+      await requeuedUnbegun(
+        {
+          deps: wGoneAfterHold.deps,
+          leases: wGoneAfterHold.leases,
+          rootQueue: wGoneAfterHold.rootQueue,
+        },
+        STATE,
+        undefined,
+        {},
+      ),
+    ).toBeUndefined();
+    expect(wGoneAfterHold.leaseSpies.markedOf).not.toHaveBeenCalled();
 
     const wUnpaused = makeWorld({
       rootQueue: {
@@ -1073,6 +1318,7 @@ describe("unpause-unbegun", () => {
         {},
       ),
     ).toBeUndefined();
+    expect(wUnpaused.leaseSpies.pauseOf).not.toHaveBeenCalled();
 
     const wHeld = makeWorld({
       rootQueue: {
@@ -1085,6 +1331,11 @@ describe("unpause-unbegun", () => {
           Promise.resolve({ isCancelRequested: false, stop: undefined, pause: { at: NOW } }),
         ),
         pauseOf: vi.fn(() => Promise.resolve({ pause: { at: NOW }, hold: { reason: "held" } })),
+      },
+      turns: {
+        findByTenantIdAndRunId: vi.fn(() =>
+          Promise.resolve(baseTurn({ status: ExecutionRecordStatus.Running })),
+        ),
       },
     });
     expect(
@@ -1099,6 +1350,7 @@ describe("unpause-unbegun", () => {
         {},
       ),
     ).toBeUndefined();
+    expect(wHeld.turns.findByTenantIdAndRunId).not.toHaveBeenCalled();
 
     let ckCalls = 0;
     const wBegun = makeWorld({
@@ -1186,6 +1438,11 @@ describe("application/thread-routes", () => {
     expect(await r.ofThread("th-1", "t-1", { ownerId: "bad\u0000owner" })).toBe(first);
     expect(findOpenByThread).not.toHaveBeenCalled();
 
+    // undefined ownerId still queries rootQueue (not rejected as invalid key text)
+    await r.ofThread("th-1", "t-1", { ownerId: undefined, anyOwner: true });
+    expect(findOpenByThread).toHaveBeenCalledTimes(2);
+    findOpenByThread.mockClear();
+
     // anyOwner omitted when false/undefined, included when true
     await r.ofThread("th-1", "t-1", { ownerId: "o" });
     expect(Object.hasOwn(findOpenByThread.mock.calls[0]?.[0] ?? {}, "anyOwner")).toBe(false);
@@ -1201,7 +1458,7 @@ describe("application/thread-routes", () => {
 
     // ofPause: invalid tenant returns first without querying pauses
     const { app: pFirst, findPause: findFirstPause } = makeApp("wf-a", false, {
-      workflow: "wf-b",
+      workflow: "wf-a",
       executionId: "child-1",
       rootExecutionId: "root-1",
       threadId: "th-root",

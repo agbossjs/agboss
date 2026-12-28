@@ -153,6 +153,7 @@ async function settledRow(
   const { tenantId, executionId, threadId } = row;
   const record = await deps.turns.findByTenantIdAndRunId(tenantId, executionId);
   if (record?.status === RUNNING) {
+    // Stryker disable next-line LogicalOperator: equivalent: assertUndoReadable never reads state.startedVersion
     const startedVersion = record.configVersion ?? deps.config.version;
     const state = { runId: executionId, threadId, tenantId, startedVersion };
     await assertUndoReadable(parts, state, command);

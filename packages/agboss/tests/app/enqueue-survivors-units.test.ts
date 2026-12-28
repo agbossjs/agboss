@@ -25,6 +25,7 @@ import type { EnqueueParts } from "../../src/app/enqueue-parts.js";
 import type { HeldExecutionLease } from "../../src/app/execution-leases.js";
 import { manualSlotKeyOf } from "../../src/app/manual-slot-key.js";
 import { endOfUntaken, preparedRoot } from "../../src/app/prepared-root.js";
+import { TREE_OVER } from "../../src/app/queued-unreadable.js";
 import { failedStart, parkedEnd } from "../../src/app/queued-root-end.js";
 import type { QueuedRootParts } from "../../src/app/run-queued-root.js";
 import { withReservedExecutionId } from "../../src/app/tree-control.js";
@@ -40,6 +41,7 @@ import { ExecutionOperation } from "../../src/core/observability.js";
 import { usd } from "../../src/units/index.js";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import { FileRepository } from "../../src/infrastructure/file.repository.js";
@@ -573,11 +575,12 @@ describe("enqueue", () => {
         withSlot = true,
         existingTurn?: Turn,
       ) => {
+        const findByTenantIdAndExecutionId = vi.fn(() => Promise.resolve(foundRow));
         const { parts, StartA, turns } = makeParts({
           experiments: undefined,
           rootQueue: {
             enqueue: vi.fn(() => Promise.resolve(outcome)),
-            findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(foundRow)),
+            findByTenantIdAndExecutionId,
           },
           turns: {
             threadOwner: vi
@@ -600,13 +603,15 @@ describe("enqueue", () => {
                 })
               : undefined,
           });
-        return { run, turns };
+        return { run, turns, findByTenantIdAndExecutionId };
       };
 
-      // slot-taken with undefined executionId
-      await expect(
-        makeEnq({ kind: "slot-taken", executionId: undefined }).run(),
-      ).rejects.toMatchObject({ message: expect.stringContaining("app.triggerScheduleNow") });
+      // slot-taken with undefined executionId must not query findByTenantIdAndExecutionId
+      const missingSlot = makeEnq({ kind: "slot-taken", executionId: undefined });
+      await expect(missingSlot.run()).rejects.toMatchObject({
+        message: expect.stringContaining("app.triggerScheduleNow"),
+      });
+      expect(missingSlot.findByTenantIdAndExecutionId).not.toHaveBeenCalled();
 
       // slot-taken with mismatched workflow
       await expect(
@@ -614,15 +619,25 @@ describe("enqueue", () => {
           { kind: "slot-taken", executionId: "other" },
           baseRow({ executionId: "other", workflow: "wf-other", start: "StartA" }),
         ).run(),
-      ).rejects.toThrow();
+      ).rejects.toBeInstanceOf(IdempotencyError.KeyConflict);
 
-      // slot-taken with mismatched start
+      // slot-taken with matching workflow and mismatched start
       await expect(
         makeEnq(
           { kind: "slot-taken", executionId: "other" },
-          baseRow({ executionId: "other", start: "startOther" }),
+          baseRow({ executionId: "other", workflow: "wf-a", start: "startOther" }),
         ).run(),
-      ).rejects.toThrow();
+      ).rejects.toBeInstanceOf(IdempotencyError.KeyConflict);
+
+      // non-slot-taken outcome with scheduleSlotKey set must follow its own branch (erased), not keptAnswer
+      const erasedSlot = makeEnq({ kind: "erased" }, undefined, true);
+      await expect(erasedSlot.run()).rejects.toBeInstanceOf(ExecutionError.Erased);
+      expect(erasedSlot.findByTenantIdAndExecutionId).not.toHaveBeenCalled();
+
+      // enqueued outcome with experiments absent succeeds without throwing
+      const enqueued = makeEnq({ kind: "enqueued", row: baseRow({ executionId: "new-1" }) });
+      const enqAns = await enqueued.run();
+      expect(enqAns).toMatchObject({ executionId: "new-1", deduplicated: false });
 
       // slot-taken with matching row and existing running turn: no replayedWrites, no rootQueued signal
       const matched = baseRow({
@@ -691,17 +706,21 @@ describe("prepared-root", () => {
     });
 
   it("returns TREE_OVER when thread creation throws Erased, and releases key only when keyed", async () => {
-    const erased = new ExecutionError.Erased({ scopeKey: "k", effect: "op" });
-    const pErased = makeParts({ turns: { createThread: vi.fn(() => Promise.reject(erased)) } });
-    const resErased = await preparedRoot(asQueuedParts(pErased), baseRow(), makeLease());
-    expect(resErased).toMatchObject({ end: { kind: "ended", status: "failed" } });
-
-    const refusal = new ExecutionError.ThreadOwnerMismatch({
-      message: "thread belongs to another owner",
-    });
     const validPayload = JSON.stringify({
       input: { text: "hi" },
       contexts: { tenant: { tenantId: "t-1", weight: 1 } },
+    });
+    const erased = new ExecutionError.Erased({ scopeKey: "k", effect: "op" });
+    const pErased = makeParts({ turns: { createThread: vi.fn(() => Promise.reject(erased)) } });
+    const resErased = await preparedRoot(
+      asQueuedParts(pErased),
+      baseRow({ payload: validPayload }),
+      makeLease(),
+    );
+    expect(resErased).toEqual({ end: TREE_OVER });
+
+    const refusal = new ExecutionError.ThreadOwnerMismatch({
+      message: "thread belongs to another owner",
     });
     const pKeyed = makeParts({ turns: { createThread: vi.fn(() => Promise.reject(refusal)) } });
     await preparedRoot(
