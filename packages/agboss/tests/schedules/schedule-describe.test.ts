@@ -332,8 +332,8 @@ describe("#1615: describe tells the schedules", () => {
       }),
       {
         addWorkingTime() {
-          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- testing non-Error rejection fallback
-          return Promise.reject("plain failure");
+          const notAnError: unknown = "plain failure";
+          throw notAnError;
         },
       },
     );
