@@ -2848,5 +2848,435 @@
     "replacement": "false",
     "nth": 1,
     "reason": "inputViolations is only called from schedule-rules.ts with starts = startsOf(options), which only holds WorkflowStart classes; any other class makes !starts.has(meta.start) true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/context/keyed-effects.ts",
+    "mutator": "MethodExpression",
+    "line": "const declined = last(effects.filter(({ isDeclined }) => isDeclined === true));",
+    "original": "effects.filter(({ isDeclined }) => isDeclined === true)",
+    "replacement": "effects",
+    "nth": 1,
+    "reason": "made keeps every entry with isDeclined !== true, and declined is filtered by !made.has(idOf(one)), so non-declined entries and keys present in made are always dropped regardless of filtering before last()"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/context/keyed-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const declined = last(effects.filter(({ isDeclined }) => isDeclined === true));",
+    "original": "isDeclined === true",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "made keeps every entry with isDeclined !== true, and declined is filtered by !made.has(idOf(one)), so non-declined entries and keys present in made are always dropped regardless of filtering before last()"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/foreign-effects.ts",
+    "mutator": "MethodExpression",
+    "line": "...others.filter(({ maker }) => maker === EffectMaker.Other),",
+    "original": "others.filter(({ maker }) => maker === EffectMaker.Other)",
+    "replacement": "others",
+    "nth": 1,
+    "reason": "EffectMaker only has Own, Other, and Unknown; others excludes Own, all Unknown entries precede this spread in unknownFirst, and distinct(unknownFirst.map(foreignOf)) deduplicates by JSON preserving first-seen order"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/foreign-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...others.filter(({ maker }) => maker === EffectMaker.Other),",
+    "original": "maker === EffectMaker.Other",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "EffectMaker only has Own, Other, and Unknown; others excludes Own, all Unknown entries precede this spread in unknownFirst, and distinct(unknownFirst.map(foreignOf)) deduplicates by JSON preserving first-seen order"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/mixed-steps.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (entries.length === 0 || trees === undefined) return;",
+    "original": "entries.length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when entries is empty, new Set([]) is empty so the loop performs zero iterations, awaits, or calls and returns undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/mixed-steps.ts",
+    "mutator": "OptionalChaining",
+    "line": "async () => (await parts?.isHeld?.(tree)) === true,",
+    "original": "parts?.isHeld",
+    "replacement": "parts.isHeld",
+    "nth": 1,
+    "reason": "parts is a local const destructured on line 68, and lines 69-71 return/throw when parts?.trees === undefined, so parts is guaranteed non-nullish here"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/skipped-undo.ts",
+    "mutator": "ObjectLiteral",
+    "line": ": { left: undefined };",
+    "original": "{ left: undefined }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "the result is immediately destructured as const { left, skipped } = ..., so {} yields left === undefined and skipped === undefined identically to { left: undefined }"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/begun-parts.ts",
+    "mutator": "ConditionalExpression",
+    "line": "undo.state === UndoState.Begun && mark !== undefined ? [{ undo, mark }] : [],",
+    "original": "mark !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "partsOfStopped never passes call.takeover and partsEndedAtTake filters out entries with mark === undefined via mark?.leaseExecutionId === leaseExecutionId, so mark is always defined whenever call.takeover !== undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/begun-parts.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (undos.length === 0) return undefined;",
+    "original": "undos.length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when undos is empty, withMarks calls Promise.all([]) with no store calls, own is empty, endedParts returns { closed: [], failure: undefined }, and partsEndedAtTake returns undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/root-losses.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    return undefined;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "falling off the end of async function rootEffectsOf returns Promise<undefined>, identical to return undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/root-losses.ts",
+    "mutator": "MethodExpression",
+    "line": "return visits.openOf(tree).filter((visit) => visit.isUndoable !== false);",
+    "original": "visits.openOf(tree).filter((visit) => visit.isUndoable !== false)",
+    "replacement": "visits.openOf(tree)",
+    "nth": 1,
+    "reason": "private visitsLeftOpen and callsInside are only composed as callsInside(deps, tree, visitsLeftOpen(deps, tree)), so the identical pure isUndoable !== false filter in callsInside makes this filter redundant"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/root-losses.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return visits.openOf(tree).filter((visit) => visit.isUndoable !== false);",
+    "original": "visit.isUndoable !== false",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "private visitsLeftOpen and callsInside are only composed as callsInside(deps, tree, visitsLeftOpen(deps, tree)), so the identical pure isUndoable !== false filter in callsInside makes this filter redundant"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/root-losses.ts",
+    "mutator": "MethodExpression",
+    "line": "const paying = open.filter((visit) => visit.isUndoable !== false);",
+    "original": "open.filter((visit) => visit.isUndoable !== false)",
+    "replacement": "open",
+    "nth": 1,
+    "reason": "private visitsLeftOpen and callsInside are only composed as callsInside(deps, tree, visitsLeftOpen(deps, tree)), so the identical pure isUndoable !== false filter in visitsLeftOpen makes this filter redundant"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/root-losses.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const paying = open.filter((visit) => visit.isUndoable !== false);",
+    "original": "visit.isUndoable !== false",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "private visitsLeftOpen and callsInside are only composed as callsInside(deps, tree, visitsLeftOpen(deps, tree)), so the identical pure isUndoable !== false filter in visitsLeftOpen makes this filter redundant"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/root-losses.ts",
+    "mutator": "OptionalChaining",
+    "line": "(await compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(",
+    "original": "compensation?.outboundCalls",
+    "replacement": "compensation.outboundCalls",
+    "nth": 1,
+    "reason": "assertNoneOwed returns early on line 130 when deps.compensation?.trees === undefined, so compensation is always defined when callsInside runs"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/step-loss.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (target === undefined) return false;",
+    "original": "target === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "inside try/catch of isUndoneForOtherStep, target.kind throws TypeError when target is undefined; isHandedOver(TypeError) is false so the catch returns false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/step-loss.ts",
+    "mutator": "OptionalChaining",
+    "line": "const record = await parts.outboundCalls?.findByKey?.(target.key);",
+    "original": "parts.outboundCalls?.findByKey?.(target.key)",
+    "replacement": "parts.outboundCalls?.findByKey(target.key)",
+    "nth": 1,
+    "reason": "inside try/catch of isUndoneForOtherStep, calling undefined findByKey throws TypeError caught as non-handover returning false, identical to record === undefined -> isUndoneForOther(id, undefined) returning false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/step-loss.ts",
+    "mutator": "OptionalChaining",
+    "line": "const record = await parts.outboundCalls?.findByKey?.(target.key);",
+    "original": "parts.outboundCalls?.findByKey",
+    "replacement": "parts.outboundCalls.findByKey",
+    "nth": 1,
+    "reason": "inside try/catch of isUndoneForOtherStep, reading outboundCalls.findByKey when outboundCalls is undefined throws TypeError caught as non-handover returning false, identical to record === undefined returning false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/step-loss.ts",
+    "mutator": "ConditionalExpression",
+    "line": "record === undefined",
+    "original": "record === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "inside try/catch of isUndoneForOtherStep, record.undoState throws TypeError when record is undefined, caught as non-handover returning false, identical to isUndoneForOther(id, undefined) returning false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "OptionalChaining",
+    "line": "const calls = await compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(",
+    "original": "compensation?.outboundCalls",
+    "replacement": "compensation.outboundCalls",
+    "nth": 1,
+    "reason": "private carriedOutIn is called only from owedSteps after line 70 returned when deps.compensation?.trees === undefined, so compensation is always defined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (nearKeys.length < 2 || secrets.length === 0) return true;",
+    "original": "nearKeys.length < 2 || secrets.length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "nearKeys always contains stepKey (step = steps.get(key) is defined); when nearKeys.length < 2 no other !== stepKey exists and when secrets.length === 0 matches() is always false, so !nearKeys.some(...) always returns true"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "LogicalOperator",
+    "line": "if (nearKeys.length < 2 || secrets.length === 0) return true;",
+    "original": "nearKeys.length < 2 || secrets.length === 0",
+    "replacement": "nearKeys.length < 2 && secrets.length === 0",
+    "nth": 1,
+    "reason": "nearKeys always contains stepKey; when nearKeys.length < 2 no other !== stepKey exists and when secrets.length === 0 matches() is always false, so falling through to !nearKeys.some(...) still returns true"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (nearKeys.length < 2 || secrets.length === 0) return true;",
+    "original": "nearKeys.length < 2",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "nearKeys always contains stepKey (step = steps.get(key) is defined); when nearKeys.length < 2 no other !== stepKey exists, so !nearKeys.some(...) always returns true"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (nearKeys.length < 2 || secrets.length === 0) return true;",
+    "original": "secrets.length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when secrets.length === 0, matches() returns false for every key, so !nearKeys.some(...) always returns true"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return !nearKeys.some((other) => other !== stepKey && matches(other));",
+    "original": "other !== stepKey",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "line 112 already returned true when matches(stepKey) was true, so when other === stepKey, matches(other) is guaranteed false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "OptionalChaining",
+    "line": "const calls = await sites.deps.compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(",
+    "original": "sites.deps.compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId",
+    "replacement": "sites.deps.compensation?.outboundCalls.findAllByTenantIdAndRootExecutionId",
+    "nth": 1,
+    "reason": "openedFor runs only on steps returned by owedSteps, which returns [] when deps.compensation.outboundCalls is undefined; completedForUndo does not mutate deps.compensation"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "OptionalChaining",
+    "line": "const calls = await sites.deps.compensation?.outboundCalls?.findAllByTenantIdAndRootExecutionId(",
+    "original": "sites.deps.compensation?.outboundCalls",
+    "replacement": "sites.deps.compensation.outboundCalls",
+    "nth": 1,
+    "reason": "openedFor runs only on steps returned by owedSteps, which returns [] when deps.compensation?.trees is undefined; completedForUndo does not mutate deps.compensation"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (steps === undefined) throw new TypeError(`execution ${executionId} has no checkpoint`);",
+    "original": "steps === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when steps is undefined, the next line steps.get(key) throws TypeError; openedUndos catches it in leftToPerson, which only logs errorRecordOf(error).code (\"TypeError\")"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "StringLiteral",
+    "line": "if (steps === undefined) throw new TypeError(`execution ${executionId} has no checkpoint`);",
+    "original": "`execution ${executionId} has no checkpoint`",
+    "replacement": "``",
+    "nth": 1,
+    "reason": "openedUndos catches this TypeError in leftToPerson, which only logs errorRecordOf(error).code (\"TypeError\") and never reads the error message"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (byHand.length > 0 && trees !== undefined) {",
+    "original": "trees !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "byHand is non-empty only when owedSteps returned at least one step, which requires deps.compensation?.trees !== undefined on line 70"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/undos-before-end.ts",
+    "mutator": "ConditionalExpression",
+    "line": "(holderOf(entry) === rootExecutionId || (entry.undo !== undefined && failed.has(entry.undo))),",
+    "original": "entry.undo !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "failed is a Set<CompensationRecord> built from ended.failed, which never contains undefined, so failed.has(undefined) is always false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/launching-step.ts",
+    "mutator": "ConditionalExpression",
+    "line": "first === undefined ||",
+    "original": "first === undefined ||\n    // Stryker disable next-line ConditionalExpression: non-empty array has both first and last defined\n    last === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "for any dense readonly LaunchedLevel[], first === undefined iff levels.length === 0 iff last === undefined; for empty levels, known is [], 0 < 0 is false, and known.reduce(..., holder) returns holder"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/launching-step.ts",
+    "mutator": "LogicalOperator",
+    "line": "first === undefined ||",
+    "original": "first === undefined ||\n    // Stryker disable next-line ConditionalExpression: non-empty array has both first and last defined\n    last === undefined",
+    "replacement": "first === undefined &&\n// Stryker disable next-line ConditionalExpression: non-empty array has both first and last defined\nlast === undefined",
+    "nth": 1,
+    "reason": "for any dense readonly LaunchedLevel[], first === undefined iff levels.length === 0 iff last === undefined, so || and && evaluate identically"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/launching-step.ts",
+    "mutator": "ConditionalExpression",
+    "line": "first === undefined ||",
+    "original": "first === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "for any dense readonly LaunchedLevel[], first === undefined iff last === undefined (both true only when levels is empty), so the right operand still catches empty levels"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-wake-queues.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "return isTold ? [{ tenantId, rowId: noticeRowId(pauseId, recipient), rootExecutionId }] : [];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "private dueNoticesIn feeds only waitingIn, where versionIn checks box.tenantId === undefined and noticeRowId(...) === undefined against string mailbox fields, always returning undefined and dropping the string sentinel"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-wake-refusals.ts",
+    "mutator": "ConditionalExpression",
+    "line": "build !== undefined &&",
+    "original": "build !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "private hasRank is called only from isRefused after mark.build === undefined already short-circuited, so build is never undefined here"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/sqlite/sqlite-split-demand-roots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "): boolean => workflows === undefined || (bundle !== null && workflows.includes(bundle));",
+    "original": "bundle !== null",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "workflows is readonly string[] (never contains null), so workflows.includes(null) is always false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof value === \"object\" && value !== null;",
+    "original": "typeof value === \"object\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "ExecutionTreeValue is plain JSON (never a function), and for string, number, or boolean values the only properties read (.effects, .name, .of) are all undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(run === undefined ? {} : { run }),",
+    "original": "run === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "isSame treats absent run and run: undefined identically, and treeValueOf strips undefined-valued properties via JSON.stringify"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(mixed === undefined ? {} : { mixed: keptMixedOf(mixed) }),",
+    "original": "mixed === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "keptMixedOf(undefined) is pure and returns undefined; isSame treats absent mixed and mixed: undefined identically, and treeValueOf strips undefined properties via JSON.stringify"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(undoOf === undefined ? {} : { undoOf }),",
+    "original": "undoOf === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "isSame does not read undoOf, and treeValueOf strips undefined-valued properties via JSON.stringify"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(marks.needsUndoByHand === undefined ? {} : { needsUndoByHand: marks.needsUndoByHand }),",
+    "original": "marks.needsUndoByHand === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "isSame treats absent needsUndoByHand and needsUndoByHand: undefined identically, and treeValueOf strips undefined properties via JSON.stringify"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(marks.isAskable === undefined ? {} : { isAskable: marks.isAskable }),",
+    "original": "marks.isAskable === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "isSame does not read isAskable, and treeValueOf strips undefined-valued properties via JSON.stringify"
   }
 ]

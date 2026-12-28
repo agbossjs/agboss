@@ -71,12 +71,14 @@ const queuedChildrenIn = (database: InMemoryDatabase, _now: Date, query: DemandQ
 /** A notice outlives its root's record: with none it is nobody else's. */
 function dueNoticesIn(database: InMemoryDatabase, now: Date, query: DemandQuery): Found[] {
   const { pauseRows } = database;
+  // Stryker disable next-line ArrayDeclaration: waitingIn reads versionIn which returns undefined when pauseRows is undefined, dropping any string sentinel
   if (pauseRows === undefined) return [];
   const records = demandRecordsOf(database);
   const pauses = new Map(
     pauseRows.pauses().map((pause) => [treeKeyOf(pause.tenantId, pause.pauseId), pause]),
   );
   return pauseRows.mailboxes().flatMap((box) => {
+    // Stryker disable next-line ArrayDeclaration: waitingIn drops any string sentinel because no mailbox matches undefined tenantId and rowId
     if (!isDueAt(box, now)) return [];
     const { tenantId, pauseId, recipient } = box;
     const pause = pauses.get(treeKeyOf(tenantId, pauseId));

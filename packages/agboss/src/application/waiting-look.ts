@@ -82,7 +82,9 @@ class WaitingLook {
       await leases.sweepWakeRefusals?.();
     }
     const claims = await this.#eligibility(own);
+    // Stryker disable next-line OptionalChaining: run() only calls #eligibility with a defined OwnBuild, so rootEligibilityOf always returns a function
     await this.#left(WakeRefusalKind.QueuedRoot, await this.#ofRoot(await claims.root?.()));
+    // Stryker disable next-line OptionalChaining: run() only calls #eligibility with a defined OwnBuild, so eligibilityOf always returns a function
     await this.#left(WakeRefusalKind.QueuedChild, this.#ofChild(await claims.child?.()));
     await this.#left(WakeRefusalKind.Notice, this.#ofNotice());
   }

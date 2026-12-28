@@ -405,4 +405,47 @@ describe("#786: the look at the rows no claim of this worker takes", () => {
     await noCodecLook.run();
     expect(codecBlockedSpy).not.toHaveBeenCalled();
   });
+
+  it("reuses cached eligibility instances across runs so newer-format warnings fire once", async () => {
+    let now = 3_000_000;
+    const warn = vi.fn();
+    const look = waitingLookOf(
+      asFixture<WaitingSources>({
+        infrastructure: {
+          rootQueue: {
+            findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+            codecBlocked: undefined,
+          },
+          childQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+          clock: { now: () => new Date(now) },
+          payloadCodec: undefined,
+        },
+        leases: {
+          findWaitingRows: () => Promise.resolve({ items: [] }),
+          sweepWakeRefusals: () => Promise.resolve(0),
+        },
+        own: {
+          application: "shop",
+          ref: { ...BUILD, snapshotHash: "mine" },
+          snapshot: { workflows: {} },
+          clock: { now: () => new Date(now) },
+          refreshedRank: () => Promise.resolve(BUILD.buildSequence),
+          records: { listBuilds: () => Promise.resolve([{ snapshotHash: "newer-hash" }]) },
+          oldSnapshot: () => Promise.resolve({ kind: "newer-format", format: 99 }),
+          sources: {},
+          log: { warn },
+        },
+        claims: {},
+        refuser: { blockedHere: vi.fn(), leftByBuild: vi.fn() },
+        workflows: new Set(["desk"]),
+        recipients: () => [],
+        signal: new AbortController().signal,
+      }),
+    );
+    await look.run();
+    expect(warn).toHaveBeenCalledTimes(2);
+    now += 30_000;
+    await look.run();
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
 });
