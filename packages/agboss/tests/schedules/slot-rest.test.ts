@@ -37,6 +37,7 @@ describe("#1615: the slots of a former cadence", () => {
     "every 0 ms",
     "every new moon",
     "every 5 ms and more",
+    "prefix every 5 ms",
     'cron "* * *" in UTC',
     'cron "0 0 30 2 *" in UTC',
     'cron "0 9 * * *" in Mars/Olympus',

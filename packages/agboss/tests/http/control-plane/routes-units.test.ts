@@ -8,6 +8,7 @@ import { ErasureBlockedByPausesError } from "../../../src/app/erase-scope.js";
 import { openedCursor, queryHashOf, sealedCursor } from "../../../src/app/query-cursor.js";
 import { attachChannelSeam } from "../../../src/app/channel-seam.js";
 import type { AnyTenantApp } from "../../../src/app/types.js";
+import { leftByChange } from "../../../src/core/made-change.js";
 import { changed } from "../../../src/http/control-plane/change.js";
 import { compactExecutionOf } from "../../../src/http/control-plane/compact-execution.js";
 import { lastLineFactsOf, namedFailure } from "../../../src/http/control-plane/erase-failure.js";
@@ -671,7 +672,9 @@ describe("mutation-input helpers", () => {
     );
     expect(() => flagField({ flag: "yes" }, "flag")).toThrow("flag is true or false");
     expect(() => numberField({ n: "1" }, "n")).toThrow("n is a whole number");
+    expect(() => numberField({ n: 1.5 }, "n")).toThrow("n is a whole number");
     expect(() => numberField({ n: -1 }, "n")).toThrow("n is a whole number");
+    expect(leftByChange(new Error("unmarked"))).toBe(false);
     expect(numberField({ n: 0 }, "n")).toBe(0);
     expect(() => positiveField({ p: "1" }, "p")).toThrow(/^p is a number above 0$/);
     expect(() => positiveField({ p: 0 }, "p")).toThrow(/^p is a number above 0$/);
@@ -709,6 +712,12 @@ describe("listThreadExecutions", () => {
 
     await expect(
       listThreadExecutions(ctx(), "th-1", { limit: "2" }, (x) => x),
+    ).rejects.toMatchObject({
+      code: "control.query-invalid",
+      message: "limit is a whole number from 1 to 1000",
+    });
+    await expect(
+      listThreadExecutions(ctx(), "th-1", { limit: 1.5 }, (x) => x),
     ).rejects.toMatchObject({
       code: "control.query-invalid",
       message: "limit is a whole number from 1 to 1000",

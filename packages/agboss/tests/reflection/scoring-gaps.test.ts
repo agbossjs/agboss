@@ -1097,23 +1097,33 @@ describe("PairScorer branches (#1664)", () => {
       await vi.waitFor(() => {
         expect(renewTriggers.length).toBe(1);
       });
-      const initialExpiry = renewCalls[0]?.expiresAt.getTime();
+      const triggerRenew = async (index: number): Promise<{ expiresAt: Date }> => {
+        await vi.waitFor(() => {
+          expect(renewTriggers.length).toBe(index + 1);
+        });
+        renewTriggers[index]?.();
+        await vi.waitFor(() => {
+          expect(renewCalls.length).toBe(index + 2);
+        });
+        const call = renewCalls[index + 1];
+        if (call === undefined) throw new Error("missing renew call");
+        return call;
+      };
+      const firstClaim = renewCalls[0];
+      if (firstClaim === undefined) throw new Error("missing initial claim");
+      const initialExpiry = firstClaim.expiresAt.getTime();
       // renew 1: claimedUntil < expiresAt keeps initialExpiry
-      renewTriggers[0]?.();
-      await vi.waitFor(() => {
-        expect(renewCalls.length).toBe(2);
-      });
-      expect(renewCalls[1]?.expiresAt.getTime()).toBe(initialExpiry);
+      const firstRenew = await triggerRenew(0);
+      expect(firstRenew.expiresAt.getTime()).toBe(initialExpiry);
+      expect(firstRenew.expiresAt).toBe(firstClaim.expiresAt);
+      // renew at exact boundary: claimedUntil.getTime() === expiresAt.getTime() keeps the same Date instance
+      currentNow = new Date(initialExpiry - 1000);
+      const boundaryRenew = await triggerRenew(1);
+      expect(boundaryRenew.expiresAt).toBe(firstClaim.expiresAt);
       // renew 2: advance clock past expiresAt so claimedUntil > expiresAt updates expiresAt
-      currentNow = new Date((initialExpiry ?? 0) + 5000);
-      await vi.waitFor(() => {
-        expect(renewTriggers.length).toBe(2);
-      });
-      renewTriggers[1]?.();
-      await vi.waitFor(() => {
-        expect(renewCalls.length).toBe(3);
-      });
-      expect(renewCalls[2]?.expiresAt.getTime()).toBe(currentNow.getTime() + 1000);
+      currentNow = new Date(initialExpiry + 5000);
+      const laterRenew = await triggerRenew(2);
+      expect(laterRenew.expiresAt.getTime()).toBe(currentNow.getTime() + 1000);
       finishVerdict();
       await pendingScore;
 

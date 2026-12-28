@@ -101,6 +101,29 @@ describe("dueSlotsOf", () => {
     expect(allClosed.closed).toBe(31);
     expect(allClosed.passed).toBe(31);
     expect(fromAsked).toBe(3);
+
+    // When from === closed (now === from), firstOfClosure returns without probing `from` again
+    let singleAsked = 0;
+    const singleClosed = new CalendarProbes({
+      nextWorkingAt() {
+        singleAsked += 1;
+        return Promise.resolve(at(40));
+      },
+    });
+    const single = await dueSlotsOf(
+      {
+        slots,
+        calendar: singleClosed,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendarSearchWindow: 0,
+      },
+      at(0),
+      at(0),
+    );
+    expect(single.latest).toBeUndefined();
+    expect(single.closed).toBe(1);
+    // 1 in latestOpen + 0 in firstOfClosure (from === closed) + 1 in nextDueSlot = 2 (mutant would call 3)
+    expect(singleAsked).toBe(2);
   });
 
   it("handles gaps in raw slots during binary search and defers closures under NextWorkingInstant", async () => {
@@ -285,7 +308,9 @@ describe("schedule-calendar, calendar-probes, overlay, next, cadence", () => {
     expect(() => slotsOf({ cron: undefined, every: undefined })).toThrow(
       "a schedule without a cron has an interval",
     );
-    expect(() => slotsOf({ cron: "not a cron", timeZone: "UTC" })).toThrow(TypeError);
+    expect(() => slotsOf({ cron: "not a cron", timeZone: "UTC" })).toThrow(
+      'a cron has 5 fields, "not a cron" has 3',
+    );
     expect(slotsOfSpec("x every 1000 ms")).toBeUndefined();
     expect(slotsOfSpec("every 0 ms")).toBeUndefined();
   });

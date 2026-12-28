@@ -66,13 +66,23 @@ describe("ownSlotsOf", () => {
   it("keeps a nextSlotAt at or before cadenceSince, and drops one strictly after it", () => {
     const base = optionsWith(slots);
 
-    const equal = ownSlotsOf(recordWith({ cadenceSince: date(10), nextSlotAt: date(10) }), base);
+    const equal = ownSlotsOf(
+      recordWith({ cadenceSince: date(10), nextSlotAt: date(10) }),
+      optionsWith(listedSlots([at(10), at(20)])),
+    );
+    const equalSpy = listedSlots([at(10), at(20)]);
+    const equalSpied = ownSlotsOf(
+      recordWith({ cadenceSince: date(10), nextSlotAt: date(10) }),
+      optionsWith(equalSpy),
+    );
     expect(equal.slots.next(at(9))).toBe(at(10));
     expect(equal.slots.next(at(10))).toBe(at(20));
-    expect(equal.slots.within(at(9), at(10))).toEqual({ count: 1, latest: at(10) });
-    expect(equal.slots.within(at(9), at(9))).toEqual({ count: 0, latest: undefined });
-    expect(equal.slots.within(at(10), at(10))).toEqual({ count: 0, latest: undefined });
-    expect(equal.slots.within(at(9), at(20))).toEqual({ count: 2, latest: at(20) });
+    expect(equalSpied.slots.within(at(9), at(10))).toEqual({ count: 1, latest: at(10) });
+    expect(equalSpied.slots.within(at(9), at(9))).toEqual({ count: 0, latest: undefined });
+    expect(equalSpied.slots.within(at(10), at(10))).toEqual({ count: 0, latest: undefined });
+    expect(equalSpy.calls).toBe(0);
+    expect(equalSpied.slots.within(at(9), at(20))).toEqual({ count: 2, latest: at(20) });
+    expect(equalSpy.calls).toBe(1);
 
     const before = ownSlotsOf(recordWith({ cadenceSince: date(10), nextSlotAt: date(5) }), base);
     expect(before.slots.next(at(0))).toBe(at(5));
@@ -114,16 +124,25 @@ describe("slotsToLookAt — firstOwnSlot", () => {
       ).begins,
     ).toBeUndefined();
 
-    // named === cadenceSince is not past the change
+    // named === cadenceSince is not past the change (must not call slots.next)
+    let nextCallsAtEq = 0;
+    const eqSpy: RawSlots = {
+      next: (after) => {
+        nextCallsAtEq += 1;
+        return slots.next(after);
+      },
+      within: (a, b) => slots.within(a, b),
+    };
     expect(
       (
         await slotsToLookAt(
           recordWith({ cadenceSince: date(10), nextSlotAt: date(10), nextFireAt: date(5) }),
-          declared,
+          optionsWith(eqSpy),
           at(10),
         )
       ).begins,
     ).toBeUndefined();
+    expect(nextCallsAtEq).toBe(0);
 
     // nextFireAt missing -> not due
     expect(
@@ -192,27 +211,45 @@ describe("slotsToLookAt — firstOwnSlot", () => {
     );
     expect(fromSearch.begins).toBe(at(10));
 
-    // raw >= row.named (both equal and greater) -> undefined
+    // raw >= row.named (both equal and greater) -> undefined without calling nextDueSlot
+    let nextCallsGte = 0;
+    const gteSpy: RawSlots = {
+      next: (after) => {
+        nextCallsGte += 1;
+        return slots.next(after);
+      },
+      within: (a, b) => slots.within(a, b),
+    };
     expect(
       (
         await slotsToLookAt(
           recordWith({ cadenceSince: date(0), nextSlotAt: date(10), nextFireAt: date(5) }),
-          declared,
+          optionsWith(gteSpy),
           at(10),
         )
       ).begins,
     ).toBeUndefined();
+    expect(nextCallsGte).toBe(1);
 
-    // raw === undefined -> undefined
+    // raw === undefined -> undefined without calling nextDueSlot
+    let nextCallsEmpty = 0;
+    const emptySpy: RawSlots = {
+      next: () => {
+        nextCallsEmpty += 1;
+        return undefined;
+      },
+      within: () => ({ count: 0, latest: undefined }),
+    };
     expect(
       (
         await slotsToLookAt(
           recordWith({ cadenceSince: date(0), nextSlotAt: date(30), nextFireAt: date(5) }),
-          optionsWith(listedSlots([])),
+          optionsWith(emptySpy),
           at(10),
         )
       ).begins,
     ).toBeUndefined();
+    expect(nextCallsEmpty).toBe(1);
 
     // calendar closes all slots before row.named -> undefined
     const closesAll = new CalendarProbes({
@@ -405,27 +442,31 @@ describe("slotsToLookAt — former slots", () => {
     expect(counted.former?.kept).toBeUndefined();
     expect(oddSlots.calls).toBe(1_000);
 
-    // Second cadence has no slots in [first, until] -> other === undefined
+    // Second cadence has no slots in [first, until] -> other === undefined (stops after 1 call, never passes NaN)
+    const noOtherSpy = listedSlots([at(100)]);
     const noOther = await slotsToLookAt(
       recordWith({
         passedSlotAt: date(10),
         passedRest: { until: date(20), cadence: `every ${String(5 * MINUTE)} ms` },
       }),
-      optionsWith(listedSlots([at(100)])),
+      optionsWith(noOtherSpy),
       at(200),
     );
     expect(noOther.former?.kept).toBeUndefined();
+    expect(noOtherSpy.calls).toBe(1);
 
-    // First cadence has no slot in [first, until] (first > until) -> one === undefined
+    // First cadence has no slot in [first, until] (first > until) -> one === undefined (stops after 1 call, never passes NaN)
+    const noOneSpy = listedSlots([at(10), at(20)]);
     const noOne = await slotsToLookAt(
       recordWith({
         passedSlotAt: date(30),
         passedRest: { until: date(20), cadence: `every ${String(5 * MINUTE)} ms` },
       }),
-      optionsWith(everySlots(5 * MINUTE)),
+      optionsWith(noOneSpy),
       at(200),
     );
     expect(noOne.former?.kept).toBeUndefined();
+    expect(noOneSpy.calls).toBe(1);
   });
 
   it("returns zero count and undefined latest when a single former slot falls outside (after, upTo]", async () => {

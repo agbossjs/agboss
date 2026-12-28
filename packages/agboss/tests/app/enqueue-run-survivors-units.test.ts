@@ -427,6 +427,71 @@ describe("cancel-queued", () => {
     expect(res).toEqual({ withdrawn: 0, requested: 2 });
     expect(w.turns.findByTenantIdAndRunId).not.toHaveBeenCalledWith("t-1", "a-1");
   });
+
+  it("interruptedQueued covers settledWithdrawn returning none and settledRecord returning none", async () => {
+    // 1. withdrawn row whose record is live (queued) but vanished before requested() looks -> "none" (withdrawn: 0, requested: 0)
+    const liveRow = baseRow({ executionId: "w-1", status: ExecutionRecordStatus.Queued });
+    const wLive = makeWorld({
+      rootQueue: {
+        findOpenByThread: vi.fn(() => Promise.resolve([liveRow])),
+        withdrawQueuedByExecutionId: vi.fn(() => Promise.resolve(true)),
+        findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
+      },
+      turns: {
+        findByTenantIdAndRunId: vi
+          .fn()
+          .mockResolvedValueOnce(
+            baseTurn({ id: "t-w1", runId: "w-1", status: ExecutionRecordStatus.Queued }),
+          )
+          .mockResolvedValueOnce(
+            baseTurn({ id: "t-w1", runId: "w-1", status: ExecutionRecordStatus.Queued }),
+          )
+          .mockResolvedValueOnce(undefined),
+        completeIfStatus: vi.fn(() => Promise.resolve(false)),
+        byIds: vi.fn(() =>
+          Promise.resolve([
+            baseTurn({ id: "t-w1", runId: "w-1", status: ExecutionRecordStatus.Queued }),
+          ]),
+        ),
+      },
+    });
+    expect(
+      await interruptedQueued(
+        asFixture<QueuedInterruptParts>(wLive.cancel),
+        { tenantId: "t-1", threadId: "th-1", ownerId: "owner-1" },
+        CMD,
+      ),
+    ).toEqual({ withdrawn: 0, requested: 0 });
+    expect(wLive.leaseSpies.requestCancel).toHaveBeenCalled();
+
+    // 2. queued record in lastTurns with no row where endedLeftover returns false -> "none"
+    const leftoverTurn = baseTurn({
+      id: "t-l1",
+      runId: "l-1",
+      status: ExecutionRecordStatus.Queued,
+    });
+    const wLeft = makeWorld({
+      rootQueue: {
+        findOpenByThread: vi.fn(() => Promise.resolve([])),
+        findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
+      },
+      turns: {
+        lastTurns: vi.fn(() => Promise.resolve([leftoverTurn])),
+        findByTenantIdAndRunId: vi.fn(() =>
+          Promise.resolve(
+            baseTurn({ id: "t-l1", runId: "l-1", status: ExecutionRecordStatus.Answered }),
+          ),
+        ),
+      },
+    });
+    expect(
+      await interruptedQueued(
+        asFixture<QueuedInterruptParts>(wLeft.cancel),
+        { tenantId: "t-1", threadId: "th-1", ownerId: "owner-1" },
+        CMD,
+      ),
+    ).toEqual({ withdrawn: 0, requested: 0 });
+  });
 });
 
 describe("known-thread", () => {

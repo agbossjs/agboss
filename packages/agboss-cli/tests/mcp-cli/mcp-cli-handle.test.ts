@@ -161,6 +161,23 @@ describe("mcp-cli handle: remote command filtering, ignored remote warning, limi
     expect(serveMcpMock.mock.calls[0]?.[0].secretVariables).toEqual([]);
     expect(serveMcpMock.mock.calls[0]?.[0].commands).toBe(COMMANDS);
   });
+
+  it("reports mcp-cli as the command when a timeout option is invalid", async () => {
+    await expect(
+      handle(
+        makeContext({
+          "call-timeout": "nope",
+          "stop-grace": "1000",
+          drain: "1000",
+          "input-grace": "1000",
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "usage.option-value",
+      message:
+        "option --call-timeout needs a positive number of milliseconds, got nope — see agboss help mcp-cli",
+    });
+  });
 });
 
 describe("fresh-run: CallFailure, boundedForward, output limits, temp cleanup, and stoppedBy", () => {
@@ -220,7 +237,7 @@ describe("fresh-run: CallFailure, boundedForward, output limits, temp cleanup, a
       { ...io, stdout: { write: (text) => out.push(text) } },
       never,
     );
-    expect(out.join("")).toBe("12345");
+    expect(out).toEqual(["12345"]);
 
     runChildMock.mockImplementationOnce(async (call) => {
       const { argv } = call as { argv: string[] };

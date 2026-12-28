@@ -210,6 +210,11 @@ describe("#633: the child's entries and its mark", () => {
           moved("not moved", { heldBy: undefined }),
         ],
       },
+      {
+        namespace: "book:1|pay#3:12\nnext",
+        executionId: "grandchild-2",
+        entries: [moved("newline")],
+      },
     ]);
 
     await unwoundChild(site, site.error);
@@ -218,6 +223,7 @@ describe("#633: the child's entries and its mark", () => {
       ["own", undefined],
       ["paid", ["pay#2"]],
       ["deeper", ["pay#2", "bank"]],
+      ["newline", ["pay#3:12\nnext"]],
     ]);
   });
 

@@ -215,4 +215,15 @@ describe("#1615 cron slots", () => {
 
     expect(wednesdayLeapDay.next(after)).toBe(target);
   });
+
+  it("includes the day after upTo during a 24-hour backward date-line jump (America/Sitka 1867)", () => {
+    const spec = parseCron("0 0 * * *");
+    if (isCronProblem(spec)) throw new Error(spec.problem);
+    const result = cronSlots(spec, "America/Sitka").within(
+      Date.parse("1867-10-18T00:00:00.000Z"),
+      Date.parse("1867-10-19T06:00:00.000Z"),
+    );
+    expect(result.count).toBe(1);
+    expect(result.latest).toBe(Date.parse("1867-10-18T09:01:13.000Z"));
+  });
 });

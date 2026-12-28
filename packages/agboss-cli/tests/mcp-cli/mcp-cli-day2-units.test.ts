@@ -1,10 +1,22 @@
 /**
  * In-process unit tests closing survivor gaps in `src/mcp-cli/` (#1625, #1626, shard `cli-day2`).
  */
+const readFileSyncSpy = vi.fn<(...args: unknown[]) => unknown>();
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    readFileSync: (...args: Parameters<typeof actual.readFileSync>) => {
+      readFileSyncSpy(...args);
+      return actual.readFileSync(...args);
+    },
+  };
+});
+
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXIT, type CommandSpec, type LeafCommandSpec } from "../../src/cli/command-spec.js";
 import type { CliIo } from "../../src/cli/context.js";
 import { environmentOf, namedIn } from "../../src/mcp-cli/call-env.js";
@@ -14,13 +26,17 @@ import { envelopeOfCall, type McpServerOptions, type Serving } from "../../src/m
 import { escapes, namesPath, realRoot } from "../../src/mcp-cli/confine.js";
 import { CallFailure } from "../../src/mcp-cli/fresh-run.js";
 import { isPaid, refusedOptionsOf } from "../../src/mcp-cli/refused-options.js";
-import { serveMcp } from "../../src/mcp-cli/server.js";
+import { mcpHandlerOf, serveMcp } from "../../src/mcp-cli/server.js";
 import { serveJsonRpc } from "../../src/mcp-cli/stdio-jsonrpc.js";
 import { toolEntriesOf, type ToolEntry } from "../../src/mcp-cli/tool-schemas.js";
 import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
 
 afterAll(() => {
   removeRoots();
+});
+
+beforeEach(() => {
+  readFileSyncSpy.mockClear();
 });
 
 const never = new AbortController().signal;
@@ -150,6 +166,7 @@ describe("call-env: system, CI, outbound, file filtering, size boundary, and esc
         Stryker: "1",
       };
       const { env: kept, withheld } = environmentOf(env, { spec: leaf() }, root);
+      expect(readFileSyncSpy).not.toHaveBeenCalledWith(join(root, "broken.ts"), "utf8");
       expect(Object.keys(kept).sort()).toEqual(["AT_LIMIT", "IN_MJS", "IN_TSX", "IN_YML"]);
       expect([...withheld].sort()).toEqual([
         "IN_BAK",
@@ -273,7 +290,7 @@ describe("call: queue exclusivity, remote forwarding, withheld handling, and err
     return {
       options: base,
       trusted: { ...base.io.env },
-      queues: { server: new CallQueue(1), fresh: new CallQueue(2) },
+      queues: { server: new CallQueue(2), fresh: new CallQueue(2) },
       told: new Set<string>(),
     };
   };
@@ -459,6 +476,9 @@ describe("confine: NO_PATH placeholders and =json|@file option parsing", () => {
         ],
       }),
     );
+    const outside = realRoot(freshRoot("confine-pathin-outside"));
+    expect(escapes(root, root, entry, { "mock-tool": "@/etc/passwd" })).toEqual([]);
+    expect(escapes(root, outside, entry, { "mock-tool": "a=1" })).toEqual([]);
     expect(escapes(root, root, entry, { "mock-tool": "a=b=@/etc/passwd" })).toEqual([]);
     expect(escapes(root, root, entry, { "mock-tool": "a=1" })).toEqual([]);
     expect(escapes(root, root, entry, { "mock-tool": "a=@/etc/passwd" })).toEqual([
@@ -612,5 +632,97 @@ describe("stdio-jsonrpc and server: input-end grace period and cancellation", ()
     await done;
     expect(seenError?.name).toBe("Cancelled");
     expect(seenError?.message).toBe("the client cancelled the request");
+  });
+
+  it("uses default queues in mcpHandlerOf and serializes in-server calls", async () => {
+    const cwd = freshRoot("server-default-queues");
+    const events: string[] = [];
+    let releaseFirst = (): void => undefined;
+    const handler = mcpHandlerOf({
+      commands: { explain: leaf(), check: leaf({ mutates: "read-only" }) },
+      io: makeIo(cwd),
+      readOnly: false,
+      cwd,
+      version: "1.0.0",
+      run: async (_argv, io) => {
+        events.push("server-start");
+        if (events.length === 1)
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        events.push("server-end");
+        io.stdout.write(JSON.stringify({ schema: 1, ok: true, command: "explain", warnings: [] }));
+        return 0;
+      },
+      runFresh: (_argv, io) => {
+        events.push("fresh");
+        io.stdout.write(JSON.stringify({ schema: 1, ok: true, command: "check", warnings: [] }));
+        return Promise.resolve(0);
+      },
+      secretVariables: [],
+      inputGraceMs: 500,
+    });
+    const p1 = handler("tools/call", { name: "agboss_explain", arguments: {} }, never);
+    const p2 = handler("tools/call", { name: "agboss_explain", arguments: {} }, never);
+    await vi.waitFor(() => {
+      expect(events).toEqual(["server-start"]);
+    });
+    releaseFirst();
+    const [r1, r2, r3] = await Promise.all([
+      p1,
+      p2,
+      handler("tools/call", { name: "agboss_check", arguments: {} }, never),
+    ]);
+    expect(events).toContain("fresh");
+    expect(events.filter((e) => e.startsWith("server-"))).toEqual([
+      "server-start",
+      "server-end",
+      "server-start",
+      "server-end",
+    ]);
+    expect(r1).toMatchObject({ isError: false });
+    expect(r2).toMatchObject({ isError: false });
+    expect(r3).toMatchObject({ isError: false });
+  });
+
+  it("releases completed request ids for reuse, drops settled answer promises, and clears the grace timer", async () => {
+    const stream = new PassThrough();
+    const out: string[] = [];
+    let call = 0;
+    const setTimer = vi.spyOn(globalThis, "setTimeout");
+    const clearTimer = vi.spyOn(globalThis, "clearTimeout");
+    const deleteSpy = vi.spyOn(Set.prototype, "delete");
+    let handle: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const done = serveJsonRpc({
+        input: stream,
+        write: (line) => out.push(line),
+        handle: () => Promise.resolve(`reply-${String((call += 1))}`),
+        atEnd: { graceMs: 60_000, reason: new Error("late"), begin: () => undefined },
+      });
+      stream.write('{"jsonrpc":"2.0","method":"ping","id":1}\n');
+      await vi.waitFor(() => {
+        expect(out).toHaveLength(1);
+      });
+      stream.write('{"jsonrpc":"2.0","method":"ping","id":1}\n');
+      stream.end();
+      await done;
+
+      expect(out.map((line) => JSON.parse(line) as unknown)).toEqual([
+        { jsonrpc: "2.0", id: 1, result: "reply-1" },
+        { jsonrpc: "2.0", id: 1, result: "reply-2" },
+      ]);
+      expect(deleteSpy.mock.calls.some(([value]) => value instanceof Promise)).toBe(true);
+      const timerIndex = setTimer.mock.calls.findIndex((args) => args[1] === 60_000);
+      handle = setTimer.mock.results[timerIndex]?.value as
+        ReturnType<typeof setTimeout> | undefined;
+      expect(handle).toBeDefined();
+      expect(clearTimer).toHaveBeenCalledWith(handle);
+    } finally {
+      if (handle !== undefined) globalThis.clearTimeout(handle);
+      setTimer.mockRestore();
+      clearTimer.mockRestore();
+      deleteSpy.mockRestore();
+    }
   });
 });

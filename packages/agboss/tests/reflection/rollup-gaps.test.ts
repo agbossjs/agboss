@@ -299,9 +299,42 @@ describe("ReflectionRecorder and repeat-ended (#1664)", () => {
     const variantOf = vi.fn(() => Promise.reject(new Error("variant gone")));
     const recorder = new ReflectionRecorder(store, SETTINGS, log, 1, variantOf);
 
-    // written() when idle resolves immediately; flush() with empty #refused adds nothing
-    await recorder.written();
-    await recorder.flush();
+    // written() and flush() when idle return immediately without subscribing to the signal or scheduling #writeAll()
+    const idle = new AbortController();
+    const listen = vi.spyOn(idle.signal, "addEventListener");
+    await recorder.written(idle.signal);
+    await recorder.flush(idle.signal);
+    expect(listen).not.toHaveBeenCalled();
+
+    // flush() with a non-aborted deadline keeps rollups queued right as #writeAll finishes (#sayDropped)
+    const writtenIds: string[] = [];
+    const gatedStore = asFixture<ReflectionRollupRepository>({
+      recordRunDelta: vi.fn((delta) => {
+        writtenIds.push(delta.rootExecutionId);
+        return Promise.resolve();
+      }),
+    });
+    let reentered = false;
+    const gated: ReflectionRecorder = new ReflectionRecorder(
+      gatedStore,
+      SETTINGS,
+      {
+        warn: () => {
+          if (reentered) return;
+          reentered = true;
+          gated.recordEnded(
+            runOf([visit("a", 5)], { executionId: "r-flush-3", experimentId: "e" }),
+          );
+        },
+      },
+      1,
+    );
+    gated.recordEnded(runOf([visit("a", 5)], { executionId: "r-flush-1", experimentId: "e" }));
+    gated.recordEnded(runOf([visit("a", 5)], { executionId: "r-flush-2", experimentId: "e" }));
+    await gated.flush(new AbortController().signal);
+    await gated.written();
+    expect(gated.droppedRollups).toBe(1);
+    expect(writtenIds).toEqual(["r-flush-2", "r-flush-3"]);
 
     // run with explicit experimentId skips variantOf
     recorder.recordEnded(runOf([visit("a", 5)], { executionId: "r-exp", experimentId: "exp-1" }));

@@ -878,11 +878,19 @@ describe("keda-queries and demandGaugesOf (#786)", () => {
       refused: undefined,
       log: { ...silentLog, warn },
     });
-    for (let i = 0; i < 5; i += 1) await reg.callback(result);
+    const truncatedWarnings = () =>
+      warn.mock.calls.filter(([code]) => code === "metrics.wake-demand-truncated");
+    await reg.callback(result);
+    expect(truncatedWarnings()).toHaveLength(1);
+    await reg.callback(result);
+    expect(truncatedWarnings()).toHaveLength(1);
+    await reg.callback(result);
+    expect(truncatedWarnings()).toHaveLength(1);
+    await reg.callback(result);
+    expect(truncatedWarnings()).toHaveLength(2);
+    await reg.callback(result);
 
-    expect(
-      warn.mock.calls.filter(([code]) => code === "metrics.wake-demand-truncated"),
-    ).toHaveLength(2);
+    expect(truncatedWarnings()).toHaveLength(2);
     expect(
       warn.mock.calls.filter(([code]) => code === "roots.pinned-build-unregistered"),
     ).toHaveLength(2);
@@ -990,6 +998,7 @@ describe("in-memory and SQLite split demand, wake queues, clauses, and refusals 
         queuedChild(`c-${r}`, { tenantId: "A", rootExecutionId: r, queuedAt: now }),
       );
     }
+    expect(childDemandByRootIn(db, now, {}, { limit: -1 })).toEqual({ items: [] });
     const page3 = childDemandByRootIn(db, now, {}, { limit: 3 });
     expect(page3.nextCursor).toBe(treeKeyOf("A", "r-C"));
 
@@ -1120,6 +1129,21 @@ describe("in-memory and SQLite split demand, wake queues, clauses, and refusals 
     expect(childDemandByRootOf(db, nowMs, {}, { limit: 0 })).toEqual({ items: [] });
     expect(childDemandByRootOf(db, nowMs, {}, { limit: 1.5 })).toEqual({ items: [] });
     expect(childDemandRootsOf(db, nowMs, [], {})).toEqual([]);
+    const emptyRowsDb = asFixture<typeof db>({
+      prepare: () => ({ all: () => [] }),
+    });
+    expect(
+      childDemandRootsOf(emptyRowsDb, nowMs, [{ tenantId: "t", rootExecutionId: "absent" }], {}),
+    ).toStrictEqual([
+      { tenantId: "t", rootExecutionId: "absent", acceptsQueuedChildren: true, isRunning: false },
+    ]);
+    expect(
+      childDemandRootsOf(emptyRowsDb, nowMs, [{ tenantId: "t", rootExecutionId: "absent" }], {
+        workflows: ["w1"],
+      }),
+    ).toStrictEqual([
+      { tenantId: "t", rootExecutionId: "absent", acceptsQueuedChildren: false, isRunning: false },
+    ]);
     expect(
       childDemandRootsOf(db, nowMs, [{ tenantId: "t", rootExecutionId: "missing" }], {}),
     ).toEqual([
@@ -1145,6 +1169,7 @@ describe("in-memory and SQLite split demand, wake queues, clauses, and refusals 
     expect(wPage.next).toBe(treeKeyOf("A", "a-3"));
 
     const dPage = childDemandByRootOf(db, nowMs, {}, { limit: 3 });
+    expect(childDemandByRootOf(db, nowMs, {}, { limit: -1 })).toEqual({ items: [] });
     expect(dPage.items.map((one) => one.rootExecutionId)).toEqual(["a-1", "a-2", "a-3"]);
     expect(dPage.nextCursor).toBe(treeKeyOf("A", "a-3"));
     expect(
@@ -1537,6 +1562,8 @@ describe("in-memory and SQLite split demand, wake queues, clauses, and refusals 
     );
     const savedPauseRows = mirIm.db.pauseRows;
     mirIm.db.pauseRows = undefined;
+    mirIm.db.statusTransitions.delete(treeKeyOf("default", "th-paused-root"));
+    expect(mirIm.db.statusTransitions.get(treeKeyOf("default", "th-paused-root"))).toBeUndefined();
     expect(unleasedRootsIn(mirIm.db, mirNow, {}).unfinishedMoves).toBe(0);
     mirIm.db.pauseRows = savedPauseRows;
     expect(unleasedRootsIn(mirIm.db, mirNow, {}).unfinishedMoves).toBe(0);

@@ -318,7 +318,7 @@ describe("partsOfStopped", () => {
   });
 
   it("handles unreadable marks without throwing and omits them from returned records", async () => {
-    const { deps } = depsOf();
+    const { deps, warn } = depsOf();
     const e1 = entryOf("k1");
     mocks.checkpointOf.mockResolvedValue({ entries: [e1] });
     mocks.partMarkOf.mockResolvedValue(undefined);
@@ -327,6 +327,17 @@ describe("partsOfStopped", () => {
     });
 
     expect(await partsOfStopped(deps, STATE, callOf(marksFn))).toEqual([]);
+
+    // endedWithoutPass -> undoneTreeEnd -> stoppedPartsOf forwards call.takeover to partsOfStopped
+    const counted = vi.fn().mockResolvedValue(undefined);
+    const callWithTakeover = { ...callOf(marksFn), takeover: { counted } };
+    expect(await partsOfStopped(deps, STATE, callWithTakeover)).toEqual([]);
+    expect(counted).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      "compensation.part-unreadable",
+      expect.stringContaining("root-1"),
+      { executionId: "root-1", tenantId: "acme" },
+    );
   });
 });
 

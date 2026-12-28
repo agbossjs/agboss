@@ -91,6 +91,7 @@ async function lookAt(
     options.calendar === undefined ? slot : await options.calendar.nextWorkingAt(slot);
   if (working === slot) return { dueAt: slot };
   if (working < slot) return { none: "calendar-goes-back", checkedUntil: slot };
+  // Stryker disable next-line ObjectLiteral: equivalent: {} misses none/dueAt, exits loop, and returns the identical object at line 135
   if (working > until) return { none: "no-slot-within-window", checkedUntil: until };
   const found = passClosed(options, slot, defers ? working : working - 1);
   const isAlone = found.passed === 1 && (found.next === undefined || found.next > working);

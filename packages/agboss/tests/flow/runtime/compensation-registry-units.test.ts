@@ -296,4 +296,20 @@ describe("#1934: queued children without a root pass on the same instance", () =
     leave();
     expect(registry.trackedTrees).toBe(0);
   });
+
+  it("keeps a child entry's writer when a later write omits scopeKey", () => {
+    const registry = new CompensationRegistry();
+    const leave = registry.enterChild(TREE, "child-lease-1");
+    registry.write(TREE, [entryOf("a", { executionId: "child-1" })], "child-lease-1");
+    registry.write(TREE, [entryOf("a", { executionId: "child-1", sequence: 2 })]);
+
+    registry.forget(TREE);
+
+    expect(registry.entriesOf(TREE, all).map((entry) => [entry.key, entry.sequence])).toEqual([
+      ["a", 2],
+    ]);
+    leave();
+    expect(registry.entriesOf(TREE, all)).toEqual([]);
+    expect(registry.trackedTrees).toBe(0);
+  });
 });

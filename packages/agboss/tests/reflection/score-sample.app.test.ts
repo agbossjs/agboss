@@ -175,7 +175,9 @@ describe("#1664: what scoreSample may spend and read", () => {
   it.each([
     { maxSpendUsd: undefined },
     { maxSpendUsd: 0 },
+    { maxSpendUsd: Number.POSITIVE_INFINITY },
     { maxTokens: Number.NaN },
+    { maxTokens: Number.POSITIVE_INFINITY },
     { sampleRate: 0 },
     { sampleRate: 1.1 },
     { sinceMs: Number.NaN },

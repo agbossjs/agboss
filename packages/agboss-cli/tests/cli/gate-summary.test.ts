@@ -101,20 +101,21 @@ const failedOutcome = (more: Record<string, unknown>, code = "eval.regressed", k
   });
 
 describe("#1629 AC1: renders counts, attribution reasons, and next commands", () => {
-  const verdicts = caseVerdictsOf([reportOf("refunds-eval-suite", everyAttribution)]);
-  const text = renderGateSummary({
-    ...base,
-    exitCode: 5,
-    code: "eval.regressed",
-    stages: [stage("language"), stage("gate"), stage("eval", 5)],
-    verdicts,
-    problems: [
-      { file: "eval/approvals.jsonl", code: "eval.approval-stale", itemId: "case:s/c" },
-      { file: "src/a.ts", code: "workflow.cycle" },
-    ],
-  });
+  const renderAc1 = () =>
+    renderGateSummary({
+      ...base,
+      exitCode: 5,
+      code: "eval.regressed",
+      stages: [stage("language"), stage("gate"), stage("eval", 5)],
+      verdicts: caseVerdictsOf([reportOf("refunds-eval-suite", everyAttribution)]),
+      problems: [
+        { file: "eval/approvals.jsonl", code: "eval.approval-stale", itemId: "case:s/c" },
+        { file: "src/a.ts", code: "workflow.cycle" },
+      ],
+    });
 
   it("heads with the verdict, the trigger, the exit code and the code; tables the stages", () => {
+    const text = renderAc1();
     expect(text).toContain(
       "## ❌ AGBoss Gate — pull-request (Candidate Stages) (exit 5: ` eval.regressed `)",
     );
@@ -124,6 +125,7 @@ describe("#1629 AC1: renders counts, attribution reasons, and next commands", ()
   });
 
   it("counts the failed cases by attribution, in the order of the attribution, with the drift annotation", () => {
+    const text = renderAc1();
     const order = Object.values(FailureAttribution).map((kind) => text.indexOf(`| \` ${kind} \``));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -146,6 +148,7 @@ describe("#1629 AC1: renders counts, attribution reasons, and next commands", ()
   });
 
   it("lists each failed case with its failed checks, its attribution and the command that settles it", () => {
+    const text = renderAc1();
     expect(text).toContain("| Suite / Case | Failed Checks | Attribution | Next Step |");
     expect(text).toContain(
       "| ` refunds-eval-suite / case-judge-unreliable ` | ` polite-judge ` | ` judge-unreliable ` | ` npx agboss eval calibrate --judge polite-judge --report .agboss/eval/refunds-eval-suite.run.json ` |",
@@ -159,6 +162,7 @@ describe("#1629 AC1: renders counts, attribution reasons, and next commands", ()
   });
 
   it("lists the gate's findings with the commands that settle them", () => {
+    const text = renderAc1();
     expect(text).toContain("| File | Code | Item | Next Step |");
     expect(text).toContain(
       "| ` eval/approvals.jsonl ` | ` eval.approval-stale ` | ` case:s/c ` | ` npx agboss eval review --list `<br>` npx agboss eval approve --key <your-key> --item case:s/c ` |",
@@ -169,6 +173,7 @@ describe("#1629 AC1: renders counts, attribution reasons, and next commands", ()
   });
 
   it("tells each suite's cases and spend", () => {
+    const text = renderAc1();
     expect(text).toContain(
       [
         "| Suite | Cases | Passed | Failed | Spent |",

@@ -171,6 +171,7 @@ export async function slotsToLookAt(
 /** The former cadence's slots; from its own beginning on, but for the first when that one is older still. */
 function formerCadence(first: number, rest: ScheduleRecord["passedRest"]): RawSlots | undefined {
   const slots = rest === undefined ? undefined : slotsOfSpec(rest.cadence);
+  // Stryker disable next-line OptionalChaining: equivalent: rest === undefined implies slots === undefined so short-circuits
   return slots === undefined || rest?.since === undefined
     ? slots
     : slotsFrom(slots, first, rest.since.getTime());

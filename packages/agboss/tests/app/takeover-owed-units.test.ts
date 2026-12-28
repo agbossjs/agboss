@@ -271,6 +271,28 @@ describe("#1878: TakeoverLimitError, isHeldUnread, readingLimitReached, and coun
     expect(await unreadOf(trees, TREE)).toBeUndefined();
   });
 
+  it("countedAt returns undefined when takeoverLimit becomes undefined while awaiting persistence", async () => {
+    const trees = storeOf();
+    const warn = vi.fn();
+    let limit: { readonly max: number } | undefined = { max: 1 };
+    const deps = {
+      get takeoverLimit() {
+        return limit;
+      },
+      log: { warn },
+    };
+    const saveIfAbsentInTree = trees.saveIfAbsentInTree.bind(trees);
+    vi.spyOn(trees, "saveIfAbsentInTree").mockImplementation(async (...args) => {
+      const saved = await saveIfAbsentInTree(...args);
+      limit = undefined;
+      return saved;
+    });
+    type Parts = Parameters<typeof countedAt>[0];
+    const parts = asFixture<Parts>({ trees, deps });
+    const place = { kind: "step" as const, digest: "d-1", steps: ["pay"] };
+    expect(await countedAt(parts, { ...ROOT, own: ["root-1"] }, 1, place)).toBeUndefined();
+  });
+
   it("takeoverLimitReached handles missing pause/remoteChildren/reading, undefined lease, and unreadable position", async () => {
     const trees = storeOf();
     const warn = vi.fn();
