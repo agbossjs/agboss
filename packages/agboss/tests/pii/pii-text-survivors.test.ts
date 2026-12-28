@@ -1,5 +1,5 @@
 /** Behavior tests covering edge cases across `src/pii/{sensitive-shapes,sensitive-text,text-reading,written-text}.ts`. */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { Integer, List, Text } from "../../src/dto/index.js";
 import { FileDto } from "../../src/dto/standard/file.js";
 import { PiiAction } from "../../src/index.js";
@@ -60,12 +60,15 @@ class PlainToolDto {
 }
 
 describe("SensitiveShapes edge cases", () => {
-  const shapes = new SensitiveShapes({
-    dtos: [TwoRequiredDto, PartialMaskDto, PlainOnlyDto, CyclicNodeDto, FileDto],
-    toolInputs: [
-      ["secret-tool", ToolInputDto],
-      ["other-tool", OtherToolDto],
-    ],
+  let shapes: SensitiveShapes;
+  beforeEach(() => {
+    shapes = new SensitiveShapes({
+      dtos: [TwoRequiredDto, PartialMaskDto, PlainOnlyDto, CyclicNodeDto, FileDto],
+      toolInputs: [
+        ["secret-tool", ToolInputDto],
+        ["other-tool", OtherToolDto],
+      ],
+    });
   });
 
   it("masks a value that ends with '>' when it does not start with the label", () => {

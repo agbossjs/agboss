@@ -194,6 +194,8 @@ describe("collect-files callbacks, spend, logging, and error handling", () => {
       baseDeps,
     );
     expect(noPolicy.piiMasked).toEqual({});
+    expect(noPolicy.tally).toEqual({ count: 1, bytes: 10 });
+    expect(noPolicy.seen).toHaveLength(1);
 
     const { PiiPolicySet } = await import("../../src/pii/policy-set.js");
     const { runtimePolicyOf } = await import("../../src/pii/runtime-policy.js");

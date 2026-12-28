@@ -678,21 +678,47 @@ describe("key surrogates and refusals edge contracts", () => {
 
   it("reuses known tokens from context, returns the original object when nothing changes, records usage, and does not cache refused keys", async () => {
     const oldTokens = emptyResults();
-    const oldSet = setOf(PiiKind.Email.tokenize(), "old-root");
+    const oldSet = new PiiPolicySet(
+      [
+        runtimePolicyOf({
+          meta: { name: "contact-pii-policy", rules: [PiiKind.Email.tokenize()], deps: [] },
+          instance: {},
+          key: "old-k",
+        }),
+      ],
+      "old-root",
+    );
     const oldShown = await new KeySurrogates(oldSet, oldTokens, {}).shown({ [ALICE]: 1 });
     const [oldToken] = Object.keys(oldShown as Record<string, unknown>);
 
-    // No previousKey: only `this.context.known` can preserve `oldToken`
-    const noPrevTokenSet = setOf(PiiKind.Email.tokenize(), "new-root");
+    // Different current key with previousKey: only `this.context.known` can preserve `oldToken`
+    const rotatedTokenSet = new PiiPolicySet(
+      [
+        runtimePolicyOf({
+          meta: { name: "contact-pii-policy", rules: [PiiKind.Email.tokenize()], deps: [] },
+          instance: {},
+          key: "new-k",
+          previousKey: "old-k",
+        }),
+      ],
+      "new-root",
+    );
+    const freshResults = emptyResults();
+    const freshShown = await new KeySurrogates(rotatedTokenSet, freshResults, {}).shown({
+      [ALICE]: 1,
+    });
+    const [freshToken] = Object.keys(freshShown as Record<string, unknown>);
+    expect(freshToken).not.toBe(oldToken);
+
     const rotatedResults = emptyResults();
-    const rotatedShown = await new KeySurrogates(noPrevTokenSet, rotatedResults, {
+    const rotatedShown = await new KeySurrogates(rotatedTokenSet, rotatedResults, {
       known: oldTokens.tokens,
     }).shown({ [ALICE]: 1 });
     expect(Object.keys(rotatedShown as Record<string, unknown>)).toEqual([oldToken]);
 
     const clean = { city: "Haifa" };
     const cleanResults = emptyResults();
-    const cleanOut = await new KeySurrogates(noPrevTokenSet, cleanResults, {}).shown(clean);
+    const cleanOut = await new KeySurrogates(rotatedTokenSet, cleanResults, {}).shown(clean);
     expect(cleanOut).toBe(clean);
 
     const noPrevSet = setOf(PiiKind.Email.mask(), "field-key");

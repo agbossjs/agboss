@@ -397,6 +397,7 @@ describe("the files a path is given", () => {
       throwOnViolation: false,
     });
     expect(report.violations).toEqual([]);
+    expect(defined(report.workflows[0]).paths).toHaveLength(1);
     expect(defined(report.workflows[0]).paths.every((path) => path.refusedFile === undefined)).toBe(
       true,
     );

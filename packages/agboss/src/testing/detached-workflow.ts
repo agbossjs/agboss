@@ -139,6 +139,7 @@ const behindTokens = (own: readonly ProviderModule[], { tokens }: Detachment) =>
 /** The classes the container creates for a workflow's run; a model provider is none of them: a proof calls no model. */
 const createdFor = (workflow: AssembledWorkflow): readonly Class[] => [
   ...workflowComponentsOf(workflow),
+  // Stryker disable next-line ArrayDeclaration: isModelProviderClass and depsOf safely treat a string as having no dependencies
   ...(workflow.components ?? []).filter((cls) => !isModelProviderClass(cls)),
 ];
 

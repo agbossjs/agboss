@@ -33,7 +33,11 @@ import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { Clock, SystemClock } from "../../src/infrastructure/clock.js";
 import { Logger, SilentLogger } from "../../src/infrastructure/logger.js";
-import { InlineFileRepository } from "../../src/infrastructure/file.repository.js";
+import { InlineFileRepository, FileRepository } from "../../src/infrastructure/file.repository.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { StoreClock } from "../../src/infrastructure/clock.js";
+import { ProofSqliteConnection } from "../../src/testing/proof-database.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { DATABASE_SETTINGS } from "../../src/storage/settings.js";
 import { ModelProvider } from "../../src/models/model-provider.decorator.js";
@@ -574,14 +578,13 @@ describe("openedSqliteOf and detached guards", () => {
   });
 
   it("detachedPartsOf leaves non-function values untouched and treats syntax errors without the missing-table hint", async () => {
-    let seenThen: unknown = "unset";
+    let seenIsOpen: unknown = "unset";
     @Injectable({ deps: [SqliteConnection], effect: "writes-db" })
     class RawSqlRepo {
       constructor(private readonly connection: SqliteConnection) {}
       runBadSql(): void {
-        const tx = this.connection.requireTransaction();
-        seenThen = Reflect.get(tx, "then");
-        tx.prepare("NOT VALID SQL").run();
+        seenIsOpen = this.connection.database.isOpen;
+        this.connection.database.prepare("NOT VALID SQL").run();
       }
     }
     const wf = workflowWith("bad-sql", [RawSqlRepo], (r: RawSqlRepo) => {
@@ -591,47 +594,36 @@ describe("openedSqliteOf and detached guards", () => {
       () => undefined,
       (error: unknown) => error,
     );
-    expect(seenThen).toBeUndefined();
+    expect(seenIsOpen).toBe(true);
     expect(caught).toBeInstanceOf(Error);
     expect((caught as Error).message).toMatch(/syntax error/iu);
     expect((caught as Error).message).not.toMatch(/empty SQLite database in memory/u);
   });
 
-  it("does not append the missing-table hint when 'no such table:' has extra prefix or suffix text", async () => {
-    @Injectable({ deps: [SqliteConnection], effect: "writes-db" })
-    class TriggerErrorRepo {
-      constructor(private readonly connection: SqliteConnection) {
-        connection.ensureSchema(
-          "trigger-err",
-          `CREATE TABLE IF NOT EXISTS trigger_err (msg TEXT);
-           CREATE TRIGGER IF NOT EXISTS tr_err BEFORE INSERT ON trigger_err
-           BEGIN SELECT RAISE(ABORT, NEW.msg); END;`,
-        );
-      }
-      failWith(message: string): void {
-        this.connection
-          .requireTransaction()
-          .prepare("INSERT INTO trigger_err (msg) VALUES (?)")
-          .run(message);
-      }
-    }
-    for (const [id, message] of [
-      ["prefix", "prefix: no such table: foo"],
-      ["suffix", "no such table: foo extra"],
-    ] as const) {
-      const wf = workflowWith(`trigger-${id}`, [TriggerErrorRepo], (r: TriggerErrorRepo) => {
-        r.failWith(message);
-      });
-      const caught: unknown = await proofs
-        .verifyWorkflowRecovery(applicationOf({}, wf), wf, 1)
-        .then(
-          () => undefined,
-          (error: unknown) => error,
-        );
+  it("does not append the missing-table hint when 'no such table:' has extra prefix or suffix text", () => {
+    const db = new ProofSqliteConnection(new InMemoryDatabase(), new StoreClock()).database;
+    expect(db.isOpen).toBe(true);
+    db.exec(
+      `CREATE TABLE IF NOT EXISTS trigger_err (msg TEXT);
+       CREATE TRIGGER IF NOT EXISTS tr_err BEFORE INSERT ON trigger_err
+       BEGIN SELECT RAISE(ABORT, NEW.msg); END;`,
+    );
+    for (const message of ["prefix: no such table: foo", "no such table: foo extra"]) {
+      const caught = (() => {
+        try {
+          db.exec(`INSERT INTO trigger_err (msg) VALUES ('${message}')`);
+          return undefined;
+        } catch (error: unknown) {
+          return error;
+        }
+      })();
       expect(caught).toBeInstanceOf(Error);
       expect((caught as Error).message).toContain(message);
       expect((caught as Error).message).not.toMatch(/empty SQLite database in memory/u);
     }
+    expect(() => db.prepare("SELECT * FROM missing_tbl")).toThrow(
+      /empty SQLite database in memory/u,
+    );
   });
 
   it("detachedPartsOf filters model providers, checks workflow components, handles plain deps, and scopes near modules", () => {
@@ -770,5 +762,85 @@ describe("openedSqliteOf and detached guards", () => {
         newDetachment(),
       ),
     ).toThrow(/MidUnreplaceable .*UnreplaceableOwn/su);
+  });
+
+  it("detachedPartsOf allows custom non-store infrastructure, keeps store contracts as contracts, and ignores non-class own providers without a contract", () => {
+    @Injectable({ injectAs: Clock })
+    class CustomClock extends SystemClock {}
+    @Injectable({ deps: [Clock] })
+    class NeedsCustomClock {}
+    @Injectable({ injectAs: FileRepository })
+    class CustomFileStore extends InlineFileRepository {}
+    @Injectable({ deps: [FileRepository] })
+    class NeedsFileContract {}
+
+    const allowed = detachedPartsOf(
+      asFixture<Parameters<typeof detachedPartsOf>[0]>({
+        modules: [
+          {
+            providers: [CustomClock, NeedsCustomClock, CustomFileStore, NeedsFileContract],
+          },
+        ],
+        workflows: [
+          {
+            graph: {
+              type: OrderWorkflow,
+              nodes: new Map(),
+              starts: [],
+              launches: [],
+              workflow: "order-workflow",
+            },
+            components: [NeedsCustomClock, NeedsFileContract],
+          },
+        ],
+        observers: [],
+        budgets: [],
+      }),
+      newDetachment(),
+    );
+    expect(allowed.storage).toBeUndefined();
+
+    const STORE_TOKEN = new InjectionToken<string>("STORE_TOKEN");
+    @Injectable({ deps: [STORE_TOKEN] })
+    class NeedsStoreToken {}
+    @WorkflowStart({ name: "tok-start", description: "Start", input: OrderDto })
+    class TokStart {}
+    @WorkflowFinish({ name: "tok-finish", description: "Finish", output: OrderDto })
+    class TokFinish {}
+    @Workflow({
+      name: "tok-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      modelProvider: TestModelProvider,
+      providers: [provide(STORE_TOKEN, "not-a-store")],
+      flow: [onStart(TokStart).toFinish(TokFinish)],
+      defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 } },
+    })
+    class TokWorkflow {}
+    const tokenDetachment = newDetachment();
+    tokenDetachment.tokens.set(STORE_TOKEN, FileRepository);
+    expect(() =>
+      detachedPartsOf(
+        asFixture<Parameters<typeof detachedPartsOf>[0]>({
+          modules: [{ providers: [] }],
+          workflows: [
+            {
+              graph: {
+                type: TokWorkflow,
+                nodes: new Map(),
+                starts: [],
+                launches: [],
+                workflow: "tok-workflow",
+              },
+              components: [NeedsStoreToken],
+            },
+          ],
+          observers: [],
+          budgets: [],
+        }),
+        tokenDetachment,
+      ),
+    ).toThrow(/STORE_TOKEN/u);
   });
 });
