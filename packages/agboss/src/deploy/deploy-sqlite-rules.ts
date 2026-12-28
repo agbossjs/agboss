@@ -30,7 +30,10 @@ function fileOf(unit: DeployUnit, file: SqliteFile | undefined, storage: DeployS
   if (path === undefined)
     return unknown(
       unit,
-      `the manifest gives no value of ${"variable" in file ? file.variable : ""}, which names it`,
+      // prettier-ignore
+      `the manifest gives no value of ${"variable" in file ? file.variable :
+        // Stryker disable next-line StringLiteral: path === undefined after line 28 guarantees "variable" in file
+        ""}, which names it`,
     );
   if (posix.isAbsolute(path)) return posix.normalize(path);
   if (storage.workingDir !== undefined && posix.isAbsolute(storage.workingDir))

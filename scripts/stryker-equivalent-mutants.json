@@ -3693,7 +3693,7 @@
     "package": "agboss",
     "file": "src/deploy/deploy-command.ts",
     "mutator": "StringLiteral",
-    "line": "const programOf = (words: readonly string[]): string => (words[0] ?? \"\").split(\"/\").at(-1) ??",
+    "line": "(words[0] ?? \"\").split(\"/\").at(-1) ??",
     "original": "\"\"",
     "replacement": "\"Stryker was here!\"",
     "nth": 1,

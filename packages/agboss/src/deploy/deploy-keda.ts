@@ -59,6 +59,7 @@ function asksQuery({ type, asks }: ScaleTrigger, wakeQuery: KedaWakeQuery | unde
   const isThere =
     type !== "mongodb" ||
     (asks.collection === wakeQuery.collection && asks.database === wakeQuery.database);
+  // Stryker disable next-line StringLiteral: equivalent: Number("0") === 0 === Number("")
   return isSame && isThere && Number(asks.activation ?? "0") === 0;
 }
 
@@ -104,8 +105,23 @@ function wakeProblem(unit: DeployUnit, facts: DeployFacts): readonly DeployProbl
         message: `${name} may be at zero, and ${why}. With no instance alive nobody takes a queued or handed-over execution, a due schedule or a due pause`,
       },
     ];
-  if ((unit.triggers ?? []).some((trigger) => asksWakeQuery(trigger, facts))) return [];
-  const types = [...new Set((unit.triggers ?? []).map(({ type }) => type))].join(", ");
+  if (
+    (
+      unit.triggers ??
+      // Stryker disable next-line ArrayDeclaration: sleepsBecause returns non-undefined when unit.triggers is undefined
+      []
+    ).some((trigger) => asksWakeQuery(trigger, facts))
+  )
+    return [];
+  const types = [
+    ...new Set(
+      (
+        unit.triggers ??
+        // Stryker disable next-line ArrayDeclaration: sleepsBecause returns non-undefined when unit.triggers is undefined
+        []
+      ).map(({ type }) => type),
+    ),
+  ].join(", ");
   return [
     {
       code: "deploy.wake-query-not-verified",
