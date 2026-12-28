@@ -25,6 +25,7 @@ export default defineConfig({
       "tests/test/prove.test.ts",
       "tests/test/direct-proofs.test.ts",
       "tests/test/run-child.test.ts",
+      "tests/test/run-child-units.test.ts",
       "tests/test/seal.test.ts",
       "tests/test/test-day2-units.test.ts",
       "tests/test/proof-day2-units.test.ts",

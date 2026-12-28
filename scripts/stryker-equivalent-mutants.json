@@ -3388,5 +3388,35 @@
     "replacement": "a.record.schedule <= b.record.schedule",
     "nth": 1,
     "reason": "database.schedules is keyed by [application, schedule], so after filtering to one application all row schedule names are distinct and equality never occurs."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/test/seal.ts",
+    "mutator": "MethodExpression",
+    "line": "Object.keys(surface).filter((name) => typeof surface[name] === \"function\");",
+    "original": "Object.keys(surface).filter((name) => typeof surface[name] === \"function\")",
+    "replacement": "Object.keys(surface)",
+    "nth": 1,
+    "reason": "functionsOf is private and only called in closeLookups to feed close(), which checks typeof surface[name] !== \"function\" and skips non-functions; neither node:dns nor node:dns.promises has enumerable getters, so the exact same functions are closed."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/test/seal.ts",
+    "mutator": "ConditionalExpression",
+    "line": "Object.keys(surface).filter((name) => typeof surface[name] === \"function\");",
+    "original": "typeof surface[name] === \"function\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "functionsOf is private and only called in closeLookups to feed close(), which checks typeof surface[name] !== \"function\" and skips non-functions; neither node:dns nor node:dns.promises has enumerable getters, so the exact same functions are closed."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/test/summaries.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    throw unreadable();\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "when JSON.parse throws, parsed stays undefined; field(undefined, \"kind\") checks isRecord(undefined) which is false and returns undefined, so the next if (typeof kind !== \"string\" || ...) always runs and throws the identical unreadable() error."
   }
 ]

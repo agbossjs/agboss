@@ -72,6 +72,15 @@ describe("direct-proofs runJob and run-proofs", () => {
       const { argv, timeoutMs } = call as { argv: string[]; timeoutMs: number };
       expect(timeoutMs).toBe(1);
       const file = argv.at(-1) ?? "";
+      expect(JSON.parse(argv.at(-2) ?? "")).toEqual({
+        application: "/app/pay.application.ts",
+        targets: "every",
+        fuzz: false,
+        chaos: true,
+        proved: { fuzz: [], chaos: [] },
+        seed: 7,
+        profile: "test",
+      });
       expect(dirname(file)).toMatch(/agboss-prove-/);
       writeFileSync(file, JSON.stringify({ proved }));
       rmSync(dirname(file), { recursive: true, force: true });
@@ -150,6 +159,18 @@ describe("direct-proofs runJob and run-proofs", () => {
         ["entry.mjs"],
       ),
     ).toEqual(proved);
+
+    // runChild rejecting leaves end undefined, so rethrowStop is not called
+    rethrowStopMock.mockClear();
+    runChildMock.mockRejectedValueOnce(new Error("spawn failed"));
+    await expect(
+      runProofs(
+        { application: "/app/pay.application.ts", targets: [], fuzz: false, chaos: false },
+        { cwd: "/app", env: {}, timeoutMs: undefined, forward },
+        ["entry.mjs"],
+      ),
+    ).rejects.toThrow("spawn failed");
+    expect(rethrowStopMock).not.toHaveBeenCalled();
   });
 });
 
@@ -182,6 +203,7 @@ describe("prove: target mapping, defaults, typescript forwarding, and fuzz flag 
       chaos: false,
     });
     expect(loadApplicationClassMock).toHaveBeenCalledWith("/app/pay.ts", {});
+    expect(loadApplicationClassMock.mock.calls[0]?.[1]).toStrictEqual({});
     expect(every.failures).toEqual([
       { file: "/app/pay.ts", test: "wf-one --fuzz", message: "fuzz broke" },
     ]);
@@ -199,6 +221,43 @@ describe("prove: target mapping, defaults, typescript forwarding, and fuzz flag 
     expect(named.failures).toEqual([
       { file: "wf-two.ts", test: "fallback-wf --fuzz", message: "fuzz broke" },
     ]);
+    expect(verifyWorkflowRecovery).toHaveBeenCalledTimes(1);
+
+    // running name differs from target.name: proved lookup uses running name, not target.name
+    fuzzWorkflow.mockClear();
+    verifyWorkflowRecovery.mockClear();
+    workflowProofsMock.mockReturnValue({
+      workflowsOf: () => Promise.resolve([{ name: "computed-name", type: WfTwo }]),
+      workflowClassOf: () => Promise.resolve(WfTwo),
+      fuzzWorkflow,
+      verifyWorkflowRecovery,
+    });
+    await prove({
+      application: "/app/pay.ts",
+      targets: [{ name: "source-name", className: "WfTwo", file: "wf-two.ts" }],
+      fuzz: true,
+      chaos: true,
+      proved: { fuzz: ["computed-name"], chaos: [] },
+    });
+    expect(fuzzWorkflow).not.toHaveBeenCalled();
+    expect(verifyWorkflowRecovery).toHaveBeenCalledTimes(1);
+
+    // default proved lists are empty, so even a workflow named "Stryker was here" runs both proofs
+    fuzzWorkflow.mockClear();
+    verifyWorkflowRecovery.mockClear();
+    workflowProofsMock.mockReturnValue({
+      workflowsOf: () => Promise.resolve([{ name: "Stryker was here", type: WfOne }]),
+      workflowClassOf: () => Promise.resolve(WfOne),
+      fuzzWorkflow,
+      verifyWorkflowRecovery,
+    });
+    await prove({
+      application: "/app/pay.ts",
+      targets: "every",
+      fuzz: true,
+      chaos: true,
+    });
+    expect(fuzzWorkflow).toHaveBeenCalledTimes(1);
     expect(verifyWorkflowRecovery).toHaveBeenCalledTimes(1);
   });
 });
