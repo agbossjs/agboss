@@ -970,5 +970,23 @@
     "anchor": "if (value === \"\") return found;",
     "kind": "runtime-error",
     "reason": "replacing \"\" with \"Stryker was here!\" lets a whitespace-only name (folded to \"\") bypass the guard into for (let at = read.text.indexOf(\"\"); at >= 0; at = read.text.indexOf(\"\", at + 1)); because indexOf(\"\", n) always returns min(n, length) >= 0, it loops forever pushing into found until the worker dies with ERR_WORKER_OUT_OF_MEMORY (JS heap out of memory), which Stryker counts as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "resume",
+    "file": "src/resume/resume-flow.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (edge.from !== node || seen.has(edge.to) || !follows(edge)) continue;",
+    "kind": "wall-clock",
+    "reason": "either the whole guard or its (edge.from !== node || seen.has(edge.to)) prefix becomes false, so with follows(edge) returning true every edge's target is re-enqueued on every visit even when already in seen: the BFS queue grows without bound and never empties (synchronous infinite loop); run alone in fresh Stryker processes both mutants hit the wall-clock timeout (2285.0 s and 2278.4 s)"
+  },
+  {
+    "shard": "resume",
+    "file": "src/resume/resume-flow.ts",
+    "mutator": "LogicalOperator",
+    "replacement": "(edge.from !== node || seen.has(edge.to)) && !follows(edge)",
+    "anchor": "if (edge.from !== node || seen.has(edge.to) || !follows(edge)) continue;",
+    "kind": "wall-clock",
+    "reason": "replacing || !follows(edge) with && !follows(edge) makes the guard false whenever follows(edge) is true (including the default () => true), so every edge's target is re-enqueued on every visit even when already in seen: the BFS queue grows without bound and never empties (synchronous infinite loop); run alone in a fresh Stryker process it hit the wall-clock timeout (2292.1 s)"
   }
 ]

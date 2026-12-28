@@ -96,6 +96,7 @@ function nameSpanOf(
 ): readonly [number, number] {
   const next = elements[index + 1];
   if (next !== undefined) return [element.getStart(), next.getStart()];
+  // Stryker disable next-line OptionalChaining: only reached with elements.length > 1 and no next element, so index - 1 >= 0
   return [elements[index - 1]?.getEnd() ?? element.getStart(), element.getEnd()];
 }
 

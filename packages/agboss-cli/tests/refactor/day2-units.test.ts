@@ -3,9 +3,9 @@
  * `symbol-refs.ts`, and `workflow-scope.ts`. Runs in a single process without spawning the CLI.
  */
 import { chmodSync, mkdirSync, statSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import ts from "typescript";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { openProjectSource } from "../../src/cli/project-source.js";
 import { canonicalPrettyJson } from "../../src/refactor/canonical-json.js";
 import { ledgerItemsOf } from "../../src/refactor/ledger.js";
@@ -126,6 +126,11 @@ describe("safe-fs", () => {
     writeFiles(root, { "real/file.ts": "x\n" });
     symlinkSync(join(root, "real/file.ts"), join(root, "leaf.ts"));
     symlinkSync(join(root, "real"), join(root, "dir-link"));
+    mkdirSync(join(root, "sub"), { recursive: true });
+    symlinkSync(join(root, "real/file.ts"), join(root, "sub/nested.ts"));
+    symlinkSync(join(root, "real/file.ts"), join(root, "Stryker was here!"));
+    mkdirSync(join(root, "Stryker was here! dir"), { recursive: true });
+    symlinkSync(join(root, "real/file.ts"), join(root, "Stryker was here! dir/link.ts"));
 
     expect(() => {
       refuseSymlink(root, join(root, "leaf.ts"));
@@ -145,7 +150,88 @@ describe("safe-fs", () => {
         message: "refusing to follow or rewrite symbolic link dir-link: nothing was written",
       }),
     );
+    expect(() => {
+      refuseSymlink(root, join(root, "sub/nested.ts"));
+    }).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "refactor.path-outside",
+        message: "refusing to follow or rewrite symbolic link sub/nested.ts: nothing was written",
+      }),
+    );
+    expect(() => {
+      refuseSymlink(root, join(root, "Stryker was here!"));
+    }).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "refactor.path-outside",
+        message:
+          "refusing to follow or rewrite symbolic link Stryker was here!: nothing was written",
+      }),
+    );
+    expect(() => {
+      refuseSymlink(root, join(root, "Stryker was here! dir/link.ts"));
+    }).toThrowError(
+      expect.objectContaining({
+        kind: "usage",
+        code: "refactor.path-outside",
+        message:
+          "refusing to follow or rewrite symbolic link Stryker was here! dir/link.ts: nothing was written",
+      }),
+    );
   });
+
+  it("refuseSymlink ignores sibling and parent symlinks outside root", () => {
+    const outer = freshRoot("safe-refuse-outside");
+    mkdirSync(join(outer, "real-sub", "project"), { recursive: true });
+    writeFiles(outer, { "real.ts": "x\n" });
+    symlinkSync(join(outer, "real.ts"), join(outer, "real-sub", "sibling-link.ts"));
+    symlinkSync(join(outer, "real-sub"), join(outer, "link-sub"));
+    const root = join(outer, "link-sub", "project");
+
+    expect(() => {
+      refuseSymlink(root, join(outer, "link-sub"));
+      refuseSymlink(root, join(outer, "link-sub", "sibling-link.ts"));
+    }).not.toThrow();
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuseSymlink normalizes backslash separators and collapses empty and dot segments",
+    () => {
+      const root = freshRoot("safe-refuse-posix-sep");
+      writeFiles(root, { "real/file.ts": "x\n" });
+      symlinkSync(join(root, "real"), join(root, "dir"));
+      mkdirSync(join(root, "holder"), { recursive: true });
+      symlinkSync(join(root, "real/file.ts"), join(root, "holder/link.ts"));
+
+      expect(() => {
+        refuseSymlink(root, join(root, "dir\\file.ts"));
+      }).toThrowError(
+        expect.objectContaining({
+          code: "refactor.path-outside",
+          message: "refusing to follow or rewrite symbolic link dir: nothing was written",
+        }),
+      );
+      expect(() => {
+        refuseSymlink(root, join(root, "holder\\.\\link.ts"));
+      }).toThrowError(
+        expect.objectContaining({
+          code: "refactor.path-outside",
+          message:
+            "refusing to follow or rewrite symbolic link holder/link.ts: nothing was written",
+        }),
+      );
+      expect(() => {
+        refuseSymlink(root, join(root, "holder\\\\link.ts"));
+      }).toThrowError(
+        expect.objectContaining({
+          code: "refactor.path-outside",
+          message:
+            "refusing to follow or rewrite symbolic link holder/link.ts: nothing was written",
+        }),
+      );
+    },
+  );
 
   it("safeWalk returns sorted POSIX paths, honors skip, handles missing dirs, and refuses symlinks", () => {
     const root = freshRoot("safe-walk");
@@ -154,10 +240,20 @@ describe("safe-fs", () => {
       "src/a.ts": "a",
       "src/sub/b.ts": "b",
       "src/skip/c.ts": "c",
+      "Stryker was here!/d.ts": "d",
     });
-    expect(safeWalk(root, ".", new Set(["skip"])).sort()).toEqual(["src/a.ts", "src/sub/b.ts"]);
-    expect(safeWalk(root, "", new Set(["skip"])).sort()).toEqual(["src/a.ts", "src/sub/b.ts"]);
+    expect(safeWalk(root, ".", new Set(["skip"])).sort()).toEqual([
+      "Stryker was here!/d.ts",
+      "src/a.ts",
+      "src/sub/b.ts",
+    ]);
+    expect(safeWalk(root, "", new Set(["skip"])).sort()).toEqual([
+      "Stryker was here!/d.ts",
+      "src/a.ts",
+      "src/sub/b.ts",
+    ]);
     expect(safeWalk(root, "src", new Set(["skip"])).sort()).toEqual(["src/a.ts", "src/sub/b.ts"]);
+    expect(safeWalk(root, "Stryker was here!")).toEqual(["Stryker was here!/d.ts"]);
 
     symlinkSync(join(root, "src/sub"), join(root, "src/sub-link"));
     expect(() => safeWalk(root, "src/sub-link")).toThrowError(
@@ -233,13 +329,48 @@ describe("symbol-refs", () => {
         "",
       ].join("\n"),
       "src/a/use.ts": [
+        "// SharedAgent",
         'import { SharedAgent } from "./shared.agent.js";',
-        "export const first = SharedAgent;",
+        'import { viaPkg } from "./from-pkg.js";',
+        'export const label = "SharedAgent";',
+        "export const first = { SharedAgent };",
+        "export const pkgUse = viaPkg;",
+        "",
+      ].join("\n"),
+      "src/a/from-pkg.ts": [
+        'import { SharedAgent } from "#shared";',
+        "export const viaPkg = SharedAgent;",
+        "",
+      ].join("\n"),
+      "src/a/from-virtual.ts": [
+        'import { SharedAgent } from "./virtual-barrel.js";',
+        "export const viaVirtual = SharedAgent;",
         "",
       ].join("\n"),
       "src/b/use.ts": [
         'import { SharedAgent } from "./shared.agent.js";',
         "export const second = SharedAgent;",
+        "",
+      ].join("\n"),
+      "src/a/flag.ts": "export const flag = true;\n",
+    });
+    writeFiles(root, {
+      "src/a/unlisted.ts": [
+        'import { SharedAgent } from "./shared.agent.js";',
+        "export const unlisted = SharedAgent;",
+        "",
+      ].join("\n"),
+      "src/a/use.ts": [
+        "// SharedAgent",
+        'import { SharedAgent } from "./shared.agent.js";',
+        'import { viaPkg } from "./from-pkg.js";',
+        'import { viaVirtual } from "./from-virtual.js";',
+        'import { unlisted } from "./unlisted.js";',
+        'export const label = "SharedAgent";',
+        "export const first = { SharedAgent };",
+        "export const pkgUse = viaPkg;",
+        "export const virtualUse = viaVirtual;",
+        "export const unlistedUse = unlisted;",
         "",
       ].join("\n"),
     });
@@ -249,12 +380,49 @@ describe("symbol-refs", () => {
 
     const ws = new VirtualWorkspace(root);
     ws.write(
-      "src/a/use.ts",
-      'import { SharedAgent } from "./shared.agent.js";\nexport const first = SharedAgent;\nexport const extra = SharedAgent;\n',
+      "package.json",
+      JSON.stringify({
+        name: "app",
+        type: "module",
+        imports: { "#shared": "./src/a/shared.agent.ts" },
+      }),
     );
-    const refs = findTargetReferences(project, ws, target);
+    ws.write("src/a/virtual-barrel.ts", 'export { SharedAgent } from "./shared.agent.js";\n');
+    ws.write(
+      "src/a/use.ts",
+      [
+        "// SharedAgent",
+        'import { SharedAgent } from "./shared.agent.js";',
+        'import { viaPkg } from "./from-pkg.js";',
+        'import { viaVirtual } from "./from-virtual.js";',
+        'import { unlisted } from "./unlisted.js";',
+        'export const label = "SharedAgent";',
+        "export const first = { SharedAgent };",
+        "export const extra = SharedAgent;",
+        "export const pkgUse = viaPkg;",
+        "export const virtualUse = viaVirtual;",
+        "export const unlistedUse = unlisted;",
+        "",
+      ].join("\n"),
+    );
+    const readSpy = vi.spyOn(ws, "read");
+    const refs = findTargetReferences(
+      { ...project, files: [...project.files, "src/missing-on-disk.ts"] },
+      ws,
+      target,
+    );
+    const readPaths = readSpy.mock.calls.map(([path]) => path);
+    expect(readPaths.every((path) => !path.includes("typescript/lib"))).toBe(true);
+    expect(readPaths).toContain("package.json");
+    expect(readPaths).toContain("src/a/virtual-barrel.ts");
+
     const files = [...new Set(refs.map((one) => one.file))].sort();
-    expect(files).toEqual(["src/a/shared.agent.ts", "src/a/use.ts"]);
+    expect(files).toEqual([
+      "src/a/from-pkg.ts",
+      "src/a/from-virtual.ts",
+      "src/a/shared.agent.ts",
+      "src/a/use.ts",
+    ]);
     expect(refs.filter((one) => one.file === "src/a/use.ts")).toHaveLength(3);
     expect(refs.every((one) => one.end - one.start === "SharedAgent".length)).toBe(true);
     expect(refs.every((one) => one.prefixText === "" && one.suffixText === "")).toBe(true);
@@ -268,29 +436,70 @@ describe("symbol-refs", () => {
     );
     const anonTarget: ComponentTarget = { ...target, declaration: anonymousDecl };
     expect(findTargetReferences(project, ws, anonTarget)).toEqual([]);
+
+    const flagSource = project.sourceFile("src/a/flag.ts");
+    expect(flagSource).toBeDefined();
+    const truePos = flagSource?.text.indexOf("true") ?? -1;
+    const unrenameableDecl = {
+      ...target.declaration,
+      name: { getStart: () => truePos } as ts.Identifier,
+    };
+    const unrenameableTarget: ComponentTarget = {
+      ...target,
+      file: "src/a/flag.ts",
+      declaration: unrenameableDecl,
+    };
+    expect(findTargetReferences(project, ws, unrenameableTarget)).toEqual([]);
   });
 
   it("findAliasedImports detects aliased named, default clause, and default-as imports only when applicable", () => {
-    const { project } = projectOf("sym-alias", {
+    const { root, project } = projectOf("sym-alias", {
       "src/named.agent.ts": [
         'import { Agent } from "@agboss/core";',
         '@Agent({ name: "named-agent", description: "a" })',
         "export class NamedAgent {}",
+        "export const extra = 1;",
         "",
       ].join("\n"),
       "src/plain-use.ts":
         'import { NamedAgent } from "./named.agent.js";\nexport const x = NamedAgent;\n',
       "src/alias-use.ts":
-        'import { NamedAgent as MyNamed } from "./named.agent.js";\nexport const x = MyNamed;\n',
+        'import { extra, NamedAgent as MyNamed } from "./named.agent.js";\nexport const x = [extra, MyNamed];\n',
+      "src/named-default-import.ts": 'import N from "./named.agent.js";\nexport const x = N;\n',
+      "src/named-ns-import.ts": 'import * as NS from "./named.agent.js";\nexport const x = NS;\n',
+      "src/named-side-effect.ts": 'import "./named.agent.js";\nexport const x = 1;\n',
+      "src/named-self.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        'import { NamedSelfAgent as SelfAlias } from "./named-self.agent.js";',
+        '@Agent({ name: "self-agent", description: "s" })',
+        "export class NamedSelfAgent {}",
+        "export const selfRef = SelfAlias;",
+        "",
+      ].join("\n"),
       "src/default-export.agent.ts": [
         'import { Agent } from "@agboss/core";',
         '@Agent({ name: "default-agent", description: "d" })',
         "export default class DefaultAgent {}",
+        "export const other = 1;",
         "",
       ].join("\n"),
-      "src/default-use.ts": 'import D from "./default-export.agent.js";\nexport const x = D;\n',
-      "src/default-as.ts":
+      "src/z-default-use.ts": 'import D from "./default-export.agent.js";\nexport const x = D;\n',
+      "src/a-default-as.ts":
         'import { default as DA } from "./default-export.agent.js";\nexport const x = DA;\n',
+      "src/default-named-clause.ts":
+        'import { DefaultAgent } from "./default-export.agent.js";\nexport const x = DefaultAgent;\n',
+      "src/default-plain-named.ts":
+        'import { other as renamed } from "./default-export.agent.js";\nexport const x = renamed;\n',
+      "src/other-default.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "other-default-agent", description: "o" })',
+        "export class OtherDefaultAgent {}",
+        "const helper = 1;",
+        "export default helper;",
+        "",
+      ].join("\n"),
+      "src/other-default-use.ts":
+        'import H from "./other-default.agent.js";\nexport const x = H;\n',
       "src/reexport-assign.agent.ts": [
         'import { Agent } from "@agboss/core";',
         '@Agent({ name: "assign-agent", description: "r" })',
@@ -301,30 +510,62 @@ describe("symbol-refs", () => {
       "src/assign-use.ts": 'import A from "./reexport-assign.agent.js";\nexport const x = A;\n',
       "src/unresolved.ts":
         'import Missing from "./does-not-exist.js";\nexport const x = Missing;\n',
+      "src/bad-import.ts": "import x from 123;\nexport const y = x;\n",
+      "src/import-dts.ts": 'import D from "./ext-decl.js";\nexport const y = D;\n',
     });
-    const targets = targetsOf(project);
+    writeFiles(root, { "src/ext-decl.d.ts": "declare const d: number;\nexport default d;\n" });
+    const strictProject = {
+      ...project,
+      sourceFile: (path: string) => (isAbsolute(path) ? undefined : project.sourceFile(path)),
+    };
+    const targets = targetsOf(strictProject);
     const named = targets.find((one) => one.file === "src/named.agent.ts");
+    const selfTarget = targets.find((one) => one.file === "src/named-self.agent.ts");
     const def = targets.find((one) => one.file === "src/default-export.agent.ts");
+    const otherDef = targets.find((one) => one.file === "src/other-default.agent.ts");
     const assign = targets.find((one) => one.file === "src/reexport-assign.agent.ts");
-    expect(named && findAliasedImports(project, named)).toEqual(["src/alias-use.ts"]);
-    expect(def && findAliasedImports(project, def)).toEqual([
-      "src/default-as.ts",
-      "src/default-use.ts",
+    expect(named && findAliasedImports(strictProject, named)).toEqual(["src/alias-use.ts"]);
+    expect(
+      named &&
+        findAliasedImports(
+          { ...strictProject, files: [...strictProject.files, "src/missing.ts"] },
+          named,
+        ),
+    ).toEqual(["src/alias-use.ts"]);
+    expect(
+      named && findAliasedImports(strictProject, { ...named, file: "src/missing.ts" }),
+    ).toEqual([]);
+    expect(selfTarget && findAliasedImports(strictProject, selfTarget)).toEqual([]);
+    expect(def && findAliasedImports(strictProject, def)).toEqual([
+      "src/a-default-as.ts",
+      "src/z-default-use.ts",
     ]);
-    expect(assign && findAliasedImports(project, assign)).toEqual(["src/assign-use.ts"]);
+    expect(otherDef && findAliasedImports(strictProject, otherDef)).toEqual([]);
+    expect(assign && findAliasedImports(strictProject, assign)).toEqual(["src/assign-use.ts"]);
   });
 
   it("referencesOtherFiles ignores bare imports and detects direct and aliased references", () => {
     const { project } = projectOf("sym-other-files", {
-      "src/shared.ts": "export const value = 1;\n",
+      "src/shared.ts": [
+        "export const value = 1;",
+        "export default 1;",
+        "declare global { interface MergedShared { a: number; } }",
+        "",
+      ].join("\n"),
+      "src/local-decl.ts": "declare global { interface MergedShared { b: number; } }\nexport {};\n",
       "src/barrel.ts": 'export { value as aliased } from "./shared.js";\n',
       "src/used-aliased.ts":
         'import { aliased } from "./barrel.js";\nexport const out = aliased;\n',
-      "src/import-only.ts": 'import { value } from "./shared.js";\nexport const out = 2;\n',
+      "src/uses-merged.ts": "export const out: MergedShared = { a: 1, b: 2 };\n",
+      "src/unresolved-ref.ts":
+        'import { nope } from "./no-such-file.js";\nexport const u = nope;\n',
+      "src/import-only.ts": 'import defVal, { value } from "./shared.js";\nexport const out = 2;\n',
       "src/independent.ts": "export const local = 3;\n",
     });
     const other = new Set(["src/shared.ts"]);
     expect(referencesOtherFiles(project, "src/used-aliased.ts", other)).toBe(true);
+    expect(referencesOtherFiles(project, "src/uses-merged.ts", other)).toBe(true);
+    expect(referencesOtherFiles(project, "src/unresolved-ref.ts", other)).toBe(false);
     expect(referencesOtherFiles(project, "src/import-only.ts", other)).toBe(false);
     expect(referencesOtherFiles(project, "src/independent.ts", other)).toBe(false);
     expect(referencesOtherFiles(project, "src/missing.ts", other)).toBe(false);
@@ -364,13 +605,16 @@ describe("workflowScopeOf / targetsInWorkflow", () => {
         "export class BetaWorkflow { ref = BAgent; }",
         "",
       ].join("\n"),
+      "src/unused.ts": "export default 1;\n",
       "src/a.workflow.ts": [
         'import { Workflow } from "@agboss/core";',
         'import { helper } from "./barrel.js";',
         'import { useA } from "./a-helper.js";',
         'import { BetaWorkflow } from "./b.workflow.js";',
+        'import UnusedDefault from "./unused.js";',
+        'import { nope } from "./does-not-exist.js";',
         '@Workflow({ name: "alpha-workflow", version: "1", flow: [] })',
-        "export class AlphaWorkflow { h = helper; a = useA; other = BetaWorkflow; }",
+        "export class AlphaWorkflow { h = helper; a = useA; other = BetaWorkflow; missing = nope; }",
         "",
       ].join("\n"),
     });
@@ -389,6 +633,20 @@ describe("workflowScopeOf / targetsInWorkflow", () => {
 
     const byClass = targetsInWorkflow(project, all, "BetaWorkflow", "workflow.missing");
     expect(byClass.map((one) => one.file).sort()).toEqual(["src/b.agent.ts", "src/b.workflow.ts"]);
+
+    const first = byName.targets[0];
+    expect(first).toBeDefined();
+    if (first === undefined) return;
+    const ghost: ComponentTarget = {
+      ...first,
+      decorator: "Workflow",
+      name: "ghost-wf",
+      className: "GhostWf",
+      file: "src/missing.ts",
+    };
+    const missingScope = workflowScopeOf(project, [...all, ghost], "ghost-wf", "workflow.missing");
+    expect([...missingScope.files]).toEqual(["src/missing.ts"]);
+    expect(missingScope.targets).toEqual([ghost]);
 
     expect(() => targetsInWorkflow(project, all, "alpha-workflw", "workflow.missing")).toThrowError(
       expect.objectContaining({
@@ -432,9 +690,13 @@ describe("refactor: moves, transaction mode preservation, and virtual-workspace 
     const ws = new VirtualWorkspace(root);
     ws.write("script.ts", "export const v = 2;\n", 0o755);
     ws.write("plain.ts", "export const p = 2;\n");
+    ws.write("keep.ts", "first", 0o600);
+    ws.write("keep.ts", "second");
+    expect(ws.modeOf("keep.ts")).toBe(0o600);
 
     applyWorkspace(ws);
     expect(statSync(join(root, "script.ts")).mode & 0o777).toBe(0o755);
     expect(statSync(join(root, "plain.ts")).mode & 0o777).toBe(0o644);
+    expect(statSync(join(root, "keep.ts")).mode & 0o777).toBe(0o600);
   });
 });
