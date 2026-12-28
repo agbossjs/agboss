@@ -518,7 +518,7 @@ describe("schedule-sync", () => {
           schedule: "uncounted-undefined-cadence",
           tenantId: "t-1",
           slotAt: at(0),
-          rest: { until: at(2), cadence: undefined as unknown as string },
+          rest: { until: at(2), cadence: undefined as never },
         },
       ],
     });
