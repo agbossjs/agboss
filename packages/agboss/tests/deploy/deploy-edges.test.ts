@@ -88,8 +88,10 @@ describe("deploy-generator edges", () => {
       { ...REQUEST, target: DeployTarget.CloudRun },
     );
     const rollout = cloudRun.files.find(({ path }) => path === "ROLLOUT.md")?.content ?? "";
-    expect(rollout).toContain("orders-app-migrate");
-    expect(rollout).not.toMatch(/orders-app-migrate-[0-9a-f]{8}/);
+    expect(rollout).toContain(
+      'gcloud run jobs execute orders-app-migrate --region "$REGION" --wait',
+    );
+    expect(rollout).not.toMatch(/orders-app-migrate-\S*-[0-9a-f]{8}/);
   });
 });
 

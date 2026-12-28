@@ -3688,5 +3688,55 @@
     "replacement": "false",
     "nth": 1,
     "reason": "verdictsOf is private and only invoked via ownHeld(endedTrees, ...) in fenceRowsExpiry; on undefined, noted(tree) is skipped because isHeld is falsy, any later cached entry has known[at] === true so noted(tree) is skipped there too, and ownHeld's own `if (isHeld === undefined) break` stops at the exact same first undefined element returned from verdicts.heldOf"
+  },
+  {
+    "package": "agboss",
+    "file": "src/deploy/deploy-command.ts",
+    "mutator": "StringLiteral",
+    "line": "const programOf = (words: readonly string[]): string => (words[0] ?? \"\").split(\"/\").at(-1) ??",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "programOf is private and only ever checked for membership in MANAGERS, WRAPPERS, SHELLS, PREPARATIONS, or === \"agboss\" / /^agboss-[a-z]+$/ after stripping .[cm]?js; both \"\" and \"Stryker was here!\" fail all of those checks"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-outcome.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (!isValidLeaf(cause)) return false;",
+    "original": "!isValidLeaf(cause)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "walkErrors with anyObject: true sets walk.sawNonObject = true for null or any non-object cause via admitItem, so the next line returns false with no side effect"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-outcome.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (!isValidLeaf(entry))",
+    "original": "!isValidLeaf(entry)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "walkErrors with anyObject: true and default includeNonErrors: false only pushes entries passing isNonNullObject (typeof value === \"object\" && value !== null), identical to isValidLeaf"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-outcome.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    return false;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "falling off the end of isSingleBeforeConnection returns undefined, which is falsy just like false; its sole caller is leaves.every(isSingleBeforeConnection)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/operator/remote-records.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    return undefined;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "falling off the end of eventOf returns undefined, identical to return undefined"
   }
 ]
