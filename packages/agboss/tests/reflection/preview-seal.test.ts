@@ -133,6 +133,29 @@ describe("anomaly preview sealing (#1664 AC4)", () => {
       preview: { input: INJECTION },
     });
   });
+
+  it("drops extra properties, skips toJSON, and reads an output getter once when output is undefined", () => {
+    const withExtra = { input: { text: "safe" }, output: undefined, extra: "secret-pii" };
+    expect(JSON.parse(boundedPreviewJson(withExtra))).toEqual({ input: { text: "safe" } });
+
+    const toJSON = vi.fn(() => ({ leaked: true }));
+    const withToJson = { input: { text: "safe" }, output: undefined, toJSON };
+    expect(JSON.parse(boundedPreviewJson(withToJson))).toEqual({ input: { text: "safe" } });
+    expect(toJSON).not.toHaveBeenCalled();
+
+    let reads = 0;
+    const withFlippingGetter = {
+      input: { text: "safe" },
+      get output() {
+        reads += 1;
+        return reads === 1 ? undefined : "late-secret";
+      },
+    };
+    expect(JSON.parse(boundedPreviewJson(withFlippingGetter))).toEqual({
+      input: { text: "safe" },
+    });
+    expect(reads).toBe(1);
+  });
 });
 
 describe("ReflectionService.getSample showText (#1664 AC4, #1030)", () => {

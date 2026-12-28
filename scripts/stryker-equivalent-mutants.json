@@ -2127,7 +2127,7 @@
     "original": "from < open.length",
     "replacement": "from <= open.length",
     "nth": 1,
-    "reason": "When from === open.length, open.slice(from, from + TASKS_AT_ONCE) is empty, Promise.all([]) resolves to [], parts.push(...[]) adds nothing, and from += 16 exits the loop. Line 87 also has from >= open.length, so a disable comment cannot isolate this mutant."
+    "reason": "When from === open.length (open.length % TASKS_AT_ONCE === 0), open.slice(from, from + TASKS_AT_ONCE) is empty, Promise.all([]) resolves to [] (one extra empty microtask tick, no reads/writes/steps), parts.push(...[]) adds nothing, and from += 16 exits the loop. Line 87 has another EqualityOperator mutant (from >= open.length), so a disable comment cannot isolate this one."
   },
   {
     "package": "agboss",
@@ -2137,7 +2137,7 @@
     "original": "typeof lifts === \"number\"",
     "replacement": "true",
     "nth": 1,
-    "reason": "noteOf is private and only called at line 74 immediately before if (before?.lifts !== begun.lifts) break;, where begun.lifts is always a number returned by liftsOf; strict inequality between any non-number and a number is always true, identical to undefined !== number. Line 45 has four ConditionalExpression mutants."
+    "reason": "noteOf is private and only called at line 73 immediately before if (before?.lifts !== begun.lifts) break; (line 74), where begun.lifts is always a non-negative integer returned by liftsOf; strict inequality between any non-number and a number is always true, identical to undefined !== number. Line 45 has four ConditionalExpression mutants."
   },
   {
     "package": "agboss",
@@ -2148,16 +2148,6 @@
     "replacement": "\"\"",
     "nth": 1,
     "reason": "kindOf is private and only passed to added(streak, kind), which checks only kind === \"spared\" and kind === \"slow\"; both \"counted\" and \"\" increment streak.counted and leave slow untouched. Line 50 has two StringLiteral mutants."
-  },
-  {
-    "package": "agboss",
-    "file": "src/app/takeover-limit.ts",
-    "mutator": "ConditionalExpression",
-    "line": "deps.takeoverLimit === undefined ? undefined : reachedOf(streak, deps.takeoverLimit.max);",
-    "original": "deps.takeoverLimit === undefined",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "heldBy is private and only called from readingLimitReached and countedAt, both of which return early when readonly deps.takeoverLimit is undefined. Line 157 has two ConditionalExpression mutants."
   },
   {
     "package": "agboss",
@@ -2181,16 +2171,6 @@
   },
   {
     "package": "agboss",
-    "file": "src/reflection/policy.ts",
-    "mutator": "ConditionalExpression",
-    "line": "workflow !== undefined && workflows.includes(workflow),",
-    "original": "workflow !== undefined",
-    "replacement": "true",
-    "nth": 1,
-    "reason": "workflows holds only Class constructors (never undefined), so workflows.includes(undefined) is always false. Line 208 has two ConditionalExpression mutants."
-  },
-  {
-    "package": "agboss",
     "file": "src/reflection/service.ts",
     "mutator": "ConditionalExpression",
     "line": "if (tenantId !== undefined) checkedTenantId(tenantId);",
@@ -2208,16 +2188,6 @@
     "replacement": "false",
     "nth": 1,
     "reason": "previewSeal is only read as instance.previewSeal (src/reflection/scoring.ts:150), never via in/Object.keys, so spreading {} and spreading { previewSeal: undefined } produce the same observable value undefined. Line 25 has two ConditionalExpression mutants."
-  },
-  {
-    "package": "agboss",
-    "file": "src/reflection/score-pair.ts",
-    "mutator": "EqualityOperator",
-    "line": "const expiresAt = claim.expiresAt < claimedUntil ? claimedUntil : claim.expiresAt;",
-    "original": "claim.expiresAt < claimedUntil",
-    "replacement": "claim.expiresAt <= claimedUntil",
-    "nth": 1,
-    "reason": "Differs from < only when claim.expiresAt.getTime() === claimedUntil.getTime(), in which case both branches pass a Date with the identical timestamp to store.claimScore. Line 132 has two EqualityOperator mutants."
   },
   {
     "package": "agboss",
@@ -2257,7 +2227,7 @@
     "original": "instance.workflows.find((one) => one.executionHistory !== undefined)\n          ?.executionHistory?.repository",
     "replacement": "instance.workflows.find(one => one.executionHistory !== undefined)?.executionHistory.repository",
     "nth": 1,
-    "reason": "The find predicate requires one.executionHistory !== undefined, so when find returns a match, executionHistory is guaranteed defined. Line 153 has two OptionalChaining mutants."
+    "reason": "The find predicate checks one.executionHistory !== undefined; under the TypeScript type executionHistory?: ... | undefined (never null), a matched entry always has a defined executionHistory. Line 153 has two OptionalChaining mutants."
   },
   {
     "package": "agboss",
@@ -2267,7 +2237,7 @@
     "original": "previewTtl === undefined",
     "replacement": "false",
     "nth": 1,
-    "reason": "When previewTtl is undefined, endedAt.getTime() + undefined is NaN and NaN >= ... on line 95 always evaluates to false with no side effects. Line 94 has two ConditionalExpression mutants."
+    "reason": "When previewTtl is undefined, endedAt.getTime() + undefined is NaN and NaN >= ... on line 95 always evaluates to false; relies on endedAt and recordedAt being plain Date instances whose getTime() has no side effects. Line 94 has two ConditionalExpression mutants."
   },
   {
     "package": "agboss",
@@ -2292,16 +2262,6 @@
   {
     "package": "agboss",
     "file": "src/reflection/preview-seal.ts",
-    "mutator": "ConditionalExpression",
-    "line": "const payload = value.output === undefined ? { input: value.input } : value;",
-    "original": "value.output === undefined",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "For the typed shape { readonly input: unknown; readonly output?: unknown }, JSON.stringify omits undefined properties, so { input: value.input, output: undefined } serializes identically to { input: value.input }. Line 41 has two ConditionalExpression mutants."
-  },
-  {
-    "package": "agboss",
-    "file": "src/reflection/preview-seal.ts",
     "mutator": "BlockStatement",
     "line": "} catch {",
     "original": "{\n    return undefined;\n  }",
@@ -2317,7 +2277,7 @@
     "original": "endedAt !== undefined",
     "replacement": "true",
     "nth": 1,
-    "reason": "Date.parse(String(undefined)) is NaN, so NaN > parts.now.getTime() - parts.repeatAfterMs is always false. Line 68 has two ConditionalExpression mutants."
+    "reason": "When endedAt is undefined, Date.parse(String(undefined)) is NaN, so NaN > parts.now.getTime() - parts.repeatAfterMs is always false; relies on parts.now being a plain Date instance whose getTime() has no side effects. Line 68 has two ConditionalExpression mutants."
   },
   {
     "package": "agboss",
@@ -2378,16 +2338,6 @@
     "replacement": "false",
     "nth": 1,
     "reason": "node:sqlite binds Number(undefined) (NaN) as SQL NULL, identical to binding null (verified directly with DatabaseSync). Line 98 has two ConditionalExpression mutants."
-  },
-  {
-    "package": "agboss",
-    "file": "src/reflection/hotspot-detector.ts",
-    "mutator": "EqualityOperator",
-    "line": "(a.hotspot.id < b.hotspot.id ? -1 : 1);",
-    "original": "a.hotspot.id < b.hotspot.id",
-    "replacement": "a.hotspot.id <= b.hotspot.id",
-    "nth": 1,
-    "reason": "Hotspot ids are injectively encoded from (kind, workflow, node) via idPart (% and : escaped) and emitted at most once per tuple within hotspotsOf, so a.hotspot.id !== b.hotspot.id. Line 137 has two EqualityOperator mutants."
   },
   {
     "package": "agboss",
@@ -2507,7 +2457,7 @@
     "original": "typeof error === \"object\"",
     "replacement": "true",
     "nth": 1,
-    "reason": "WeakSet.prototype.has returns false without throwing for all non-objects (primitives, functions) and null, so guarding with typeof error === \"object\" does not change the result."
+    "reason": "WeakSet.prototype.has returns false without throwing for primitives and null; although WeakSet accepts functions and non-registered symbols, the module-private left WeakSet is only added to by duringChange, which guards left.add(error) with typeof error === \"object\" && error !== null, so no function or symbol can ever be in left."
   },
   {
     "package": "agboss",
@@ -2517,7 +2467,7 @@
     "original": "typeof error === \"object\" && error !== null",
     "replacement": "true",
     "nth": 1,
-    "reason": "WeakSet.prototype.has returns false without throwing for all non-objects and null, so removing both guards yields the same boolean."
+    "reason": "WeakSet.prototype.has returns false without throwing for primitives and null; although WeakSet accepts functions and non-registered symbols, the module-private left WeakSet is only added to by duringChange, which guards left.add(error) with typeof error === \"object\" && error !== null, so no function or symbol can ever be in left."
   },
   {
     "package": "agboss",
@@ -2687,7 +2637,7 @@
     "original": "upTo < from",
     "replacement": "false",
     "nth": 1,
-    "reason": "Every call site of countOf satisfies upTo >= from: line 89 has first <= slot (from firstOfClosure), line 107 has upTo = within(from, now).latest ?? from >= from, line 117 has last = upTo or within(from - 1, pendingFrom - 1).latest >= from."
+    "reason": "Every call site of countOf over integer epoch-ms instants satisfies upTo >= from: line 89 has first <= slot (from firstOfClosure), line 107 has upTo = within(from, now).latest ?? from >= from, and line 117 has last = upTo or within(from - 1, pendingFrom - 1).latest (in (from - 1, pendingFrom - 1], so >= from)."
   },
   {
     "package": "agboss",

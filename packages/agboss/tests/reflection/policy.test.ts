@@ -254,6 +254,22 @@ describe("#1664: the judges and the lease of a policy", () => {
       judges: [{ workflow: "Stryker was here", judge: PolicyJudge }],
     } as never);
     expect(withoutWorkflows?.code).toBe("reflection.invalid-judge");
+
+    const sparseWorkflows: unknown[] = [];
+    sparseWorkflows.length = 1;
+    for (const workflows of [[undefined], sparseWorkflows]) {
+      const [missingWorkflow] = reflectionPolicyViolations(
+        "desk",
+        { enabled: true, judges: [{ workflow: undefined, judge: PolicyJudge }] } as never,
+        workflows as never,
+      );
+      expect(missingWorkflow).toMatchObject({
+        code: "reflection.invalid-judge",
+        nodes: ["desk"],
+        message:
+          "its reflection names a judge for a workflow it does not run — Reflection.periodic({ judges: [{ workflow, judge, certificate }] })",
+      });
+    }
   });
 
   it("takes a lease above none and up to a day", () => {

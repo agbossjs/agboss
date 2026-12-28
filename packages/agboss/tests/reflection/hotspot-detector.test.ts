@@ -470,6 +470,15 @@ describe("judge-human-drift and the ranking", () => {
     expect(second.map((one) => one.node)).toEqual(["a", "z"]);
   });
 
+  it("keeps input order when duplicate workflow entries produce equal hotspot ids", () => {
+    const make = (judgePassedRuns: number) => ({
+      ...workflowSummaryOf("support", []),
+      totals: { ...NO_METRICS, totalRuns: 20, judgeHumanDisagreements: 1, judgePassedRuns },
+    });
+    const { hotspots } = hotspotsOf([make(1), make(2)]);
+    expect(hotspots.map((one) => one.metrics.judgePassedRuns)).toEqual([1, 2]);
+  });
+
   it("gives each an id of its workflow, kind and node, with levers and exact verification commands", () => {
     const hotspots = found(nodes);
 
