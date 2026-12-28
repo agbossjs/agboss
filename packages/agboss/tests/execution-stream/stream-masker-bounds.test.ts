@@ -101,4 +101,28 @@ describe("the work per chunk does not grow with the text", () => {
     expect(lengths.length).toBeLessThan(90);
     await masker.end();
   });
+
+  it("coalesces synchronous pushes into a single look", async () => {
+    const { lengths, masker } = asked((text) => `[${String(text.length)}]`);
+    const chunk = "a few words. ".repeat(12);
+
+    for (let index = 0; index < 10; index += 1) masker.push(chunk);
+    await masker.end();
+
+    // one look (at most 11 asks) plus the final ask at end(), not ten looks
+    expect(lengths.length).toBeLessThanOrEqual(12);
+  });
+
+  it("masks text arriving past WINDOW_CAP at end() in windows, never whole", async () => {
+    const { lengths, out, masker } = asked();
+
+    const ending = masker.end();
+    masker.push("x".repeat(WINDOW_CAP + 200));
+    await ending;
+    await masker.end();
+
+    expect(out.join("")).toBe("X".repeat(WINDOW_CAP + 200));
+    expect(lengths[0]).toBe(WINDOW_CAP);
+    expect(lengths.length).toBeGreaterThan(1);
+  });
 });

@@ -4,19 +4,26 @@
  */
 import { describe, expect, it } from "vitest";
 import { Application } from "../../src/application/application.js";
-import { applicationOf } from "../../src/application/assemble.js";
+import { applicationOf, type AssembledApplication } from "../../src/application/assemble.js";
 import type { Class } from "../../src/components/injection.js";
 import { describeApplication, describeApplicationData } from "../../src/describe/index.js";
 import {
+  describedSchedulesOf,
+  scheduleLines,
+  scheduleTimesOf,
+} from "../../src/describe/schedules.js";
+import {
   Schedule,
   ScheduleCalendarPolicy,
+  ScheduleMisfirePolicy,
   ScheduleOverlapPolicy,
   Weekday,
   WorkingCalendar,
   WorkingWeek,
 } from "../../src/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { minutes } from "../../src/units/index.js";
+import { days, hours, minutes } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { DigestWorkflow, TickStart } from "./fixtures/digest.js";
 
@@ -173,5 +180,175 @@ describe("#1615: describe tells the schedules", () => {
     const assembled = await applicationOf(applicationWith([MorningSchedule]));
 
     expect(assembled.modules.flatMap((module) => module.providers)).toContain(MorningSchedule);
+  });
+
+  it("includes description, declarative calendar classes, plain schedules, catch-up-one, and partial windows", async () => {
+    @WorkingCalendar({
+      name: "office-class-calendar",
+      week: {
+        timeZone: "Europe/Berlin",
+        days: [
+          Weekday.Monday,
+          Weekday.Tuesday,
+          Weekday.Wednesday,
+          Weekday.Thursday,
+          Weekday.Friday,
+        ],
+        hours: [{ from: "09:00", to: "17:00" }],
+      },
+    })
+    class OfficeClassCalendar {}
+
+    @Schedule({
+      name: "described-schedule",
+      description: "Runs in office hours",
+      every: hours(1),
+      start: TickStart,
+      calendar: OfficeClassCalendar,
+      misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+    })
+    class DescribedSchedule {}
+
+    @Schedule({
+      name: "plain-schedule",
+      every: minutes(30),
+      start: TickStart,
+      misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+    })
+    class PlainSchedule {}
+
+    @Schedule({
+      name: "single-slot-schedule",
+      cron: "0 16 * * *",
+      timeZone: "Europe/Berlin",
+      start: TickStart,
+      calendar: WorkingWeek.of({
+        timeZone: "Europe/Berlin",
+        days: [Weekday.Thursday],
+        hours: [{ from: "15:00", to: "17:00" }],
+      }),
+      calendarSearchWindow: days(2),
+    })
+    class SingleSlotSchedule {}
+
+    const app = applicationWith(
+      [DescribedSchedule, PlainSchedule, SingleSlotSchedule],
+      [OfficeClassCalendar],
+    );
+    const { application } = await describeApplicationData(app);
+    expect(application.schedules?.[0]).toMatchObject({
+      name: "described-schedule",
+      description: "Runs in office hours",
+      calendar: { name: "office-class-calendar", whenNonWorking: "skip" },
+      misfirePolicy: "catch-up-one",
+    });
+    expect(application.schedules?.[1]).not.toHaveProperty("description");
+    expect(application.schedules?.[1]).not.toHaveProperty("calendar");
+
+    const lines = await linesOf(app, new Date("2026-12-24T12:00:00Z"));
+    expect(lines[0]).toContain("misfire catch-up-one");
+    expect(lines[0]).not.toContain("catch-up-one (");
+    expect(lines[1]).toBe(
+      "    next 2026-12-24T13:00:00.000Z, 2026-12-24T14:00:00.000Z, 2026-12-24T15:00:00.000Z",
+    );
+    expect(lines[2]).not.toContain("calendar ");
+    expect(lines[3]).toBe(
+      "    next 2026-12-24T12:30:00.000Z, 2026-12-24T13:00:00.000Z, 2026-12-24T13:30:00.000Z",
+    );
+    expect(lines[5]).toBe("    next 2026-12-24T15:00:00.000Z");
+
+    const assembled = await applicationOf(app);
+    const times = await scheduleTimesOf(assembled, new Date("2026-12-24T12:00:00Z"));
+    expect(times.has("described-schedule")).toBe(true);
+    expect(scheduleLines([], times)).toEqual([]);
+    const [plain] = describedSchedulesOf(await applicationOf(applicationWith([PlainSchedule])));
+    expect(plain).toBeDefined();
+    expect(scheduleLines(plain === undefined ? [] : [plain], undefined)).toEqual([
+      "schedules",
+      "  plain-schedule: every 1800000 ms → digest-workflow (tick-workflow-start) · overlap skip · misfire catch-up-one",
+    ]);
+  });
+
+  it("handles disabled schedules, missing metadata/start names, and calendar failures in helpers", async () => {
+    class PlainStart {
+      readonly isPlain = true;
+    }
+    class Undecorated {
+      readonly isDecorated = false;
+    }
+    @Schedule({ name: "off-check-schedule", every: minutes(30), start: TickStart, enabled: false })
+    class OffCheckSchedule {}
+    const offAssembled = await applicationOf(applicationWith([OffCheckSchedule]));
+    const offTimes = await scheduleTimesOf(offAssembled, new Date("2026-12-24T12:00:00Z"));
+    expect(offTimes.size).toBe(0);
+
+    const makeMeta = (calendar: unknown) => ({
+      name: "broken-schedule",
+      start: PlainStart,
+      every: minutes(30),
+      whenNonWorking: ScheduleCalendarPolicy.Skip,
+      calendarSearchWindow: days(1),
+      maxCalendarProbes: 10,
+      overlapPolicy: ScheduleOverlapPolicy.Skip,
+      misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+      misfireGrace: minutes(15),
+      enabled: true,
+      timeout: minutes(1),
+      deps: [],
+      calendar,
+    });
+    const brokenApp = (meta: unknown, classes: readonly Class[] = [PlainStart]) =>
+      asFixture<AssembledApplication>({
+        schedules: classes,
+        workflows: [],
+        componentOptions: {
+          scheduleMetaOf: (cls: Class) => (cls === Undecorated ? undefined : [meta]),
+        },
+      });
+    const described = describedSchedulesOf(
+      brokenApp(makeMeta(undefined), [Undecorated, PlainStart]),
+    );
+    expect(described).toHaveLength(1);
+    expect(described[0]?.workflow).toBe("");
+    expect(described[0]?.start).toBe("PlainStart");
+
+    const errorCalendar = Object.assign(
+      WorkingWeek.of({
+        timeZone: "Europe/Berlin",
+        days: [Weekday.Monday],
+        hours: [{ from: "09:00", to: "17:00" }],
+      }),
+      {
+        addWorkingTime() {
+          return Promise.reject(new Error("calendar boom"));
+        },
+      },
+    );
+    const stringErrorCalendar = Object.assign(
+      WorkingWeek.of({
+        timeZone: "Europe/Berlin",
+        days: [Weekday.Monday],
+        hours: [{ from: "09:00", to: "17:00" }],
+      }),
+      {
+        addWorkingTime() {
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- testing non-Error rejection fallback
+          return Promise.reject("plain failure");
+        },
+      },
+    );
+    expect(
+      (
+        await scheduleTimesOf(brokenApp(makeMeta(errorCalendar)), new Date("2026-12-24T12:00:00Z"))
+      ).get("broken-schedule"),
+    ).toBe("its calendar failed: calendar boom");
+    expect(
+      (
+        await scheduleTimesOf(
+          brokenApp(makeMeta(stringErrorCalendar)),
+          new Date("2026-12-24T12:00:00Z"),
+        )
+      ).get("broken-schedule"),
+    ).toBe("its calendar failed: no reason given");
   });
 });

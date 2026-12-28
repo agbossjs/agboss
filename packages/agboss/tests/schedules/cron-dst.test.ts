@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { isCronProblem, parseCron } from "../../src/schedules/cron-parser.js";
-import { cronSlots } from "../../src/schedules/cron-slots.js";
+import { CRON_HORIZON_DAYS, cronSlots } from "../../src/schedules/cron-slots.js";
 
 /** The slots of `expression` in `zone` after `from`, as ISO instants, `count` of them. */
 function slots(expression: string, zone: string, from: string, count: number): string[] {
@@ -165,5 +165,54 @@ describe("#1615 cron slots", () => {
     expect(slots("0 0 1 1 *", "UTC", "2026-12-31T23:59:59.999Z", 1)).toEqual([
       "2027-01-01T00:00:00.000Z",
     ]);
+  });
+
+  it("orders times of day regardless of the order in the expression", () => {
+    const out = cronSlots(
+      {
+        minutes: new Set([30, 0]),
+        hours: new Set([12, 8]),
+        daysOfMonth: new Set([1]),
+        months: new Set([6]),
+        daysOfWeek: new Set([0, 1, 2, 3, 4, 5, 6]),
+        dayFieldsOr: false,
+      },
+      "UTC",
+    );
+    const start = Date.parse("2026-06-01T00:00:00.000Z");
+    const first = out.next(start);
+    const second = out.next(first ?? start);
+    const third = out.next(second ?? start);
+    const fourth = out.next(third ?? start);
+
+    expect(
+      [first, second, third, fourth].map((t) =>
+        t === undefined ? undefined : new Date(t).toISOString(),
+      ),
+    ).toEqual([
+      "2026-06-01T08:00:00.000Z",
+      "2026-06-01T08:30:00.000Z",
+      "2026-06-01T12:00:00.000Z",
+      "2026-06-01T12:30:00.000Z",
+    ]);
+  });
+
+  it("searches through the exact CRON_HORIZON_DAYS boundary", () => {
+    expect(CRON_HORIZON_DAYS).toBe(8 * 366 + 1);
+    const wednesdayLeapDay = cronSlots(
+      {
+        minutes: new Set([0]),
+        hours: new Set([0]),
+        daysOfMonth: new Set([29]),
+        months: new Set([2]),
+        daysOfWeek: new Set([3]),
+        dayFieldsOr: false,
+      },
+      "UTC",
+    );
+    const target = Date.parse("2108-02-29T00:00:00.000Z");
+    const after = target - (CRON_HORIZON_DAYS - 1) * 86_400_000;
+
+    expect(wednesdayLeapDay.next(after)).toBe(target);
   });
 });

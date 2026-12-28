@@ -15,11 +15,21 @@ import {
   ScheduleCalendarPolicy,
   ScheduleMisfirePolicy,
   ScheduleOverlapPolicy,
+  ScheduleTickDto,
   TenantContext,
+  WorkflowStart,
   WorkingWeek,
   Weekday,
   type ScheduleOptions,
 } from "../../src/index.js";
+import {
+  decoratedSchedulesOf,
+  scheduleOf as scheduleMetaOf,
+} from "../../src/schedules/schedule.decorator.js";
+import { startsOf } from "../../src/schedules/schedule-input-rules.js";
+import { scheduleViolations } from "../../src/schedules/schedule-rules.js";
+import { asFixture } from "../helpers/as-fixture.js";
+import type { ComponentOptions } from "../../src/components/component-options.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { days, hours, minutes, ms, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -62,10 +72,10 @@ function applicationWith(
   return ScheduledApplication;
 }
 
-async function violationsOf(
+async function rawViolationsOf(
   schedules: readonly Class[],
   more: Partial<ApplicationOptions> = {},
-): Promise<string[]> {
+) {
   const error: unknown = await applicationOf(applicationWith(schedules, more)).then(
     () => undefined,
     (thrown: unknown) => thrown,
@@ -73,13 +83,29 @@ async function violationsOf(
   if (error === undefined) return [];
   if (!(error instanceof ConfigError.GraphRules))
     throw new Error("the assembly failed for another reason", { cause: error });
-  return error.violations.map((found) => `[${found.code}] ${found.message}`);
+  return error.violations;
+}
+
+async function violationsOf(
+  schedules: readonly Class[],
+  more: Partial<ApplicationOptions> = {},
+): Promise<string[]> {
+  return (await rawViolationsOf(schedules, more)).map(
+    (found) => `[${found.code}] ${found.message}`,
+  );
 }
 
 const one = async (options: Partial<Record<keyof ScheduleOptions, unknown>>): Promise<string> => {
   const found = await violationsOf([scheduleOf(options)]);
   expect(found).toHaveLength(1);
   return found[0] ?? "";
+};
+
+const oneRaw = async (options: Partial<Record<keyof ScheduleOptions, unknown>>) => {
+  const [found] = await rawViolationsOf([scheduleOf(options)]);
+  expect(found).toBeDefined();
+  if (found === undefined) throw new Error("expected one violation");
+  return found;
 };
 
 describe("#1615: what a schedule is", () => {
@@ -324,5 +350,164 @@ describe("#1615: a grace shorter than a cold start", () => {
     expect(await warned(short, false)).toEqual([]);
     expect(await warned({ ...short, misfirePolicy: ScheduleMisfirePolicy.CatchUpOne })).toEqual([]);
     expect(await warned({ ...short, enabled: false })).toEqual([]);
+  });
+});
+
+describe("#1615: violation details, messages, and decorator defaults", () => {
+  it("reports component names and descriptive messages for cadence, bounds, inputs, and options", async () => {
+    const interval = await oneRaw({ cron: undefined, timeZone: undefined, every: seconds(5) });
+    expect(interval.nodes).toEqual(["nightly-schedule"]);
+    expect(interval.message).toContain("every is 5000, not a whole number of milliseconds");
+
+    const both = await oneRaw({ every: seconds(5) });
+    expect(both.code).toBe("schedule.cron-invalid");
+    expect(both.nodes).toEqual(["nightly-schedule"]);
+    expect(both.message).toContain("both cron and every");
+
+    const neither = await oneRaw({ cron: undefined });
+    expect(neither.code).toBe("schedule.cron-invalid");
+    expect(neither.message).toContain("neither cron nor every");
+
+    const noZone = await oneRaw({ timeZone: undefined });
+    expect(noZone.message).toContain("wall clock");
+
+    const badZone = await oneRaw({ timeZone: "Europe/Atlantis" });
+    expect(badZone.message).toContain("is no IANA time zone");
+
+    const badTimeout = await oneRaw({ timeout: ms(0) });
+    expect(badTimeout.nodes).toEqual(["nightly-schedule"]);
+    expect(badTimeout.message).toContain("timeout is 0, not a positive duration");
+
+    const badGrace = await oneRaw({ misfireGrace: seconds(9) });
+    expect(badGrace.nodes).toEqual(["nightly-schedule"]);
+    expect(badGrace.message).toContain("misfireGrace is 9000");
+
+    const badWindow = await oneRaw({ calendarSearchWindow: ms(0) });
+    expect(badWindow.nodes).toEqual(["nightly-schedule"]);
+    expect(badWindow.message).toContain("calendarSearchWindow is 0");
+
+    const badName = await oneRaw({ name: "nightly" });
+    expect(badName.nodes).toEqual(["nightly"]);
+
+    const badOpt = await oneRaw({ overlapPolicy: { bad: true } });
+    expect(badOpt.nodes).toEqual(["nightly-schedule"]);
+    expect(badOpt.message).toContain("overlapPolicy is [object Object], none of");
+
+    const missingInput = await oneRaw({ start: TextStart });
+    expect(missingInput.nodes).toEqual(["nightly-schedule"]);
+    expect(missingInput.message).toContain("requires an input");
+
+    const invalidInput = await oneRaw({ start: TextStart, input: { text: 41_227 } });
+    expect(invalidInput.nodes).toEqual(["nightly-schedule"]);
+
+    class Bare {
+      readonly isDecorated = false;
+    }
+    const [bare, dup] = await rawViolationsOf([Bare, scheduleOf(), scheduleOf()]);
+    expect(bare?.nodes).toEqual(["scheduled-application"]);
+    expect(dup?.nodes).toEqual(["scheduled-application"]);
+
+    const conflictText = { text: "go" } as never;
+    @Schedule({ name: "conflict-schedule", ...NIGHTLY, start: TextStart, input: conflictText })
+    class ConflictSchedule {
+      buildInput(): never {
+        throw new Error("not called");
+      }
+    }
+    const [conflict] = await rawViolationsOf([ConflictSchedule]);
+    expect(conflict?.nodes).toEqual(["conflict-schedule"]);
+
+    class DeskTenant extends TenantContext {
+      @Text()
+      readonly plan!: string;
+    }
+    const [missingTenant] = await rawViolationsOf([scheduleOf()], { tenantContext: DeskTenant });
+    expect(missingTenant?.nodes).toEqual(["nightly-schedule"]);
+    const [badTenant] = await rawViolationsOf([scheduleOf({ tenant: { tenantId: "acme" } })], {
+      tenantContext: DeskTenant,
+    });
+    expect(badTenant?.nodes).toEqual(["nightly-schedule"]);
+
+    class CallerContext extends ExecutionContext {
+      @Text()
+      readonly caller!: string;
+    }
+    const [missingExec] = await rawViolationsOf([scheduleOf()], {
+      executionContext: CallerContext,
+    });
+    expect(missingExec?.nodes).toEqual(["nightly-schedule"]);
+  });
+
+  it("refuses a WorkflowStart from an unlisted workflow and an anonymous start/schedule class", async () => {
+    @WorkflowStart({
+      name: "other-workflow-start",
+      description: "Unlisted start",
+      input: ScheduleTickDto,
+    })
+    class OtherStart {
+      readonly isStart = true;
+    }
+
+    const unlisted = await oneRaw({ start: OtherStart });
+    expect(unlisted.code).toBe("schedule.start-unlisted");
+    expect(unlisted.nodes).toEqual(["nightly-schedule"]);
+    expect(unlisted.message).toContain(
+      "OtherStart is no start of scheduled-application's workflows",
+    );
+
+    const anonStart = Object.defineProperty(
+      class {
+        readonly isAnon = true;
+      },
+      "name",
+      { value: "" },
+    );
+    const anonStartErr = await oneRaw({ start: anonStart });
+    expect(anonStartErr.message).toContain("its start is no start of");
+
+    const anonBare = Object.defineProperty(
+      class {
+        readonly isAnon = true;
+      },
+      "name",
+      { value: "" },
+    );
+    const [anonBareErr] = await rawViolationsOf([anonBare]);
+    expect(anonBareErr?.message).toContain("(anonymous class)");
+  });
+
+  it("startsOf ignores non-workflow classes and non-start nodes; scheduleViolations accepts omitted schedules", () => {
+    class NotAWorkflow {
+      readonly isWorkflow = false;
+    }
+    const starts = startsOf({ workflows: [NotAWorkflow, DigestWorkflow] });
+    expect(starts.has(TickStart)).toBe(true);
+    expect(starts.has(NotAWorkflow)).toBe(false);
+
+    const options: ApplicationOptions = {
+      name: "no-schedules-application",
+      version: "1.0.0",
+      modelProvider: TestModelProvider,
+      workflows: [DigestWorkflow],
+      budgets: TEST_BUDGETS,
+    };
+    const components = asFixture<ComponentOptions>({ scheduleMetaOf: () => undefined });
+    expect(scheduleViolations(options, components)).toEqual([]);
+  });
+
+  it("strips undefined options so defaults apply, records decorator name, and filters undecorated schedules", async () => {
+    const cls = scheduleOf({ enabled: undefined, misfireGrace: undefined });
+    const meta = scheduleMetaOf(cls);
+    expect(meta?.enabled).toBe(true);
+    expect(meta?.misfireGrace).toBe(minutes(15));
+    class Bare {
+      readonly isDecorated = false;
+    }
+    expect(decoratedSchedulesOf([cls, Bare])).toEqual([cls]);
+
+    const unknown = await rawViolationsOf([
+      scheduleOf({ notARealOption: true } as Partial<Record<keyof ScheduleOptions, unknown>>),
+    ]);
+    expect(unknown[0]?.message).toContain("@Schedule");
   });
 });
