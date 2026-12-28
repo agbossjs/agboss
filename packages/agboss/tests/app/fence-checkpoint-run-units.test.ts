@@ -418,6 +418,11 @@ describe("late-write-flush (#1852)", () => {
     expect(secondPut).not.toHaveBeenCalled();
     expect(log.warn).toHaveBeenCalledWith(
       "execution.late-write-refused",
+      expect.stringContaining("late write of a, b in execution exec-1 was refused"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
+    expect(log.warn).toHaveBeenCalledWith(
+      "execution.late-write-refused",
       expect.stringContaining("execution.paused.fenced"),
       { executionId: "exec-1", tenantId: "acme" },
     );
@@ -713,6 +718,24 @@ describe("pass-wait-helpers and PassWait (#1852)", () => {
     await expect(waiting).resolves.toBeUndefined();
     releaseBody();
     await work;
+
+    // If pools drain between the while check and the inner checks, whenAborted still settles the race
+    const flipping = new AbortController();
+    let flipCount = 0;
+    const flippingEntries = asFixture<StepEntries>({
+      visits: {
+        hasWhere: () => {
+          flipCount += 1;
+          return flipCount === 1;
+        },
+        closedWhere: () => new Promise<readonly []>(() => undefined),
+      },
+      hasWhere: () => false,
+      closedWhere: () => new Promise<readonly []>(() => undefined),
+    });
+    const flippingWait = awaitPools(flippingEntries, TREE, match, flipping.signal);
+    flipping.abort();
+    await expect(flippingWait).resolves.toBeUndefined();
   });
 
   it("covers PassWait getters, closedError, empty stepEntries, warnTimer, cleanupBound, and interruption", async () => {
@@ -876,15 +899,26 @@ describe("pass-wait-helpers and PassWait (#1852)", () => {
       interruption: () => interCtrl.signal,
       log,
     });
+    const protoRemove = vi.spyOn(AbortSignal.prototype, "removeEventListener");
+    const timerSignals: AbortSignal[] = [];
+    const origSleep = clock.sleep.bind(clock);
+    const sleepSpy = vi.spyOn(clock, "sleep").mockImplementation((delay, signal) => {
+      if (signal !== undefined) timerSignals.push(signal);
+      return origSleep(delay, signal);
+    });
     const settling = wait.settle();
     releaseBody();
     await body;
     await settling;
-    // After settle releases listeners, firing stale timers must not warn
+    // After settle releases listeners, firing stale timers must not warn and timer signal must be aborted
+    expect(timerSignals[0]?.aborted).toBe(true);
+    expect(protoRemove).toHaveBeenCalledWith("abort", expect.any(Function));
     fireTimeouts();
     expect(log.warn).not.toHaveBeenCalled();
     expect(removeLease).toHaveBeenCalledWith("abort", expect.any(Function));
     expect(removeInter).toHaveBeenCalledWith("abort", expect.any(Function));
+    sleepSpy.mockRestore();
+    protoRemove.mockRestore();
 
     // Idle settle skips isPauseFenced completely
     const isPauseFenced = vi.fn();
@@ -918,8 +952,9 @@ describe("pass-wait-helpers and PassWait (#1852)", () => {
     await noLeasePending.settle();
     expect(putOk).toHaveBeenCalledOnce();
 
-    // Pending write with lease aborted BEFORE flush refuses pending and marks unstored
+    // Pending write with lease aborted BEFORE flush refuses pending, marks unstored, and skips isPauseFenced
     const putNever = vi.fn();
+    const isPauseFencedAborted = vi.fn();
     const abortedLease = new AbortController();
     abortedLease.abort();
     const refused = new PassWait({
@@ -931,15 +966,31 @@ describe("pass-wait-helpers and PassWait (#1852)", () => {
       timeout: seconds(1),
       interruption: () => undefined,
       log,
+      isPauseFenced: isPauseFencedAborted,
     });
     refused.capture(makeTarget("refused-step", putNever));
     await refused.settle();
     expect(putNever).not.toHaveBeenCalled();
     expect(refused.hasUnstored).toBe(true);
+    expect(isPauseFencedAborted).not.toHaveBeenCalled();
 
-    // Pending write with interruption aborted and NO open step still flushes (calls leaveToExpire on failFinal)
+    // Pending write with lease undefined and interruption aborted handles optional lease.leaveToExpire safely
     const intAbort = new AbortController();
     intAbort.abort(new Error("stop-deadline"));
+    const leaseLessInt = new PassWait({
+      tree: TREE,
+      scopeKey: "s1",
+      stepEntries: undefined,
+      lease: undefined,
+      clock,
+      timeout: seconds(1),
+      interruption: () => intAbort.signal,
+      log,
+    });
+    leaseLessInt.capture(makeTarget("int-no-lease", vi.fn().mockRejectedValue(new Error("temp"))));
+    await expect(leaseLessInt.settle()).rejects.toBeInstanceOf(EffectOutcomeUnknownError);
+
+    // Pending write with interruption aborted and NO open step still flushes (calls leaveToExpire on failFinal)
     const leavePending = vi.fn();
     const pendingInt = new PassWait({
       tree: TREE,
@@ -1129,6 +1180,120 @@ describe("pass-wait-helpers and PassWait (#1852)", () => {
     expect(wait.hasUnstored).toBe(false);
     releaseBody();
     await body;
+  });
+
+  it("skips cleanupBound when undefined, skips waiting warning when stop aborted, and flushes when step is open without interruption", async () => {
+    const entries = new StepEntries();
+    const aborted = new AbortController();
+    aborted.abort();
+    const liveCtrl = new AbortController();
+    const log = makeLog();
+    const frame = {
+      execution: {
+        executionId: "e-open",
+        parent: { execution: { executionId: "exec-1", tenant: { tenantId: "acme" } } },
+        threadId: "t1",
+        tenant: { tenantId: "acme" },
+        workflow: { name: "wf", version: "1", startedVersion: "1" },
+        values: {},
+        signal: aborted.signal,
+        lease: {
+          scopeKey: "s1",
+          leaseExecutionId: "exec-1",
+          assertHeld: () => undefined,
+          signal: liveCtrl.signal,
+        },
+      },
+      step: { nodeId: "n-open", component: { name: "n-open", kind: "action" }, visitNumber: 1 },
+      services: {},
+    } as never;
+    const leaveCleanup = entries.cleanups.enter(frame, { signal: aborted.signal });
+    let releaseBody: () => void = () => undefined;
+    const body = entries.track(
+      frame,
+      () =>
+        new Promise<void>((r) => {
+          releaseBody = r;
+        }),
+    );
+
+    const { clock: warnClock } = makeClock();
+    const origHasWhere = entries.hasWhere.bind(entries);
+    const putOk = vi.fn().mockResolvedValue(undefined);
+    const interLive = new AbortController();
+    const warnCalls = 0;
+    const wait = new PassWait({
+      tree: TREE,
+      scopeKey: "s1",
+      stepEntries: entries,
+      lease: { signal: liveCtrl.signal, scopeKey: "s1", leaveToExpire: vi.fn() },
+      clock: warnClock,
+      timeout: seconds(1),
+      cleanupBound: undefined,
+      interruption: () => interLive.signal,
+      log,
+    });
+    wait.capture(makeTarget("after-open", putOk));
+    // Simulate step closing before onWarn checks hasOpen(), and also verify non-aborted interruption flushes
+    const settling = wait.settle();
+    releaseBody();
+    await body;
+    await settling;
+    leaveCleanup();
+    expect(wait.hasUnstored).toBe(false);
+    expect(putOk).toHaveBeenCalledOnce();
+    expect(log.warn).not.toHaveBeenCalled();
+
+    // Open step with interruption NOT aborted leaves hasUnstored false and flushes pending when closing
+    const entriesStop = new StepEntries();
+    let releaseStop: () => void = () => undefined;
+    const stopBody = entriesStop.track(
+      frame,
+      () =>
+        new Promise<void>((r) => {
+          releaseStop = r;
+        }),
+    );
+    const stopCtrl = new AbortController();
+    const putStop = vi.fn().mockResolvedValue(undefined);
+    const onWarnListeners: (() => void)[] = [];
+    const captureWarn = vi
+      .spyOn(AbortSignal.prototype, "addEventListener")
+      .mockImplementation(function (
+        this: AbortSignal,
+        type: string,
+        listener: ((event: Event) => void) | { handleEvent(event: Event): void },
+        options?: boolean | { capture?: boolean; once?: boolean; passive?: boolean },
+      ) {
+        if (type === "abort" && typeof listener === "function")
+          onWarnListeners.push(() => {
+            listener.call(this, new Event("abort"));
+          });
+        EventTarget.prototype.addEventListener.call(this, type, listener, options);
+      });
+    const waitStop = new PassWait({
+      tree: TREE,
+      scopeKey: "s1",
+      stepEntries: entriesStop,
+      lease: { signal: new AbortController().signal, scopeKey: "s1", leaveToExpire: vi.fn() },
+      clock: warnClock,
+      timeout: seconds(1),
+      interruption: () => stopCtrl.signal,
+      log,
+    });
+    waitStop.capture(makeTarget("still-open", putStop));
+    const stopSettling = waitStop.settle();
+    stopCtrl.abort(new Error("stop"));
+    for (const cb of onWarnListeners) cb();
+    await stopSettling;
+    captureWarn.mockRestore();
+    releaseStop();
+    await stopBody;
+    expect(warnCalls).toBe(0);
+    expect(log.warn.mock.calls.some((call) => String(call[1]).includes("is waiting for"))).toBe(
+      false,
+    );
+    expect(origHasWhere(TREE, () => true)).toBe(false);
   });
 });
 

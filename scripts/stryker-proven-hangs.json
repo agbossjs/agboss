@@ -862,5 +862,23 @@
     "anchor": "Refused: [\"a dry run reached an effect seam",
     "kind": "runtime-error",
     "reason": "a variant declared with no description: defineFamily throws \"SimulationError.Refused is not declared\" while the module loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "fence-workers",
+    "file": "src/app/remote/fork-permit.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const abortOf = (signals: AbortSignal[]): Promise<void> =>",
+    "kind": "wall-clock",
+    "reason": "the executor of new Promise becomes () => undefined, so abortOf() never settles and awaiting granted() hangs forever; run alone in a fresh Stryker process it timed out at 811.7 s"
+  },
+  {
+    "shard": "fence-workers",
+    "file": "src/app/remote/fork-slot.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (unwanted.aborted) { hold.release();",
+    "kind": "runtime-error",
+    "reason": "a hold granted after end() is kept and granted() fires on the ended fork, which crashes Stryker's Vitest runner with 'TypeError: Cannot convert object to primitive value'; fence-workers-remote-units.test.ts directly asserts the late hold is released and granted is not called"
   }
 ]

@@ -20,6 +20,7 @@ async function retakeAbovePauseFence(
   lease: HeldPass["lease"],
 ): Promise<AboveFenceResult> {
   if (lease.retakeAboveFence === undefined)
+    // Stryker disable next-line ObjectLiteral: equivalent: retakeOrFail treats missing ok/reason as failed and failFinal maps undefined error to code Error
     return {
       ok: false,
       // Stryker disable next-line StringLiteral: equivalent: retakeOrFail treats any reason other than erased/taken-by-other as failed
@@ -31,6 +32,7 @@ async function retakeAbovePauseFence(
     const retaken = await lease.retakeAboveFence();
     if (!retaken) return { ok: false, reason: "taken-by-other" };
     if (await isFencedHolder(parts.leases, tree, lease.token, true))
+      // Stryker disable next-line ObjectLiteral: equivalent: retakeOrFail treats missing ok/reason as failed and failFinal maps undefined error to code Error
       return {
         ok: false,
         // Stryker disable next-line StringLiteral: equivalent: retakeOrFail treats any reason other than erased/taken-by-other as failed
@@ -55,6 +57,7 @@ const isPauseFencedNow = async (
   const marks = await parts.leases.pauseOf(tree).catch(() => undefined);
   return (
     marks?.pause?.mode === InterruptMode.Immediate &&
+    // Stryker disable next-line ConditionalExpression: equivalent: token <= undefined is always false
     marks.fencedThroughToken !== undefined &&
     token <= marks.fencedThroughToken
   );

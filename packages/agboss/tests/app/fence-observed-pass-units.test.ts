@@ -666,4 +666,15 @@ describe("#1458: a pass that meets a step that must not run", () => {
     expect(mocks.keepUnknownEffects).not.toHaveBeenCalled();
     expect(mocks.markUndoHeld).not.toHaveBeenCalled();
   });
+
+  it("handles a hold raised before live.track sets passSignal without throwing", async () => {
+    const s = setup();
+    mocks.raisedHold.mockResolvedValue({ reason: HoldReason.RequiredInputMissing });
+    mocks.heldOutputOf.mockReturnValue("held");
+    const error = new HeldStepError(HoldReason.RequiredInputMissing, "held");
+    s.live.track.mockRejectedValueOnce(error);
+
+    expect(await run(s)).toBe("held");
+    expect(mocks.markUndoHeld).not.toHaveBeenCalled();
+  });
 });

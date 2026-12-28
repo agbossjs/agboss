@@ -323,6 +323,28 @@ describe("held-effects, hold-of-calls, hold-commands, hold-changes, on-lift (#18
       hold: holdNoCallAsk,
     });
     expect(shownNoCall).toEqual([{ name: "act-ask", executionId: "run-1" }]);
+
+    // A mixed effect with a callId prevents areItsCallsSettled even when both calls are Completed
+    const storesMixed = makeStores();
+    const holdMixed = await storesMixed.leases.raiseFrameworkHold(TREE, {
+      reason: HoldReason.EffectOutcomeUnknown,
+    });
+    await keepUnknownEffects({ trees: storesMixed.trees, tree: TREE }, "run-1", [
+      { name: "c-ok", callId: "k-ok", executionId: "run-1" },
+      {
+        name: "c-mixed",
+        callId: "k-mixed",
+        executionId: "run-1",
+        mixed: { own: ["step-a"], others: [] },
+      },
+    ]);
+    const mixedCompleted = makeSurface(storesMixed, {
+      calls: {
+        findByTenantIdAndIdempotencyKey: () =>
+          Promise.resolve({ status: OutboundCallStatus.Completed } as never),
+      },
+    });
+    expect(await areItsCallsSettled(mixedCompleted, { ...TREE, hold: holdMixed })).toBe(false);
   });
 
   it("liftedOnceSettled checks hold presence, books prices only when all deps present, and handles beforeClear", async () => {
@@ -626,6 +648,11 @@ describe("framework-hold, hold-reason, planned-or-held, unseal-error, hold-error
     });
     expect(readOut.path).toEqual([]);
     expect(warn.mock.calls[0]?.[0]).toBe("execution.cancelled-checkpoint-unread");
+
+    warn.mockClear();
+    const restDefault = await restingOutputOf(deps as never, state);
+    expect(restDefault.path).toEqual([]);
+    expect(warn.mock.calls[0]?.[0]).toBe("execution.cancelled-checkpoint-unread");
   });
 
   it("covers damagedCall, CheckpointUnsealError KeyLost message, plannedOrHeld non-hold error, and hold-errors fields", async () => {
@@ -726,6 +753,15 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
       { name: "pay", callId: "k1", identity: "id-1", executionId: "e1", error: callError },
     ]);
     expect(routedUnknownOf({ errors: [] }, new Error("other"))).toBeUndefined();
+    expect(
+      routedUnknownOf({ errors: [], skip: [OutboundCallError.Unreconciled.code] }, new Error("x")),
+    ).toBeUndefined();
+    expect(
+      routedUnknownOf(
+        { errors: [], skip: [OutboundCallError.Unreconciled.code] },
+        new CallOutcomeUnknownError([]),
+      ),
+    ).toBeUndefined();
     expect(routedUnknownOf({ errors: [] }, err)).toBeUndefined();
     expect(
       routedUnknownOf(
@@ -785,7 +821,9 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
       TREE,
       new Error("not unknown"),
     );
+    expect(warn).not.toHaveBeenCalled();
     const saveEmpty = vi.spyOn(trees, "saveIfAbsentInTree");
+    expect(saveEmpty).not.toHaveBeenCalled();
     await listedUnknownCalls(trees, TREE, new Error("not unknown"));
     expect(saveEmpty).not.toHaveBeenCalled();
     await listedUnknownCalls(trees, TREE, err);
@@ -946,11 +984,44 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
 
     // Cancelled frame with undefined log does not crash when listing fails
     await keptUnknownCalls({ trees: failingTrees, log: undefined }, TREE, err);
+    warn.mockClear();
     await keptUnknownCalls(
       { trees: undefined, log: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } },
       TREE,
       err,
     );
+    expect(warn).not.toHaveBeenCalled();
+
+    // Cancelled frame with hold: {} (unknown undefined) does not throw or warn
+    const storesEmptyHold = makeStores();
+    await expect(
+      withCallsCutOff(
+        {
+          trees: storesEmptyHold.trees,
+          log: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+        },
+        frameBase({
+          hold: {},
+          step: {
+            idempotencyKey: "sk-empty-hold",
+            compensates: undefined,
+            component: { type: FcPlain },
+          },
+        }) as never,
+        () => Promise.reject(new Error("empty-hold")),
+      ),
+    ).rejects.toThrow("empty-hold");
+    expect(warn).not.toHaveBeenCalled();
+
+    // Cancelled failing undoable step with undefined trees skips markCutOffStep without warning
+    await expect(
+      withCallsCutOff(
+        { trees: undefined, log: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } },
+        frameBase() as never,
+        () => Promise.reject(new Error("no-trees")),
+      ),
+    ).rejects.toThrow("no-trees");
+    expect(warn).not.toHaveBeenCalled();
 
     await expect(
       withCallsCutOff(undefined, frameBase() as never, () => Promise.reject(new Error("x"))),
@@ -1005,6 +1076,8 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
       CallOutcomeUnknownError,
     );
 
+    let caughtByMayCall: unknown;
+    const hardHold = new Error("hard hold");
     await expect(
       runInFrame(
         {
@@ -1024,13 +1097,16 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
           expect(currentFrame()?.hold.unknown?.size).toBe(1);
           forgetUnknownCalls(["id-1"]);
           expect(currentFrame()?.hold.unknown?.size).toBe(0);
-          hold.error = new Error("hard hold");
-          expect(() => {
+          hold.error = hardHold;
+          try {
             assertStepMayCall();
-          }).toThrow("hard hold");
+          } catch (error) {
+            caughtByMayCall = error;
+          }
           return Promise.resolve();
         },
       ),
-    ).rejects.toThrow("hard hold");
+    ).rejects.toBe(hardHold);
+    expect(caughtByMayCall).toBe(hardHold);
   });
 });

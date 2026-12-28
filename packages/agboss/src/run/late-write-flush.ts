@@ -193,6 +193,7 @@ async function flushSingle(
 }
 
 const refuseRest = (ctx: FlushContext, targets: readonly LateWriteTarget[]): void => {
+  // Stryker disable next-line CallExpression: equivalent: refuseRest is only called with a non-empty slice and refuseLost calls markUnstored for each target
   ctx.markUnstored();
   for (const t of targets) refuseLost(ctx, t.nodeName);
 };
@@ -206,6 +207,7 @@ export async function flushTargets(
   targets: readonly LateWriteTarget[],
 ): Promise<void> {
   if (targets.length === 0) return;
+  // Stryker disable next-line ObjectLiteral: equivalent: undefined retaken is falsy like false until set to true
   const state = { retaken: false };
   if (ctx.isPauseFenced !== undefined && (await ctx.isPauseFenced())) {
     state.retaken = true;
