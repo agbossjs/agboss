@@ -73,7 +73,8 @@ function repeated(
 ): string {
   const parts = Array.from({ length: node.min }, () => {
     const part = made(node.node, stream, budget);
-    budget.left -= part.length;
+    // the budget is what a value may grow by past its shortest, which already counts the minimum
+    budget.left -= part.length - shortestOf(node.node);
     return part;
   });
   // most repeats spend all they may, some stop early: the lengths of a value vary

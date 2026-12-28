@@ -60,6 +60,22 @@ describe("#885: a value of a safe pattern", () => {
     );
   });
 
+  it.each([
+    [/^[a-z]+$/, 12],
+    [/^\d+$/, 8],
+    [/^[a-z]{2,}$/, 10],
+    [/^(?:ab){3,}$/, 10],
+  ])("%s: makes a value of an exact length %i", (pattern, length) => {
+    for (let seed = 0; seed < 100; seed += 1) {
+      const value = patternValueOf(
+        pattern,
+        { minLength: length, maxLength: length },
+        surrogateStreamOf("salt", String(seed)),
+      );
+      expect(value).toHaveLength(length);
+    }
+  });
+
   it("says nothing when no value fits the limits", () => {
     expect(
       patternValueOf(/^\d{2}$/, { minLength: 5 }, surrogateStreamOf("s", "t")),
