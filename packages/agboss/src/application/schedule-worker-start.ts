@@ -45,6 +45,7 @@ export function schedulesOf(
     .catch((error: unknown) => {
       failure = `the scheduler did not start: ${String(error)}`;
       log.error("schedule.start-failed", failure);
+      // Stryker disable next-line ObjectLiteral: equivalent: stop() awaits started.ended, and awaiting undefined resolves identically to Promise.resolve()
       return { ended: Promise.resolve() };
     });
   return {

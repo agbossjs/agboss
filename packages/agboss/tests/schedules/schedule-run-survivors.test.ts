@@ -5,7 +5,13 @@ import { describe, expect, it, vi } from "vitest";
 import type { FrameworkLog } from "../../src/infrastructure/logger.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { ScheduleError } from "../../src/core/error-families/schedule-errors.js";
-import { IdempotencyError, ValidationError } from "../../src/index.js";
+import { FileRepository } from "../../src/infrastructure/file.repository.js";
+import { IdempotencyError, ValidationError, Workflow, WorkflowStart } from "../../src/index.js";
+import {
+  WorkingCalendar,
+  type WorkingCalendarContext,
+} from "../../src/calendar/working-calendar.js";
+import { ScheduleTickDto } from "../../src/schedules/schedule-tick.dto.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import type {
@@ -31,11 +37,18 @@ import {
   rootStoresOf,
   waitingRootOf,
 } from "../../src/app/scheduled-root-look.js";
-import { scheduledRootsOf, type ScheduledRootParts } from "../../src/app/scheduled-root.js";
+import {
+  scheduledRootsOf,
+  type GivenUpRoot,
+  type ScheduledRootParts,
+} from "../../src/app/scheduled-root.js";
 import { assertedTriggerKey } from "../../src/app/triggered-root.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
+import { declaredSchedulesOf } from "../../src/application/declared-schedules.js";
+import { triggeredSchedule } from "../../src/application/schedule-trigger.js";
 import { coldStartGraceWarnings } from "../../src/application/schedule-warnings.js";
 import { allOf, schedulesOf } from "../../src/application/schedule-worker-start.js";
+import { startSchedules } from "../../src/application/schedule-worker.js";
 import { scheduleMetersOn } from "../../src/metrics/schedule-meters.js";
 import { CalendarProbes } from "../../src/schedules/calendar-probes.js";
 import type { DeclaredSchedule } from "../../src/schedules/declared-schedule.js";
@@ -60,7 +73,7 @@ import {
 } from "../../src/schedules/schedule-policies.js";
 import { settledReservation } from "../../src/schedules/schedule-reserved.js";
 import { evaluationTimeOf, ScheduleTimeoutError } from "../../src/schedules/schedule-timeout.js";
-import { startScheduler } from "../../src/schedules/scheduler.js";
+import { SCHEDULES_AT_ONCE, startScheduler } from "../../src/schedules/scheduler.js";
 import { everySlots } from "../../src/schedules/interval-slots.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import {
@@ -70,7 +83,7 @@ import {
   MINUTELY,
   RESERVED,
 } from "../../src/testing/contracts/schedule-data.js";
-import { minutes, ms, seconds } from "../../src/units/index.js";
+import { minutes, ms, seconds, Ttl } from "../../src/units/index.js";
 
 interface FullLogEntry {
   readonly level: string;
@@ -531,25 +544,32 @@ describe("triggered-root", () => {
 
 describe("schedule-warnings", () => {
   it("handles omitted schedules/deployment and formats warning message", () => {
+    const scheduleMetaOf = vi.fn((cls: unknown) =>
+      cls === Object
+        ? undefined
+        : {
+            name: "fast-schedule",
+            enabled: true,
+            misfirePolicy: ScheduleMisfirePolicy.FireLatestWithinGrace,
+            misfireGrace: seconds(30),
+          },
+    );
     expect(
       coldStartGraceWarnings({
-        componentOptions: { scheduleMetaOf: () => undefined },
+        componentOptions: { scheduleMetaOf },
       } as never),
     ).toEqual([]);
+    expect(
+      coldStartGraceWarnings({
+        deployment: { scaleToZero: true },
+        componentOptions: { scheduleMetaOf },
+      } as never),
+    ).toEqual([]);
+    expect(scheduleMetaOf).not.toHaveBeenCalled();
     const warnings = coldStartGraceWarnings({
       deployment: { scaleToZero: true },
       schedules: [SlotStart, Object],
-      componentOptions: {
-        scheduleMetaOf: (cls: unknown) =>
-          cls === Object
-            ? undefined
-            : {
-                name: "fast-schedule",
-                enabled: true,
-                misfirePolicy: ScheduleMisfirePolicy.FireLatestWithinGrace,
-                misfireGrace: seconds(30),
-              },
-      },
+      componentOptions: { scheduleMetaOf },
     } as never);
     expect(warnings[0]?.message).toContain("fast-schedule: misfireGrace is 30 s");
   });
@@ -582,6 +602,7 @@ describe("schedule-worker-start", () => {
       { ...baseParts, isolated: { isVirtual: true } } as never,
       signal,
     );
+    await two.stop();
     expect(two.startFailure()).toBeUndefined();
 
     const three = schedulesOf(
@@ -590,6 +611,7 @@ describe("schedule-worker-start", () => {
       { ...baseParts, isCanary: true } as never,
       signal,
     );
+    await three.stop();
     expect(three.startFailure()).toBeUndefined();
 
     const four = schedulesOf(
@@ -598,9 +620,11 @@ describe("schedule-worker-start", () => {
       { ...baseParts, ownBuild: undefined } as never,
       signal,
     );
+    await four.stop();
     expect(four.startFailure()).toBeUndefined();
 
     const five = schedulesOf({} as never, [], baseParts as never, signal);
+    await five.stop();
     expect(five.startFailure()).toBeUndefined();
 
     // trigger lazy start failure (missing assembled/infrastructure fields)
@@ -608,6 +632,16 @@ describe("schedule-worker-start", () => {
     await failing.stop();
     expect(failing.startFailure()).toContain("the scheduler did not start:");
     expect(entries.some((e) => e.code === "schedule.start-failed")).toBe(true);
+
+    // non-virtual isolated worker without child still starts the scheduler
+    const nonVirtual = schedulesOf(
+      {} as never,
+      [{} as never],
+      { ...baseParts, isolated: { isVirtual: false } } as never,
+      signal,
+    );
+    await nonVirtual.stop();
+    expect(nonVirtual.startFailure()).toContain("the scheduler did not start:");
 
     const combined = allOf(
       { stop: () => Promise.resolve() },
@@ -1120,16 +1154,34 @@ describe("schedule-evaluation, schedule-fire, schedule-firing, schedule-past-res
     time.release();
 
     const active = new AbortController();
+    const realAny = AbortSignal.any.bind(AbortSignal);
+    let capturedEnds: AbortSignal | undefined;
+    let endsAddSpy: ReturnType<typeof vi.spyOn> | undefined;
+    const anySpy = vi.spyOn(AbortSignal, "any").mockImplementation((signals) => {
+      const merged = realAny(signals);
+      capturedEnds = merged;
+      endsAddSpy = vi.spyOn(merged, "addEventListener");
+      return merged;
+    });
     const removeSpy = vi.spyOn(AbortSignal.prototype, "removeEventListener");
-    const addSpy = vi.spyOn(AbortSignal.prototype, "addEventListener");
     const liveTime = evaluationTimeOf(new VirtualClock(at(0)), seconds(5), active.signal);
     expect(await liveTime.run(() => "ok")).toBe("ok");
     await Promise.resolve();
-    expect(addSpy).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+    expect(capturedEnds).toBeDefined();
+    expect(endsAddSpy).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
     expect(removeSpy).toHaveBeenCalledWith("abort", expect.any(Function));
     liveTime.release();
-    addSpy.mockRestore();
+    anySpy.mockRestore();
+    endsAddSpy?.mockRestore();
     removeSpy.mockRestore();
+
+    const timeoutClock = new VirtualClock(at(0));
+    const timed = evaluationTimeOf(timeoutClock, seconds(5), new AbortController().signal);
+    const pending = timed.run(() => new Promise(() => undefined));
+    const rejected = expect(pending).rejects.toBeInstanceOf(ScheduleTimeoutError);
+    await timeoutClock.advance(seconds(5));
+    await rejected;
+    timed.release();
   });
 
   it("scheduler: logs sync/claim part names and passes looked schedules in except", async () => {
@@ -1171,17 +1223,20 @@ describe("schedule-evaluation, schedule-fire, schedule-firing, schedule-past-res
 });
 
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { ExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { ScheduleRepository } from "../../src/infrastructure/schedule.repository.js";
 import { testWith } from "../../src/testing/index.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
+import { onStart } from "../helpers/flow.js";
 import {
   pass,
   ranSlots,
   resetRuns,
   scheduledApplication,
   scheduleWith,
+  SlotFinish,
   SlotStart,
 } from "./fixtures/firing.application.js";
 import {
@@ -1361,3 +1416,1450 @@ describe("schedule-trigger real app paths", () => {
 
 // prevent unused type error
 export type { ScheduledRootParts };
+
+@WorkingCalendar({ name: "declared-test-calendar" })
+class DeclaredTestCalendar {
+  addWorkingTime({ from, amount }: WorkingCalendarContext): Promise<Date> {
+    return Promise.resolve(new Date(from.getTime() + amount.amount));
+  }
+}
+
+describe("schedule-run remaining survivors", () => {
+  it("schedule-evaluation: clears activeExecutionId when inactive on Skip, handles missing onReport on error, keeps resumed on reserved commit", async () => {
+    const skipDeclared = fakeDeclared({ meta: { overlapPolicy: ScheduleOverlapPolicy.Skip } });
+    expect(
+      activeAfter({
+        ...baseClaim({ activeExecutionId: "run-1" }),
+        declared: skipDeclared,
+        time: evaluationTimeOf(new VirtualClock(at(0)), seconds(10), new AbortController().signal),
+        plan: {
+          record: baseRecord({ activeExecutionId: "run-1" }),
+          meta: skipDeclared.meta,
+          options: skipDeclared.searchIn({ run: (w) => Promise.resolve(w()) }),
+          now: at(1).getTime(),
+          isActive: false,
+        },
+      }),
+    ).toBeUndefined();
+
+    const { log } = fullRecordingLog();
+    const noReportParts: ScheduleFiringParts = {
+      application: APPLICATION,
+      store: {
+        reserveFire: () => Promise.resolve({ kind: "reserved" }),
+        commitEvaluation: () => Promise.reject(new Error("db lost")),
+        holdReservation: () => Promise.resolve("held"),
+        giveUpReservation: () => Promise.resolve("given-up"),
+      },
+      schedules: new Map([["nightly-schedule", skipDeclared]]),
+      roots: {
+        of: () => Promise.reject(new Error("unused")),
+        isThere: () => Promise.resolve(false),
+        isLive: () => Promise.resolve(false),
+        waitingOf: () => Promise.resolve(undefined),
+      },
+      timer: new VirtualClock(at(0)),
+      log,
+      stopping: new AbortController().signal,
+    };
+    await expect(
+      committed(noReportParts, baseClaim(), basePlan(), {
+        activeExecutionId: undefined,
+        fired: { slotAt: at(0), executionId: "e-1", firedAt: at(1) },
+      }),
+    ).rejects.toThrow("db lost");
+
+    const commitSpy = vi.fn(() => Promise.resolve("committed" as const));
+    await committedFire(
+      { ...noReportParts, store: { ...noReportParts.store, commitEvaluation: commitSpy } },
+      baseClaim({
+        tenantId: "t-1",
+        resumed: { at: at(0), catchesUp: true },
+        reserved: { ...RESERVED, tenantId: "t-1" },
+      }),
+      basePlan(),
+      { slotAt: at(0), executionId: "e-res" },
+    );
+    expect(commitSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ resumed: { at: at(0), catchesUp: true } }),
+    );
+  });
+
+  it("schedule-fire: drops own root on stopped/other id, skips drop/giveUp on same id, handles resumedAfter and firedElsewhere outcomes", async () => {
+    const makeParts = (overrides: Partial<ScheduleFiringParts> = {}) => {
+      const { log, entries } = fullRecordingLog();
+      const drop = vi.fn(() => Promise.resolve());
+      const giveUp = vi.fn<() => Promise<GivenUpRoot>>(() => Promise.resolve("given-up"));
+      const commitEvaluation = vi.fn(() => Promise.resolve("committed" as const));
+      const giveUpReservation = vi.fn<
+        () => Promise<Awaited<ReturnType<ScheduleRepository["giveUpReservation"]>>>
+      >(() => Promise.resolve("given-up"));
+      const parts: ScheduleFiringParts = {
+        application: APPLICATION,
+        store: {
+          reserveFire: () => Promise.resolve({ kind: "reserved" }),
+          commitEvaluation,
+          holdReservation: () => Promise.resolve("held"),
+          giveUpReservation,
+        },
+        schedules: new Map([["nightly-schedule", fakeDeclared()]]),
+        roots: {
+          of: () =>
+            Promise.resolve({
+              open: () =>
+                Promise.resolve({
+                  kind: "opened",
+                  root: {
+                    tenantId: "t-1",
+                    executionId: "e-new",
+                    threadId: "th-1",
+                    ownerId: undefined,
+                    start: "start",
+                    input: {},
+                    isReserved: false,
+                    row: queuedRow({ executionId: "e-new" }),
+                  },
+                }),
+              enqueue: () => Promise.resolve({ kind: "queued" }),
+              drop,
+              giveUp,
+            }),
+          isThere: () => Promise.resolve(false),
+          isLive: () => Promise.resolve(false),
+          waitingOf: () => Promise.resolve(undefined),
+        },
+        timer: new VirtualClock(at(0)),
+        log,
+        stopping: new AbortController().signal,
+        ...overrides,
+      };
+      return { parts, entries, drop, giveUp, commitEvaluation, giveUpReservation };
+    };
+
+    const makeEval = (recordOverrides: Partial<ScheduleRecord> = {}) => {
+      const declared = fakeDeclared();
+      const claim = baseClaim(recordOverrides);
+      return {
+        ...claim,
+        declared,
+        time: evaluationTimeOf(new VirtualClock(at(0)), seconds(10), new AbortController().signal),
+        plan: {
+          record: claim.record,
+          meta: declared.meta,
+          options: declared.searchIn({ run: (w) => Promise.resolve(w()) }),
+          now: at(1).getTime(),
+          isActive: false,
+        },
+      };
+    };
+
+    // stopped -> drops own root
+    const stopped = makeParts();
+    stopped.parts.store.reserveFire = () => Promise.resolve({ kind: "stopped" });
+    await firedSlot(stopped.parts, makeEval(), basePlan(), {
+      slotAt: at(0),
+      isBufferedCatchUp: false,
+    });
+    expect(stopped.drop).toHaveBeenCalledTimes(1);
+
+    // already-fired with other id -> drops own root, gives up reservation, commits other id
+    const other = makeParts();
+    other.parts.store.reserveFire = () =>
+      Promise.resolve({ kind: "already-fired", executionId: "other-id" });
+    await firedSlot(other.parts, makeEval(), basePlan(), {
+      slotAt: at(0),
+      isBufferedCatchUp: false,
+    });
+    expect(other.drop).toHaveBeenCalledTimes(1);
+    expect(other.giveUpReservation).toHaveBeenCalledTimes(1);
+    expect(other.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ fired: expect.objectContaining({ executionId: "other-id" }) }),
+    );
+
+    // already-fired with same id -> skips drop AND skips giveUpReservation
+    const same = makeParts();
+    same.parts.store.reserveFire = () =>
+      Promise.resolve({ kind: "already-fired", executionId: "e-new" });
+    await firedSlot(same.parts, makeEval(), basePlan(), {
+      slotAt: at(0),
+      isBufferedCatchUp: false,
+    });
+    expect(same.drop).not.toHaveBeenCalled();
+    expect(same.giveUpReservation).not.toHaveBeenCalled();
+
+    // opening erased without reservation clears resumed
+    const erasedNoRes = makeParts();
+    const baseOf = erasedNoRes.parts.roots.of.bind(erasedNoRes.parts.roots);
+    erasedNoRes.parts.roots.of = async (wf) => ({
+      ...(await baseOf(wf)),
+      open: () => Promise.resolve({ kind: "erased", executionId: "e-erased" }),
+    });
+    await firedSlot(
+      erasedNoRes.parts,
+      makeEval({ reserved: undefined, resumed: { at: at(0), catchesUp: true } }),
+      basePlan(),
+      { slotAt: at(0), isBufferedCatchUp: false },
+    );
+    expect(erasedNoRes.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ resumed: undefined }),
+    );
+
+    // opening erased with reservation preserves resumed
+    const erasedWithRes = makeParts();
+    const baseOf2 = erasedWithRes.parts.roots.of.bind(erasedWithRes.parts.roots);
+    erasedWithRes.parts.roots.of = async (wf) => ({
+      ...(await baseOf2(wf)),
+      open: () => Promise.resolve({ kind: "erased", executionId: "e-erased" }),
+    });
+    await firedSlot(
+      erasedWithRes.parts,
+      makeEval({ reserved: RESERVED, resumed: { at: at(0), catchesUp: true } }),
+      basePlan(),
+      { slotAt: at(0), isBufferedCatchUp: false },
+    );
+    expect(erasedWithRes.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ resumed: { at: at(0), catchesUp: true } }),
+    );
+
+    // firedElsewhere with by: undefined and giveUpReservation: "nothing-reserved" skips roots.giveUp
+    const notRes = makeParts();
+    notRes.parts.store.reserveFire = () =>
+      Promise.resolve({ kind: "already-fired", executionId: undefined });
+    notRes.giveUpReservation.mockResolvedValueOnce("nothing-reserved");
+    await firedSlot(notRes.parts, makeEval(), basePlan(), {
+      slotAt: at(0),
+      isBufferedCatchUp: false,
+    });
+    expect(notRes.giveUp).not.toHaveBeenCalled();
+
+    // firedElsewhere with by: undefined, giveUpReservation: "given-up", roots.giveUp: "queued" commits own id
+    const queuedAfter = makeParts();
+    queuedAfter.parts.store.reserveFire = () =>
+      Promise.resolve({ kind: "already-fired", executionId: undefined });
+    queuedAfter.giveUp.mockResolvedValueOnce("queued");
+    await firedSlot(queuedAfter.parts, makeEval(), basePlan(), {
+      slotAt: at(0),
+      isBufferedCatchUp: false,
+    });
+    expect(queuedAfter.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ fired: expect.objectContaining({ executionId: "e-new" }) }),
+    );
+  });
+
+  it("schedule-firing: distinguishes foreign vs moved reservation, skips isLive/waitingOf, evaluates cleanly, and releases timer", async () => {
+    const { log, entries } = fullRecordingLog();
+    const isThere = vi.fn(() => Promise.resolve(false));
+    const isLive = vi.fn(() => Promise.resolve(false));
+    const waitingOf = vi.fn(() => Promise.resolve(undefined));
+    const commitEvaluation = vi.fn(() => Promise.resolve("committed" as const));
+    const timer = new VirtualClock(at(0));
+    const sleepAbortSignals: AbortSignal[] = [];
+    const realSleep = timer.sleep.bind(timer);
+    vi.spyOn(timer, "sleep").mockImplementation((delay, signal) => {
+      if (signal !== undefined) sleepAbortSignals.push(signal);
+      return realSleep(delay, signal);
+    });
+    const parts: ScheduleFiringParts = {
+      application: APPLICATION,
+      store: {
+        reserveFire: () => Promise.resolve({ kind: "reserved" }),
+        commitEvaluation,
+        holdReservation: () => Promise.resolve("held"),
+        giveUpReservation: () => Promise.resolve("given-up"),
+      },
+      schedules: new Map([["nightly-schedule", fakeDeclared({ isAsStored: () => false })]]),
+      roots: {
+        of: () =>
+          Promise.resolve({
+            open: () => Promise.reject(new Error("unused")),
+            enqueue: () => Promise.reject(new Error("unused")),
+            drop: () => Promise.resolve(),
+            giveUp: () => Promise.resolve("given-up"),
+          }),
+        isThere,
+        isLive,
+        waitingOf,
+      },
+      timer,
+      log,
+      stopping: new AbortController().signal,
+    };
+
+    // foreign definition with enabled same-tenant reservation -> NOT leftover, warns
+    const firing = new ScheduleFiring(parts);
+    await firing.evaluate(
+      baseClaim({ isEnabled: true, tenantId: "t-1", reserved: { ...RESERVED, tenantId: "t-1" } }),
+    );
+    expect(entries.some((e) => e.code === "schedule.definition-mismatch")).toBe(true);
+    expect(isThere).not.toHaveBeenCalled();
+
+    // moved tenant reservation -> leftover, settles without throwing or warning
+    entries.length = 0;
+    await firing.evaluate(
+      baseClaim({ isEnabled: true, tenantId: "t-2", reserved: { ...RESERVED, tenantId: "t-1" } }),
+    );
+    expect(entries.some((e) => e.code === "schedule.definition-mismatch")).toBe(false);
+    expect(isThere).toHaveBeenCalledTimes(1);
+
+    // matching declaration with no activeExecutionId -> skips isLive/waitingOf, no evaluation-failed, releases timer
+    const matchParts: ScheduleFiringParts = {
+      ...parts,
+      schedules: new Map([["nightly-schedule", fakeDeclared()]]),
+    };
+    entries.length = 0;
+    sleepAbortSignals.length = 0;
+    await new ScheduleFiring(matchParts).evaluate(
+      baseClaim({ activeExecutionId: undefined, nextFireAt: at(10) }),
+    );
+    expect(isLive).not.toHaveBeenCalled();
+    expect(waitingOf).not.toHaveBeenCalled();
+    expect(entries.some((e) => e.code === "schedule.evaluation-failed")).toBe(false);
+    expect(commitEvaluation).toHaveBeenCalled();
+    expect(sleepAbortSignals.length).toBeGreaterThan(0);
+    expect(sleepAbortSignals.every((s) => s.aborted)).toBe(true);
+  });
+
+  it("schedule-plan: covers searchedFrom bounds, undefined nextFireAt, and former.last boundary", async () => {
+    const baseSlots = everySlots(ms(minutes(1)));
+    const withinSpy = vi.fn(baseSlots.within.bind(baseSlots));
+    const nextSpy = vi.fn(baseSlots.next.bind(baseSlots));
+    const spiedSlots = { next: nextSpy, within: withinSpy };
+
+    // lastSlotAt undefined -> searchedFrom returns 0 closed slots without calling slots.within(_, before)
+    const before5 = at(5).getTime() - 1;
+    const noLast = await schedulePlanOf({
+      record: baseRecord({
+        nextFireAt: at(5),
+        nextSlotAt: undefined,
+        lastSlotAt: undefined,
+        search: undefined,
+      }),
+      meta: {
+        misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+        misfireGrace: minutes(5),
+        overlapPolicy: ScheduleOverlapPolicy.Skip,
+      },
+      options: {
+        slots: spiedSlots,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendarSearchWindow: minutes(10),
+      },
+      now: at(6).getTime(),
+      isActive: false,
+    });
+    expect(withinSpy).not.toHaveBeenCalledWith(expect.anything(), before5);
+    expect(noLast.skipped[ScheduleSkipReason.NonWorking]).toBeUndefined();
+
+    // lastSlotAt > before -> searchedFrom returns 0 closed slots without calling slots.within(_, before)
+    withinSpy.mockClear();
+    const afterBefore = await schedulePlanOf({
+      record: baseRecord({
+        nextFireAt: at(5),
+        nextSlotAt: undefined,
+        lastSlotAt: at(5),
+        search: undefined,
+      }),
+      meta: {
+        misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+        misfireGrace: minutes(5),
+        overlapPolicy: ScheduleOverlapPolicy.Skip,
+      },
+      options: {
+        slots: spiedSlots,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendarSearchWindow: minutes(10),
+      },
+      now: at(6).getTime(),
+      isActive: false,
+    });
+    expect(withinSpy).not.toHaveBeenCalledWith(expect.anything(), before5);
+    expect(afterBefore.skipped[ScheduleSkipReason.NonWorking]).toBeUndefined();
+
+    // lastSlotAt === before -> searchedFrom returns 0 closed slots (kills >= -> >)
+    withinSpy.mockClear();
+    const eqBefore = await schedulePlanOf({
+      record: baseRecord({
+        nextFireAt: at(5),
+        nextSlotAt: undefined,
+        lastSlotAt: new Date(before5),
+        search: undefined,
+      }),
+      meta: {
+        misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+        misfireGrace: minutes(5),
+        overlapPolicy: ScheduleOverlapPolicy.Skip,
+      },
+      options: {
+        slots: spiedSlots,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendarSearchWindow: minutes(10),
+      },
+      now: at(6).getTime(),
+      isActive: false,
+    });
+    expect(withinSpy).not.toHaveBeenCalledWith(before5, before5);
+    expect(eqBefore.skipped[ScheduleSkipReason.NonWorking]).toBeUndefined();
+
+    // nextFireAt undefined -> returns immediately without calling slots.next
+    nextSpy.mockClear();
+    const noDue = await schedulePlanOf({
+      record: baseRecord({
+        nextFireAt: undefined,
+        nextSlotAt: undefined,
+        lastSlotAt: undefined,
+        search: undefined,
+      }),
+      meta: {
+        misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+        misfireGrace: minutes(5),
+        overlapPolicy: ScheduleOverlapPolicy.Skip,
+      },
+      options: {
+        slots: spiedSlots,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendarSearchWindow: minutes(10),
+      },
+      now: at(5).getTime(),
+      isActive: false,
+    });
+    expect(noDue.fire).toBeUndefined();
+    expect(nextSpy).not.toHaveBeenCalled();
+
+    // former.last === at.nextSlotAt (deferred past now, before next raw slot) -> keeps previous lastSlotAt (kills <= -> <)
+    const deferredFormer = await schedulePlanOf({
+      record: baseRecord({
+        passedSlotAt: at(2),
+        passedRest: undefined,
+        lastSlotAt: at(1),
+        nextFireAt: at(2),
+        nextSlotAt: at(2),
+      }),
+      meta: {
+        misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+        misfireGrace: minutes(5),
+        overlapPolicy: ScheduleOverlapPolicy.Skip,
+      },
+      options: {
+        slots: baseSlots,
+        policy: ScheduleCalendarPolicy.NextWorkingInstant,
+        calendarSearchWindow: minutes(10),
+        calendar: new CalendarProbes(
+          { nextWorkingAt: () => Promise.resolve(at(2).getTime() + 30_000) },
+          10,
+        ),
+      },
+      now: at(2).getTime() + 10_000,
+      isActive: false,
+    });
+    expect(deferredFormer.lastSlotAt).toBe(at(1).getTime());
+  });
+
+  it("schedule-reserved: covers Skip calendar, NextWorkingInstant without calendar, resume boundary, buffered catch-up, buffering rules, and giveUp outcomes", async () => {
+    const makeEnv = (
+      declared: DeclaredSchedule,
+      recordOverrides: Partial<ScheduleRecord> = {},
+      isActive = false,
+    ) => {
+      const { log, entries } = fullRecordingLog();
+      const commitEvaluation = vi.fn(() => Promise.resolve("committed" as const));
+      const reserveFire = vi.fn(() => Promise.resolve({ kind: "reserved" as const }));
+      const giveUp = vi.fn<() => Promise<GivenUpRoot>>(() => Promise.resolve("given-up"));
+      const claimed = baseClaim({ reserved: RESERVED, ...recordOverrides });
+      const parts: ScheduleFiringParts = {
+        application: APPLICATION,
+        store: {
+          reserveFire,
+          commitEvaluation,
+          holdReservation: () => Promise.resolve("held"),
+          giveUpReservation: () => Promise.resolve("given-up"),
+        },
+        schedules: new Map([["nightly-schedule", declared]]),
+        roots: {
+          of: () =>
+            Promise.resolve({
+              open: () =>
+                Promise.resolve({
+                  kind: "opened",
+                  root: {
+                    tenantId: "t-1",
+                    executionId: RESERVED.executionId,
+                    threadId: "th-1",
+                    ownerId: undefined,
+                    start: "start",
+                    input: {},
+                    isReserved: true,
+                    row: queuedRow({ executionId: RESERVED.executionId }),
+                  },
+                }),
+              enqueue: () => Promise.resolve({ kind: "queued" }),
+              drop: () => Promise.resolve(),
+              giveUp,
+            }),
+          isThere: () => Promise.resolve(false),
+          isLive: () => Promise.resolve(isActive),
+          waitingOf: () => Promise.resolve(undefined),
+        },
+        timer: new VirtualClock(at(0)),
+        log,
+        stopping: new AbortController().signal,
+      };
+      const evaluation = {
+        ...claimed,
+        declared,
+        time: evaluationTimeOf(new VirtualClock(at(0)), seconds(10), new AbortController().signal),
+        plan: {
+          record: claimed.record,
+          meta: declared.meta,
+          options: declared.searchIn({ run: (w) => Promise.resolve(w()) }),
+          now: claimed.claimedAt.getTime(),
+          isActive,
+        },
+      };
+      return { parts, claimed, evaluation, entries, commitEvaluation, reserveFire, giveUp };
+    };
+
+    // Skip policy must NOT defer reserved slotAt via calendar.nextWorkingAt
+    const skipCal = vi.fn((instant: number) =>
+      Promise.resolve(instant === RESERVED.slotAt.getTime() ? at(10).getTime() : instant),
+    );
+    const skipEnv = makeEnv(
+      fakeDeclared({
+        meta: { whenNonWorking: ScheduleCalendarPolicy.Skip },
+        calendar: { nextWorkingAt: skipCal },
+      }),
+    );
+    await settledReservation(skipEnv.parts, skipEnv.claimed, skipEnv.evaluation, RESERVED);
+    expect(skipCal).not.toHaveBeenCalledWith(RESERVED.slotAt.getTime());
+
+    // NextWorkingInstant without calendar uses slotAt
+    const noCalEnv = makeEnv(
+      fakeDeclared({ meta: { whenNonWorking: ScheduleCalendarPolicy.NextWorkingInstant } }),
+    );
+    await settledReservation(noCalEnv.parts, noCalEnv.claimed, noCalEnv.evaluation, RESERVED);
+    expect(noCalEnv.reserveFire).toHaveBeenCalledTimes(1);
+
+    // dueAt === resumed.at with catchesUp: false -> skipped as Paused
+    const eqResume = makeEnv(fakeDeclared(), {
+      resumed: { at: RESERVED.slotAt, catchesUp: false },
+    });
+    await settledReservation(eqResume.parts, eqResume.claimed, eqResume.evaluation, RESERVED);
+    expect(eqResume.reserveFire).not.toHaveBeenCalled();
+    expect(eqResume.entries[0]?.attributes).toMatchObject({ paused: 1 });
+
+    // isEnabled: true with evaluation: undefined does not throw
+    const undefEval = makeEnv(fakeDeclared(), { isEnabled: true });
+    await settledReservation(undefEval.parts, undefEval.claimed, undefined, RESERVED);
+    expect(undefEval.commitEvaluation).toHaveBeenCalledTimes(1);
+
+    // buffered catch-up past grace still fires
+    const bufferedEnv = makeEnv(
+      fakeDeclared({
+        meta: {
+          misfirePolicy: ScheduleMisfirePolicy.FireLatestWithinGrace,
+          misfireGrace: seconds(10),
+        },
+      }),
+      { bufferedSlotAt: RESERVED.slotAt },
+    );
+    const bufferedClaim = { ...bufferedEnv.claimed, claimedAt: at(10) };
+    const bufferedEval = {
+      ...bufferedEnv.evaluation,
+      claimedAt: at(10),
+      plan: { ...bufferedEnv.evaluation.plan, now: at(10).getTime() },
+    };
+    await settledReservation(bufferedEnv.parts, bufferedClaim, bufferedEval, RESERVED);
+    expect(bufferedEnv.reserveFire).toHaveBeenCalledTimes(1);
+
+    // isActive + Skip -> does NOT buffer
+    const activeSkip = makeEnv(
+      fakeDeclared({ meta: { overlapPolicy: ScheduleOverlapPolicy.Skip } }),
+      { bufferedSlotAt: undefined },
+      true,
+    );
+    await settledReservation(activeSkip.parts, activeSkip.claimed, activeSkip.evaluation, RESERVED);
+    expect(activeSkip.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ bufferedSlotAt: undefined }),
+    );
+    expect(
+      activeSkip.entries.find((e) => e.code === "schedule.slots-skipped")?.attributes,
+    ).toMatchObject({
+      overlap: 2,
+    });
+
+    // isActive + BufferOne with newer bufferedSlotAt already set -> keeps newer one
+    const alreadyBuffered = makeEnv(
+      fakeDeclared({ meta: { overlapPolicy: ScheduleOverlapPolicy.BufferOne } }),
+      { bufferedSlotAt: at(10) },
+      true,
+    );
+    await settledReservation(
+      alreadyBuffered.parts,
+      alreadyBuffered.claimed,
+      alreadyBuffered.evaluation,
+      RESERVED,
+    );
+    expect(alreadyBuffered.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ bufferedSlotAt: at(10) }),
+    );
+
+    // isGivenUp with evaluation defined and inactive -> clears activeExecutionId
+    const clearActive = makeEnv(
+      fakeDeclared({ meta: { overlapPolicy: ScheduleOverlapPolicy.Skip } }),
+      { activeExecutionId: "old-run", reserved: { ...RESERVED, isGivenUp: true } },
+      false,
+    );
+    await settledReservation(clearActive.parts, clearActive.claimed, clearActive.evaluation, {
+      ...RESERVED,
+      isGivenUp: true,
+    });
+    expect(clearActive.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ activeExecutionId: undefined }),
+    );
+
+    // isKept + giveUp returns "erased" -> skips as Erased, logs tenantId & executionId
+    const keptErased = makeEnv(
+      fakeDeclared({ meta: { overlapPolicy: ScheduleOverlapPolicy.BufferOne } }),
+      { bufferedSlotAt: undefined },
+      true,
+    );
+    keptErased.giveUp.mockResolvedValueOnce("erased");
+    await settledReservation(keptErased.parts, keptErased.claimed, keptErased.evaluation, RESERVED);
+    expect(keptErased.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ bufferedSlotAt: undefined }),
+    );
+    expect(
+      keptErased.entries.find((e) => e.code === "schedule.reservation-given-up"),
+    ).toMatchObject({
+      tenantId: RESERVED.tenantId,
+      executionId: RESERVED.executionId,
+    });
+
+    // isKept + giveUp returns "given-up" with resumed.catchesUp === true -> preserves resumed
+    const keptResumed = makeEnv(
+      fakeDeclared({ meta: { overlapPolicy: ScheduleOverlapPolicy.BufferOne } }),
+      { bufferedSlotAt: undefined, resumed: { at: at(0), catchesUp: true } },
+      true,
+    );
+    await settledReservation(
+      keptResumed.parts,
+      keptResumed.claimed,
+      keptResumed.evaluation,
+      RESERVED,
+    );
+    expect(keptResumed.commitEvaluation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        bufferedSlotAt: RESERVED.slotAt,
+        resumed: { at: at(0), catchesUp: true },
+      }),
+    );
+  });
+
+  it("scheduler: keeps finished schedule in except via looked after Promise.race", async () => {
+    const controller = new AbortController();
+    const timer = new VirtualClock(at(0));
+    const exceptSeen: (readonly string[])[] = [];
+    const resolvers = new Map<string, () => void>();
+    let claims = 0;
+    const scheduler = startScheduler({
+      application: APPLICATION,
+      instanceId: "i-1",
+      store: {
+        claimDue: (_app, options) => {
+          exceptSeen.push(options.except ?? []);
+          claims += 1;
+          if (claims === 1) {
+            return Promise.resolve(
+              Array.from({ length: SCHEDULES_AT_ONCE }, (_, idx) =>
+                baseClaim({ schedule: `s-${String(idx)}` }),
+              ),
+            );
+          }
+          controller.abort();
+          for (const resolve of resolvers.values()) resolve();
+          return Promise.resolve([]);
+        },
+      },
+      build: () => ({ buildId: "b-1", buildSequence: 1 }),
+      timeouts: new Map([["s-0", seconds(10)]]),
+      sync: { run: () => Promise.resolve() },
+      firing: {
+        evaluate: (claimed) => {
+          if (claimed.record.schedule === "s-0") return Promise.resolve();
+          return new Promise<void>((resolve) => {
+            resolvers.set(claimed.record.schedule, resolve);
+          });
+        },
+      },
+      timer,
+      log: fullRecordingLog().log,
+      stopping: controller.signal,
+    });
+    await scheduler.ended;
+    expect(claims).toBe(2);
+    expect(exceptSeen[1]).toContain("s-0");
+  });
+
+  it("declared-schedules: skips missing meta, reports missing start/workflow errors, resolves calendar via container", () => {
+    @WorkflowStart({
+      name: "declared-start",
+      description: "Declared start",
+      input: ScheduleTickDto,
+    })
+    class DeclaredStart {}
+    @Workflow({
+      name: "declared-wf",
+      version: "1.0.0",
+      historyTtl: Ttl.Forever,
+      flow: [onStart(DeclaredStart).toFinish(SlotFinish)],
+    })
+    class DeclaredWorkflow {}
+
+    const calInstance = new DeclaredTestCalendar();
+    const containerGet = vi.fn((cls: unknown) => (cls === DeclaredTestCalendar ? calInstance : {}));
+    const meta = {
+      name: "cal-schedule",
+      start: DeclaredStart,
+      every: minutes(1),
+      timeZone: "UTC",
+      calendar: DeclaredTestCalendar,
+      whenNonWorking: ScheduleCalendarPolicy.Skip,
+      calendarSearchWindow: minutes(10),
+      maxCalendarProbes: 10,
+      misfirePolicy: ScheduleMisfirePolicy.FireLatestWithinGrace,
+      misfireGrace: minutes(5),
+      overlapPolicy: ScheduleOverlapPolicy.Skip,
+      enabled: true,
+      timeout: seconds(10),
+      deps: [],
+    };
+    class UnregisteredStart {
+      readonly kind = "unregistered";
+    }
+    class Sched {
+      readonly kind = "sched";
+    }
+    const makeAssembled = (
+      workflows: readonly { graph: { type: unknown } }[],
+      scheduleMetaOf: (cls: unknown) => unknown,
+    ) =>
+      ({
+        workflows,
+        schedules: [Sched],
+        componentOptions: { scheduleMetaOf },
+      }) as never;
+
+    // missing meta is skipped
+    expect(
+      declaredSchedulesOf(
+        makeAssembled([], () => undefined),
+        [],
+      ).size,
+    ).toBe(0);
+
+    // start not in any workflow throws exact message
+    expect(() =>
+      declaredSchedulesOf(
+        makeAssembled([], () => ({ ...meta, start: UnregisteredStart })),
+        [],
+      ),
+    ).toThrow("a schedule's start is in a workflow");
+
+    // workflow not in built list throws exact message
+    expect(() =>
+      declaredSchedulesOf(
+        makeAssembled([{ graph: { type: DeclaredWorkflow } }], () => meta),
+        [],
+      ),
+    ).toThrow("each workflow of a start is built");
+
+    // calendar resolved via container.get
+    const declared = declaredSchedulesOf(
+      makeAssembled([{ graph: { type: DeclaredWorkflow } }], () => meta),
+      [
+        {
+          deps: { config: { name: "declared-wf" }, container: { get: containerGet } },
+        } as never,
+      ],
+    );
+    expect(declared.size).toBe(1);
+    expect(containerGet).toHaveBeenCalledWith(DeclaredTestCalendar);
+    expect(
+      declared.get("cal-schedule")?.searchIn({ run: (w) => Promise.resolve(w()) }).calendar,
+    ).toBeDefined();
+  });
+});
+
+describe("schedule-trigger error details", () => {
+  it("includes schedule name in Disabled and NotDeclared errors", async () => {
+    const disabledRow = baseRecord({ schedule: "five-schedule", isEnabled: false });
+    const enabledRow = baseRecord({ schedule: "five-schedule", isEnabled: true });
+    const makeParts = (row: ScheduleRecord) =>
+      ({
+        assembled: {
+          name: APPLICATION,
+          workflows: [],
+          schedules: [],
+          componentOptions: { scheduleMetaOf: () => undefined },
+        },
+        workflows: [],
+        infrastructure: {
+          schedules: { list: () => Promise.resolve([row]) },
+          rootQueue: {},
+          records: {},
+          clock: new VirtualClock(at(0)),
+          businessClock: new VirtualClock(at(0)),
+        },
+        log: fullRecordingLog().log,
+      }) as never;
+
+    await expect(
+      triggeredSchedule(makeParts(disabledRow), "five-schedule", { idempotencyKey: "k-1" }),
+    ).rejects.toMatchObject({
+      code: "schedule.disabled",
+      schedule: "five-schedule",
+    });
+
+    await expect(
+      triggeredSchedule(makeParts(enabledRow), "five-schedule", { idempotencyKey: "k-1" }),
+    ).rejects.toMatchObject({
+      code: "schedule.not-declared",
+      schedule: "five-schedule",
+    });
+  });
+});
+
+describe("schedule-worker startSchedules", () => {
+  it("logs dormant enabled schedules only, handles calendar failure vs abort, releases timer, selects workflow, keeps snapshot log, and calls liveBuilds", async () => {
+    const { log, entries } = fullRecordingLog();
+    const clock = new VirtualClock(at(0));
+    const controller = new AbortController();
+    const sleepAbortSignals: AbortSignal[] = [];
+    const realSleep = clock.sleep.bind(clock);
+    vi.spyOn(clock, "sleep").mockImplementation((delay, signal) => {
+      if (signal !== undefined) sleepAbortSignals.push(signal);
+      return realSleep(delay, signal);
+    });
+
+    const wf0Scheduled = vi.fn(() =>
+      Promise.resolve({
+        open: () => Promise.reject(new Error("unused")),
+        enqueue: () => Promise.reject(new Error("unused")),
+        drop: () => Promise.resolve(),
+        giveUp: () => Promise.resolve("given-up" as const),
+        trigger: () => Promise.reject(new Error("unused")),
+      }),
+    );
+    const wf1Scheduled = vi.fn(() =>
+      Promise.resolve({
+        open: () => Promise.reject(new Error("unused")),
+        enqueue: () => Promise.reject(new Error("unused")),
+        drop: () => Promise.resolve(),
+        giveUp: () => Promise.resolve("given-up" as const),
+        trigger: () => Promise.reject(new Error("unused")),
+      }),
+    );
+    const keepSnapshot = vi.fn(() => Promise.reject(new Error("snap boom")));
+    const liveBuilds = vi.fn(() => Promise.resolve([]));
+
+    const higherBuildRow = baseRecord({
+      schedule: "s-wf1",
+      workflow: "wf1",
+      build: { buildId: "b-2", buildSequence: 2 },
+      reserved: RESERVED,
+    });
+    let claims = 0;
+    const scheduler = startSchedules({
+      assembled: {
+        name: APPLICATION,
+        workflows: [],
+        schedules: [],
+        componentOptions: { scheduleMetaOf: () => undefined },
+      } as never,
+      workflows: [
+        {
+          deps: { config: { name: "wf0" }, container: { get: () => ({}) } },
+          scheduled: wf0Scheduled,
+        } as never,
+        {
+          deps: { config: { name: "wf1" }, container: { get: () => ({}) } },
+          scheduled: wf1Scheduled,
+        } as never,
+      ],
+      infrastructure: {
+        schedules: {
+          list: () => Promise.resolve([higherBuildRow]),
+          declare: () => Promise.resolve({ dropped: [], takenOver: [], refused: [] }),
+          claimDue: () => {
+            claims += 1;
+            if (claims === 1) {
+              return Promise.resolve([
+                baseClaim({
+                  schedule: "s-wf1-found",
+                  workflow: "wf1",
+                  isEnabled: false,
+                  reserved: { ...RESERVED, isGivenUp: false },
+                }),
+                baseClaim({
+                  schedule: "s-wf1-given-up",
+                  workflow: "wf1",
+                  isEnabled: false,
+                  reserved: { ...RESERVED, isGivenUp: true },
+                }),
+              ]);
+            }
+            controller.abort();
+            return Promise.resolve([]);
+          },
+          reserveFire: () => Promise.resolve({ kind: "reserved" }),
+          commitEvaluation: () => Promise.resolve("committed"),
+          holdReservation: () => Promise.resolve("held"),
+          giveUpReservation: () => Promise.resolve("given-up"),
+        },
+        rootQueue: {
+          findByTenantIdAndExecutionId: () =>
+            Promise.resolve(
+              queuedRow({
+                executionId: RESERVED.executionId,
+                snapshotHash: "snap-1",
+                status: ExecutionRecordStatus.Queued,
+              }),
+            ),
+        },
+        records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
+        clock,
+        businessClock: clock,
+      } as never,
+      ownBuild: {
+        application: APPLICATION,
+        sources: { instanceId: "i-1" },
+        ref: { buildId: "b-1", buildSequence: 1, snapshotHash: "snap-1" },
+        aliveSince: () => at(0),
+        keepSnapshot,
+        records: { liveBuilds },
+      } as never,
+      log,
+      stopping: controller.signal,
+    });
+    await scheduler.ended;
+    expect(liveBuilds).toHaveBeenCalledWith(APPLICATION, at(0));
+    expect(wf1Scheduled).toHaveBeenCalledTimes(1);
+    expect(wf0Scheduled).not.toHaveBeenCalled();
+    expect(entries.some((e) => e.code === "root-queue.snapshot-unsaved")).toBe(true);
+    expect(sleepAbortSignals.length).toBeGreaterThan(0);
+  });
+
+  it("logs dormant enabled schedules only, handles calendar failure vs abort, releases timer, and falls back to workflows[0]", async () => {
+    @WorkflowStart({
+      name: "worker-start",
+      description: "Worker start",
+      input: ScheduleTickDto,
+    })
+    class WorkerStart {}
+    @Workflow({
+      name: "worker-wf",
+      version: "1.0.0",
+      historyTtl: Ttl.Forever,
+      flow: [onStart(WorkerStart).toFinish(SlotFinish)],
+    })
+    class WorkerWorkflow {}
+    class DormantEnabled {
+      readonly kind = "dormant-enabled";
+    }
+    class DormantDisabled {
+      readonly kind = "dormant-disabled";
+    }
+    class NonDormant {
+      readonly kind = "non-dormant";
+    }
+    class FailingCal {
+      readonly kind = "failing-cal";
+    }
+
+    let failCalendar = false;
+    let abortOnCalendar = false;
+    let dormantMode: "dormant" | "open" = "dormant";
+    const controller = new AbortController();
+    const calHandler = {
+      async addWorkingTime({ from, amount }: WorkingCalendarContext): Promise<Date> {
+        if (failCalendar) {
+          if (abortOnCalendar) controller.abort(new Error("stopping"));
+          throw new Error("cal boom");
+        }
+        if (dormantMode === "dormant") return new Date(from.getTime() + minutes(60));
+        return new Date(from.getTime() + amount.amount);
+      },
+    };
+    @WorkingCalendar({ name: "worker-cal" })
+    class WorkerCal {
+      addWorkingTime(request: WorkingCalendarContext): Promise<Date> {
+        return calHandler.addWorkingTime(request);
+      }
+    }
+
+    const baseMeta = {
+      start: WorkerStart,
+      every: minutes(1),
+      timeZone: "UTC",
+      calendar: WorkerCal,
+      whenNonWorking: ScheduleCalendarPolicy.Skip,
+      calendarSearchWindow: minutes(2),
+      maxCalendarProbes: 5,
+      misfirePolicy: ScheduleMisfirePolicy.FireLatestWithinGrace,
+      misfireGrace: minutes(5),
+      overlapPolicy: ScheduleOverlapPolicy.Skip,
+      timeout: seconds(10),
+      deps: [],
+    };
+    const metas = new Map<unknown, object>([
+      [DormantEnabled, { ...baseMeta, name: "dormant-on", enabled: true }],
+      [DormantDisabled, { ...baseMeta, name: "dormant-off", enabled: false }],
+      [NonDormant, { ...baseMeta, name: "active-on", enabled: true }],
+    ]);
+
+    const runSyncWith = async (classes: readonly unknown[]) => {
+      const { log, entries } = fullRecordingLog();
+      const clock = new VirtualClock(at(0));
+      const sleepAbortSignals: AbortSignal[] = [];
+      const realSleep = clock.sleep.bind(clock);
+      vi.spyOn(clock, "sleep").mockImplementation((delay, signal) => {
+        if (signal !== undefined) sleepAbortSignals.push(signal);
+        return realSleep(delay, signal);
+      });
+      const localStop = new AbortController();
+      const wf0Scheduled = vi.fn(() =>
+        Promise.resolve({
+          open: () => Promise.reject(new Error("unused")),
+          enqueue: () => Promise.reject(new Error("unused")),
+          drop: () => Promise.resolve(),
+          giveUp: () => Promise.resolve("given-up" as const),
+          trigger: () => Promise.reject(new Error("unused")),
+        }),
+      );
+      let declaredDefs: readonly unknown[] = [];
+      let claims = 0;
+      const scheduler = startSchedules({
+        assembled: {
+          name: APPLICATION,
+          workflows: [{ graph: { type: WorkerWorkflow } }],
+          schedules: classes,
+          componentOptions: { scheduleMetaOf: (cls: unknown) => metas.get(cls) },
+        } as never,
+        workflows: [
+          {
+            deps: {
+              config: { name: "worker-wf" },
+              container: { get: (cls: unknown) => (cls === WorkerCal ? new WorkerCal() : {}) },
+            },
+            scheduled: wf0Scheduled,
+          } as never,
+        ],
+        infrastructure: {
+          schedules: {
+            list: () => Promise.resolve([]),
+            declare: (_app: string, defs: readonly unknown[]) => {
+              declaredDefs = defs;
+              return Promise.resolve({ dropped: [] });
+            },
+            claimDue: () => {
+              claims += 1;
+              if (claims === 1) {
+                return Promise.resolve([
+                  baseClaim({
+                    schedule: "orphan",
+                    workflow: "missing-wf",
+                    isEnabled: false,
+                    reserved: { ...RESERVED, isGivenUp: true },
+                  }),
+                ]);
+              }
+              localStop.abort();
+              return Promise.resolve([]);
+            },
+            reserveFire: () => Promise.resolve({ kind: "reserved" }),
+            commitEvaluation: () => Promise.resolve("committed"),
+            holdReservation: () => Promise.resolve("held"),
+            giveUpReservation: () => Promise.resolve("given-up"),
+          },
+          rootQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+          records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
+          clock,
+          businessClock: clock,
+        } as never,
+        ownBuild: {
+          application: APPLICATION,
+          sources: { instanceId: "i-1" },
+          ref: { buildId: "b-1", buildSequence: 1, snapshotHash: "snap-1" },
+          aliveSince: () => at(0),
+          keepSnapshot: () => Promise.resolve(),
+          records: { liveBuilds: () => Promise.resolve([]) },
+        } as never,
+        log,
+        stopping:
+          classes.includes(FailingCal) && abortOnCalendar ? controller.signal : localStop.signal,
+      });
+      await scheduler.ended;
+      return { entries, declaredDefs, wf0Scheduled, sleepAbortSignals };
+    };
+
+    // dormant enabled logs schedule.dormant-no-working-slot with name, tenantId, and window
+    dormantMode = "dormant";
+    failCalendar = false;
+    const dormantOn = await runSyncWith([DormantEnabled]);
+    const dormantLog = dormantOn.entries.find((e) => e.code === "schedule.dormant-no-working-slot");
+    expect(dormantLog).toMatchObject({ tenantId: "default" });
+    expect(dormantLog?.message).toContain("dormant-on is dormant");
+    expect(dormantLog?.message).toContain("2 min");
+    expect(dormantOn.wf0Scheduled).toHaveBeenCalledTimes(1); // fallback to workflows[0] for missing-wf
+    expect(dormantOn.sleepAbortSignals.some((s) => s.aborted)).toBe(true);
+
+    // dormant disabled does NOT log dormant
+    const dormantOff = await runSyncWith([DormantDisabled]);
+    expect(dormantOff.entries.some((e) => e.code === "schedule.dormant-no-working-slot")).toBe(
+      false,
+    );
+
+    // non-dormant enabled does NOT log dormant
+    dormantMode = "open";
+    const openRun = await runSyncWith([NonDormant]);
+    expect(openRun.entries.some((e) => e.code === "schedule.dormant-no-working-slot")).toBe(false);
+
+    // calendar failure logs schedule.calendar-failed and falls back to definitionBeforeCalendar
+    metas.set(FailingCal, { ...baseMeta, name: "fail-cal", enabled: true });
+    failCalendar = true;
+    abortOnCalendar = false;
+    const calFailed = await runSyncWith([FailingCal]);
+    expect(calFailed.entries.find((e) => e.code === "schedule.calendar-failed")?.message).toContain(
+      "fail-cal: its calendar could not say when it is due next",
+    );
+    expect(calFailed.declaredDefs).toHaveLength(1);
+
+    // calendar failure when stopping is aborted throws stopping reason and does NOT warn
+    abortOnCalendar = true;
+    const calAborted = await runSyncWith([FailingCal]);
+    expect(calAborted.entries.some((e) => e.code === "schedule.calendar-failed")).toBe(false);
+    expect(calAborted.entries.some((e) => e.code === "schedule.look-failed")).toBe(true);
+
+    // workflows: [] with leftover reservation throws definedOf message "an instance runs a workflow"
+    const { log: emptyLog, entries: emptyEntries } = fullRecordingLog();
+    const emptyClock = new VirtualClock(at(0));
+    const emptyStop = new AbortController();
+    let emptyClaims = 0;
+    let emptyLogged!: () => void;
+    const emptyDone = new Promise<void>((resolve) => {
+      emptyLogged = resolve;
+    });
+    const emptyScheduler = startSchedules({
+      assembled: {
+        name: APPLICATION,
+        workflows: [],
+        schedules: [],
+        componentOptions: { scheduleMetaOf: () => undefined },
+      } as never,
+      workflows: [],
+      infrastructure: {
+        schedules: {
+          list: () => Promise.resolve([]),
+          declare: () => Promise.resolve({ dropped: [], takenOver: [], refused: [] }),
+          claimDue: async () => {
+            emptyClaims += 1;
+            if (emptyClaims === 1) {
+              return [
+                baseClaim({
+                  schedule: "empty-orphan",
+                  workflow: "missing-wf",
+                  isEnabled: false,
+                  reserved: { ...RESERVED, isGivenUp: true },
+                }),
+              ];
+            }
+            await emptyDone;
+            emptyStop.abort();
+            return [];
+          },
+          reserveFire: () => Promise.resolve({ kind: "reserved" }),
+          commitEvaluation: () => Promise.resolve("committed"),
+          holdReservation: () => Promise.resolve("held"),
+          giveUpReservation: () => Promise.resolve("given-up"),
+        },
+        rootQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+        records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
+        clock: emptyClock,
+        businessClock: emptyClock,
+      } as never,
+      ownBuild: {
+        application: APPLICATION,
+        sources: { instanceId: "i-1" },
+        ref: { buildId: "b-1", buildSequence: 1, snapshotHash: "snap-1" },
+        aliveSince: () => at(0),
+        keepSnapshot: () => Promise.resolve(),
+        records: { liveBuilds: () => Promise.resolve([]) },
+      } as never,
+      log: {
+        ...emptyLog,
+        error: (code, message, context) => {
+          emptyLog.error(code, message, context);
+          emptyLogged();
+        },
+      },
+      stopping: emptyStop.signal,
+    });
+    await emptyScheduler.ended;
+    expect(emptyEntries.map((e) => `${e.code}: ${e.message}`)).toEqual([
+      expect.stringContaining("an instance runs a workflow"),
+    ]);
+  });
+});
+
+describe("scheduled-root real app missing assertions", () => {
+  testWith(
+    scheduledApplication(
+      "memory",
+      [scheduleWith({ misfireGrace: seconds(10) })],
+      [RecordingLogger],
+    ),
+    {
+      storage: "listed",
+      instances: [{ role: ExecutionRole.Worker }],
+    },
+  )(
+    "covers late outcome, replayed queued outcome, notifyWorkAvailable, keepSnapshot guard, and giveUp cancel args",
+    async ({ app, clock }) => {
+      resetRuns();
+      resetLogged();
+      await app.ready();
+      const queue = app.resolve(RootExecutionQueueRepository);
+      const lease = app.resolve(ExecutionLeaseRepository);
+      const files = app.resolve(FileRepository);
+      const scheduleRepo = app.resolve(ScheduleRepository);
+      const enqueueSpy = vi.spyOn(queue, "enqueue");
+      const deleteSpy = vi.spyOn(files, "deleteByOwner");
+      const commitSpy = vi.spyOn(scheduleRepo, "commitEvaluation");
+      const claimIdSpy = vi.spyOn(lease, "claimExecutionId");
+      const notifySpy = vi.fn(() => Promise.resolve());
+      const origNotify = queue.notifyWorkAvailable?.bind(queue);
+      queue.notifyWorkAvailable = notifySpy;
+
+      try {
+        // late -> does NOT delete blobs and does NOT commitEvaluation
+        enqueueSpy.mockResolvedValueOnce({ kind: "late" });
+        commitSpy.mockClear();
+        deleteSpy.mockClear();
+        claimIdSpy.mockClear();
+        await pass(clock, minutes(5));
+        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(commitSpy).not.toHaveBeenCalled();
+
+        // reserved slot past grace -> claimExecutionId NOT called, giveUp calls requestCancel (plain error rethrows)
+        claimIdSpy.mockClear();
+        const cancelSpy = vi.spyOn(lease, "requestCancel");
+        const trees = app.resolve(ExecutionTreeRepository);
+        const treeSaveSpy = vi.spyOn(trees, "saveIfAbsentInTree");
+        cancelSpy.mockRejectedValueOnce(new Error("cancel boom"));
+        await pass(clock, minutes(1));
+        expect(claimIdSpy).not.toHaveBeenCalled();
+        expect(
+          logged.some(
+            (e) => e.code === "schedule.evaluation-failed" && e.message.includes("cancel boom"),
+          ),
+        ).toBe(true);
+
+        // next pass lets requestCancel succeed so writeCancelRequest persists requestedAt + ownerId: null
+        cancelSpy.mockRestore();
+        await pass(clock, minutes(1));
+        const savedCancel = treeSaveSpy.mock.calls.find(
+          (call) => call[1] === "@agboss/cancel-request",
+        );
+        expect(savedCancel?.[2]).toMatchObject({
+          ownerId: null,
+          requestedAt: expect.any(String),
+        });
+
+        // normal enqueue calls notifyWorkAvailable
+        enqueueSpy.mockRestore();
+        await pass(clock, minutes(5));
+        expect(notifySpy).toHaveBeenCalled();
+      } finally {
+        queue.notifyWorkAvailable = origNotify;
+      }
+    },
+  );
+});
+
+describe("scheduled-root direct unit paths", () => {
+  testWith(scheduledApplication("memory", [scheduleWith()], [RecordingLogger]), {
+    storage: "listed",
+    instances: [{ role: ExecutionRole.Worker }],
+  })(
+    "covers opened kind, isKeptSlot key, unreserved Erased throw, replayed open/closed, erased return, and giveUp return values",
+    async ({ app, clock }) => {
+      await app.ready();
+      const rootQueue = app.resolve(RootExecutionQueueRepository);
+      const leases = app.resolve(ExecutionLeaseRepository);
+      const trees = app.resolve(ExecutionTreeRepository);
+      const files = app.resolve(FileRepository);
+      const { log } = fullRecordingLog();
+      const keepSnapshot = vi.fn(() => Promise.resolve());
+      const appendIfRunAbsent = vi.fn(() => Promise.resolve(true));
+      const newRunId = vi.fn(() => Promise.resolve("e-minted"));
+      const deps = {
+        config: {
+          name: "slot-workflow",
+          version: "1.0.0",
+          defaults: {},
+          agents: {},
+        },
+        prompts: new Map(),
+        routers: [],
+        memories: undefined,
+        guardrails: undefined,
+        replyInterpreters: [],
+        rerankers: [],
+        featureSets: undefined,
+        graph: { nodes: new Map(), launches: [], flow: [] },
+        log,
+        container: { get: (token: unknown) => (token === FileRepository ? files : undefined) },
+        turns: {
+          threadOwner: () => Promise.resolve(undefined),
+          createThread: () => Promise.resolve(),
+          findByTenantIdAndRunId: () => Promise.resolve(undefined),
+          appendIfRunAbsent,
+          upsertRecord: () => Promise.resolve(),
+          append: () => Promise.resolve(),
+        },
+        steering: {
+          seal: undefined,
+          codec: undefined,
+        },
+        fingerprintKeys: undefined,
+        buildStamp: undefined,
+      };
+      const parts = {
+        deps,
+        graph: deps.graph,
+        contexts: {},
+        rootQueue,
+        idGenerator: { newThreadId: () => "th-unit", newRunId: () => "e-minted" },
+        clock,
+        inline: {
+          offload: () => Promise.resolve(),
+          offloadNew: () => Promise.resolve(),
+        },
+        ownBuild: {
+          ref: { buildId: "b-1", buildSequence: 1, snapshotHash: "snap-1" },
+          keepSnapshot,
+        },
+        experiments: undefined,
+        cancel: { leases, trees },
+        interrupt: {
+          deps,
+          leases,
+          trees,
+          rootQueue,
+          clock,
+          log,
+        },
+        admit: (_req: unknown, checks: () => Promise<unknown>) => checks(),
+        accepting: () => undefined,
+        newRunId,
+        treeGoneOf: () => Promise.resolve(TreeGone.Erased),
+        closeUnused: () => Promise.resolve(),
+      };
+
+      // override admit to return checked enqueue payload directly
+      const openParts = {
+        ...parts,
+        admit: () =>
+          Promise.resolve({
+            name: "slot-start",
+            input: {},
+            contexts: { tenant: { tenantId: "default", weight: 1 } },
+            access: { tenantId: "default", ownerId: undefined },
+          }),
+      };
+      const roots = scheduledRootsOf(openParts as never);
+
+      // open returns kind: "opened" and appends :executionId when isKeptSlot is true
+      const opened = await roots.open({
+        start: SlotStart,
+        input: {},
+        tenant: undefined,
+        slotKey: "app:s:1",
+        isKeptSlot: true,
+        enqueueUntil: at(10),
+      });
+      expect(opened.kind).toBe("opened");
+      if (opened.kind !== "opened") throw new Error("expected opened");
+      expect(opened.root.row.scheduleSlotKey).toBe("app:s:1:e-minted");
+
+      // open with executionId undefined and ExecutionError.Erased throws instead of calling goneAs
+      const erasedOpen = scheduledRootsOf({
+        ...openParts,
+        admit: () =>
+          Promise.reject(new ExecutionError.Erased({ tenantId: "default", rootExecutionId: "x" })),
+      } as never);
+      await expect(
+        erasedOpen.open({
+          start: SlotStart,
+          input: {},
+          tenant: undefined,
+          slotKey: "app:s:2",
+          enqueueUntil: at(10),
+        }),
+      ).rejects.toBeInstanceOf(ExecutionError.Erased);
+
+      const enqueueSpy = vi.spyOn(rootQueue, "enqueue");
+
+      // replayed closed row does NOT call keepSnapshot and returns { kind: "queued" }
+      enqueueSpy.mockResolvedValueOnce({
+        kind: "replayed",
+        row: { ...opened.root.row, status: ExecutionRecordStatus.Answered },
+      });
+      keepSnapshot.mockClear();
+      expect(await roots.enqueue(opened.root)).toEqual({ kind: "queued" });
+      expect(keepSnapshot).not.toHaveBeenCalled();
+
+      // erased returns exact { kind: "erased" }
+      enqueueSpy.mockResolvedValueOnce({ kind: "erased" });
+      expect(await roots.enqueue(opened.root)).toEqual({ kind: "erased" });
+
+      // giveUp: row exists and is withdrawn -> returns "given-up"
+      await rootQueue.enqueue({ ...opened.root.row, executionId: "e-withdraw" });
+      expect(await roots.giveUp({ tenantId: "default", executionId: "e-withdraw" })).toBe(
+        "given-up",
+      );
+
+      // giveUp: row exists, withdrawal returns false, remaining row is non-erased -> returns "queued"
+      const findSpy = vi.spyOn(rootQueue, "findByTenantIdAndExecutionId");
+      const withdrawSpy = vi.spyOn(rootQueue, "withdrawQueuedByExecutionId");
+      const runningRow = {
+        ...opened.root.row,
+        executionId: "e-running",
+        status: ExecutionRecordStatus.Running,
+      };
+      findSpy
+        .mockResolvedValueOnce(runningRow)
+        .mockResolvedValueOnce(runningRow)
+        .mockResolvedValueOnce(runningRow);
+      withdrawSpy.mockResolvedValueOnce(false);
+      expect(await roots.giveUp({ tenantId: "default", executionId: "e-running" })).toBe("queued");
+
+      // giveUp: row exists, withdrawal returns false, second lookup returns undefined -> returns "queued"
+      findSpy
+        .mockResolvedValueOnce(runningRow)
+        .mockResolvedValueOnce(runningRow)
+        .mockResolvedValueOnce(undefined);
+      withdrawSpy.mockResolvedValueOnce(false);
+      expect(await roots.giveUp({ tenantId: "default", executionId: "e-gone" })).toBe("queued");
+    },
+  );
+});

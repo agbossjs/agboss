@@ -429,6 +429,38 @@ describe("schedule-sync", () => {
     expect(declare).toHaveBeenCalledTimes(2);
   });
 
+  it("re-declares when a live row has a different buildId, a different buildSequence, or no build", async () => {
+    const { db, store, makeSync } = syncWorld();
+    const declare = vi.spyOn(store, "declare");
+    const sync = makeSync(refOf(1), ["own"], () =>
+      Promise.resolve([definitionOf({ schedule: "own" })]),
+    );
+    await sync.run();
+    expect(declare).toHaveBeenCalledTimes(1);
+
+    // same buildId, different buildSequence (<= own so no rollback lookup is needed)
+    const foreignKey = JSON.stringify([APPLICATION, "foreign"]);
+    db.schedules.set(
+      foreignKey,
+      baseRow({ schedule: "foreign", build: { buildId: "build-1", buildSequence: 0 } }),
+    );
+    await sync.run();
+    expect(declare).toHaveBeenCalledTimes(2);
+
+    // different buildId, same buildSequence
+    db.schedules.set(
+      foreignKey,
+      baseRow({ schedule: "foreign", build: { buildId: "other-id", buildSequence: 1 } }),
+    );
+    await sync.run();
+    expect(declare).toHaveBeenCalledTimes(3);
+
+    // undefined build on a live row
+    db.schedules.set(foreignKey, baseRow({ schedule: "foreign", build: undefined }));
+    await sync.run();
+    expect(declare).toHaveBeenCalledTimes(4);
+  });
+
   it("reports dropped slot without rest, with uncountable rest missing cadence, and logs tenant-erased wording", async () => {
     const { store, entries, onDropped, makeSync } = syncWorld();
     vi.spyOn(store, "declare")
@@ -561,7 +593,7 @@ describe("sqlite-schedule-rows and sqlite-schedule-schema", () => {
   });
 
   it("names schedule and row id in errors when decoding malformed JSON or row", () => {
-    expect(() => scheduleRowOf({ invalid: true })).toThrow(/schedule/);
+    expect(() => scheduleRowOf({ invalid: true })).toThrow(/^a stored schedule is not readable:/);
     expect(() =>
       scheduleRowOf(
         rawSqliteRow({
@@ -571,7 +603,9 @@ describe("sqlite-schedule-rows and sqlite-schedule-schema", () => {
           reserved_skipped: "{not-json",
         }),
       ),
-    ).toThrow(/schedule.*bad-skipped/);
+    ).toThrow(
+      /^a stored schedule is not readable \(schedule bad-skipped\): the text is not valid JSON$/,
+    );
     expect(() =>
       scheduleRowOf(
         rawSqliteRow({
@@ -581,7 +615,9 @@ describe("sqlite-schedule-rows and sqlite-schedule-schema", () => {
           reserved_uncounted: "{not-json",
         }),
       ),
-    ).toThrow(/schedule.*bad-uncounted/);
+    ).toThrow(
+      /^a stored schedule is not readable \(schedule bad-uncounted\): the text is not valid JSON$/,
+    );
   });
 
   it("adds upgrade columns with their exact SQLite types and pings through connection", async () => {
@@ -611,7 +647,14 @@ describe("sqlite-schedule-rows and sqlite-schedule-schema", () => {
     const inspect = new DatabaseSync(path, { readOnly: true });
     const cols = inspect.prepare("PRAGMA table_info(agboss_schedules)").all();
     inspect.close();
-    for (const [, name, type] of SCHEDULES_ADDED)
+    const expectedAdded = [
+      ["agboss_schedules", "cadence_since", "INTEGER"],
+      ["agboss_schedules", "passed_since", "INTEGER"],
+      ["agboss_schedules", "reserved_is_given_up", "INTEGER"],
+      ["agboss_schedules", "reserved_uncounted", "TEXT"],
+    ] as const;
+    expect(SCHEDULES_ADDED).toEqual(expectedAdded);
+    for (const [, name, type] of expectedAdded)
       expect(cols.find((c) => c.name === name)?.type).toBe(type);
   });
 });
@@ -629,6 +672,15 @@ describe("schedule-row, schedule-open-slots, schedule-declared-row, schedule-ste
         at(1),
       ),
     ).toBe(false);
+    expect(
+      isWaiting(
+        baseRecord({
+          nextFireAt: at(0),
+          activeExecutionId: "run-1",
+        }),
+        at(1),
+      ),
+    ).toBe(true);
     expect(isClaimable(baseRow({ schedule: "Stryker was here" }), { build: BUILD_1 }, at(1))).toBe(
       true,
     );
@@ -665,7 +717,7 @@ describe("schedule-row, schedule-open-slots, schedule-declared-row, schedule-ste
       bufferedSlotAt: undefined,
       lastSlotAt: sameInstantB,
     });
-    expect(evaluatedSame.record.lastSlotAt?.getTime()).toBe(sameInstantA.getTime());
+    expect(evaluatedSame.record.lastSlotAt).toBe(sameInstantA);
 
     expect(heldRow(baseRow({ isPaused: true, reserved: undefined }))).toBeUndefined();
     expect(heldRow(baseRow({ isPaused: true, reserved: RESERVED }, 7))?.token).toBe(8);
@@ -715,12 +767,12 @@ describe("schedule-row, schedule-open-slots, schedule-declared-row, schedule-ste
     const declarer1 = { application: APPLICATION, build: BUILD_1, rolledBack: [], now: at(5) };
     const declarer2 = { application: APPLICATION, build: BUILD_2, rolledBack: [], now: at(5) };
 
-    // nextFireAt undefined -> never opens earlier
+    // nextFireAt undefined -> never opens earlier even when nextSlotAt is set
     expect(
       declaredRow(
         declarer1,
         baseRow({ nextFireAt: undefined, nextSlotAt: undefined }),
-        definitionOf({ nextFireAt: undefined, nextSlotAt: undefined }),
+        definitionOf({ nextFireAt: undefined, nextSlotAt: at(10) }),
       ),
     ).toBeUndefined();
 
@@ -746,7 +798,7 @@ describe("schedule-row, schedule-open-slots, schedule-declared-row, schedule-ste
       )?.row.record.nextFireAt,
     ).toBeUndefined();
 
-    // same nextFireAt/search slotAt: not strictly earlier
+    // same nextFireAt/search slotAt: not strictly earlier (distinct fields prove no overwrite)
     const withSearch = baseRow({
       nextFireAt: at(10),
       nextSlotAt: at(10),
@@ -757,9 +809,9 @@ describe("schedule-row, schedule-open-slots, schedule-declared-row, schedule-ste
         declarer1,
         withSearch,
         definitionOf({
-          nextFireAt: at(10),
+          nextFireAt: at(11),
           nextSlotAt: at(10),
-          search: { slotAt: at(10), until: at(20) },
+          search: { slotAt: at(10), until: at(25) },
         }),
       ),
     ).toBeUndefined();
@@ -767,7 +819,7 @@ describe("schedule-row, schedule-open-slots, schedule-declared-row, schedule-ste
       declaredRow(
         declarer1,
         baseRow({ nextFireAt: at(10), nextSlotAt: at(10), lastSlotAt: undefined }),
-        definitionOf({ nextFireAt: at(10), nextSlotAt: at(10) }),
+        definitionOf({ nextFireAt: at(10), nextSlotAt: at(11) }),
       ),
     ).toBeUndefined();
 
@@ -783,10 +835,25 @@ describe("schedule-row, schedule-open-slots, schedule-declared-row, schedule-ste
         ?.row.record.passedSlotAt,
     ).toEqual(at(1));
 
-    // earlier slot with passedSlotAt undefined and search set -> does NOT pull openSlotOf as passedSlotAt
+    // earlier slot with passedSlotAt undefined and search undefined -> pulls openSlotOf (<= now) as passedSlotAt
+    const waitingNoSearch = baseRow({
+      nextFireAt: at(10),
+      nextSlotAt: at(2),
+      passedSlotAt: undefined,
+      search: undefined,
+    });
+    expect(
+      declaredRow(
+        declarer1,
+        waitingNoSearch,
+        definitionOf({ nextFireAt: at(5), nextSlotAt: at(1) }),
+      )?.row.record.passedSlotAt,
+    ).toEqual(at(2));
+
+    // earlier slot with passedSlotAt undefined and search set -> does NOT pull openSlotOf (<= now) as passedSlotAt
     const withSearchOnly = baseRow({
       nextFireAt: at(10),
-      nextSlotAt: at(10),
+      nextSlotAt: at(2),
       passedSlotAt: undefined,
       search: { slotAt: at(2), until: at(8) },
     });
