@@ -78,7 +78,9 @@ function closeLookups(dns: Surface, refuse: Refuse): void {
 
 /** The program a command starts: its arguments, and a variable set before it, may hold a secret. */
 function programOf(command: unknown): string {
+  // Stryker disable next-line StringLiteral: String.prototype.split with limit 1 always returns at least one element, so the default is unreachable
   const [first = ""] = String(command).trim().split(/\s/u, 1);
+  // Stryker disable next-line StringLiteral: String.prototype.split always returns at least one element, so .at(-1) is never undefined
   const name = first.split(/[\\/]/u).at(-1) ?? "";
   return /^[\w.+-]+$/u.test(name) && !first.includes("=") ? name : "a command";
 }

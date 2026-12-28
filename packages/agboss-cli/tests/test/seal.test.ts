@@ -38,7 +38,15 @@ function sealed() {
     class Resolver extends Base {}
     Object.defineProperty(Resolver.prototype, "resolveTxt", standIn);
     return {
-      ...functions("lookup", "lookupService", "resolve", "reverse", "getServers"),
+      ...functions(
+        "lookup",
+        "lookupService",
+        "lookupExtra",
+        "resolve",
+        "reverse",
+        "myReverse",
+        "getServers",
+      ),
       Resolver,
     };
   };
@@ -160,6 +168,8 @@ describe("what the seal refuses", () => {
       [prototypeOf(modules["node:net"], "Server"), "close"],
       [prototypeOf(modules["node:dgram"], "Socket"), "close"],
       [dns, "getServers"],
+      [dns, "lookupExtra"],
+      [dns, "myReverse"],
       [prototypeOf(dns, "Resolver"), "cancel"],
       [prototypeOf(children, "ChildProcess"), "kill"],
       [modules["node:inspector"], "url"],
@@ -182,6 +192,7 @@ describe("what the seal refuses", () => {
     expect(told("exec", "psql postgres://app:hunter2@db/x")).toBe("exec psql");
     expect(told("exec", "PGPASSWORD=hunter2 psql")).toBe("exec a command");
     expect(told("exec", "$(echo hunter2)")).toBe("exec a command");
+    expect(told("exec", "foo:bar")).toBe("exec a command");
     expect(told("exec", "")).toBe("exec a command");
     expect(told("fork", new URL("file:///app/worker.js"))).toBe("fork worker.js");
     expect(told("execFile", "C:\\\\bin\\\\psql.exe")).toBe("execFile psql.exe");

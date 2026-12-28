@@ -2,12 +2,30 @@
  * #1625 AC2 / AC3 — a refactor never leaves a half-edited tree: the workspace's edits reach the disk all or nothing,
  * and a failure at any step puts every file back.
  */
+import * as fs from "node:fs";
 import { chmodSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { applyWorkspace, REAL_OPS, type FileOps } from "../../src/refactor/transaction.js";
 import { VirtualWorkspace } from "../../src/refactor/virtual-workspace.js";
 import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
+
+const writeSpyState: { onWrite?: (file: string, options: unknown) => void } = {};
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  return {
+    ...actual,
+    writeFileSync: (
+      file: fs.PathOrFileDescriptor,
+      data: string | NodeJS.ArrayBufferView,
+      options?: fs.WriteFileOptions,
+    ) => {
+      if (typeof file === "string") writeSpyState.onWrite?.(file, options);
+      actual.writeFileSync(file, data, options);
+    },
+  };
+});
 
 afterAll(() => {
   removeRoots();
@@ -347,5 +365,27 @@ describe.skipIf(process.platform === "win32")("#998: the permission bits of the 
 
     expect(readFileSync(join(root, ".env"), "utf8")).toBe("SECRET=1");
     expect(bitsOf(join(root, ".env"))).toBe(0o600);
+  });
+
+  it("writes private files with mode from the first byte and overrides umask via chmod", () => {
+    const root = freshRoot("tx-mode-umask");
+    const previous = process.umask(0o022);
+    const seenModes: unknown[] = [];
+    writeSpyState.onWrite = (file, options) => {
+      if (file.includes(".env.agboss-tmp-")) seenModes.push(options);
+    };
+    try {
+      const workspace = new VirtualWorkspace(root);
+      workspace.write(".env", "SECRET=1", 0o600);
+      workspace.write("shared.txt", "DATA", 0o660);
+      applyWorkspace(workspace);
+    } finally {
+      writeSpyState.onWrite = undefined;
+      process.umask(previous);
+    }
+
+    expect(seenModes).toEqual([{ mode: 0o600 }]);
+    expect(bitsOf(join(root, ".env"))).toBe(0o600);
+    expect(bitsOf(join(root, "shared.txt"))).toBe(0o660);
   });
 });

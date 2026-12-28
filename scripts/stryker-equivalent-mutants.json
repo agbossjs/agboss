@@ -3388,5 +3388,265 @@
     "replacement": "a.record.schedule <= b.record.schedule",
     "nth": 1,
     "reason": "database.schedules is keyed by [application, schedule], so after filtering to one application all row schedule names are distinct and equality never occurs."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/test/seal.ts",
+    "mutator": "MethodExpression",
+    "line": "Object.keys(surface).filter((name) => typeof surface[name] === \"function\");",
+    "original": "Object.keys(surface).filter((name) => typeof surface[name] === \"function\")",
+    "replacement": "Object.keys(surface)",
+    "nth": 1,
+    "reason": "functionsOf is private and only called in closeLookups to feed close(), which checks typeof surface[name] !== \"function\" and skips non-functions; neither node:dns nor node:dns.promises has enumerable getters, so the exact same functions are closed."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/test/seal.ts",
+    "mutator": "ConditionalExpression",
+    "line": "Object.keys(surface).filter((name) => typeof surface[name] === \"function\");",
+    "original": "typeof surface[name] === \"function\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "functionsOf is private and only called in closeLookups to feed close(), which checks typeof surface[name] !== \"function\" and skips non-functions; neither node:dns nor node:dns.promises has enumerable getters, so the exact same functions are closed."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/test/summaries.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    throw unreadable();\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "when JSON.parse throws, parsed stays undefined; field(undefined, \"kind\") checks isRecord(undefined) which is false and returns undefined, so the next if (typeof kind !== \"string\" || ...) always runs and throws the identical unreadable() error."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/symbol-refs.ts",
+    "mutator": "ArrowFunction",
+    "line": "getScriptVersion: () => \"1\",",
+    "original": "() => \"1\"",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "findTargetReferences creates a fresh DocumentRegistry and LanguageService for a single findRenameLocations call; isProgramUptoDate short-circuits while program is undefined, createLanguageServiceSourceFile stores version verbatim without checking it, acquireOrUpdateDocument only compares entry.sourceFile.version !== version2 (false when every file returns the same constant, \"1\" or undefined), and BuilderProgram checks on sourceFile.version are never reached by createLanguageService"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/symbol-refs.ts",
+    "mutator": "StringLiteral",
+    "line": "getScriptVersion: () => \"1\",",
+    "original": "\"1\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "findTargetReferences creates a fresh DocumentRegistry and LanguageService for a single findRenameLocations call; isProgramUptoDate short-circuits while program is undefined, createLanguageServiceSourceFile stores version verbatim without checking it, acquireOrUpdateDocument only compares entry.sourceFile.version !== version2 (false when every file returns the same constant, \"1\" or \"\"), and BuilderProgram checks on sourceFile.version are never reached by createLanguageService"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/symbol-refs.ts",
+    "mutator": "ObjectLiteral",
+    "line": "service.findRenameLocations(abs(target.file), identifier.getStart(), false, false, {",
+    "original": "{\n      providePrefixAndSuffixTextForRename: false,\n    }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "TypeScript findRenameLocations treats omitted providePrefixAndSuffixTextForRename identically to false"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/symbol-refs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (source === undefined) return false;",
+    "original": "source === undefined",
+    "replacement": "false",
+    "nth": 2,
+    "reason": "referencesOtherFiles passes source to ts.forEachChild(source, scan), which returns immediately when source is undefined, leaving shared false"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/symbol-refs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return declPath !== undefined && otherFiles.has(declPath);",
+    "original": "declPath !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "otherFiles is a ReadonlySet<string> (the only production caller, isDedicatedTest in remove.ts, passes a Set<string>), so otherFiles.has(undefined) is always false"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/targets/workflow-scope.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (targetPath !== undefined && targetPath !== path) found.add(targetPath);",
+    "original": "targetPath !== path",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "referencedFilesOf is private to workflowScopeOf, whose BFS loop adds every path to visited before pushing it to queue (starting with workflow.file), so current is always already in visited and any self-reference targetPath === current is skipped by visited.has(next)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/targets/workflow-scope.ts",
+    "mutator": "MethodExpression",
+    "line": "workflows.filter((one) => one.file !== workflow.file).map((one) => one.file),",
+    "original": "workflows.filter((one) => one.file !== workflow.file)",
+    "replacement": "workflows",
+    "nth": 1,
+    "reason": "workflow.file is already in visited before the BFS loop, and otherWorkflowFiles is only checked in visited.has(next) || otherWorkflowFiles.has(next)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/targets/workflow-scope.ts",
+    "mutator": "ConditionalExpression",
+    "line": "workflows.filter((one) => one.file !== workflow.file).map((one) => one.file),",
+    "original": "one.file !== workflow.file",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "workflow.file is already in visited before the BFS loop, and otherWorkflowFiles is only checked in visited.has(next) || otherWorkflowFiles.has(next)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/ledger.ts",
+    "mutator": "EqualityOperator",
+    "line": "for (let index = 0; index < lines.length; index++) {",
+    "original": "index < lines.length",
+    "replacement": "index <= lines.length",
+    "nth": 1,
+    "reason": "on the extra iteration index === lines.length, lines[index] is undefined, coalesced to \"\", trimmed to \"\", and skipped by the empty-line continue"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "relDir === \".\" ||",
+    "original": "relDir === \".\" ||\n      // Stryker disable next-line ConditionalExpression: posix.join(\"\", name) === name\n      relDir === \"\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "for any directory entry name returned by readdirSync, posix.join(\".\", name) === name and posix.join(\"\", name) === name"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "LogicalOperator",
+    "line": "relDir === \".\" ||",
+    "original": "relDir === \".\" ||\n      // Stryker disable next-line ConditionalExpression: posix.join(\"\", name) === name\n      relDir === \"\"",
+    "replacement": "relDir === \".\" &&\n// Stryker disable next-line ConditionalExpression: posix.join(\"\", name) === name\nrelDir === \"\"",
+    "nth": 1,
+    "reason": "for any directory entry name returned by readdirSync, posix.join(\".\", name) === name and posix.join(\"\", name) === name"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "relDir === \".\" ||",
+    "original": "relDir === \".\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "for any directory entry name returned by readdirSync, posix.join(\".\", name) === name"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "StringLiteral",
+    "line": "relDir === \".\" ||",
+    "original": "\".\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "replacing \".\" with \"\" still takes the true branch for relDir === \"\" and falls through to posix.join(\".\", name) for relDir === \".\", and for any directory entry name returned by readdirSync, posix.join(\".\", name) === name"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (rel === \"\" || rel === \".\" || rel.startsWith(\"../\") || rel === \"..\") return;",
+    "original": "rel === \"\" || rel === \".\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when rel is \"\" or \".\", rel.split(\"/\").filter((part) => part !== \"\" && part !== \".\") is empty, so the loop executes zero times and refuseSymlink returns"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "LogicalOperator",
+    "line": "if (rel === \"\" || rel === \".\" || rel.startsWith(\"../\") || rel === \"..\") return;",
+    "original": "rel === \"\" || rel === \".\"",
+    "replacement": "rel === \"\" && rel === \".\"",
+    "nth": 1,
+    "reason": "when rel is \"\" or \".\", rel.split(\"/\").filter((part) => part !== \"\" && part !== \".\") is empty, so the loop executes zero times and refuseSymlink returns"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (rel === \"\" || rel === \".\" || rel.startsWith(\"../\") || rel === \"..\") return;",
+    "original": "rel === \"\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when rel is \"\", rel.split(\"/\").filter((part) => part !== \"\" && part !== \".\") is empty, so the loop executes zero times and refuseSymlink returns"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (rel === \"\" || rel === \".\" || rel.startsWith(\"../\") || rel === \"..\") return;",
+    "original": "rel === \".\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "when rel is \".\", rel.split(\"/\").filter((part) => part !== \"\" && part !== \".\") is empty, so the loop executes zero times and refuseSymlink returns"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/safe-fs.ts",
+    "mutator": "StringLiteral",
+    "line": "if (rel === \"\" || rel === \".\" || rel.startsWith(\"../\") || rel === \"..\") return;",
+    "original": "\".\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "when rel is \".\", rel.split(\"/\").filter((part) => part !== \"\" && part !== \".\") is empty, so the loop executes zero times and refuseSymlink returns; rel === \"\" is already handled by the first disjunct"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/canonical-json.ts",
+    "mutator": "EqualityOperator",
+    "line": "const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);",
+    "original": "a < b",
+    "replacement": "a <= b",
+    "nth": 1,
+    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); V8 TimSort never compares an element with itself, so a === b never occurs"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/canonical-json.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);",
+    "original": "a > b",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); V8 TimSort only branches on comparator < 0 and produces identical order when 1 is replaced by 0"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/canonical-json.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);",
+    "original": "a > b",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); V8 TimSort never compares an element with itself, so !(a < b) guarantees a > b (and V8 TimSort only branches on comparator < 0 anyway)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/canonical-json.ts",
+    "mutator": "EqualityOperator",
+    "line": "const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);",
+    "original": "a > b",
+    "replacement": "a >= b",
+    "nth": 1,
+    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); V8 TimSort never compares an element with itself, so a >= b equals a > b (and V8 TimSort only branches on comparator < 0 anyway)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/canonical-json.ts",
+    "mutator": "EqualityOperator",
+    "line": "const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);",
+    "original": "a > b",
+    "replacement": "a <= b",
+    "nth": 1,
+    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); when !(a < b), a <= b is false, returning 0 instead of 1, and V8 TimSort only branches on comparator < 0"
   }
 ]

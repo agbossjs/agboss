@@ -1,6 +1,7 @@
 /**
  * In-process unit tests closing survivor gaps in `src/test/` (#1625, shard `cli-day2`).
  */
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -222,19 +223,39 @@ describe("sealed-error, seal-permissions, seal-sqlite, and seal", () => {
     });
     expect(refusalIn(undefPerm)?.attempt).toBe("use what needs a permission (other msg)");
 
-    // deep cause chain > 10 hops
+    const nonWriteWithResource = Object.assign(new Error("denied"), {
+      code: "ERR_ACCESS_DENIED",
+      permission: "ChildProcessSpawn",
+      resource: "/bin/sh",
+    });
+    expect(refusalIn(nonWriteWithResource)?.attempt).toBe(
+      "use what needs a permission (ChildProcessSpawn)",
+    );
+
+    // deep cause chain beyond MAX_ERROR_WALK (4096)
     let deep: Error = new SealedError("connect to deep:1");
-    for (let i = 0; i < 15; i += 1) deep = new Error(`wrap-${String(i)}`, { cause: deep });
+    for (let i = 0; i < 4100; i += 1) deep = new Error(`wrap-${String(i)}`, { cause: deep });
     expect(refusalIn(deep)?.attempt).toBe("connect to deep:1");
   });
 
-  it("tellPermissions ignores non-trailing callbacks, uppercase names, and non-refusal dlopen errors", () => {
+  it("tellPermissions ignores non-trailing callbacks, uppercase names, non-functions, and non-refusal dlopen errors, and wraps trailing callbacks past index 1", () => {
     const attempts: SealedError[] = [];
     const cb = vi.fn(() => "ok");
+    const helper = () => "cls";
+    const deniedWrite = Object.assign(new Error("Use --allow-fs-write"), {
+      code: "ERR_ACCESS_DENIED",
+      permission: "FileSystemWrite",
+      resource: "/out",
+    });
     const fs: Surface = {
       takeEarlyCb: (fn: unknown, trailing: unknown) => `${typeof fn}:${String(trailing)}`,
+      writeThreeArgs: (_path: unknown, data: unknown, done: unknown) => {
+        expect(data).toBe("payload");
+        (done as (err: unknown) => void)(deniedWrite);
+      },
       aWatch: () => "watched",
-      Helper: () => "cls",
+      Helper: helper,
+      note: "not-a-function",
       promises: {},
     };
     const proc = {
@@ -249,10 +270,16 @@ describe("sealed-error, seal-permissions, seal-sqlite, and seal", () => {
     tellPermissions(fs, proc, (r) => attempts.push(r));
     expect((fs.takeEarlyCb as (...args: unknown[]) => unknown)(cb, "end")).toBe("function:end");
     expect((fs.aWatch as () => unknown)()).toBe("watched");
-    expect((fs.Helper as () => unknown)()).toBe("cls");
+    expect(fs.Helper).toBe(helper);
+    expect(fs.note).toBe("not-a-function");
     expect(() => proc.dlopen("non-error")).toThrow("string-err");
     expect(() => proc.dlopen("err")).toThrow("ordinary");
     expect(attempts).toEqual([]);
+
+    const trailing = vi.fn();
+    (fs.writeThreeArgs as (...args: unknown[]) => unknown)("/out", "payload", trailing);
+    expect(trailing).toHaveBeenCalledExactlyOnceWith(deniedWrite);
+    expect(attempts.map((one) => one.attempt)).toEqual(["write /out"]);
   });
 
   it("closeSqlite allows non-string sql and blocks enableLoadExtension when present", () => {
@@ -275,6 +302,8 @@ describe("sealed-error, seal-permissions, seal-sqlite, and seal", () => {
     };
     const db = new Db(":memory:");
     expect(db.exec(123)).toBe(123);
+    const fileLike = { toString: () => "ATTACH '/tmp/x.db' AS x" };
+    expect(db.exec(fileLike)).toBe(fileLike);
     expect(() => db.enableLoadExtension()).toThrow("node:sqlite enableLoadExtension: refused");
   });
 
@@ -282,12 +311,19 @@ describe("sealed-error, seal-permissions, seal-sqlite, and seal", () => {
     expect(addressOf(["8080"])).toBe("localhost:8080");
     expect(addressOf([1234])).toBe("localhost:1234");
     expect(addressOf([null])).toBe("localhost:null");
+    expect(addressOf([undefined])).toBe("localhost:undefined");
     expect(addressOf([{}])).toBe("localhost:undefined");
 
     const attempts: SealedError[] = [];
     class Stub {
       readonly stub = true;
     }
+    class Resolver {
+      cancel() {
+        return "real";
+      }
+    }
+    const dns: Surface = { Resolver, promises: { Resolver: Stub } };
     const childProc: Surface = {
       spawn: () => "real",
       nonFn: "value",
@@ -307,22 +343,40 @@ describe("sealed-error, seal-permissions, seal-sqlite, and seal", () => {
                 : name === "node:sqlite"
                   ? { DatabaseSync: cls }
                   : name === "node:dns"
-                    ? {
-                        Resolver: class {
-                          cancel() {
-                            return "real";
-                          }
-                        },
-                        promises: { Resolver: cls },
-                      }
+                    ? dns
                     : {},
       process: { pid: 1, kill: () => true, dlopen: () => undefined },
     });
     expect(childProc.nonFn).toBe("value");
+    expect(childProc.exec).toBeUndefined();
+    expect(new Resolver().cancel()).toBe("real");
     expect(() => (childProc.spawn as (...args: unknown[]) => unknown)("   psql arg")).toThrow(
       SealedError,
     );
     expect(attempts.at(-1)?.attempt).toBe("spawn psql");
+  });
+
+  it("sealProcess uses own builtins by default and syncs built-in ESM exports", () => {
+    const sealUrl = JSON.stringify(new URL("../../src/test/seal.ts", import.meta.url).href);
+    const script = [
+      'import * as traceEvents from "node:trace_events";',
+      `import { sealProcess } from ${sealUrl};`,
+      "const before = traceEvents.createTracing;",
+      "const attempts = [];",
+      "sealProcess((refusal) => attempts.push(refusal.attempt));",
+      "const after = traceEvents.createTracing;",
+      "let code;",
+      "try { traceEvents.createTracing({ categories: [] }); } catch (error) { code = error.code; }",
+      "process.stdout.write(JSON.stringify({ changed: after !== before, code, attempts }));",
+    ].join("\n");
+    const output = execFileSync(process.execPath, ["--import", "tsx", "-e", script], {
+      encoding: "utf8",
+    });
+    expect(JSON.parse(output)).toEqual({
+      changed: true,
+      code: "proof.sealed",
+      attempts: ["write a trace file"],
+    });
   });
 });
 
