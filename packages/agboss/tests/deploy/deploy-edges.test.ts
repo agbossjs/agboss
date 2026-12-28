@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
-import { preStopSecondsOf, probeOf } from "../../src/deploy/deploy-containers.js";
+import { preStopSecondsOf, probeOf, repositoryOf } from "../../src/deploy/deploy-containers.js";
 import { generateDeployment } from "../../src/deploy/deploy-generator.js";
 import { besideOf } from "../../src/deploy/deploy-kinds.js";
 import {
@@ -71,6 +71,10 @@ describe("deploy-containers edges", () => {
       )?.elsewhere,
     ).toBeUndefined();
     expect(reading.problems).toEqual([]);
+  });
+
+  it("strips image digest only to the end of the string (not before a newline)", () => {
+    expect(repositoryOf({ image: "repo@sha256:abc\n:tag" })).toBe("repo@sha256:abc\n");
   });
 });
 
