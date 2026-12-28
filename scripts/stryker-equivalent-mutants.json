@@ -2737,7 +2737,7 @@
     "original": "after < only",
     "replacement": "after <= only",
     "nth": 1,
-    "reason": "withinOne is private and only called with after = first - 1 < first = only, so after < only and after <= only are both always true."
+    "reason": "withinOne is private and only called with after = first - 1 and only = first; for every valid Date (|first| <= 8.64e15 < 2^53) both after < only and after <= only are true, and for NaN both are false."
   },
   {
     "package": "agboss",
@@ -2873,16 +2873,6 @@
     "package": "agboss",
     "file": "src/app/compensation/begun-parts.ts",
     "mutator": "ConditionalExpression",
-    "line": "undo.state === UndoState.Begun && mark !== undefined ? [{ undo, mark }] : [],",
-    "original": "mark !== undefined",
-    "replacement": "true",
-    "nth": 1,
-    "reason": "partsOfStopped never passes call.takeover and partsEndedAtTake filters out entries with mark === undefined via mark?.leaseExecutionId === leaseExecutionId, so mark is always defined whenever call.takeover !== undefined"
-  },
-  {
-    "package": "agboss",
-    "file": "src/app/compensation/begun-parts.ts",
-    "mutator": "ConditionalExpression",
     "line": "if (undos.length === 0) return undefined;",
     "original": "undos.length === 0",
     "replacement": "false",
@@ -2947,7 +2937,7 @@
     "original": "compensation?.outboundCalls",
     "replacement": "compensation.outboundCalls",
     "nth": 1,
-    "reason": "assertNoneOwed returns early on line 130 when deps.compensation?.trees === undefined, so compensation is always defined when callsInside runs"
+    "reason": "assertNoneOwed returns early on line 131 when deps.compensation?.trees === undefined, so compensation is always defined when callsInside runs"
   },
   {
     "package": "agboss",
@@ -2997,7 +2987,7 @@
     "original": "compensation?.outboundCalls",
     "replacement": "compensation.outboundCalls",
     "nth": 1,
-    "reason": "private carriedOutIn is called only from owedSteps after line 70 returned when deps.compensation?.trees === undefined, so compensation is always defined"
+    "reason": "private carriedOutIn is called only from owedSteps after line 71 returned when deps.compensation?.trees === undefined, so compensation is always defined"
   },
   {
     "package": "agboss",
@@ -3097,7 +3087,7 @@
     "original": "trees !== undefined",
     "replacement": "true",
     "nth": 1,
-    "reason": "byHand is non-empty only when owedSteps returned at least one step, which requires deps.compensation?.trees !== undefined on line 70"
+    "reason": "byHand is non-empty only when owedSteps returned at least one step, which requires deps.compensation?.trees !== undefined (line 71 returns [] otherwise)"
   },
   {
     "package": "agboss",
