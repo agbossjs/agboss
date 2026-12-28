@@ -1484,6 +1484,22 @@ describe("schedule-run remaining survivors", () => {
       expect.anything(),
       expect.objectContaining({ resumed: { at: at(0), catchesUp: true } }),
     );
+
+    commitSpy.mockClear();
+    await committedFire(
+      { ...noReportParts, store: { ...noReportParts.store, commitEvaluation: commitSpy } },
+      baseClaim({
+        tenantId: "t-1",
+        resumed: { at: at(0), catchesUp: true },
+        reserved: undefined,
+      }),
+      basePlan(),
+      { slotAt: at(0), executionId: "e-unres" },
+    );
+    expect(commitSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ resumed: undefined }),
+    );
   });
 
   it("schedule-fire: drops own root on stopped/other id, skips drop/giveUp on same id, handles resumedAfter and firedElsewhere outcomes", async () => {
@@ -1704,6 +1720,7 @@ describe("schedule-run remaining survivors", () => {
       baseClaim({ isEnabled: true, tenantId: "t-2", reserved: { ...RESERVED, tenantId: "t-1" } }),
     );
     expect(entries.some((e) => e.code === "schedule.definition-mismatch")).toBe(false);
+    expect(entries.some((e) => e.code === "schedule.evaluation-failed")).toBe(false);
     expect(isThere).toHaveBeenCalledTimes(1);
 
     // matching declaration with no activeExecutionId -> skips isLive/waitingOf, no evaluation-failed, releases timer
@@ -1722,6 +1739,15 @@ describe("schedule-run remaining survivors", () => {
     expect(commitEvaluation).toHaveBeenCalled();
     expect(sleepAbortSignals.length).toBeGreaterThan(0);
     expect(sleepAbortSignals.every((s) => s.aborted)).toBe(true);
+
+    // matching declaration with activeExecutionId set and isLive false -> does NOT call waitingOf
+    isLive.mockClear();
+    waitingOf.mockClear();
+    await new ScheduleFiring(matchParts).evaluate(
+      baseClaim({ activeExecutionId: "run-inactive", nextFireAt: at(10) }),
+    );
+    expect(isLive).toHaveBeenCalledTimes(1);
+    expect(waitingOf).not.toHaveBeenCalled();
   });
 
   it("schedule-plan: covers searchedFrom bounds, undefined nextFireAt, and former.last boundary", async () => {
@@ -2426,7 +2452,7 @@ describe("schedule-worker startSchedules", () => {
       [NonDormant, { ...baseMeta, name: "active-on", enabled: true }],
     ]);
 
-    const runSyncWith = async (classes: readonly unknown[]) => {
+    const runSyncWith = async (classes: readonly unknown[], claimNothing = false) => {
       const { log, entries } = fullRecordingLog();
       const clock = new VirtualClock(at(0));
       const sleepAbortSignals: AbortSignal[] = [];
@@ -2468,11 +2494,11 @@ describe("schedule-worker startSchedules", () => {
             list: () => Promise.resolve([]),
             declare: (_app: string, defs: readonly unknown[]) => {
               declaredDefs = defs;
-              return Promise.resolve({ dropped: [] });
+              return Promise.resolve({ dropped: [], takenOver: [], refused: [] });
             },
             claimDue: () => {
               claims += 1;
-              if (claims === 1) {
+              if (claims === 1 && !claimNothing) {
                 return Promise.resolve([
                   baseClaim({
                     schedule: "orphan",
@@ -2528,10 +2554,12 @@ describe("schedule-worker startSchedules", () => {
       false,
     );
 
-    // non-dormant enabled does NOT log dormant
+    // non-dormant enabled does NOT log dormant or calendar failure, and releases its definition timer
     dormantMode = "open";
-    const openRun = await runSyncWith([NonDormant]);
-    expect(openRun.entries.some((e) => e.code === "schedule.dormant-no-working-slot")).toBe(false);
+    const openRun = await runSyncWith([NonDormant], true);
+    expect(openRun.entries).toEqual([]);
+    expect(openRun.sleepAbortSignals.length).toBeGreaterThan(0);
+    expect(openRun.sleepAbortSignals.every((s) => s.aborted)).toBe(true);
 
     // calendar failure logs schedule.calendar-failed and falls back to definitionBeforeCalendar
     metas.set(FailingCal, { ...baseMeta, name: "fail-cal", enabled: true });
@@ -2801,6 +2829,21 @@ describe("scheduled-root direct unit paths", () => {
       if (opened.kind !== "opened") throw new Error("expected opened");
       expect(opened.root.row.scheduleSlotKey).toBe("app:s:1:e-minted");
 
+      // open with an explicit executionId uses that id instead of calling parts.newRunId
+      newRunId.mockClear();
+      const reservedOpened = await roots.open({
+        start: SlotStart,
+        input: {},
+        tenant: undefined,
+        slotKey: "app:s:res",
+        executionId: "e-reserved",
+        enqueueUntil: at(10),
+      });
+      expect(reservedOpened.kind).toBe("opened");
+      if (reservedOpened.kind !== "opened") throw new Error("expected opened");
+      expect(reservedOpened.root.executionId).toBe("e-reserved");
+      expect(newRunId).not.toHaveBeenCalled();
+
       // open with executionId undefined and ExecutionError.Erased throws instead of calling goneAs
       const erasedOpen = scheduledRootsOf({
         ...openParts,
@@ -2831,6 +2874,10 @@ describe("scheduled-root direct unit paths", () => {
       // erased returns exact { kind: "erased" }
       enqueueSpy.mockResolvedValueOnce({ kind: "erased" });
       expect(await roots.enqueue(opened.root)).toEqual({ kind: "erased" });
+
+      // late returns exact { kind: "late" }
+      enqueueSpy.mockResolvedValueOnce({ kind: "late" });
+      expect(await roots.enqueue(opened.root)).toEqual({ kind: "late" });
 
       // giveUp: row exists and is withdrawn -> returns "given-up"
       await rootQueue.enqueue({ ...opened.root.row, executionId: "e-withdraw" });

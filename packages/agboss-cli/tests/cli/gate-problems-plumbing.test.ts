@@ -43,6 +43,16 @@ describe("#1629: result.problems", () => {
     expect(stop?.problems).toEqual([{ file: "f.ts", code: "workflow.cycle" }]);
   });
 
+  it("extracts item ids only when the code starts with a ledger prefix", () => {
+    const stop = languageStop(
+      context,
+      languageOf({ problems: [problem("x-eval.approval-stale", "case:s/c")] }),
+      asFixture<GatesPolicy>({}),
+    );
+
+    expect(stop?.problems).toEqual([{ file: "f.ts", code: "x-eval.approval-stale" }]);
+  });
+
   it("is the warnings the policy promoted, when those stopped the language stage", () => {
     const stop = languageStop(
       context,

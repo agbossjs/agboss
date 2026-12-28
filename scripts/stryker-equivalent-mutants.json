@@ -3278,5 +3278,175 @@
     "replacement": "false",
     "nth": 1,
     "reason": "isSame does not read isAskable, and treeValueOf strips undefined-valued properties via JSON.stringify"
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/registry.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (children.size === 0 && this.#atWork.get(key) === children) this.#atWork.delete(key);",
+    "original": "this.#atWork.get(key) === children",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "The enterChild leave closure runs synchronously with no await; #atWork is never replaced with a different Map and only deleted when children.size reaches 0, so #atWork.get(key) === children is always true when children.size === 0."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/registry.ts",
+    "mutator": "ConditionalExpression",
+    "line": "this.#drop(key, (writer) => writer === undefined || children?.has(writer) !== true);",
+    "original": "writer === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "children only stores string lease keys from enterChild, so when writer is undefined children?.has(writer) is undefined or false and children?.has(writer) !== true is always true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/left-undone.ts",
+    "mutator": "OptionalChaining",
+    "line": "reason: parts[0]?.mark?.reason ?? reason,",
+    "original": "parts[0]?.mark",
+    "replacement": "parts[0].mark",
+    "nth": 1,
+    "reason": "The preceding line returns undefined when parts.length === 0, and withMarks returns Promise.all(undos.map(... => ({ undo, mark }))), so parts[0] is always a defined object."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/held-undo.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (reason !== undefined && isOfTakeovers(reason))",
+    "original": "reason !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isOfTakeovers compares reason strictly against HoldReason.TakeoverLimit and HoldReason.TakeoverCeiling, so isOfTakeovers(undefined) is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-fire.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const isItsOwn = outcome.kind !== \"already-fired\" || outcome.executionId !== executionId;",
+    "original": "outcome.kind !== \"already-fired\"",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "ReserveFireOutcome defines executionId only on kind \"already-fired\"; on every other outcome reaching this line, outcome.executionId is undefined while executionId is a string, so outcome.executionId !== executionId is always true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-firing.ts",
+    "mutator": "LogicalOperator",
+    "line": "await this.#look(claimed, declared && time && { declared, time });",
+    "original": "declared && time",
+    "replacement": "declared || time",
+    "nth": 1,
+    "reason": "&& is left-associative so the mutant is (declared || time) && { declared, time }; since time = declared && evaluationTimeOf(...), declared is undefined iff time is undefined (both yield undefined), and when declared is defined both are truthy objects (both yield { declared, time })."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-plan.ts",
+    "mutator": "ConditionalExpression",
+    "line": "former === undefined || (at.nextSlotAt !== undefined && at.nextSlotAt <= former.last)",
+    "original": "at.nextSlotAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When at.nextSlotAt is undefined, undefined <= former.last evaluates NaN <= number, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/schedule-declared-row.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (lastSlotAt !== undefined && nextSlotAt <= lastSlotAt) return false;",
+    "original": "lastSlotAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When lastSlotAt is undefined, nextSlotAt <= undefined evaluates number <= NaN, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/schedule-open-slots.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const since = cadenceSince !== undefined && slotAt < cadenceSince ? cadenceSince : undefined;",
+    "original": "cadenceSince !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When cadenceSince is undefined, slotAt < undefined evaluates number < NaN, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/schedule-row.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (first !== second) return first < second ? -1 : 1;",
+    "original": "first < second",
+    "replacement": "first <= second",
+    "nth": 1,
+    "reason": "Directly guarded by if (first !== second), so first === second is unreachable in this branch."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/schedule-row.ts",
+    "mutator": "ConditionalExpression",
+    "line": "latest === undefined || (one !== undefined && one > latest) ? one : latest,",
+    "original": "one !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When one is undefined, undefined > latest evaluates NaN > number, which is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-sync.ts",
+    "mutator": "OptionalChaining",
+    "line": "? `, and those after it up to ${until}, of a cadence this build cannot read (${rest?.cadence ?? \"\"}): how many is not known,`",
+    "original": "rest?.cadence",
+    "replacement": "rest.cadence",
+    "nth": 1,
+    "reason": "countOfRest(slotAt, undefined) returns 0, so the after === undefined branch is only reachable when rest is a defined SlotRest object."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/cli/gate-summary-write.ts",
+    "mutator": "StringLiteral",
+    "line": "appendFileSync(file, `${text}\\n`, \"utf8\");",
+    "original": "\"utf8\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "In Node.js fs.appendFileSync, normalizeEncoding(\"\") resolves to \"utf8\", so passing \"\" writes identical UTF-8 bytes as \"utf8\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/compensation/registry.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "return [...(this.#seals.get(keyOf(tree)) ?? [])].some((seal) => seal.isWholeTree);",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "(\"Stryker was here\").isWholeTree is undefined (falsy), so .some((seal) => seal.isWholeTree) returns false just like []."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/schedule-warnings.ts",
+    "mutator": "ArrayDeclaration",
+    "line": ".flatMap((cls) => componentOptions.scheduleMetaOf(cls) ?? [])",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "The following .filter() checks meta.enabled, which is undefined (falsy) on \"Stryker was here\", so the fallback element is always dropped."
+  },
+  {
+    "package": "agboss",
+    "file": "src/schedules/schedule-firing.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (evaluation === undefined) return;",
+    "original": "evaluation === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "evaluate() returns early when declared === undefined && !isLeftOver(record), so #decided() only sees evaluation === undefined when isLeftOver(record) is true, which guarantees reserved !== undefined and already returned above."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-schedule.repository.ts",
+    "mutator": "EqualityOperator",
+    "line": ".sort((a, b) => (a.record.schedule < b.record.schedule ? -1 : 1)),",
+    "original": "a.record.schedule < b.record.schedule",
+    "replacement": "a.record.schedule <= b.record.schedule",
+    "nth": 1,
+    "reason": "database.schedules is keyed by [application, schedule], so after filtering to one application all row schedule names are distinct and equality never occurs."
   }
 ]
