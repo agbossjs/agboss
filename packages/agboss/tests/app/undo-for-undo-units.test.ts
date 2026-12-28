@@ -145,6 +145,7 @@ describe("channelRefusedForUndo", () => {
     expect(channelRefusedForUndo(email, email, PlainService)).not.toBe(email);
     expect(channelRefusedForUndo(plain, plain, PlainService)).toBe(plain);
     expect(channelRefusedForUndo(plain, null, PlainService)).toBe(plain);
+    expect(channelRefusedForUndo(plain, undefined, PlainService)).toBe(plain);
     expect(channelRefusedForUndo(plain, "not-an-object", PlainService)).toBe(plain);
   });
 });

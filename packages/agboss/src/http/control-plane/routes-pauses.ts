@@ -110,6 +110,7 @@ function assigneesField(
 }
 
 /** The groups a reassignment names, for its audit entries; a person is never named there. */
+// Stryker disable next-line ArrayDeclaration: groupsOf ignores string elements, so ["Stryker was here"] yields {}
 function groupsOf(assignees: readonly NamedAssignee[] = []): ChangeTarget {
   const assigneeGroups = assignees.flatMap((one) => (typeof one === "string" ? [] : [one.group]));
   return assigneeGroups.length === 0

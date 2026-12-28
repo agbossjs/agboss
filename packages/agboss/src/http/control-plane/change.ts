@@ -95,6 +95,7 @@ export async function changed(
   let change: Change | undefined;
   let partialTarget: ChangeTarget = {};
   let refusal: ControlPlaneRefusal | undefined;
+  // Stryker disable next-line BooleanLiteral: hasLeft is always assigned in try or catch before finally reads it
   let hasLeft = false;
   const noted: RouteContext = {
     ...context,

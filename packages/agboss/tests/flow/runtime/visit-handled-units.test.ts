@@ -266,7 +266,9 @@ describe("failedVisit", () => {
       { ranAsStep: false, reported: visit.reported },
       signal,
     );
-    expect(compensationsOfHeldVisit).toHaveBeenCalledTimes(1);
+    expect(compensationsOfHeldVisit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ scope: { tag: "scope" }, endedAt: 42 }),
+    );
     expect(compensationsOfVisit).not.toHaveBeenCalled();
     expect(update).toStrictEqual({ next: "side", usage: [], compensations: [own] });
   });

@@ -50,13 +50,14 @@ it.each(["other-criteria", "other-model", "too-old"])("%s ends the build", async
   });
 });
 
-it("names the file that holds no certificate", async () => {
+it("names the file that holds no certificate and joins multiple drifted problems", async () => {
   const detail = "file:///desk/tone-judge.json is missing";
   certificateProblemsOf.mockResolvedValue([
     { ...problem("tone-judge", "invalid-certificate"), detail },
+    problem("fact-judge", "other-model"),
   ]);
 
   await expect(certificateWarningsOf(context, assembled, "production")).rejects.toMatchObject({
-    message: expect.stringContaining(`(invalid-certificate: ${detail})`) as string,
+    message: `profile production: the certificate is not the judge's as this build runs it: tone-judge for desk-workflow (invalid-certificate: ${detail}), fact-judge for desk-workflow (other-model)`,
   });
 });

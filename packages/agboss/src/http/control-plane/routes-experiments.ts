@@ -19,9 +19,13 @@ const MAX_LIMIT = 1000;
 
 const STATUSES: ReadonlySet<string> = new Set(
   Object.keys({
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     active: true,
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     promoted: true,
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     aborted: true,
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     completed: true,
   } satisfies Record<ExperimentStatus, true>),
 );

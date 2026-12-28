@@ -93,6 +93,7 @@ const reliable = { report: report(JudgeGateOutcome.Reliable), certificate: CERTI
 const unreliable = { report: report(JudgeGateOutcome.Unreliable), certificate: undefined };
 
 let cwd: string;
+let said: string[];
 let warned: string[];
 const close = vi.fn(() => Promise.resolve());
 
@@ -104,7 +105,7 @@ const run = (values: Record<string, string | undefined> = { out: "judges" }) => 
       stderr: { write: () => true },
       ...{ cwd, env: { TONE: "polite" }, registerTypeScript: false },
     },
-    say: () => undefined,
+    say: (line) => said.push(line),
     warn: (line) => warned.push(line),
   };
   return evalCertifyCommand(context);
@@ -125,6 +126,7 @@ const stale = (...names: string[]) => {
 beforeEach(() => {
   vi.clearAllMocks();
   cwd = mkdtempSync(join(tmpdir(), "agboss-certify-"));
+  said = [];
   warned = [];
   loadCliApplication.mockResolvedValue({
     application: SomeClass,
@@ -148,6 +150,11 @@ describe("agboss eval certify", () => {
     expect(readdirSync(join(cwd, "judges"))).toHaveLength(1);
     expect(outcome.created).toEqual([fileOf("tone-judge")]);
     expect(outcome.warnings).toEqual(["tone-judge: close to the limit"]);
+    expect(said).toEqual([
+      `certified tone-judge for desk-workflow (κ 0.90): ${fileOf("tone-judge")}`,
+    ]);
+    expect(warned).toEqual([]);
+    expect(requireSignedFixtures).toHaveBeenCalledWith(SUITE.file, ["tone-judge"], expect.any(Map));
     expect(outcome.result).toEqual({
       ...{ suite: "desk-eval-suite", workflow: "desk-workflow", spentUsd: 0, spentTokens: 0 },
       certificates: [{ judge: "tone-judge", certificate: CERTIFICATE }],
@@ -178,6 +185,7 @@ describe("agboss eval certify", () => {
   });
 
   it("a limit that was reached is what the refusal says, with what was spent", async () => {
+    core.modelJudgesOf.mockReturnValue([judge("tone-judge"), judge("fact-judge")]);
     core.certifiedJudgeOf.mockImplementation((_built, request: { meter: SpendMeter }) => {
       request.meter.charge({ usd: 0.5, tokens: 70 });
       return Promise.resolve({ ...unreliable, report: report(JudgeGateOutcome.Inconclusive) });
@@ -185,9 +193,17 @@ describe("agboss eval certify", () => {
 
     const error = await refused({ out: "judges", "max-spend": "0.5" });
 
+    expect(error.kind).toBe("eval-blocked");
     expect(error.code).toBe("eval.budget-exceeded");
-    expect(error.message).toContain("$0.5000, 70 tokens spent");
-    expect(error.message).toContain("tone-judge");
+    expect(error.message).toContain("$1.0000, 140 tokens spent");
+    expect(error.message).toContain("tone-judge, fact-judge");
+  });
+
+  it("throws when certifiedJudgeOf returns undefined and closes the application", async () => {
+    core.certifiedJudgeOf.mockResolvedValueOnce(undefined);
+
+    await expect(run()).rejects.toThrow("tone-judge has no criterion to certify");
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("a limit reached by the last call of a reliable judge refuses nothing", async () => {
@@ -225,10 +241,17 @@ describe("agboss eval certify", () => {
   });
 
   it("a judge that asks the model in its own code is named and left out beside others, refused alone", async () => {
-    core.modelJudgesOf.mockReturnValue([judge("code-judge", false), judge("tone-judge")]);
+    core.modelJudgesOf.mockReturnValue([
+      judge("code-a", false),
+      judge("code-b", false),
+      judge("tone-judge"),
+    ]);
     await run();
     expect(core.certifiedJudgeOf).toHaveBeenCalledOnce();
-    expect(warned).toEqual([expect.stringMatching(/code-judge.*@Judge\(\{ model, prompt \}\)/)]);
+    expect(warned).toEqual([
+      expect.stringMatching(/code-a, code-b.*@Judge\(\{ model, prompt \}\)/),
+    ]);
+    expect(warned[0]).not.toContain("tone-judge");
 
     core.modelJudgesOf.mockReturnValue([judge("code-judge", false)]);
     const alone = await refused();
@@ -241,12 +264,29 @@ describe("agboss eval certify", () => {
 
   it("a suite of one node and a missing --out are usage errors that touch no file", async () => {
     stale("tone-judge");
-    expect(await refused({})).toMatchObject({ kind: "usage", code: "usage.option-missing" });
+    const missingOut = await refused({});
+    expect(missingOut).toMatchObject({ kind: "usage", code: "usage.option-missing" });
+    expect(missingOut.message).toContain("option --out <dir> is required");
+    expect(missingOut.message).toContain("agboss help eval certify");
     expect(loadCliApplication).not.toHaveBeenCalled();
 
     core.checkEvalSuite.mockReturnValue({ start: SomeClass });
-    expect(await refused()).toMatchObject({ kind: "usage", code: "usage.option-value" });
+    const singleNode = await refused();
+    expect(singleNode).toMatchObject({ kind: "usage", code: "usage.option-value" });
+    expect(singleNode.message).toContain(
+      "desk-eval-suite is a suite of one node: a judge is certified for the runs of a workflow, by a suite of its start",
+    );
+    expect(singleNode.message).toContain("agboss help eval certify");
     expect(existsSync(fileOf("tone-judge"))).toBe(true);
+  });
+
+  it("accepts a judge name whose certificate filename is exactly MAX_NAME_BYTES", async () => {
+    const exactName = "j".repeat(255 - 17 - ".desk-workflow.json".length);
+    core.modelJudgesOf.mockReturnValue([judge(exactName)]);
+
+    const outcome = await run();
+
+    expect(outcome.created).toEqual([fileOf(exactName)]);
   });
 
   it.each(["../tone-judge", "tone/judge", "tone.judge", "Tone-Judge", "", "j".repeat(230)])(
@@ -260,6 +300,7 @@ describe("agboss eval certify", () => {
       expect(await refused()).toMatchObject({
         ...{ kind: "language", code: "eval.judge-name-no-file" },
         message: expect.stringContaining(JSON.stringify(name)) as string,
+        advice: { hint: 'give it a short kebab-case name: @Judge({ name: "tone-judge" })' },
       });
 
       expect(existsSync(fileOf("tone-judge"))).toBe(true);

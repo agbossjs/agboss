@@ -127,6 +127,7 @@ describe("boundFailureOf", () => {
         FailedAt.Dispatch,
       ),
     ).toBeUndefined();
+    expect(partMarkOf).not.toHaveBeenCalled();
     expect(owedEntryOf).not.toHaveBeenCalled();
 
     expect(
