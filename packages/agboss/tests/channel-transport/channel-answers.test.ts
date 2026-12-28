@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, test, vi } from "vitest";
 import { attachChannels, unansweredWhyOf } from "../../src/application/channel-parts.js";
 import { channelSeamOf } from "../../src/app/channel-seam.js";
-import { reportChannelInbound } from "../../src/metrics/channel-metrics.js";
+import { attachChannelInbound, reportChannelInbound } from "../../src/metrics/channel-metrics.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import {
   ANSWER_RETRY_FOR,
@@ -571,5 +571,30 @@ describe("the start of a listener", () => {
         durationSeconds: 0.1,
       });
     }).not.toThrow();
+
+    // attachChannels with onInbound undefined leaves an already-attached recorder intact
+    const existing = vi.fn();
+    const preAttached = {};
+    attachChannelInbound(preAttached, existing);
+    attachChannels(
+      {
+        app: preAttached,
+        infrastructure: { pausedExecutions: inMemRepo } as never,
+      },
+      { hasTenantContext: false, providers: [] } as never,
+      {
+        role: Api,
+        seams: {},
+        workflows: [],
+        onInbound: undefined,
+      },
+    );
+    reportChannelInbound(preAttached, {
+      channel: "c",
+      transport: "webhook",
+      outcome: "accepted",
+      durationSeconds: 0.1,
+    });
+    expect(existing).toHaveBeenCalledTimes(1);
   });
 });

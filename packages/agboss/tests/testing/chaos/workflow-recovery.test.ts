@@ -90,6 +90,7 @@ describe("verifyWorkflowRecovery", () => {
     expect(run?.violations).toHaveLength(1);
     expect(run?.violations[0]?.code).toBe("chaos.no-idempotency-seams");
     expect(run?.violations[0]?.detail).toMatch(/chaos-look-workflow .* seed 5.*--seed/u);
+    expect(run?.violations[0]).not.toHaveProperty("site");
     expect(run).not.toHaveProperty("nothingToVerify");
   });
 
@@ -255,6 +256,102 @@ describe("verifyWorkflowRecovery", () => {
         violations: [],
       },
     ]);
+  });
+
+  it("excludes sibling workflows that inject unreplaced stores when verifying one workflow", async () => {
+    @Injectable({ effect: "pure" })
+    class UnreplacedStoreService {
+      constructor() {
+        throw new Error("should not be constructed");
+      }
+    }
+    @Injectable({ effect: "pure", deps: [UnreplacedStoreService] })
+    class SiblingDep {
+      readonly tag = "sibling";
+      constructor(private readonly store: UnreplacedStoreService) {}
+      hasStore(): boolean {
+        return typeof this.store === "object";
+      }
+    }
+    @Action({
+      name: "chaos-sibling-store-action",
+      description: "Uses an unreplaced store",
+      timeout: seconds(10),
+      effect: "read-only",
+      deps: [SiblingDep],
+      input: { order: OrderDto },
+      output: OrderDto,
+    })
+    class SiblingStoreAction {
+      constructor(private readonly dep: SiblingDep) {}
+      execute(input: { readonly order: OrderDto }): Promise<OrderDto> {
+        if (!this.dep.hasStore()) throw new Error("missing store");
+        return Promise.resolve(input.order);
+      }
+    }
+    @WorkflowStart({
+      name: "chaos-sibling-ok-workflow-start",
+      description: "Target start",
+      input: OrderDto,
+    })
+    class TargetStart {}
+    @WorkflowStart({
+      name: "chaos-sibling-bad-workflow-start",
+      description: "Sibling start",
+      input: OrderDto,
+    })
+    class BadStart {}
+    @WorkflowFinish({
+      name: "chaos-sibling-workflow-finish",
+      description: "Done",
+      output: OrderDto,
+    })
+    class SharedFinish {}
+    @Workflow({
+      name: "chaos-sibling-ok-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      flow: [onStart(TargetStart).toFinish(SharedFinish)],
+    })
+    class TargetWorkflow {}
+    @Workflow({
+      name: "chaos-sibling-bad-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      flow: [onStart(BadStart).toAction(SiblingStoreAction).toFinish(SharedFinish)],
+    })
+    class BadWorkflow {}
+    @Application({
+      name: "chaos-sibling-only-application",
+      version: "1.0.0",
+      workflows: [TargetWorkflow, BadWorkflow],
+      providers: [SiblingDep, UnreplacedStoreService],
+      budgets: TEST_BUDGETS,
+    })
+    class SiblingOnlyApplication {}
+
+    const spy = vi.spyOn(
+      (await import("../../../src/testing/environment.js")).TestEnvironment,
+      "of",
+    );
+    try {
+      const runs = await verifyWorkflowRecovery(
+        SiblingOnlyApplication,
+        TargetWorkflow,
+        7,
+        { services: [provide(UnreplacedStoreService, {} as UnreplacedStoreService)] },
+        false,
+      );
+      expect(runs).toMatchObject([{ workflow: "chaos-sibling-ok-workflow", violations: [] }]);
+      expect(spy).toHaveBeenCalledWith(
+        SiblingOnlyApplication,
+        expect.objectContaining({ only: [TargetWorkflow] }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("the undo of a step runs its own code too", async () => {

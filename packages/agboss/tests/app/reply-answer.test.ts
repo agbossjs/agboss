@@ -102,10 +102,15 @@ describe("#267 PR 3: a reply read without budgets", () => {
     await expect(read).rejects.toBe(error);
   });
 
-  it("missingOf returns undefined for a non-ask pause even when input.fields is an array", () => {
+  it("missingOf returns undefined for a non-ask pause even when input.fields is an array matching a node field", () => {
+    class NoteDto {
+      readonly text = "";
+    }
     const deps = asFixture<AppDeps>({
       config: { name: "desk-workflow" },
-      graph: { nodes: new Map() },
+      graph: {
+        nodes: new Map([["clerk-agent", { fields: [{ name: "note", shape: NoteDto }] }]]),
+      },
       children: [],
     });
     const partsWithMissing = replyAnsweringPartsOf(deps);

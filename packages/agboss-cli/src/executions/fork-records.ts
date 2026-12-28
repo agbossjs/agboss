@@ -43,6 +43,7 @@ const canLoadThreadHistory = (source: ExecutionHistoryRecord): boolean =>
   source.status !== ExecutionHistoryStatus.Running &&
   source.payloadCompacted !== true &&
   source.checkpointUnreadable !== true &&
+  // Stryker disable next-line ConditionalExpression: equivalent: executionHistoryRecordOfJson validates threadId with z.string()
   typeof source.threadId === "string" &&
   source.threadId !== "";
 

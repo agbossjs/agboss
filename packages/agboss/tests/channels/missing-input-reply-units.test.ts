@@ -454,7 +454,13 @@ describe("spelled replies, format corners, and ask interpreters", () => {
 
     const spy = vi.spyOn(pauseTargets, "findPauseTarget").mockReturnValueOnce(undefined);
     try {
-      expect(askInterpreterViolations(AskNoInterpreterWf, undefined)).toEqual([]);
+      expect(
+        askInterpreterViolations(AskNoInterpreterWf, {
+          "required-input-missing": {
+            ask: { channel: "c", channelInterpreter: () => ({}) },
+          },
+        } as never),
+      ).toEqual([]);
     } finally {
       spy.mockRestore();
     }

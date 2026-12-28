@@ -134,6 +134,7 @@ async function remoteStream(context: CommandContext): Promise<Watched> {
     isRecorded: true,
     watchExecution: (executionId, options) =>
       watchedOf(client, executionId, { signal: new AbortController().signal, ...options }),
+    // Stryker disable next-line ArrowFunction: equivalent: executionWatch only awaits opened.close()
     close: () => Promise.resolve(),
   };
 }
