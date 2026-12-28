@@ -48,10 +48,12 @@ interface Ranked {
 }
 
 const SEVERITIES: readonly HotspotSeverity[] = ["critical", "high", "medium"];
+// Stryker disable next-line StringLiteral: indexOf returns -1 for the first element, still strictly before every NODE_RULES index (>= 1), and judge-human-drift is always critical
 const KINDS: readonly HotspotKind[] = ["judge-human-drift", ...NODE_RULES.map(([kind]) => kind)];
 
 /** The defaults with the given ones over them, each a finite number that is not negative; an unknown name is refused, as a misspelt one would do nothing. */
 function limitsOf(given: Partial<HotspotThresholds>): HotspotThresholds {
+  // Stryker disable next-line ObjectLiteral: limits is only assigned into and spread over HOTSPOT_THRESHOLDS at return, so an empty start is identical
   const limits: Record<string, number> = { ...HOTSPOT_THRESHOLDS };
   for (const [name, value] of Object.entries<number | undefined>(given)) {
     if (!Object.hasOwn(HOTSPOT_THRESHOLDS, name))
@@ -167,6 +169,7 @@ export interface HotspotReport {
 export function hotspotsOf(
   workflows: readonly WorkflowSummary[],
   thresholds: Partial<HotspotThresholds> = {},
+  // Stryker disable next-line ArrayDeclaration: a string element has workflow === undefined, which no workflow name matches in the map
   before: readonly WorkflowSummary[] = [],
 ): HotspotReport {
   const limits = limitsOf(thresholds);

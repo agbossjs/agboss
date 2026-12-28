@@ -6,7 +6,9 @@ import {
   CompensationEntryStatus,
   CompensationReason,
 } from "../../../src/flow/compensation.js";
+import { FailedAt } from "../../../src/flow/runtime/compensation/failed-at.js";
 import { undoneHeldEntries } from "../../../src/flow/runtime/compensation/step-error-undo.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { unwound, type UnwindSite } from "../../../src/flow/runtime/compensation/unwind.js";
 import {
   markUndone,
@@ -171,6 +173,33 @@ describe("undoneHeldEntries: what it gives back", () => {
 
     expect(result).toStrictEqual({ compensations: [done, closed], usage: [{ id: "u" }] });
     expect(record).not.toHaveBeenCalled();
+  });
+
+  it("forwards failedAt only when set and normalizes isHeldBack to a strict boolean", async () => {
+    vi.mocked(unwound).mockResolvedValue({ closed: [], usage: [], failures: [], finish });
+
+    await undoneHeldEntries(siteOf());
+    const omitted = unwoundSite().beginning;
+    expect("failedAt" in omitted).toBe(false);
+    expect(omitted.isHeldBack).toBe(false);
+
+    vi.mocked(unwound).mockClear();
+    const withFacts = asFixture<Parameters<typeof undoneHeldEntries>[0]>({
+      ...asFixture<Record<string, unknown>>(siteOf()),
+      failedAt: FailedAt.Dispatch,
+      isHeldBack: true,
+    });
+    await undoneHeldEntries(withFacts);
+    expect(unwoundSite().beginning.failedAt).toBe(FailedAt.Dispatch);
+    expect(unwoundSite().beginning.isHeldBack).toBe(true);
+
+    vi.mocked(unwound).mockClear();
+    const notHeldBack = asFixture<Parameters<typeof undoneHeldEntries>[0]>({
+      ...asFixture<Record<string, unknown>>(siteOf()),
+      isHeldBack: false,
+    });
+    await undoneHeldEntries(notHeldBack);
+    expect(unwoundSite().beginning.isHeldBack).toBe(false);
   });
 
   it("an undo that failed: its spend recorded, then ExecutionError.CompensationFailed that carries the failures and the step's failure", async () => {

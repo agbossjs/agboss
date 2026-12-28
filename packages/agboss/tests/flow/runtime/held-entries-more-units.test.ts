@@ -6,10 +6,16 @@ import {
   canLeaveEntries,
   hasHeldEntries,
   isHeldOpen,
+  isUndoableNode,
   takenBy,
   withTaken,
   type ChildDepsSource,
 } from "../../../src/flow/runtime/compensation/held-entries.js";
+import {
+  launchOfFrame,
+  openedExecutionOf,
+} from "../../../src/flow/runtime/compensation/launching-step.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { entryOf } from "./fixtures/compensation-entries.js";
 
@@ -78,6 +84,73 @@ describe("what a step takes of its child's finish", () => {
 
     const tree = { tenantId: "acme", rootExecutionId: "root-1" };
     expect(write).toHaveBeenCalledExactlyOnceWith(tree, [found], "the-lease");
+  });
+
+  it("mirrors with undefined scopeKey when the frame has no lease", () => {
+    const write = vi.fn();
+    const found = held("a");
+    const noLease = asFixture<Parameters<typeof withTaken>[0]["frame"]>({
+      execution: { executionId: "root-1", tenant: { tenantId: "acme" } },
+      step: { nodeId: "trip-node#2", visitNumber: 3, itemIndex: 1 },
+    });
+
+    withTaken(
+      {
+        taken: [found],
+        parts: asFixture<NonNullable<Parameters<typeof withTaken>[0]["parts"]>>({
+          registry: { write },
+        }),
+        frame: noLease,
+      },
+      {},
+    );
+
+    const tree = { tenantId: "acme", rootExecutionId: "root-1" };
+    expect(write).toHaveBeenCalledExactlyOnceWith(tree, [found], undefined);
+  });
+
+  it("isUndoableNode requires ComponentKind.Action even when compensateWith is present", () => {
+    const nonAction = asFixture<Parameters<typeof isUndoableNode>[0]>({
+      declaration: { kind: ComponentKind.Workflow, options: { compensateWith: {} } },
+    });
+    expect(isUndoableNode(nonAction)).toBe(false);
+  });
+
+  it("launchOfFrame omits itemIndex when undefined and includes it when set", () => {
+    const base = asFixture<Parameters<typeof launchOfFrame>[0]>({
+      execution: { executionId: "root-1" },
+      step: { nodeId: "child", visitNumber: 2, itemIndex: undefined },
+    });
+    const withoutItem = launchOfFrame(base);
+    expect(withoutItem).toStrictEqual({ executionId: "root-1", nodeId: "child", visitNumber: 2 });
+    expect("itemIndex" in withoutItem).toBe(false);
+
+    const withItem = launchOfFrame({
+      ...base,
+      step: { ...base.step, itemIndex: 4 },
+    });
+    expect(withItem).toStrictEqual({
+      executionId: "root-1",
+      nodeId: "child",
+      visitNumber: 2,
+      itemIndex: 4,
+    });
+  });
+
+  it("openedExecutionOf returns holder for empty levels and uses empty defaults for missing launch metadata", () => {
+    const holder = asFixture<Parameters<typeof openedExecutionOf>[0]>({
+      executionId: "root-1",
+      workflow: { name: "root", version: "1" },
+    });
+    expect(openedExecutionOf(holder, [], { executionId: "c1" })).toBe(holder);
+
+    const level = asFixture<Parameters<typeof openedExecutionOf>[1][number]>({
+      launcher: { graph: { nodes: new Map(), dtos: new Map(), type: {} }, components: new Map() },
+      workflow: { name: "child", version: "1" },
+    });
+    const opened = openedExecutionOf(holder, [level], { executionId: "c1" });
+    expect(opened.parent?.step.nodeId).toBe("");
+    expect(opened.executionId).toBe("c1");
   });
 
   it("takes nothing, mirrors nothing, when the child left nothing", () => {

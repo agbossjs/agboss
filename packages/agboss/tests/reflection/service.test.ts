@@ -1,10 +1,11 @@
 /** #1664: the read side of the rollups: a summary, the samples, one sample's structure — all at $0, none with text. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bareRecordOf, ComponentKind } from "../../src/flow/runtime/records.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryReflectionRollupRepository } from "../../src/infrastructure/in-memory-reflection-rollup.repository.js";
 import { ReflectionRecorder } from "../../src/reflection/recorder.js";
+import { sampleIn } from "../../src/reflection/service-reads.js";
 import {
   ReflectionService,
   type HotspotThresholds,
@@ -104,8 +105,12 @@ describe("ReflectionService.summarize (#1664)", () => {
       scope: "shadow-only",
       totals: { totalRuns: 1 },
     });
-    // naming an experiment is asking for its canaries
+    // naming an experiment or a variant alone is asking for its canaries
     expect(await service.summarize({ tenantId: "acme", experimentId: "exp-1" })).toMatchObject({
+      scope: "include-canaries",
+      totals: { totalRuns: 1 },
+    });
+    expect(await service.summarize({ tenantId: "acme", variantId: "b" })).toMatchObject({
       scope: "include-canaries",
       totals: { totalRuns: 1 },
     });
@@ -258,6 +263,118 @@ describe("ReflectionService samples (#1664)", () => {
     expect(await service.getSample({ tenantId: "acme", executionId: "nope" })).toBeUndefined();
     expect(await service.getSample({ tenantId: "globex", executionId: "run-1" })).toBeUndefined();
   });
+
+  it("checks retention policy before opening a stored preview and handles missing endedAtOf", async () => {
+    const { store } = await failing();
+    const endedAt = new Date(HOUR);
+    await store.recordFeedbackDelta(
+      {
+        tenantId: "acme",
+        rootExecutionId: "run-preview",
+        bucketStartMs: HOUR,
+        bucketWidthMs: 3_600_000,
+        workflow: "support",
+        buildId: "b1",
+        profile: "base",
+        experimentId: "",
+        variantId: "",
+        isShadowDryRun: false,
+        feedbackPositive: 0,
+        feedbackNegative: 0,
+        judgeHumanDisagreements: 0,
+        expiresAt: new Date(HOUR + 86_400_000),
+        anomalyReservoirPerBucket: 10,
+      },
+      {
+        tenantId: "acme",
+        anomalyId: "anom-preview",
+        executionId: "run-preview",
+        threadId: "t-1",
+        workflow: "support",
+        buildId: "b1",
+        profile: "base",
+        experimentId: "",
+        variantId: "",
+        isShadowDryRun: false,
+        bucketKind: "tool-spin",
+        recordedAt: endedAt,
+        expiresAt: new Date(HOUR + 86_400_000),
+        primaryNode: "agent",
+        errorCode: "limit.tool-spin",
+        spendMicros: 0,
+        durationMs: 10,
+        structuralSummaryJson: JSON.stringify({ status: "failed" }),
+        maskedPreviewPayload: JSON.stringify({ text: "secret" }),
+      },
+    );
+
+    const expired = await sampleIn(
+      store,
+      { tenantId: "acme", executionId: "run-preview", showText: true },
+      {
+        historyTtls: new Map([["support", 1000]]),
+        now: () => new Date(HOUR + 5000),
+        endedAtOf: () => Promise.resolve(endedAt),
+      },
+    );
+    expect(expired).toBeDefined();
+    expect(expired).not.toHaveProperty("preview");
+
+    const noEndedAt = await sampleIn(
+      store,
+      { tenantId: "acme", executionId: "run-preview", showText: true },
+      { historyTtls: new Map([["support", 10_000]]), now: () => endedAt },
+    );
+    expect(noEndedAt).toBeDefined();
+    expect(noEndedAt).not.toHaveProperty("preview");
+  });
+
+  it("names the sample kind and execution id when stored structure JSON is corrupt", async () => {
+    const { store } = await failing();
+    await store.recordFeedbackDelta(
+      {
+        tenantId: "acme",
+        rootExecutionId: "run-corrupt-77",
+        bucketStartMs: HOUR,
+        bucketWidthMs: 3_600_000,
+        workflow: "support",
+        buildId: "b1",
+        profile: "base",
+        experimentId: "",
+        variantId: "",
+        isShadowDryRun: false,
+        feedbackPositive: 0,
+        feedbackNegative: 0,
+        judgeHumanDisagreements: 0,
+        expiresAt: new Date(HOUR + 86_400_000),
+        anomalyReservoirPerBucket: 10,
+      },
+      {
+        tenantId: "acme",
+        anomalyId: "anom-corrupt",
+        executionId: "run-corrupt-77",
+        threadId: "t-1",
+        workflow: "support",
+        buildId: "b1",
+        profile: "base",
+        experimentId: "",
+        variantId: "",
+        isShadowDryRun: false,
+        bucketKind: "tool-spin",
+        recordedAt: new Date(HOUR),
+        expiresAt: new Date(HOUR + 86_400_000),
+        primaryNode: "agent",
+        spendMicros: 0,
+        durationMs: 10,
+        structuralSummaryJson: "{broken",
+        maskedPreviewPayload: null,
+      },
+    );
+
+    await expect(
+      sampleIn(store, { tenantId: "acme", executionId: "run-corrupt-77" }),
+    ).rejects.toThrow(/reflection anomaly sample.*run-corrupt-77/);
+  });
 });
 
 describe("ReflectionService.detectHotspots (#1664)", () => {
@@ -286,6 +403,24 @@ describe("ReflectionService.detectHotspots (#1664)", () => {
     expect(await service.detectHotspots({ tenantId: "acme", workflow: "billing" })).toMatchObject({
       workflows: [{ workflow: "billing", status: "insufficient-data", observedRuns: 0 }],
     });
+    // no workflow asked for and no buckets found reports no workflows at all
+    expect(await world().service.detectHotspots({ tenantId: "acme" })).toEqual({
+      hotspots: [],
+      workflows: [],
+    });
+  });
+
+  it("queries no earlier window when sinceMs is omitted or the current window has no buckets", async () => {
+    const { recorder, service, store } = world();
+    await recordNow(recorder, runOf(spun, failed));
+    const querySpy = vi.spyOn(store, "queryBuckets");
+
+    await service.detectHotspots({ tenantId: "acme" }, FEW);
+    expect(querySpy).toHaveBeenCalledTimes(1);
+
+    querySpy.mockClear();
+    await service.detectHotspots({ tenantId: "acme", sinceMs: HOUR + 10 * 3_600_000 }, FEW);
+    expect(querySpy).toHaveBeenCalledTimes(1);
   });
 
   it("holds the only node of a workflow to the window of the same length before", async () => {
@@ -372,10 +507,36 @@ describe("ReflectionService.detectHotspots (#1664)", () => {
 
     const [build] = await hotspotsOf(service, { buildId: "build-2" });
     expect(build).toMatchObject({ buildId: "build-2", sampleExecutionIds: ["build-2-run"] });
-    // the bucket of the window holds the runs, the samples taken after `untilMs` are not named
+    // the bucket of the window holds the runs, the samples taken at or after `untilMs` are not named
+    const exactAt = new Date(HOUR + 1000);
+    await recordNow(
+      recorder,
+      runOf(spun, { ...failed, executionId: "at-boundary", endedAt: exactAt }),
+    );
+    const exact = await hotspotsOf(service, { sinceMs: HOUR, untilMs: exactAt.getTime() });
+    expect(exact[0]?.sampleExecutionIds).toEqual([]);
     const window = { sinceMs: HOUR, untilMs: HOUR + 1 };
     const [early] = await hotspotsOf(service, window);
     expect(early?.sampleExecutionIds).toEqual([]);
+    const inclusive = await hotspotsOf(service, { sinceMs: HOUR, untilMs: HOUR + 60_000 });
+    expect(inclusive.find((one) => one.node === "agent")?.sampleExecutionIds).toContain(
+      "at-boundary",
+    );
+  });
+
+  it("names no sample runs for a hotspot kind without an anomaly ring", async () => {
+    const { recorder, service } = world();
+    await recordNow(
+      recorder,
+      runOf([visit("a", 10, { usd: 0.9 }), visit("b", 10, { usd: 0.1 })], {
+        executionId: "cost-1",
+      }),
+    );
+    await recordNow(recorder, runOf(spun, { ...failed, executionId: "spin-1" }));
+
+    const cost = (await hotspotsOf(service, {})).find((one) => one.kind === "cost-pareto-hotspot");
+    expect(cost).toBeDefined();
+    expect(cost?.sampleExecutionIds).toEqual([]);
   });
 
   it("leaves the canaries out unless the experiment is named, and takes thresholds", async () => {
@@ -396,8 +557,8 @@ describe("ReflectionService.detectHotspots (#1664)", () => {
     ).toEqual([]);
   });
 
-  it("flags every hotspot of a workflow whose judge people disagree with", async () => {
-    const { recorder, service } = world();
+  it("flags every hotspot of a workflow whose judge people disagree with, even when the sample names a node", async () => {
+    const { recorder, service, store } = world();
     const run = runOf(spun, failed);
     await recordNow(recorder, run);
     const passed = visit("agent", 5, {
@@ -409,6 +570,45 @@ describe("ReflectionService.detectHotspots (#1664)", () => {
     await recordNow(recorder, praised);
     recorder.recordFeedback(praised, { recordedAt: praised.endedAt, score: -1 });
     await recorder.flush();
+    await store.recordFeedbackDelta(
+      {
+        tenantId: "acme",
+        rootExecutionId: "run-3-node",
+        bucketStartMs: HOUR,
+        bucketWidthMs: 3_600_000,
+        workflow: "support",
+        buildId: "b1",
+        profile: "base",
+        experimentId: "",
+        variantId: "",
+        isShadowDryRun: false,
+        feedbackPositive: 0,
+        feedbackNegative: 0,
+        judgeHumanDisagreements: 0,
+        expiresAt: new Date(HOUR + 86_400_000),
+        anomalyReservoirPerBucket: 10,
+      },
+      {
+        tenantId: "acme",
+        anomalyId: "anom-drift-node",
+        executionId: "run-3-node",
+        threadId: "t-1",
+        workflow: "support",
+        buildId: "b1",
+        profile: "base",
+        experimentId: "",
+        variantId: "",
+        isShadowDryRun: false,
+        bucketKind: "judge-human-disagreement",
+        recordedAt: new Date(HOUR + 60_000),
+        expiresAt: new Date(HOUR + 86_400_000),
+        primaryNode: "agent",
+        spendMicros: 0,
+        durationMs: 10,
+        structuralSummaryJson: "{}",
+        maskedPreviewPayload: null,
+      },
+    );
 
     const hotspots = await hotspotsOf(service, {});
 
@@ -416,6 +616,6 @@ describe("ReflectionService.detectHotspots (#1664)", () => {
       ["judge-human-drift", true],
       ["tool-spin-hotspot", true],
     ]);
-    expect(hotspots[0]?.sampleExecutionIds).toEqual(["run-2"]);
+    expect(hotspots[0]?.sampleExecutionIds).toEqual(["run-2", "run-3-node"]);
   });
 });

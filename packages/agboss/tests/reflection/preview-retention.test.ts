@@ -433,6 +433,16 @@ describe("masked anomaly previews follow execution history retention (#1664)", (
         origin: "production-trace",
         executionId,
       });
+
+      const summary = await app.reflection.summarize({ tenantId: "default" });
+      expect(summary.scope).toBe("primary");
+      const found = await app.reflection.detectHotspots({ tenantId: "default" }, { minRuns: 1 });
+      expect(found.hotspots[0]?.sampleExecutionIds).toContain(executionId);
+      const otherBuild = await app.reflection.detectHotspots(
+        { tenantId: "default", buildId: "other-build" },
+        { minRuns: 1 },
+      );
+      expect(otherBuild.hotspots).toEqual([]);
     },
   );
 
