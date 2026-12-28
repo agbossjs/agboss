@@ -21,6 +21,7 @@ export function ownValuesHidden(
 ): HideOwn {
   const hide = hiddenOr<HideKnown>(
     () => knownValuesOf(recordNamesOf(deps), held),
+    // Stryker disable next-line ArrowFunction: inner hiddenOr catches TypeError from calling undefined and returns NOT_HIDDEN
     () =>
       // Stryker disable next-line ArrowFunction: inner hiddenOr catches TypeError and returns NOT_HIDDEN
       () =>

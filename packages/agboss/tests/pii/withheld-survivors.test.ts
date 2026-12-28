@@ -73,7 +73,7 @@ describe("answer-spend", () => {
       guardrail: { name: "g", isModel: false },
       decide: (_checked: unknown, paid: UsageRecord[]) => {
         paid.push(USAGE);
-        return Promise.reject(new Error("guardrail failed"));
+        return Promise.reject(Object.assign(new Error("guardrail failed"), { usage: [USAGE] }));
       },
     };
     const caught = await checkedAnswer(
