@@ -1,6 +1,12 @@
 /** #1763 — what an instance alone knows of a tree's undo is kept at every hold, and the newest word on each entry is read. */
 import { describe, expect, it, vi } from "vitest";
-import { keptEntries } from "../../src/app/compensation/kept-entries.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import {
+  entriesNotKept,
+  keptEntries,
+  tellNotKept,
+} from "../../src/app/compensation/kept-entries.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { childEffectsKept } from "../../src/app/remote/child-effects-kept.js";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { lossKept } from "../../src/app/remote/child-losses.js";
@@ -89,6 +95,153 @@ describe("#1763: the entries kept for the undo a hold puts off", () => {
       expect.stringContaining("check pay-action by hand"),
       { executionId: ROOT, tenantId: "acme" },
     );
+  });
+
+  it("uses sequential agboss-held-undo task ids, ignores unrelated pending writes, and handles missing tuple", async () => {
+    const { deps, registry, saver } = await setup();
+    registry.write(TREE, [entryOf("book", Open, 1)]);
+    const putSpy = vi.spyOn(saver, "putWrites");
+    const getTupleSpy = vi.spyOn(saver, "getTuple");
+
+    getTupleSpy.mockResolvedValueOnce(undefined);
+    await keptEntries(deps, STATE);
+    expect(putSpy.mock.calls[0]?.[2]).toBe("agboss-held-undo-000000");
+
+    putSpy.mockClear();
+    getTupleSpy.mockResolvedValueOnce(
+      asFixture<Awaited<ReturnType<typeof saver.getTuple>>>({
+        config: {},
+        checkpoint: emptyCheckpoint(),
+        metadata: { source: "loop", step: 0, parents: {} },
+        pendingWrites: [
+          ["other-task", "c", "v"],
+          ["agboss-held-undo-000000", "c", "v"],
+        ],
+      }),
+    );
+    registry.write(TREE, [entryOf("pay", Open, 2)]);
+    await keptEntries(deps, STATE);
+    expect(putSpy.mock.calls[0]?.[2]).toBe("agboss-held-undo-000001");
+  });
+
+  it("never re-opens a closed entry and writes each entry only to its holder's checkpoint", async () => {
+    const { deps, registry, saver } = await setup();
+    const config = runConfig(ROOT, "acme");
+    await saver.put(
+      { configurable: { checkpoint_ns: "child:1", ...config.configurable } },
+      {
+        ...emptyCheckpoint(),
+        channel_values: {
+          child: { rootExecutionId: ROOT, executionId: "child-1" },
+          compensations: [],
+        },
+      },
+      { source: "loop", step: 0, parents: {} },
+    );
+    registry.write(TREE, [entryOf("book", Closed, 1)]);
+    await keptEntries(deps, STATE);
+    const putSpy = vi.spyOn(saver, "putWrites");
+    registry.write(TREE, [
+      entryOf("book", Open, 1),
+      { ...entryOf("child-pay", Open, 2), executionId: "child-1" },
+    ]);
+    await keptEntries(deps, STATE);
+    expect(putSpy).toHaveBeenCalledTimes(1);
+    expect(putSpy.mock.calls[0]?.[0].configurable?.checkpoint_ns).toBe("child:1");
+  });
+
+  it("tellNotKept stays quiet on empty list and separates multiple action names with comma-space", () => {
+    const error = vi.fn();
+    const log = asFixture<Pick<Parameters<typeof tellNotKept>[0], "log">["log"]>({ error });
+    tellNotKept({ log }, STATE, [], "why");
+    expect(error).not.toHaveBeenCalled();
+
+    tellNotKept({ log }, STATE, [{ action: "pay" }, { action: "book" }], "no checkpoint");
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      "execution.undo-not-kept",
+      expect.stringContaining("check pay, book by hand"),
+      { executionId: ROOT, tenantId: "acme" },
+    );
+  });
+
+  it("handles erased refusal without retrying, retries transient errors once with setImmediate, and gives up after max retries", async () => {
+    const { deps, log, registry } = await setup();
+    registry.write(TREE, [entryOf("pay", Open, 1)]);
+
+    const erased = new ExecutionError.Erased({});
+    const erasedRes = await keptEntries(deps, STATE, { renewNow: () => Promise.reject(erased) });
+    expect(erasedRes).toEqual([]);
+    expect(log.warn).toHaveBeenCalledExactlyOnceWith(
+      "execution.late-write-refused",
+      `late compensation entries of execution ${ROOT} were refused because the tree is erased: nothing stored`,
+      { executionId: ROOT, tenantId: "acme" },
+    );
+    expect(log.error).not.toHaveBeenCalled();
+
+    // transient once then succeeds: awaits setImmediate on attempt 1 only
+    const immSpy = vi.spyOn(globalThis, "setImmediate");
+    const renewOnce = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error("transient"))
+      .mockResolvedValueOnce(undefined);
+    expect(await keptEntries(deps, STATE, { renewNow: renewOnce })).toEqual([]);
+    expect(renewOnce).toHaveBeenCalledTimes(2);
+    expect(immSpy).toHaveBeenCalledTimes(1);
+
+    // transient on every attempt: retries LATE_WRITE_MAX_RETRIES + 1 = 4 times, setImmediate only on attempt 1
+    immSpy.mockClear();
+    const alwaysTransient = vi.fn(() => Promise.reject(new Error("still down")));
+    const open = await keptEntries(deps, STATE, { renewNow: alwaysTransient });
+    expect(open.map((entry) => entry.key)).toEqual(["pay"]);
+    expect(alwaysTransient).toHaveBeenCalledTimes(4);
+    expect(immSpy).toHaveBeenCalledTimes(1);
+
+    // permanent error: no retry
+    const permanent = vi.fn(() => Promise.reject(new TypeError("incompatible")));
+    const permOpen = await keptEntries(deps, STATE, { renewNow: permanent });
+    expect(permOpen.map((entry) => entry.key)).toEqual(["pay"]);
+    expect(permanent).toHaveBeenCalledTimes(1);
+    immSpy.mockRestore();
+  });
+
+  it("warns when an open entry has no checkpoint and guards missing compensation/pause/entries", async () => {
+    const { deps, log, registry, saver } = await setup();
+    const getSpy = vi.spyOn(saver, "getTuple");
+    expect(await keptEntries(asFixture<Parameters<typeof keptEntries>[0]>({ log }), STATE)).toEqual(
+      [],
+    );
+    expect(
+      await keptEntries(
+        asFixture<Parameters<typeof keptEntries>[0]>({ compensation: { registry }, log }),
+        STATE,
+      ),
+    ).toEqual([]);
+    expect(await keptEntries(deps, STATE)).toEqual([]);
+    expect(
+      await entriesNotKept(asFixture<Parameters<typeof entriesNotKept>[0]>({ log }), STATE),
+    ).toEqual([]);
+    expect(
+      await entriesNotKept(
+        asFixture<Parameters<typeof entriesNotKept>[0]>({ compensation: { registry }, log }),
+        STATE,
+      ),
+    ).toEqual([]);
+    expect(await entriesNotKept(deps, STATE)).toEqual([]);
+    expect(getSpy).not.toHaveBeenCalled();
+
+    registry.write(TREE, [{ ...entryOf("orphan", Open, 1), executionId: "missing-exec" }]);
+    const homeless = await keptEntries(deps, STATE);
+    expect(homeless.map((entry) => entry.key)).toEqual(["orphan"]);
+    expect(log.error).toHaveBeenCalledExactlyOnceWith(
+      "execution.undo-not-kept",
+      expect.stringContaining("(its execution has no checkpoint)"),
+      { executionId: ROOT, tenantId: "acme" },
+    );
+
+    registry.write(TREE, [entryOf("stored", Open, 2), entryOf("closed-missing", Closed, 3)]);
+    await keptEntries(deps, STATE);
+    const missing = await entriesNotKept(deps, STATE);
+    expect(missing.map((entry) => entry.key)).toEqual(["orphan"]);
   });
 });
 

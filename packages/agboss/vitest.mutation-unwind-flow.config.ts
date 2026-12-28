@@ -26,6 +26,8 @@ export default defineConfig({
       "tests/flow/runtime/{compensation-*,on-error,child-failure,launch-failure,in-parallel,for-each-item,action-errors,*-units}.test.ts",
       "tests/flow/runtime/{quorum-undo,child-undo,child-undo-recovery}.test.ts",
       "tests/infrastructure/{sqlite/sqlite-unwind,execution-lease-retire-bites}.test.ts",
+      "tests/app/{ended-tree-units,fence-checkpoint-hold-units,held-stop-during-undo,late-write-failures,take-end-units,unwind-stop-mixed,yielded-undo}.test.ts",
+      "tests/flow/runtime/budget-flow-visit.test.ts",
       "tests/sweep-1366h/flow/join-failure-ledger.test.ts",
     ],
   },

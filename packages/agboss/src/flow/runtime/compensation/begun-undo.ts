@@ -44,6 +44,7 @@ export async function begun(
   // the whole tree's mark is `@agboss/unwinding`, written by its end
   if (undo.scope === UndoScope.Part)
     await markPart(parts?.trees, tree, undo.undoId, { ...facts, entries, leaseExecutionId });
+  // Stryker disable next-line OptionalChaining: beginUndo was verified defined above and is a readonly lease method
   const answer = await underLease(lease, async () => lease.beginUndo?.(tree, undo));
   if (answer === BeginUndoAnswer.Stopped) throw new UndoStoppedError();
 }
@@ -51,5 +52,6 @@ export async function begun(
 /** The undo is over: all it covers is undone, and kept as undone. */
 export async function finished({ undo, lease }: UndoBeginning, tree: ExecutionTree): Promise<void> {
   if (lease?.finishUndo === undefined) return;
+  // Stryker disable next-line OptionalChaining: finishUndo was verified defined above and is a readonly lease method
   await underLease(lease, async () => lease.finishUndo?.(tree, undo.undoId));
 }

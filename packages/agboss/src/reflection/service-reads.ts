@@ -147,6 +147,7 @@ async function earlierOf(
   buckets: readonly ReflectionRollupBucket[],
 ): Promise<readonly WorkflowSummary[]> {
   const { sinceMs } = request;
+  // Stryker disable next-line ArrayDeclaration: a string element has workflow === undefined, which no workflow name matches in hotspotsOf
   if (sinceMs === undefined || buckets.length === 0) return [];
   const lastMs = buckets.reduce(
     (last, one) => Math.max(last, one.bucketStartMs + one.bucketWidthMs),

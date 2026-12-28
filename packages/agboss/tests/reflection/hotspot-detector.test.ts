@@ -108,11 +108,13 @@ describe("cost-pareto-hotspot", () => {
     expect(besides(spending(200), spending(0))).toEqual([]);
   });
 
-  it("tells the share, and ranks the larger one first", () => {
+  it("tells the share, and ranks the larger one first regardless of input order", () => {
     const hotspots = found(spent(42, 58), { totalSpendMicros: 100 });
-
     expect(hotspots.map((one) => one.node)).toEqual(["b", "a"]);
     expect(hotspots[0]?.metrics).toMatchObject({ spendShare: 0.58, spendMicros: 58, visits: 100 });
+
+    const reversed = found(spent(58, 42), { totalSpendMicros: 100 });
+    expect(reversed.map((one) => one.node)).toEqual(["a", "b"]);
   });
 });
 
@@ -291,27 +293,95 @@ describe("judge-human-drift and the ranking", () => {
     ]);
   });
 
-  it("gives each an id of its workflow, kind and node, with levers and commands to run", () => {
+  it("ranks high severity before medium even when the medium kind comes earlier in the rule order", () => {
+    const hotspots = found(
+      {
+        a: node({ visits: 20, spendMicros: 50, toolSpins: 0 }),
+        b: node({ visits: 20, spendMicros: 1, toolSpins: 10 }),
+      },
+      { totalSpendMicros: 100 },
+    );
+
+    expect(hotspots.map((one) => [one.kind, one.severity, one.node])).toEqual([
+      ["tool-spin-hotspot", "high", "b"],
+      ["cost-pareto-hotspot", "medium", "a"],
+    ]);
+  });
+
+  it("breaks equal-rank ties by id regardless of node order", () => {
+    const first = found({
+      z: node({ visits: 10, toolSpins: 5 }),
+      a: node({ visits: 10, toolSpins: 5 }),
+    });
+    const second = found({
+      a: node({ visits: 10, toolSpins: 5 }),
+      z: node({ visits: 10, toolSpins: 5 }),
+    });
+
+    expect(first.map((one) => one.node)).toEqual(["a", "z"]);
+    expect(second.map((one) => one.node)).toEqual(["a", "z"]);
+  });
+
+  it("gives each an id of its workflow, kind and node, with levers and exact verification commands", () => {
     const hotspots = found(nodes);
 
     expect(new Set(hotspots.map((one) => one.id)).size).toBe(hotspots.length);
     expect(found(nodes)).toEqual(hotspots);
+    const spin = hotspots.find((one) => one.kind === "tool-spin-hotspot" && one.node === "a");
+    expect(spin?.id).toBe("tool-spin-hotspot:support:a");
+    expect(spin?.verificationCommands).toEqual([
+      "npx agboss reflect hotspots --workflow support --json",
+      "npx agboss reflect anomalies --bucket tool-spin --workflow support --json",
+      "npx agboss check",
+    ]);
+    const cost = found(
+      { a: node({ visits: 20, spendMicros: 50 }), b: node({ visits: 20, spendMicros: 1 }) },
+      { totalSpendMicros: 100 },
+    )[0];
+    expect(cost?.verificationCommands).toEqual([
+      "npx agboss reflect hotspots --workflow support --json",
+      "npx agboss check",
+    ]);
     for (const one of hotspots) {
       expect(one.discussionPrompts.length).toBeGreaterThan(0);
-      expect(one.verificationCommands.length).toBeGreaterThan(0);
       expect(one.sampleExecutionIds).toEqual([]);
     }
   });
 
-  it("writes the workflow's name into a command as one shell word", () => {
-    const [one] = hotspotsOf([
-      {
-        ...workflowSummaryOf("a; rm 'x'", []),
-        totals: { ...NO_METRICS, judgeHumanDisagreements: 1 },
-      },
-    ]).hotspots;
+  it("escapes % and : in hotspot ids and omits the node segment for workflow-level drift", () => {
+    const drifted = (workflow: string) =>
+      hotspotsOf([
+        {
+          ...workflowSummaryOf(workflow, []),
+          totals: { ...NO_METRICS, totalRuns: 20, judgeHumanDisagreements: 1 },
+          nodes: {
+            "n:1": { ...node({ visits: 10, toolSpins: 5 }), latencyMs: { p50: 0, p95: 0 } },
+          },
+        },
+      ]);
 
-    expect(one?.verificationCommands.join("\n")).toContain(`--workflow 'a; rm '\\''x'\\'''`);
+    const colon = drifted("a:b");
+    const percent = drifted("a%3Ab");
+    expect(colon.hotspots[0]?.id).toBe("judge-human-drift:a%3Ab");
+    expect(percent.hotspots[0]?.id).toBe("judge-human-drift:a%253Ab");
+    expect(colon.hotspots[1]?.id).toBe("tool-spin-hotspot:a%3Ab:n%3A1");
+    expect(colon.workflows).toEqual([
+      { workflow: "a:b", status: "assessed", observedRuns: 20, requiredRuns: 20 },
+    ]);
+  });
+
+  it("writes the workflow's name into a command as one shell word", () => {
+    const commandFor = (workflow: string) =>
+      hotspotsOf([
+        {
+          ...workflowSummaryOf(workflow, []),
+          totals: { ...NO_METRICS, judgeHumanDisagreements: 1 },
+        },
+      ]).hotspots[0]?.verificationCommands.join("\n");
+
+    expect(commandFor("a; rm 'x'")).toContain(`--workflow 'a; rm '\\''x'\\'''`);
+    expect(commandFor(" bad")).toContain("--workflow ' bad'");
+    expect(commandFor("support")).toContain("--workflow support");
   });
 });
 
@@ -335,7 +405,7 @@ describe("the thresholds", () => {
   it.each(["minRun", "constructor"])(
     "refuse the unknown name %s: a misspelt one would do nothing",
     (name) => {
-      expect(() => found({}, {}, { [name]: 1 })).toThrow(name);
+      expect(() => found({}, {}, { [name]: 1 })).toThrow(new RegExp(`${name}.*minRuns, costShare`));
       expect(() => found({}, {}, { [name]: undefined })).toThrow(name);
     },
   );
