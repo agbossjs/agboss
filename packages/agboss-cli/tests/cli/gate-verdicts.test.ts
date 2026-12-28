@@ -67,10 +67,11 @@ describe("#1629: the case verdicts of an eval stage", () => {
         caseOf(
           "late",
           [
+            { passed: true, checks: [judgeFail] },
             { passed: false, checks: [toolFail, judgePass] },
             { passed: false, checks: [toolFail] },
           ],
-          { cohorts: ["*", "tier:gold"], isInvariant: true },
+          { cohorts: ["*", "tier:gold"], isInvariant: true, passHatK: false },
         ),
       ]),
     ]);
@@ -82,7 +83,7 @@ describe("#1629: the case verdicts of an eval stage", () => {
       passedCases: 1,
       spentUsd: 0.25,
     });
-    expect(suite?.failedCases).toEqual([
+    expect(suite?.failedCases).toStrictEqual([
       {
         suite: "refunds-eval-suite",
         workflow: "refunds",
@@ -125,7 +126,7 @@ describe("#1629: the case verdicts of an eval stage", () => {
   it("carry the attribution, the judge that is not reliable and the draft ids — never the evidence", () => {
     const [suite] = caseVerdictsOf([
       reportOf("s", [
-        caseOf("judged", [{ passed: false, checks: [judgePass, judgeFail] }], {
+        caseOf("judged", [{ passed: false, checks: [toolFail, judgePass, judgeFail] }], {
           attribution: { kind: FailureAttribution.JudgeUnreliable },
         }),
         caseOf("drifting", [{ passed: false, checks: [toolFail] }], {
@@ -136,6 +137,9 @@ describe("#1629: the case verdicts of an eval stage", () => {
               evidence: [{ summary: EVIDENCE }],
             },
           }),
+        }),
+        caseOf("judged-no-fail", [{ passed: false, checks: [toolFail, judgePass] }], {
+          attribution: { kind: FailureAttribution.JudgeUnreliable },
         }),
       ]),
     ]);
@@ -150,7 +154,8 @@ describe("#1629: the case verdicts of an eval stage", () => {
       isIntentDriftSuspected: true,
       suspectedDraftIds: ["intent-change:refunds/i1"],
     });
-    expect(suite?.failedCases[1]?.unreliableJudge).toBeUndefined();
+    expect("unreliableJudge" in (suite?.failedCases[1] ?? {})).toBe(false);
+    expect("unreliableJudge" in (suite?.failedCases[2] ?? {})).toBe(false);
     expect(JSON.stringify(suite)).not.toContain(EVIDENCE);
     expect(JSON.stringify(suite)).not.toContain(PROSE);
   });
@@ -184,6 +189,9 @@ describe("#1629: the next command of a failed case", () => {
     expect(next({ ...base, attribution: FailureAttribution.UnsignedRewrite })).toBe(
       "npx agboss eval triage --report .agboss/eval/refunds-eval-suite.run.json",
     );
+    expect(
+      next({ ...base, isInvariant: true, attribution: FailureAttribution.UnsignedRewrite }),
+    ).toBe("npx agboss eval triage --report .agboss/eval/refunds-eval-suite.run.json");
     expect(next({ ...base })).toBe(
       "npx agboss eval run --suite refunds-eval-suite --report .agboss/eval/refunds-eval-suite.run.json",
     );
@@ -233,7 +241,7 @@ describe("#1629: the problems of a stop", () => {
         code: "eval.approval-stale",
         message: "suite-policy:refunds-eval-suite changed since record r-2 approved it: x",
       }),
-    ).toEqual({
+    ).toStrictEqual({
       file: "l",
       code: "eval.approval-stale",
       itemId: "suite-policy:refunds-eval-suite",
@@ -246,16 +254,22 @@ describe("#1629: the problems of a stop", () => {
       code: "workflow.cycle",
       message: `a cycle through case:x/${PII}`,
     });
+    const prefixed = problemSummaryOf({
+      file: "src/app.ts",
+      code: "other.eval.approval-stale",
+      message: `mentions case:x/${PII} and intent-change:w/i`,
+    });
     const odd = problemSummaryOf({ file: "f", code: `x ${PII}`, message: "m" });
 
-    expect(language).toEqual({ file: "src/app.ts", code: "workflow.cycle" });
-    expect(odd).toEqual({ file: "f", code: "unknown" });
+    expect(language).toStrictEqual({ file: "src/app.ts", code: "workflow.cycle" });
+    expect(prefixed).toStrictEqual({ file: "src/app.ts", code: "other.eval.approval-stale" });
+    expect(odd).toStrictEqual({ file: "f", code: "unknown" });
   });
 
   it("have no item for a message that names none", () => {
-    expect(problemsOf([{ file: "l", code: "eval.ledger-malformed", message: "line 3" }])).toEqual([
-      { file: "l", code: "eval.ledger-malformed" },
-    ]);
+    expect(
+      problemsOf([{ file: "l", code: "eval.ledger-malformed", message: "line 3" }]),
+    ).toStrictEqual([{ file: "l", code: "eval.ledger-malformed" }]);
   });
 
   it("point at the commands that settle a ledger finding, and at explain for any other code", () => {

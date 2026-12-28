@@ -8,6 +8,7 @@ import type { GateFailedCaseVerdict, GateProblemSummary } from "./gate-summary-t
 const KEY = ["key", blank("<your-key>")] as const;
 
 /** A command of the project's own `agboss`, for a CI log. */
+// Stryker disable next-line ArrayDeclaration: equivalent: every caller in this module passes parts explicitly
 const npx = (command: string, parts: readonly CommandPart[] = []): string =>
   `npx ${commandLineOf(command, parts)}`;
 
