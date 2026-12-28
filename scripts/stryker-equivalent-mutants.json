@@ -3648,5 +3648,35 @@
     "replacement": "a <= b",
     "nth": 1,
     "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); when !(a < b), a <= b is false, returning 0 instead of 1, and V8 TimSort only branches on comparator < 0"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/child-losses.ts",
+    "mutator": "OptionalChaining",
+    "line": "const isToldByCalls = found.length === 1 && found[0]?.find(isAt(place))?.hasCalled === true;",
+    "original": "found[0]?.find(isAt(place))?.hasCalled",
+    "replacement": "found[0]?.find(isAt(place)).hasCalled",
+    "nth": 1,
+    "reason": "lossesAt keeps an element only when steps?.some(isAt(place)) ?? true, so whenever found[0] is defined, found[0].find(isAt(place)) is defined; when found[0] is undefined, the preceding found[0]?. short-circuits the rest of the chain before .hasCalled"
+  },
+  {
+    "package": "agboss",
+    "file": "src/testing/detached-workflow.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (given !== undefined) reached.add(given);",
+    "original": "given !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "closureOf is private and only adds to reached; for undefined, depsOf(undefined) calls .get(undefined) on WeakMaps (components, declarations, arbiters, interpreters, providers) and returns [], so unreplaceableOf returns undefined and no reached.has(cls) check matches undefined (all queried values are functions/classes)"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/executions/watch.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(executionId === undefined ? [] : [executionId]),",
+    "original": "executionId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "remoteStream is private and called only from executionWatch after lines 153-154 throw usageError when executionId === undefined, so executionId is always a string inside remoteStream"
   }
 ]
