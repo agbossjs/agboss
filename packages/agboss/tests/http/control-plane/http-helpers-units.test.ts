@@ -342,7 +342,7 @@ describe("control-plane target", () => {
       path: "/x",
       query: new URLSearchParams(),
     });
-    for (const bad of ["//", "//control/v1/x", "control/v1/x", "/control/v1/../x"]) {
+    for (const bad of ["//", "//control/v1/x", "control/v1/x", "/control/v1/../x", "http://["]) {
       expect(() => pathUnder("/control/v1", new FakeReq({ url: bad }).asMessage())).toThrowError(
         expect.objectContaining({
           status: 400,

@@ -164,6 +164,24 @@ describe("#1843: what the schema does not surely forbid goes out", () => {
     expect(warned[0]?.message).not.toContain("secret-words");
   });
 
+  it("rejects a function schema before reading any property on it", () => {
+    let readAsync = false;
+    const fn = (): undefined => undefined;
+    Object.defineProperty(fn, "$async", {
+      get: () => {
+        readAsync = true;
+        return false;
+      },
+    });
+
+    const check = checkOf(fn);
+    check("pay", { amount: 1 });
+
+    expect(readAsync).toBe(false);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]?.code).toBe("mcp.arguments-unchecked");
+  });
+
   it.each([
     ["patternProperties", { patternProperties: { "^x-": {} }, additionalProperties: false }],
     [

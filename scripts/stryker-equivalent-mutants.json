@@ -34,36 +34,6 @@
     "file": "src/tools/mcp/arguments-check.ts",
     "mutator": "ConditionalExpression",
     "line": "if (typeof schema !== \"object\" || schema === null) throw new TypeError(\"no schema\");",
-    "original": "typeof schema !== \"object\" || schema === null",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "for null or any non-object, the next line Reflect.get(schema, \"$async\") throws TypeError; every caller wraps compiled() in tried(), which catches and discards the error and message"
-  },
-  {
-    "package": "agboss",
-    "file": "src/tools/mcp/arguments-check.ts",
-    "mutator": "LogicalOperator",
-    "line": "if (typeof schema !== \"object\" || schema === null) throw new TypeError(\"no schema\");",
-    "original": "typeof schema !== \"object\" || schema === null",
-    "replacement": "typeof schema !== \"object\" && schema === null",
-    "nth": 1,
-    "reason": "for null or any non-object, the next line Reflect.get(schema, \"$async\") throws TypeError; every caller wraps compiled() in tried(), which catches and discards the error and message"
-  },
-  {
-    "package": "agboss",
-    "file": "src/tools/mcp/arguments-check.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (typeof schema !== \"object\" || schema === null) throw new TypeError(\"no schema\");",
-    "original": "typeof schema !== \"object\"",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "for any non-object, the next line Reflect.get(schema, \"$async\") throws TypeError; every caller wraps compiled() in tried(), which catches and discards the error and message"
-  },
-  {
-    "package": "agboss",
-    "file": "src/tools/mcp/arguments-check.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (typeof schema !== \"object\" || schema === null) throw new TypeError(\"no schema\");",
     "original": "schema === null",
     "replacement": "false",
     "nth": 1,
@@ -537,7 +507,7 @@
     "original": "\"\"",
     "replacement": "\"Stryker was here!\"",
     "nth": 1,
-    "reason": "none of the checked API prefixes, /^(\\d+)%$/, \"Job\", \"Deployment\", or \"StatefulSet\" matches \"Stryker was here!\""
+    "reason": "none of the checked API prefixes (batch/, serving.knative.dev, run.googleapis.com) matches \"Stryker was here!\""
   },
   {
     "package": "agboss",
@@ -547,7 +517,7 @@
     "original": "\"\"",
     "replacement": "\"Stryker was here!\"",
     "nth": 1,
-    "reason": "none of the checked API prefixes, /^(\\d+)%$/, \"Job\", \"Deployment\", or \"StatefulSet\" matches \"Stryker was here!\""
+    "reason": "\"Stryker was here!\" is not \"Job\", \"Deployment\", or \"StatefulSet\""
   },
   {
     "package": "agboss",
@@ -677,7 +647,7 @@
     "original": "typeof chunk === \"string\"",
     "replacement": "true",
     "nth": 1,
-    "reason": "Buffer.from(buffer) returns a Buffer containing the exact same bytes"
+    "reason": "for immutable Buffer chunks from stdin, Buffer.from(chunk) yields a copy with the exact same bytes before subarray/concat; it differs only if a producer mutates a reused Buffer between yields (where copying avoids aliasing corruption)"
   },
   {
     "package": "agboss-cli",
@@ -957,7 +927,7 @@
     "original": "forkMarkedAt !== undefined",
     "replacement": "true",
     "nth": 1,
-    "reason": "When forkMarkedAt is undefined, either progress.markedAt is defined (undefined > number is false) or waitMarkedAt is undefined so holdersStopped returns immediately without reading marked"
+    "reason": "when forkMarkedAt is undefined, either progress.markedAt is defined (undefined > number is false) or both are undefined (waitAtOf calls clock.monotonicNow() once extra, assumed pure, and waitMarkedAt stays undefined so holdersStopped returns true immediately without reading marked)"
   },
   {
     "package": "agboss",
@@ -1027,7 +997,7 @@
     "original": "until !== undefined",
     "replacement": "true",
     "nth": 1,
-    "reason": "monotonicNow() < undefined is always false in JS"
+    "reason": "calls clock.monotonicNow() on a miss (assumed pure), and monotonicNow() < undefined is always false in JS"
   },
   {
     "package": "agboss",
@@ -1081,16 +1051,6 @@
   },
   {
     "package": "agboss",
-    "file": "src/http/control-plane/target.ts",
-    "mutator": "StringLiteral",
-    "line": "raw.startsWith(\"/\") && !raw.startsWith(\"//\")",
-    "original": "\"/\"",
-    "replacement": "\"\"",
-    "nth": 1,
-    "reason": "url.pathname always begins with \"/\" so url.pathname !== raw rejects every non-slash-prefixed target regardless"
-  },
-  {
-    "package": "agboss",
     "file": "src/cloud/aws-secrets-manager.ts",
     "mutator": "ConditionalExpression",
     "line": "...(target.version === undefined ? {} : { VersionStage: target.version }),",
@@ -1118,16 +1078,6 @@
     "replacement": "\"\"",
     "nth": 1,
     "reason": "canonicalPathOf normalizes \"\" and \"/\" identically to \"/\" and new URL resolves both to pathname \"/\""
-  },
-  {
-    "package": "agboss",
-    "file": "src/cloud/refreshing-cache.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (this.#refreshing !== undefined) return this.#refreshing;",
-    "original": "this.#refreshing !== undefined",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "#refresh coalesces onto #refreshing, and if a settled microtask already flipped isDue false both return the same held value with zero extra exchanges"
   },
   {
     "package": "agboss",
