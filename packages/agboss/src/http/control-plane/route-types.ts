@@ -97,6 +97,7 @@ export function matched(
     const params: Record<string, string> = {};
     let literals = 0;
     const fits = pattern.every((segment, index) => {
+      // Stryker disable next-line StringLiteral: pattern.length === parts.length guarantees parts[index] is defined
       const part = parts[index] ?? "";
       if (!segment.startsWith(":")) {
         literals += 1;

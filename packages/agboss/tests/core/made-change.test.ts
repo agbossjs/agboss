@@ -1,5 +1,6 @@
 /** #1626 (review r3, G2): an error that left a change under way is known as such; the same class thrown before is not. */
 import { describe, expect, it } from "vitest";
+import { AGBossError } from "../../src/core/errors.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import {
   changedNothing,
@@ -7,6 +8,41 @@ import {
   leftByChange,
   withinChange,
 } from "../../src/core/made-change.js";
+
+const codeError = (code: string): AGBossError => {
+  class CodedError extends AGBossError {
+    static override readonly code = code;
+  }
+  return new CodedError(code);
+};
+
+const BEFORE_WRITE_CODES = [
+  "app.stopping",
+  "build.store-unavailable",
+  "erasure.actor-key-missing",
+  "erasure.cannot-cancel",
+  "erasure.unknown-job",
+  "execution.externally-paused",
+  "execution.held",
+  "execution.incompatible-resume",
+  "execution.invalid-thread-id",
+  "execution.role-forbidden",
+  "execution.unknown-execution",
+  "experiment.not-found",
+  "history.not-configured",
+  "hold.invalid-argument",
+  "idempotency.invalid-key",
+  "pause.channel-interpreter-missing",
+  "pause.escalation-limit-exceeded",
+  "pause.incompatible-target",
+  "pause.invalid-timeout",
+  "pause.own-execution",
+  "pause.uninterpretable-reply",
+  "pause.update-contended",
+  "pause.working-calendar",
+  "pause.wrong-respondent",
+  "schedule.reason-not-maskable",
+] as const;
 
 describe("#1626 G2: an error that came once a change had begun", () => {
   it("is the same error, marked; an answer passes through", async () => {
@@ -21,9 +57,11 @@ describe("#1626 G2: an error that came once a change had begun", () => {
     expect(leftByChange(frozen)).toBe(true);
   });
 
-  it("a throw that is no object cannot be marked, and is handed on as it is", () => {
+  it("a throw that is no object or null cannot be marked, and is handed on as it is", () => {
     expect(duringChange("text")).toBe("text");
     expect(leftByChange("text")).toBe(false);
+    expect(duringChange(null)).toBeNull();
+    expect(leftByChange(null)).toBe(false);
   });
 });
 
@@ -36,5 +74,10 @@ describe("#1626 L1: what is known to have changed nothing", () => {
     expect(changedNothing(new Error("connection reset"))).toBe(false);
     expect(changedNothing(new PauseError.StepKeyMismatch({ message: "x" }))).toBe(false);
     expect(changedNothing({ code: "pause.closed" })).toBe(false);
+  });
+
+  it.each(BEFORE_WRITE_CODES)("treats %s as raised before a write", (code) => {
+    expect(changedNothing(codeError(code))).toBe(true);
+    expect(changedNothing(duringChange(codeError(code)))).toBe(false);
   });
 });

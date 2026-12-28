@@ -7,6 +7,7 @@ import type {
   ReflectionBucketMetrics,
   ReflectionRollupBucket,
 } from "../../src/infrastructure/reflection-rollup-types.js";
+import { ADVICE } from "../../src/reflection/hotspot-advice.js";
 import {
   hotspotsOf,
   HOTSPOT_THRESHOLDS,
@@ -116,6 +117,18 @@ describe("cost-pareto-hotspot", () => {
     const reversed = found(spent(58, 42), { totalSpendMicros: 100 });
     expect(reversed.map((one) => one.node)).toEqual(["a", "b"]);
   });
+
+  it("ignores zero-spend nodes even when costShare threshold is zero", () => {
+    const nodes = {
+      a: node({ visits: 20, spendMicros: 50 }),
+      b: node({ visits: 20, spendMicros: 50 }),
+      c: node({ visits: 20, spendMicros: 0 }),
+    };
+    expect(shown(nodes, { totalSpendMicros: 100 }, { costShare: 0 })).toEqual([
+      ["cost-pareto-hotspot", "medium", "a"],
+      ["cost-pareto-hotspot", "medium", "b"],
+    ]);
+  });
 });
 
 describe("latency-bottleneck", () => {
@@ -166,6 +179,75 @@ describe("latency-bottleneck", () => {
     expect(kinds(at(3), at(1))).toEqual([]); // 975 ms: quick, however much it grew
     expect(kinds(at(5), at(4), 19)).toEqual([]);
   });
+
+  it("treats exact share, floor, and p95 boundaries as inclusive and reports exact metrics", () => {
+    const slow = node({ visits: 20, latencyBuckets: histogram(4, 20) }); // 2425 ms
+    const fast = node({ visits: 20, latencyBuckets: histogram(0, 20) });
+    const medium = found(
+      { a: slow, b: fast },
+      { durationBuckets: histogram(4, 20) },
+      { latencyShare: 1, latencyFloorMs: 2425 },
+    );
+    expect(medium).toMatchObject([
+      {
+        kind: "latency-bottleneck",
+        severity: "medium",
+        metrics: { nodeP95Ms: 2425, workflowP95Ms: 2425, visits: 20, share: 1 },
+      },
+    ]);
+    expect("growth" in (medium[0]?.metrics ?? {})).toBe(false);
+
+    const high = found(
+      { a: slow, b: fast },
+      { durationBuckets: histogram(4, 20) },
+      { latencyShareHigh: 1, latencyFloorHighMs: 2425 },
+    );
+    expect(high.map((one) => [one.kind, one.severity])).toEqual([["latency-bottleneck", "high"]]);
+
+    // sibling below minRuns does not count as comparable
+    const uncomparable = found(
+      { a: slow, b: node({ visits: 19, latencyBuckets: histogram(0, 19) }) },
+      { durationBuckets: histogram(4, 20) },
+    );
+    expect(uncomparable).toEqual([]);
+
+    // single node at exact latencyP95Ms is high even with no growth
+    const exactP95 = found(
+      { a: slow },
+      { durationBuckets: histogram(4, 20) },
+      { latencyP95Ms: 2425 },
+    );
+    expect(exactP95.map((one) => [one.kind, one.severity])).toEqual([
+      ["latency-bottleneck", "high"],
+    ]);
+
+    // single node at exact latencyFloorMs compares with earlier window and includes growth metric
+    const summaryOf = (index: number) => ({
+      ...workflowSummaryOf("support", []),
+      totals: { ...NO_METRICS, totalRuns: 20 },
+      durationMs: { p50: 0, p95: percentileMs(histogram(index, 20), 0.95) },
+      nodes: {
+        a: {
+          ...node({ visits: 20, latencyBuckets: histogram(index, 20) }),
+          latencyMs: { p50: 0, p95: percentileMs(histogram(index, 20), 0.95) },
+        },
+      },
+    });
+    const grown = hotspotsOf([summaryOf(4)], { latencyFloorMs: 2425 }, [summaryOf(1)]).hotspots;
+    expect(grown).toMatchObject([
+      {
+        kind: "latency-bottleneck",
+        severity: "high",
+        metrics: {
+          nodeP95Ms: 2425,
+          workflowP95Ms: 2425,
+          visits: 20,
+          share: 1,
+          growth: 2425 / percentileMs(histogram(1, 20), 0.95),
+        },
+      },
+    ]);
+  });
 });
 
 describe("tool-spin-hotspot", () => {
@@ -183,6 +265,22 @@ describe("tool-spin-hotspot", () => {
     expect(of(19, 19)).toEqual([]);
     expect(of(1, 20)).toEqual([["tool-spin-hotspot", "medium", "a"]]);
     expect(of(0, 0)).toEqual([]);
+    expect(
+      shown(
+        { a: node({ visits: 20, toolSpins: 0 }) },
+        { totalRuns: 20 },
+        { affectedRate: 0, affectedRateHigh: 0 },
+      ),
+    ).toEqual([]);
+  });
+
+  it("reports exact tool spin metrics", () => {
+    expect(found({ a: node({ visits: 100, toolSpins: 5 }) }, { totalRuns: 100 })).toMatchObject([
+      {
+        kind: "tool-spin-hotspot",
+        metrics: { toolSpins: 5, visits: 100, totalRuns: 100, affectedRate: 0.05 },
+      },
+    ]);
   });
 });
 
@@ -205,6 +303,33 @@ describe("cycle-max-visits-saturation", () => {
   it("says nothing below 20 runs", () => {
     expect(of({ maxVisitsHits: 19, judgeRetries: 900 }, 19)).toEqual([]);
   });
+
+  it("requires positive judge retries even at a zero threshold, reports exact metrics, and ranks by max impact", () => {
+    expect(
+      shown(
+        { a: node({ visits: 200, maxVisitsHits: 0, judgeRetries: 0 }) },
+        { totalRuns: 100 },
+        { judgeRetriesPerVisit: 0 },
+      ),
+    ).toEqual([]);
+
+    const hotspots = found(
+      {
+        byHits: node({ visits: 200, maxVisitsHits: 15, judgeRetries: 0 }),
+        byBoth: node({ visits: 200, maxVisitsHits: 10, judgeRetries: 20 }),
+      },
+      { totalRuns: 100 },
+    );
+    expect(hotspots.map((one) => one.node)).toEqual(["byHits", "byBoth"]);
+    expect(hotspots[1]?.metrics).toEqual({
+      maxVisitsHits: 10,
+      judgeRetries: 20,
+      visits: 200,
+      totalRuns: 100,
+      affectedRate: 0.1,
+      retriesPerVisit: 0.1,
+    });
+  });
 });
 
 describe("prompt-cache-miss", () => {
@@ -220,6 +345,19 @@ describe("prompt-cache-miss", () => {
   it("says nothing of a node that read no tokens, whatever the threshold", () => {
     expect(shown({ a: node({ visits: 1 }) }, {}, { cacheInputTokens: 0 })).toEqual([]);
   });
+
+  it("reports exact cache metrics and ranks by uncached tokens", () => {
+    const hotspots = found({
+      moreTotal: node({ visits: 1, inputTokens: 60_000, cachedInputTokens: 14_000 }),
+      moreMissed: node({ visits: 1, inputTokens: 55_000, cachedInputTokens: 5_000 }),
+    });
+    expect(hotspots.map((one) => one.node)).toEqual(["moreMissed", "moreTotal"]);
+    expect(hotspots[1]?.metrics).toEqual({
+      inputTokens: 60_000,
+      cachedInputTokens: 14_000,
+      cachedShare: 14_000 / 60_000,
+    });
+  });
 });
 
 describe("abandoned-pause-hotspot", () => {
@@ -228,8 +366,18 @@ describe("abandoned-pause-hotspot", () => {
 
   it("is high from a quarter of 10 pauses", () => {
     expect(of(12, 3)).toEqual([["abandoned-pause-hotspot", "high", "a"]]);
+    expect(of(10, 3)).toEqual([["abandoned-pause-hotspot", "high", "a"]]);
     expect(of(10, 2)).toEqual([]);
     expect(of(9, 9)).toEqual([]);
+    expect(
+      found({ a: node({ visits: 1, pauseOpened: 12, pauseExpiredOrAbandoned: 3 }) }),
+    ).toMatchObject([
+      {
+        kind: "abandoned-pause-hotspot",
+        severity: "high",
+        metrics: { pauseOpened: 12, pauseExpiredOrAbandoned: 3, abandonedRate: 0.25 },
+      },
+    ]);
   });
 });
 
@@ -346,6 +494,53 @@ describe("judge-human-drift and the ranking", () => {
       expect(one.discussionPrompts.length).toBeGreaterThan(0);
       expect(one.sampleExecutionIds).toEqual([]);
     }
+    expect(ADVICE).toEqual({
+      "judge-human-drift": {
+        prompts: [
+          "People disagree with the judge: recalibrate the @Judge (its rubric, its examples, its model) before any prompt is changed against its verdicts.",
+          "Which of the disagreements are the judge's mistake, and which show a case its rubric does not name?",
+        ],
+        samples: "judge-human-disagreement",
+      },
+      "tool-spin-hotspot": {
+        prompts: [
+          "Should executionLimits.loopPolicy stop this agent sooner, or does the task need more calls?",
+          "Does the tool's refusal tell the model what to do instead, or could a @ToolInterceptor refuse the call by a precondition?",
+        ],
+        samples: "tool-spin",
+      },
+      "cycle-max-visits-saturation": {
+        prompts: [
+          "Could the deterministic part of the check move into the DTO, an @Action or a code @Judge, so the cycle converges?",
+          "Does the node see its earlier attempts — historyOf(Dto, { maxPrevious }) — and is that enough or too much?",
+        ],
+        samples: "cycle-saturation",
+      },
+      "cost-pareto-hotspot": {
+        prompts: [
+          "Would a cheaper model profile keep the quality of this node? An A/B experiment answers it.",
+          "Could a deterministic step or a decision model take part of its visits?",
+        ],
+      },
+      "latency-bottleneck": {
+        prompts: [
+          "Could part of this node's work run in parallel or before it is needed?",
+          "Would a faster model, a shorter context or fewer tool calls keep its quality?",
+        ],
+      },
+      "prompt-cache-miss": {
+        prompts: [
+          "Does something that changes with every call stand before the stable part of the prompt?",
+          "Are the tools and the context rendered in the same order in every call?",
+        ],
+      },
+      "abandoned-pause-hotspot": {
+        prompts: [
+          "Does the pause reach the person who can answer, on a channel they read, with time enough?",
+          "Does this decision need a person every time, or could a rule take the plain cases?",
+        ],
+      },
+    });
   });
 
   it("escapes % and : in hotspot ids and omits the node segment for workflow-level drift", () => {

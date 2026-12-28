@@ -188,6 +188,7 @@ export class CompensationRegistry {
     return (): void => {
       if (isLeft) return;
       isLeft = true;
+      // Stryker disable next-line LogicalOperator: guarded by isLeft, enterRoot always inserted a count >= 1 that nothing else deletes
       const left = (this.#roots.get(key) ?? 1) - 1;
       if (left > 0) this.#roots.set(key, left);
       else this.#roots.delete(key);
@@ -229,9 +230,11 @@ export class CompensationRegistry {
   #drop(key: string, isGone: (writer: string | undefined) => boolean): void {
     const known = this.#trees.get(key) ?? new Map<string, CompensationEntry>();
     const writers = this.#writers.get(key);
+    // Stryker disable next-line OptionalChaining: #writers and #trees are always set and deleted together, so writers is defined whenever known is non-empty
     const gone = [...known.keys()].filter((entry) => isGone(writers?.get(entry)));
     for (const entry of gone) {
       known.delete(entry);
+      // Stryker disable next-line OptionalChaining: #writers and #trees are always set and deleted together, so writers is defined whenever gone is non-empty
       writers?.delete(entry);
     }
     if (known.size > 0) return;

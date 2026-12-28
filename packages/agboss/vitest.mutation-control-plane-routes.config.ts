@@ -13,7 +13,7 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/core/made-change.test.ts",
-      "tests/http/control-plane/{change-application,change-audit,change-guards,change-late,change-masks,change-outcome,erase-selection,experiments-routes,experiments-routes-change,experiments-routes-stores,listener-actor-key,listener-admission,listener-change,listener-erase,listener-read,listener-sse,listener-target,pause-assigned,pause-caller,records-not-kept,reflection-routes,routes-schedules}.test.ts",
+      "tests/http/control-plane/{change-application,change-audit,change-guards,change-late,change-masks,change-outcome,erase-selection,experiments-routes,experiments-routes-change,experiments-routes-stores,listener-actor-key,listener-admission,listener-change,listener-erase,listener-read,listener-sse,listener-target,pause-assigned,pause-caller,records-not-kept,reflection-routes,routes-handlers-units,routes-schedules,routes-units}.test.ts",
     ],
   },
 });
