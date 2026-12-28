@@ -178,6 +178,7 @@ const threadOfAccepted = (parts: EnqueueParts, root: OpenedRoot["row"]): Promise
 /** Whether the refusal tells the caller what became of an accepted root, or that nobody knows it (`refusalOfAccepted`). */
 const saysItsEnd = (error: unknown): boolean =>
   error instanceof ExecutionError ||
+  // Stryker disable next-line OptionalChaining: equivalent: StoreError.OutcomeUnknown always sets details to an object
   (error instanceof StoreError.OutcomeUnknown && error.details?.wasAccepted === true);
 
 /**

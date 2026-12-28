@@ -49,8 +49,11 @@ describe("#1850: failedStart, under the tree's lease", () => {
   );
 
   it("refused as another holder's: the row is not this worker's to end", async () => {
-    const { failed, turns } = site("running");
-    turns.completeUnderLease.mockResolvedValueOnce(RecordEnd.LeaseLost);
+    const { at, failed, turns } = site("running");
+    turns.completeUnderLease.mockImplementationOnce(() => {
+      at.status = "answered";
+      return Promise.resolve(RecordEnd.LeaseLost);
+    });
 
     expect(await failed()).toBeUndefined();
   });

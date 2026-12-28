@@ -1,6 +1,6 @@
 /** #1617: where a stamp stands against this build's — the rollout and the steps between — for every band of stamps. */
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BASELINE_TABLES,
   ensureBaselineSchema,
@@ -309,5 +309,25 @@ describe("#1617: where a stamp stands", () => {
     expect(standingOf(fileAt(0, 0, true), 0)).toEqual({ rollout: "incompatible", pending: [] });
     expect(standingOf(fileAt(0, 0), 0)).toEqual({ rollout: "uninitialized", pending: [] });
     expect(standingOf(fileAt(1, 1), 1)).toEqual({ rollout: "incompatible", pending: [] });
+  });
+
+  it("reports online-safe when a stamp at or above MIGRATED_FROM is not stop-required", async () => {
+    vi.resetModules();
+    vi.doMock("../../../src/infrastructure/sqlite/sqlite-schema-version.js", async () => {
+      const actual = await vi.importActual<
+        typeof import("../../../src/infrastructure/sqlite/sqlite-schema-version.js")
+      >("../../../src/infrastructure/sqlite/sqlite-schema-version.js");
+      return { ...actual, isStopRequired: () => false };
+    });
+    try {
+      const { standingOf: mockedStandingOf } =
+        await import("../../../src/storage/sqlite-schema-standing.js");
+      expect(mockedStandingOf(fileAt(MIGRATED_FROM, MIGRATED_FROM), MIGRATED_FROM).rollout).toBe(
+        "online-safe",
+      );
+    } finally {
+      vi.doUnmock("../../../src/infrastructure/sqlite/sqlite-schema-version.js");
+      vi.resetModules();
+    }
   });
 });

@@ -898,5 +898,14 @@
     "anchor": "(database) => Number(database.prepare(sql).run(MARKED_BATCH).changes);",
     "kind": "wall-clock",
     "reason": "changesOf returns () => undefined, so owing(batch) returns undefined, erased < MARKED_BATCH is undefined < 200 (false), and drained loops forever awaiting step; reproduced alone in a fresh Stryker process as a wall-clock Timeout (1409.7 s)"
+  },
+  {
+    "shard": "cancel-requests",
+    "file": "src/app/cancel-bound.ts",
+    "mutator": "OptionalChaining",
+    "replacement": "this.parts.deps.compensation?.log.warn",
+    "anchor": "this.parts.deps.compensation?.log?.warn(",
+    "kind": "runtime-error",
+    "reason": "when compensation has no log, the mutant throws TypeError inside the unawaited ending.catch handler, which crashes Stryker's Vitest runner with 'TypeError: Cannot convert object to primitive value'; cancel-bound-units.test.ts covers a compensation config without a log"
   }
 ]
