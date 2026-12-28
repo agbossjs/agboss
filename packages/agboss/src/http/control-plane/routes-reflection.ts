@@ -43,11 +43,17 @@ const ANOMALIES = {
 /** The kinds of sample: every one of the type, so a new kind is one the route knows. */
 const KINDS: ReadonlySet<string> = new Set(
   Object.keys({
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     "judge-human-disagreement": true,
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     "negative-feedback": true,
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     "tool-approval-intervention": true,
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     "tool-spin": true,
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     "cycle-saturation": true,
+    // Stryker disable next-line BooleanLiteral: Object.keys ignores property values
     "incident-or-abandoned-pause": true,
   } satisfies Record<AnomalyBucketKind, true>),
 );

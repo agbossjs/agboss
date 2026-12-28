@@ -13,6 +13,7 @@ import { EXECUTION_CHANGE_ROUTES } from "../../../src/http/control-plane/routes-
 import {
   authorizeExperimentCreate,
   EXPERIMENT_ROUTES,
+  experimentNotFound,
 } from "../../../src/http/control-plane/routes-experiments.js";
 import { EXPERIMENT_CHANGE_ROUTES } from "../../../src/http/control-plane/routes-experiments-change.js";
 import { HOLD_ROUTES } from "../../../src/http/control-plane/routes-holds.js";
@@ -29,6 +30,7 @@ import type {
   RouteContext,
 } from "../../../src/http/control-plane/route-types.js";
 import type { ControlPlanePrincipal } from "../../../src/http/control-plane/types.js";
+import { markKeepsNoRecords } from "../../../src/infrastructure/execution-history-export.js";
 import { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { ExperimentRepository } from "../../../src/infrastructure/experiment.repository.js";
 import { VirtualClock } from "../../../src/testing/index.js";
@@ -241,6 +243,14 @@ describe("hold, pause, schedule, and thread routes", () => {
       cancel.plan(
         ctx({
           params: { threadId: "t-1" },
+          body: { tenantId: "acme", "Stryker was here": 1 },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "control.body-invalid" });
+    await expect(
+      cancel.plan(
+        ctx({
+          params: { threadId: "t-1" },
           body: { tenantId: "acme", mode: "after-step" },
         }),
       ),
@@ -312,6 +322,13 @@ describe("reflection routes", () => {
     expect(() =>
       summary.handle(
         ctx({
+          query: new URLSearchParams("tenantId=acme&since=not-a-date"),
+        }),
+      ),
+    ).toThrow(new RegExp(`^since is ${INSTANT_FORM}$`));
+    expect(() =>
+      summary.handle(
+        ctx({
           query: new URLSearchParams(
             "tenantId=acme&since=2026-01-02T00:00:00.000Z&until=2026-01-01T00:00:00.000Z",
           ),
@@ -319,7 +336,7 @@ describe("reflection routes", () => {
       ),
     ).toThrow("until is after since");
 
-    const summarize = vi.fn(() => Promise.resolve({}));
+    const summarize = vi.fn((_query: Record<string, unknown>) => Promise.resolve({}));
     const listAnomalies = vi.fn(() => Promise.resolve([]));
     const getSample = vi.fn(() => Promise.resolve(undefined));
     const app = asFixture<AnyTenantApp>({
@@ -332,6 +349,7 @@ describe("reflection routes", () => {
         sinceMs: new Date("2026-01-01T00:00:00.000Z").getTime() - 7 * 86_400_000,
       }),
     );
+    expect(summarize.mock.calls[0]?.[0]).not.toHaveProperty("untilMs");
 
     expect(() =>
       anomalies.handle(ctx({ app, query: new URLSearchParams("tenantId=acme&bucket=nope") })),
@@ -408,6 +426,16 @@ describe("erase, execution-change, and read routes", () => {
       code: "erase.unknown-job",
       message: "no erasure job has this id",
     });
+    await expect(
+      cancel.plan(
+        ctx({
+          app,
+          principal: ACME_ERASER,
+          params: { jobId: "j-1" },
+          body: { "Stryker was here": 1 },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "control.body-invalid" });
     await expect(
       cancel.plan(
         ctx({
@@ -522,6 +550,9 @@ describe("erase, execution-change, and read routes", () => {
     const auditLogOf = vi.fn(() => Promise.resolve([]));
     const outboundCallsOf = vi.fn(() => Promise.resolve([]));
     const getExecution = vi.fn(() => Promise.resolve(undefined));
+    const appCtx = { instanceId: "i-1", startedAt: new Date("2026-01-01T00:00:00.000Z") };
+    const noRecordsCtx = { instanceId: "i-1", startedAt: new Date("2026-01-01T00:00:00.000Z") };
+    markKeepsNoRecords(noRecordsCtx);
     const app = asFixture<AnyTenantApp>({
       executionExpectations,
       listHeld,
@@ -529,8 +560,14 @@ describe("erase, execution-change, and read routes", () => {
       outboundCallsOf,
       getExecution,
       resolve: (token: unknown) => {
-        if (token === ApplicationContext)
-          return { instanceId: "i-1", startedAt: new Date("2026-01-01T00:00:00.000Z") };
+        if (token === ApplicationContext) return appCtx;
+        throw new Error("unexpected token");
+      },
+    });
+    const noRecordsApp = asFixture<AnyTenantApp>({
+      executionExpectations,
+      resolve: (token: unknown) => {
+        if (token === ApplicationContext) return noRecordsCtx;
         throw new Error("unexpected token");
       },
     });
@@ -543,7 +580,9 @@ describe("erase, execution-change, and read routes", () => {
         message: "window is a number and ms, s, m, h or d",
       });
     }
-    await stats.handle(ctx({ app, query: new URLSearchParams("tenantId=acme&window=10ms") }));
+    await stats.handle(
+      ctx({ app: noRecordsApp, query: new URLSearchParams("tenantId=acme&window=10ms") }),
+    );
     expect(executionExpectations).toHaveBeenCalledWith(expect.objectContaining({ windowMs: 10 }));
     await stats.handle(ctx({ app, query: new URLSearchParams("tenantId=acme") }));
     expect(executionExpectations.mock.calls[1]?.[0]).not.toHaveProperty("windowMs");
@@ -594,6 +633,12 @@ describe("experiment routes", () => {
       }),
     );
 
+    expect(experimentNotFound()).toMatchObject({
+      status: 404,
+      code: "experiment.not-found",
+      message: "the application refused the request",
+    });
+
     expect(() =>
       list.handle(ctx({ query: new URLSearchParams("tenantId=acme&status=bad") })),
     ).toThrow("status is one of active, promoted, aborted, completed");
@@ -614,6 +659,7 @@ describe("experiment routes", () => {
       }),
     );
     const owned = makeExperiment({ experimentId: "own-1", tenantScope: "acme" });
+    const owned2 = makeExperiment({ experimentId: "own-2", tenantScope: "acme" });
     const listCalls: unknown[] = [];
     const expApp = asFixture<AnyTenantApp>({
       experiments: {
@@ -635,10 +681,71 @@ describe("experiment routes", () => {
     expect(listCalls).toHaveLength(2);
     expect(listCalls[0]).not.toHaveProperty("workflow");
     expect(listCalls[0]).not.toHaveProperty("statuses");
+    expect(listCalls[0]).not.toHaveProperty("after");
     expect(listCalls[1]).toMatchObject({
       after: { createdAt: new Date(1099), experimentId: "w-99" },
       limit: 100,
     });
+
+    const fullMixed = [...wildcards.slice(0, 99), owned];
+    const fullCalls: unknown[] = [];
+    const fullApp = asFixture<AnyTenantApp>({
+      experiments: {
+        list: vi.fn((query: unknown) => {
+          fullCalls.push(query);
+          return Promise.resolve(fullMixed);
+        }),
+      },
+    });
+    const exactFull = (await list.handle(
+      ctx({
+        app: fullApp,
+        principal: ACME_OPERATOR,
+        query: new URLSearchParams("tenantId=acme&limit=1"),
+      }),
+    )) as Record<string, unknown>[];
+    expect(exactFull).toHaveLength(1);
+    expect(fullCalls).toHaveLength(1);
+
+    const cappedApp = asFixture<AnyTenantApp>({
+      experiments: { list: vi.fn(() => Promise.resolve([owned, owned2])) },
+    });
+    const capped = (await list.handle(
+      ctx({
+        app: cappedApp,
+        principal: ACME_OPERATOR,
+        query: new URLSearchParams("tenantId=acme&limit=1"),
+      }),
+    )) as Record<string, unknown>[];
+    expect(capped).toHaveLength(1);
+
+    const shortCalls: unknown[] = [];
+    const shortApp = asFixture<AnyTenantApp>({
+      experiments: {
+        list: vi.fn((query: unknown) => {
+          shortCalls.push(query);
+          return Promise.resolve([owned]);
+        }),
+      },
+    });
+    const short = (await list.handle(
+      ctx({
+        app: shortApp,
+        principal: ACME_OPERATOR,
+        query: new URLSearchParams("tenantId=acme&limit=2"),
+      }),
+    )) as Record<string, unknown>[];
+    expect(short).toHaveLength(1);
+    expect(shortCalls).toHaveLength(1);
+
+    const maxPage = await list.handle(
+      ctx({
+        app: shortApp,
+        principal: ACME_OPERATOR,
+        query: new URLSearchParams("tenantId=acme&limit=1000"),
+      }),
+    );
+    expect(maxPage).toHaveLength(1);
   });
 
   it("validates create/reweight/step/promote/abort/close targets and messages", async () => {
@@ -783,6 +890,10 @@ describe("experiment routes", () => {
       ctx({ app, params: { experimentId: "exp-1" }, body: { variantId: "v1", fromBps: 10000 } }),
     );
     expect(st.target).toMatchObject({ variantId: "v1" });
+    const stNoBps = await step.plan(
+      ctx({ app, params: { experimentId: "exp-1" }, body: { variantId: "v1" } }),
+    );
+    expect(stNoBps.target).toMatchObject({ variantId: "v1" });
 
     const pr = await promote.plan(
       ctx({ app, params: { experimentId: "exp-1" }, body: { variantId: "v1" } }),
@@ -800,6 +911,9 @@ describe("experiment routes", () => {
     );
     expect(abOne.target).toMatchObject({ variantId: "v1" });
 
+    await expect(
+      close.plan(ctx({ app, params: { experimentId: "exp-1" }, body: { "Stryker was here": 1 } })),
+    ).rejects.toMatchObject({ code: "control.body-invalid" });
     await expect(
       close.plan(ctx({ app, params: { experimentId: "exp-1" }, body: { extra: 1 } })),
     ).rejects.toMatchObject({ code: "control.body-invalid" });

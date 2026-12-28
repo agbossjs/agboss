@@ -87,6 +87,7 @@ describe("where an alias fails the gate", () => {
     ["model-switch", false],
   ] as const)("%s, with a gates.yaml: %s; without one: never", (trigger, isEnforced) => {
     expect(arePinsEnforced({ trigger, policy: policyOf({}) })).toBe(isEnforced);
+    expect(arePinsEnforced({ trigger, policy: policyOf({ gates: {} }) })).toBe(isEnforced);
     expect(arePinsEnforced({ trigger, policy: undefined })).toBe(false);
   });
 
@@ -204,6 +205,20 @@ describe("the check", () => {
         message: expect.stringContaining("(dev: desk/agent:clerk)") as string,
       },
     ]);
+    expect(
+      await MODEL_PINS_CHECK.run(
+        targetOf({
+          assembled: applicationOf("vendor/fast"),
+          trigger: "protected",
+          policy: policyOf({ gates: {} }),
+        }),
+      ),
+    ).toHaveLength(1);
+    expect(
+      await MODEL_PINS_CHECK.run(
+        targetOf({ assembled: applicationOf("vendor/fast"), trigger: "protected" }),
+      ),
+    ).toHaveLength(1);
     expect(mocks.loadCliApplication).not.toHaveBeenCalled();
   });
 
@@ -212,14 +227,17 @@ describe("the check", () => {
       Promise.resolve(applicationOf(`vendor/${profile}`, { profile })),
     );
     const target = targetOf({
-      assembled: applicationOf(PINNED, { profile: "staging" }),
+      assembled: applicationOf("vendor/staging", { profile: "staging" }),
       trigger: "release",
       policy: policyOf({ gates: { release: { attest: ["staging", "prod", "prod"] } } }),
     });
 
     const problems = await MODEL_PINS_CHECK.run(target);
 
-    expect(problems.map((one) => one.message.split(" ")[0])).toEqual(["vendor/prod"]);
+    expect(problems.map((one) => one.message.split(" ")[0])).toEqual([
+      "vendor/staging",
+      "vendor/prod",
+    ]);
     expect(mocks.assembleApplication).toHaveBeenCalledTimes(1);
     expect(mocks.assembleApplication.mock.calls[0]?.slice(2)).toEqual([
       "prod",

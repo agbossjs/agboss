@@ -315,6 +315,18 @@ describe("agboss gate check", () => {
 });
 
 describe("agboss gate run", () => {
+  it("refuses conflicting --summary and --no-summary before any stage runs (#1629)", () => {
+    expect(() =>
+      handle(contextOf(["run", "protected"], { summary: "v.md", "no-summary": true })),
+    ).toThrow(
+      expect.objectContaining({
+        code: "usage.option-value",
+        message: expect.stringContaining("--summary and --no-summary are exclusive") as string,
+      }) as Error,
+    );
+    expect(stages.gateRun).not.toHaveBeenCalled();
+  });
+
   it("reads the model-switch gate's profiles before any stage runs (#726)", () => {
     stages.readGatesPolicy.mockReturnValue({
       gates: { "model-switch": { eval: { maxTokens: 1 } } },

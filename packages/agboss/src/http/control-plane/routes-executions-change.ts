@@ -64,6 +64,7 @@ async function exportRecords(context: RouteContext): Promise<Change> {
     throw invalidBody("name a tenantId, or allTenants: true");
   if ("allTenants" in scope) requireCapability(context, "admin");
   const query = {
+    // Stryker disable next-line StringLiteral: scope has no tenantId when allTenants is present, so both branches yield undefined
     tenantId: "allTenants" in scope ? undefined : scope.tenantId,
     from: dateOf(body, "since", EARLIEST),
     to: dateOf(body, "until", LATEST),

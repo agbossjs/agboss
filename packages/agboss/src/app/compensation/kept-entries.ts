@@ -19,6 +19,7 @@ const HELD_UNDO_TASK = "agboss-held-undo";
 
 /** The next of those tasks at a checkpoint: a store keeps the first write of a task, and a later hold there has its own. */
 async function nextTaskAt(saver: BaseCheckpointSaver, at: RunnableConfig): Promise<string> {
+  // Stryker disable next-line ArrayDeclaration: "Stryker was here"[0] is "S", which does not start with HELD_UNDO_TASK
   const writes = (await saver.getTuple(at))?.pendingWrites ?? [];
   const kept = new Set(writes.map(([task]) => task).filter((id) => id.startsWith(HELD_UNDO_TASK)));
   // of one width: a store that reads writes by their task's id reads them in the order they were made

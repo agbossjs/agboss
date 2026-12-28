@@ -92,6 +92,7 @@ export const HOLD_ROUTES: readonly ChangeRoute[] = [
     path: "/holds/cancel",
     capability: "operate",
     action: "holds.cancel",
+    // Stryker disable next-line StringLiteral: hold only checks kind === "lift", so any other string runs cancelHeld
     plan: hold("cancel"),
   },
 ];

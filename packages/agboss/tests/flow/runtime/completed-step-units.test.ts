@@ -18,6 +18,7 @@ import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { readInput } from "../../../src/flow/runtime/scope.js";
 import { valueExitOf, visitWrite } from "../../../src/flow/runtime/visit-write.js";
 import { keepStepHold } from "../../../src/flow/context/step-hold.js";
+import { components } from "../../../src/app/component-scope.js";
 import { currentFrame } from "../../../src/flow/context/frame.js";
 import { VirtualClock } from "../../../src/testing/index.js";
 import { seconds } from "../../../src/units/index.js";
@@ -193,6 +194,8 @@ describe("completedForUndo", () => {
           "execution exec-1 was cancelled: cs-book runs again only for its undo",
         );
         expect(seenFrame?.execution.observability).toStrictEqual({ obs: "pii" });
+        expect(seenFrame?.step.component).toStrictEqual({ type: BookAction, name: "book" });
+        expect(components.getStore()).toStrictEqual({ name: "cs-book", effect: "idempotent" });
         return Promise.resolve({ done: true });
       },
     };
@@ -230,6 +233,10 @@ describe("completedForUndo", () => {
     expect(valueExitOf).toHaveBeenCalled();
     expect(visitWrite).toHaveBeenCalled();
     expect(readInput).toHaveBeenCalled();
+    const nonBranchVisit = asFixture<Record<string, unknown>>(
+      vi.mocked(openedBy).mock.calls[0]?.[0],
+    );
+    expect("branch" in nonBranchVisit).toBe(false);
   });
 
   it("handles branch steps, undefined observer/pii/onReadCalls, and undefined output", async () => {
@@ -239,6 +246,12 @@ describe("completedForUndo", () => {
     const visit = asFixture<Parameters<typeof openedBy>[0]>(vi.mocked(openedBy).mock.calls[0]?.[0]);
     expect(visit.scope).toStrictEqual({ orig: true });
     expect(visit.branch).toMatchObject({ launchId: "l1", branchIndex: 0 });
+
+    vi.mocked(valueExitOf).mockClear();
+    await completedForUndo(site, stepOf(BookAction, "cs-book"));
+    const outcome = asFixture<Record<string, unknown>>(vi.mocked(valueExitOf).mock.calls[0]?.[1]);
+    expect(outcome).toStrictEqual({ read: [] });
+    expect("value" in outcome).toBe(false);
   });
 
   it("rejects actions without compensateWith, non-idempotent actions, non-actions, and missing opened entry", async () => {
@@ -285,12 +298,18 @@ describe("completedForUndo", () => {
 
   it("rejects when the step raises a hold inside execute", async () => {
     const hold = new Error("step held");
-    const site = siteOf({
-      execute: () => {
-        keepStepHold(hold);
-        return Promise.resolve({ ok: true });
+    const onActionStart = vi.fn();
+    const onActionEnd = vi.fn();
+    const site = siteOf(
+      {
+        execute: () => {
+          keepStepHold(hold);
+          return Promise.resolve({ ok: true });
+        },
       },
-    });
+      { observer: { onActionStart, onActionEnd } },
+    );
     await expect(completedForUndo(site, stepOf(BookAction))).rejects.toBe(hold);
+    expect(onActionEnd).not.toHaveBeenCalled();
   });
 });

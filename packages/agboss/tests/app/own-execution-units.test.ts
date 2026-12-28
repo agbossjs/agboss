@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { assertNotOwnExecution, assertNotOwnThread } from "../../src/app/own-execution.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
-import { inPassOf } from "../../src/flow/runtime/outside-step.js";
+import { runInFrame, type FrameSpec } from "../../src/flow/context/frame.js";
+import { askingTrees, inPassOf, outsideStep } from "../../src/flow/runtime/outside-step.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 describe("own-execution", () => {
   it("assertNotOwnExecution checks both rootExecutionId and tenantId", async () => {
@@ -38,5 +40,40 @@ describe("own-execution", () => {
       await assertNotOwnThread(records, { tenantId: "acme", threadId: "t-1" });
     });
     expect(findByTenantIdAndRunId).toHaveBeenCalledOnce();
+  });
+
+  it("outside-step closes a pass asker when inPassOf ends and reads currentFrame when inside one", async () => {
+    const own = { tenantId: "acme", rootExecutionId: "r-pass" };
+    let deferred:
+      (() => Promise<readonly { tenantId: string; rootExecutionId: string }[]>) | undefined;
+    await inPassOf(own, async () => {
+      expect(askingTrees()).toStrictEqual([own]);
+      deferred = () => outsideStep(() => Promise.resolve(askingTrees()));
+      return Promise.resolve();
+    });
+    expect(await deferred?.()).toStrictEqual([]);
+
+    const frame = asFixture<FrameSpec>({
+      execution: {
+        executionId: "r-frame",
+        threadId: "t-1",
+        tenant: { tenantId: "acme" },
+        signal: new AbortController().signal,
+      },
+      step: {
+        nodeId: "n",
+        visitNumber: 1,
+        copyNumber: 1,
+        idempotencyKey: "k",
+      },
+      whole: new AbortController().signal,
+      services: {},
+    });
+    await inPassOf(own, () =>
+      runInFrame(frame, () => {
+        expect(askingTrees()).toStrictEqual([{ tenantId: "acme", rootExecutionId: "r-frame" }]);
+        return Promise.resolve();
+      }),
+    );
   });
 });

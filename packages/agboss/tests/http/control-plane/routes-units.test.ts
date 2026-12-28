@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { ErasureAbandonNotKeptError } from "../../../src/app/erase-options.js";
 import { ErasureBlockedByPausesError } from "../../../src/app/erase-scope.js";
-import { queryHashOf, sealedCursor } from "../../../src/app/query-cursor.js";
+import { openedCursor, queryHashOf, sealedCursor } from "../../../src/app/query-cursor.js";
 import { attachChannelSeam } from "../../../src/app/channel-seam.js";
 import type { AnyTenantApp } from "../../../src/app/types.js";
 import { changed } from "../../../src/http/control-plane/change.js";
@@ -43,6 +43,7 @@ import { SCHEDULE_ROUTES } from "../../../src/http/control-plane/routes-schedule
 import { THREAD_ROUTES } from "../../../src/http/control-plane/routes-threads.js";
 import { listThreadExecutions } from "../../../src/http/control-plane/thread-executions.js";
 import type { ControlPlanePrincipal } from "../../../src/http/control-plane/types.js";
+import * as historySearch from "../../../src/infrastructure/execution-history-search.js";
 import {
   ExecutionHistoryRepository,
   ExecutionHistoryStatus,
@@ -447,15 +448,23 @@ describe("change orchestration", () => {
     };
     const destroyedAudit = auditParts();
     const destroyedReq = jsonReq();
-    const destroyedRes = new ServerResponse(destroyedReq);
-    destroyedRes.destroy();
+    const destroyedRes = asFixture<ServerResponse>({
+      destroyed: true,
+      headersSent: false,
+      statusCode: 0,
+      writableFinished: false,
+      socket: { destroyed: true },
+      once: vi.fn(),
+    });
     await changed(
       destroyedAudit.parts,
       route,
       makeContext({ req: destroyedReq, res: destroyedRes }),
       "r-3",
     );
-    await flushMicrotasks();
+    await vi.waitFor(() => {
+      expect(destroyedAudit.entries).toHaveLength(2);
+    });
     expect(destroyedAudit.entries.at(-1)?.own).toMatchObject({ status: 0, aborted: true });
 
     const nullSocketAudit = auditParts();
@@ -583,6 +592,7 @@ describe("erase-failure helpers", () => {
 
     const open = new ErasureAbandonNotKeptError("job-1");
     expect(namedFailure(PRINCIPAL_ERASER, undefined, open)).toBe(open);
+    expect(namedFailure(PRINCIPAL_ADMIN, undefined, open)).toBe(open);
 
     const blocked = new ErasureBlockedByPausesError(["p-1"]);
     const wrapped = namedFailure(PRINCIPAL_OPERATOR, "acme", blocked);
@@ -663,9 +673,9 @@ describe("mutation-input helpers", () => {
     expect(() => numberField({ n: "1" }, "n")).toThrow("n is a whole number");
     expect(() => numberField({ n: -1 }, "n")).toThrow("n is a whole number");
     expect(numberField({ n: 0 }, "n")).toBe(0);
-    expect(() => positiveField({ p: "1" }, "p")).toThrow("p is a number above 0");
-    expect(() => positiveField({ p: 0 }, "p")).toThrow("p is a number above 0");
-    expect(() => positiveField({ p: 2 }, "p", 1)).toThrow("p is a number above 0 and up to 1");
+    expect(() => positiveField({ p: "1" }, "p")).toThrow(/^p is a number above 0$/);
+    expect(() => positiveField({ p: 0 }, "p")).toThrow(/^p is a number above 0$/);
+    expect(() => positiveField({ p: 2 }, "p", 1)).toThrow(/^p is a number above 0 and up to 1$/);
     expect(positiveField({ p: 1 }, "p", 1)).toBe(1);
     expect(() => choiceField({ mode: "bad" }, "mode", ["a", "b"])).toThrow("mode is one of a, b");
     expect(ownerFields({ ownerId: "o", anyOwner: true, reason: "why" })).toStrictEqual({
@@ -740,9 +750,23 @@ describe("listThreadExecutions", () => {
     ).rejects.toMatchObject({
       message: "a cursor is the nextCursor of a page before, as the store gave it",
     });
+    const expectedEnvelopeProblem = openedCursor(
+      "bad-envelope",
+      queryHashOf({ scope: "acme", threadId: "th-1" }),
+    ).problem;
     await expect(
       listThreadExecutions(ctx(), "th-1", { cursor: "bad-envelope" }, (x) => x),
-    ).rejects.toMatchObject({ code: "control.query-invalid" });
+    ).rejects.toMatchObject({
+      code: "control.query-invalid",
+      message: expectedEnvelopeProblem,
+    });
+    const nonRangeError = new TypeError("unexpected cursor parse failure");
+    vi.spyOn(historySearch, "historyPositionOf").mockImplementationOnce(() => {
+      throw nonRangeError;
+    });
+    await expect(listThreadExecutions(ctx(), "th-1", { cursor: badSealed }, (x) => x)).rejects.toBe(
+      nonRangeError,
+    );
     await expect(
       listThreadExecutions(ctx(), "th-1", { extra: "1" }, (x) => x),
     ).rejects.toMatchObject({
