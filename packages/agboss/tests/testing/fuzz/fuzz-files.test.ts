@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Application } from "../../../src/application/application.js";
 import { ProfileError } from "../../../src/config/profile-error.js";
 import { FileDto } from "../../../src/dto/standard/file.js";
 import { Text, WorkflowFinishTextDto } from "../../../src/dto/index.js";
 import { FilePolicy } from "../../../src/files/file-policy.js";
-import { FileView, ModelFiles, type ModelFilesOptions } from "../../../src/files/model-files.js";
+import {
+  FileSource,
+  FileView,
+  ModelFiles,
+  type ModelFilesOptions,
+} from "../../../src/files/model-files.js";
 import {
   Agent,
   inline as inlinePrompt,
@@ -306,24 +311,27 @@ describe("the files a path is given", () => {
   });
 
   it("forwards profile to TestEnvironment when assembling workflows to fuzz", async () => {
-    await expect(fuzzWorkflowPaths(ProfileApplication, { profile: "nope" })).rejects.toBeInstanceOf(
-      ProfileError,
-    );
+    const spy = vi.spyOn(TestEnvironment, "of");
+    try {
+      await expect(
+        fuzzWorkflowPaths(ProfileApplication, { profile: "nope" }),
+      ).rejects.toBeInstanceOf(ProfileError);
+      expect(spy).toHaveBeenCalledWith(ProfileApplication, { profile: "nope" });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("scopes file readers to the workflow being fuzzed, not sibling workflows", async () => {
-    class PlainTextDto {
-      @Text() text!: string;
-    }
     @Agent({
-      name: "sibling-reader-agent",
-      description: "Reads files",
+      name: "shared-workflow-file-agent",
+      description: "Uses each workflow's file defaults",
       prompt: inlinePrompt("Read."),
       model: "local/reader",
       input: { bundle: BundleDto },
       files: ModelFiles.of({ views: [FileView.Original], allowedMediaTypes: ["text/csv"] }),
     })
-    class SiblingReaderAgent {}
+    class SharedFileAgent {}
     @WorkflowStart({
       name: "sibling-reader-workflow-start",
       description: "Start",
@@ -346,22 +354,22 @@ describe("the files a path is given", () => {
       historyTtl: Ttl.Forever,
       memory: Window5Memory,
       filePolicy: SiblingFilePolicy,
-      flow: [onStart(SiblingReaderStart).toAgent(SiblingReaderAgent).toFinish(SiblingReaderFinish)],
-      defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 } },
+      flow: [onStart(SiblingReaderStart).toAgent(SharedFileAgent).toFinish(SiblingReaderFinish)],
+      defaults: {
+        actions: { timeout: seconds(30) },
+        models: { maxTokens: 1000, temperature: 0 },
+        files: {
+          sources: [FileSource.Input],
+          views: [FileView.Original],
+          allowedMediaTypes: ["text/csv"],
+        },
+      },
     })
     class SiblingReaderWorkflow {}
-    @Agent({
-      name: "sibling-plain-agent",
-      description: "Reads plain text",
-      prompt: inlinePrompt("Read."),
-      model: "local/reader",
-      input: { body: PlainTextDto },
-    })
-    class SiblingPlainAgent {}
     @WorkflowStart({
       name: "sibling-plain-workflow-start",
       description: "Start",
-      input: PlainTextDto,
+      input: BundleDto,
     })
     class SiblingPlainStart {}
     @WorkflowFinish({
@@ -377,8 +385,17 @@ describe("the files a path is given", () => {
       runTtl: days(7),
       historyTtl: Ttl.Forever,
       memory: Window5Memory,
-      flow: [onStart(SiblingPlainStart).toAgent(SiblingPlainAgent).toFinish(SiblingPlainFinish)],
-      defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 } },
+      filePolicy: SiblingFilePolicy,
+      flow: [onStart(SiblingPlainStart).toAgent(SharedFileAgent).toFinish(SiblingPlainFinish)],
+      defaults: {
+        actions: { timeout: seconds(30) },
+        models: { maxTokens: 1000, temperature: 0 },
+        files: {
+          sources: [FileSource.ToolResults],
+          views: [FileView.Original],
+          allowedMediaTypes: ["text/csv"],
+        },
+      },
     })
     class SiblingPlainWorkflow {}
     @Application({
@@ -390,6 +407,17 @@ describe("the files a path is given", () => {
       budgets: TEST_BUDGETS,
     })
     class SiblingReadersApplication {}
+
+    const readerReport = await fuzzWorkflowPaths(SiblingReadersApplication, {
+      seed: 1,
+      workflows: [SiblingReaderWorkflow],
+      throwOnViolation: false,
+    });
+    expect(defined(readerReport.workflows[0]).paths.map((path) => path.refusedFile)).toEqual([
+      undefined,
+      "media-type",
+      "max-file-size",
+    ]);
 
     const report = await fuzzWorkflowPaths(SiblingReadersApplication, {
       seed: 1,

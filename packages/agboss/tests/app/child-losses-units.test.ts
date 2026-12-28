@@ -166,9 +166,15 @@ describe("#1850: the losses of a queued child", () => {
   });
 
   it("lossKept with isUnreadable=true skips childEffectsOf and records an unreadable loss", async () => {
-    const { names, parts } = setup();
+    const { names, parts, trees } = setup();
     await lossKept(parts, ROW, true);
     expect(childEffectsOf).not.toHaveBeenCalled();
+    expect(
+      await trees.findByIdInTree(
+        { tenantId: "acme", rootExecutionId: "root-1" },
+        "@agboss/child-lost:child-1/0",
+      ),
+    ).toBe(true);
     childEffectsOf.mockResolvedValue(at([]));
     expect(await names()).toEqual(["paying-workflow"]);
   });
@@ -254,6 +260,11 @@ describe("#1850: the losses of a queued child", () => {
     expect(await lossAt(trees, tree, "child-1", "p-1")).toEqual({ run: 1, isToldByCalls: true });
     expect(await lossAt(trees, tree, "child-1", "p-2")).toEqual({ run: 1, isToldByCalls: false });
     expect(await lossAt(trees, tree, "child-1", "p-missing")).toBeUndefined();
+    await trees.saveIfAbsentInTree(tree, "@agboss/child-lost:child-unreadable/0", true);
+    expect(await lossAt(trees, tree, "child-unreadable", "p-1")).toEqual({
+      run: 1,
+      isToldByCalls: false,
+    });
     const parts: LossParts = {
       trees,
       queue: { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]) },

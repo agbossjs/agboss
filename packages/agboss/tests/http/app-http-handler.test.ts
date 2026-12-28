@@ -736,6 +736,15 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
       expect(r.status).toBe(400);
     }
 
+    // trailing double slash is a valid literal path (404, not 400)
+    const trailingSlashes = fakeRes();
+    await serveRequest(
+      serving,
+      asFixture<IncomingMessage>({ url: "/a//", method: "GET" }),
+      asFixture<ServerResponse>(trailingSlashes),
+    );
+    expect(trailingSlashes.status).toBe(404);
+
     // detail path with unhealthy report never calls probed(); missing method defaults to GET
     const detailRes = fakeRes();
     await serveRequest(
@@ -979,10 +988,10 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
       ],
     });
 
-    const socket = Object.assign(new EventEmitter(), { destroyed: false });
+    const finishedSocket = Object.assign(new EventEmitter(), { destroyed: false });
     const finishedRes = fakeRes();
     adapterInst.handler.listener(
-      asFixture<IncomingMessage>({ url: "/done", method: "GET", socket }),
+      asFixture<IncomingMessage>({ url: "/done", method: "GET", socket: finishedSocket }),
       asFixture<ServerResponse>(finishedRes),
     );
     await new Promise<void>((resolve) => {
@@ -990,6 +999,7 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
     });
     finishedRes.shouldKeepAlive = true;
 
+    const socket = Object.assign(new EventEmitter(), { destroyed: false });
     const r1 = fakeRes();
     r1.shouldKeepAlive = false;
     const r2 = fakeRes();
@@ -1055,7 +1065,15 @@ describe("#1617: serveRequest, answered, serveRawWebhook, Connections, and adapt
           settled: async () => {
             passes += 1;
             if (passes === 1) {
-              await inst.handler.fetch(new Request("http://adapter.test/quick"));
+              const quickSocket = Object.assign(new EventEmitter(), { destroyed: false });
+              const quickRes = fakeRes();
+              inst.handler.listener(
+                asFixture<IncomingMessage>({ url: "/quick", method: "GET", socket: quickSocket }),
+                asFixture<ServerResponse>(quickRes),
+              );
+              await new Promise<void>((resolve) => {
+                setImmediate(resolve);
+              });
             }
           },
         },

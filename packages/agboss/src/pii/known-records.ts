@@ -149,6 +149,7 @@ export function quoteMemory(): QuoteMemory {
   const quotedBy = new WeakMap<object, readonly HideOwn[]>();
   return {
     remember: (error, hide) => {
+      // Stryker disable next-line LogicalOperator: equivalent — walkErrors skips non-objects and returns failClosed=false, so mayQuote returns false with no side effects
       if (typeof error !== "object" || error === null) return;
       const isNeeded = hiddenOr(
         () => mayQuote(error, hide),

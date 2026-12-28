@@ -559,12 +559,25 @@ describe("#1617 AC1: raw head parsing, sink identity, backpressure, and request 
   });
 
   it("ignores empty chunks written before or after headers, destroys res on abort before headers, and enforces single-pull and sync destroy when let go", async () => {
+    let afterHeadRes: ServerResponse | undefined;
     const emptyAnswer = await fetchedThrough((_req, res) => {
+      afterHeadRes = res;
       res.writeHead(200);
-      res.write(Buffer.alloc(0));
-      res.end("ok");
+      res.flushHeaders();
     }, request());
-    expect(await emptyAnswer.text()).toBe("ok");
+    afterHeadRes?.socket?.write(Buffer.alloc(0));
+    afterHeadRes?.end("ok");
+    const emptyChunks: number[] = [];
+    let emptyText = "";
+    const decoder = new TextDecoder();
+    const emptyReader = emptyAnswer.body?.getReader();
+    if (emptyReader === undefined) throw new Error("expected response body");
+    for (let part = await emptyReader.read(); !part.done; part = await emptyReader.read()) {
+      emptyChunks.push(part.value.byteLength);
+      emptyText += decoder.decode(part.value, { stream: true });
+    }
+    expect(emptyChunks.every((len) => len > 0)).toBe(true);
+    expect(emptyText).toBe("ok");
 
     const zeroBeforeHead = await fetchedThrough((_req, res) => {
       const sink = res.socket;
@@ -587,9 +600,9 @@ describe("#1617 AC1: raw head parsing, sink identity, backpressure, and request 
     );
     await reqSeen.promise;
     abortController.abort();
-    await expect(pendingAbort).rejects.toThrow("the listener ended without a response");
     expect(abortedReq?.destroyed).toBe(true);
     expect(abortedRes?.destroyed).toBe(true);
+    await expect(pendingAbort).rejects.toThrow("the listener ended without a response");
 
     // Direct reader.read spy proves isPulling prevents concurrent read() calls
     const firstRead = deferred<{ done: false; value: Uint8Array }>();

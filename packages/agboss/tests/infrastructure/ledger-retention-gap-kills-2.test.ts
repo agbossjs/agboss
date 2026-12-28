@@ -379,14 +379,15 @@ describe("ended-tree-gc and ended-tree-own edge cases", () => {
           ).toEqual([true]);
           expect(singleCalls).toBe(1);
           expect(holdsDataOfEach).not.toHaveBeenCalled();
-          // third call asks two new trees with isOver turning true after the first -> short answer [true]
+          // third call asks two new trees followed by cached r-0 with isOver turning true after the first -> stops at short answer [true]
           stopAfterFirst = true;
           expect(
             await holdsData([
               { tenantId: "t", rootExecutionId: "r-1", executionIds: [] },
               { tenantId: "t", rootExecutionId: "r-2", executionIds: [] },
+              { tenantId: "t", rootExecutionId: "r-0", executionIds: [] },
             ]),
-          ).toEqual([true]);
+          ).toStrictEqual([true]);
           expect(singleCalls).toBe(2);
           return [];
         },
@@ -739,6 +740,30 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
     expect(db.executionLeases.has("t\u0000ret")).toBe(true);
     expect(db.executionLeases.has("t\u0000a")).toBe(true);
     expect(db.wakeRefusals.has("t\u0000b")).toBe(false);
+
+    // when markedInMemoryLeaseEnded returns false during removal, the lease row stays and fence is untouched
+    const dbUnmarked = new InMemoryDatabase();
+    dbUnmarked.executionLeases.set("t\u0000m", leaseOf("m", 10));
+    dbUnmarked.executionIds.set("m", "m");
+    dbUnmarked.rootTenants.set("m", "t");
+    dbUnmarked.treeFences.set("t\u0000m", {});
+    const queueSpy = vi.spyOn(dbUnmarked.rootQueue, "get").mockImplementation(() => {
+      dbUnmarked.executionIds.delete("m");
+      return undefined;
+    });
+    try {
+      const unmarkedGone = await deleteInMemoryEndedTrees(dbUnmarked, {
+        cutoff: new Date(100),
+        limit: 10,
+        isEnded: () => Promise.resolve(true),
+        cursor: {},
+      });
+      expect(unmarkedGone).toEqual([]);
+      expect(dbUnmarked.executionLeases.has("t\u0000m")).toBe(true);
+      expect(dbUnmarked.treeFences.get("t\u0000m")?.leaseEndedAt).toBeUndefined();
+    } finally {
+      queueSpy.mockRestore();
+    }
   });
 
   it("in-memory fence GC handles short answers, cursor reset/advance, multi-page loop, and settles marks", async () => {
@@ -1016,6 +1041,45 @@ describe("in-memory and SQLite ended-tree GC and fence GC pagination/refusals", 
       });
       expect(sqlPartGone).toHaveLength(50);
       expect(sqlPartHold).toHaveBeenCalledTimes(1);
+
+      // when markedLeaseEnded updates zero rows (e.g. trigger ignores update), the lease row stays and fence is untouched
+      database
+        .prepare(
+          "INSERT INTO execution_ids (tenant_id, execution_id, root_execution_id) VALUES (?, ?, ?)",
+        )
+        .run("t", "unmarked", "unmarked");
+      database
+        .prepare(
+          "INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch, expires_at, released) VALUES (?, ?, ?, ?, ?, 1)",
+        )
+        .run("t", "unmarked", "h", 1, 10);
+      database
+        .prepare("INSERT INTO agboss_tree_fences (tenant_id, root_execution_id) VALUES (?, ?)")
+        .run("t", "unmarked");
+      database.exec(
+        "CREATE TRIGGER ignore_ended_token BEFORE UPDATE ON execution_ids BEGIN SELECT RAISE(IGNORE); END;",
+      );
+      const unmarkedGone = await deleteEndedTrees(connection, {
+        cutoff: new Date(100),
+        limit: 10,
+        isEnded: () => Promise.resolve(true),
+        cursor: {},
+      });
+      expect(unmarkedGone).toEqual([]);
+      expect(
+        database
+          .prepare(
+            "SELECT count(*) AS n FROM execution_leases WHERE root_execution_id = 'unmarked'",
+          )
+          .get(),
+      ).toEqual({ n: 1 });
+      expect(
+        database
+          .prepare(
+            "SELECT lease_ended_at FROM agboss_tree_fences WHERE root_execution_id = 'unmarked'",
+          )
+          .get(),
+      ).toEqual({ lease_ended_at: null });
     } finally {
       connection.onDestroy();
     }

@@ -2,7 +2,7 @@
  * #1850 — what `recordOwedEffects` makes of a record (`owedRecordOf`), for every store the same: the waits of an ending tree
  * merged, each under its own lease, the later token of a lease before the earlier.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { historyRecordsOf } from "../../src/infrastructure/execution-history-export.js";
 import {
   owedRecordOf,
@@ -180,7 +180,7 @@ describe("in-memory-history-rows", () => {
       });
 
     const rows = new Map<string, ExecutionHistoryRecord>([
-      ["run", mk("run", "a", undefined)],
+      ["run", mk("run", "running-wf", undefined)],
       ["old", mk("old", "a", "2026-01-09T23:59:59.999Z")],
       ["at-cutoff", mk("at-cutoff", "a", "2026-01-10T00:00:00.000Z")],
       ["wf-old", mk("wf-old", "short", "2026-01-19T23:59:59.999Z")],
@@ -192,9 +192,13 @@ describe("in-memory-history-rows", () => {
     expect(first).toBe(1);
     expect([...rows.keys()]).toEqual(["run", "at-cutoff", "wf-old", "wf-at"]);
 
-    // with cutoffsByWorkflow
-    const second = removedExpired(rows, cutoff, new Map([["short", wfCutoff]]));
+    // with cutoffsByWorkflow: skips running records without consulting per-workflow cutoffs
+    const cutoffs = new Map([["short", wfCutoff]]);
+    const getSpy = vi.spyOn(cutoffs, "get");
+    const second = removedExpired(rows, cutoff, cutoffs);
     expect(second).toBe(1);
+    expect(getSpy).not.toHaveBeenCalledWith("running-wf");
+    expect(getSpy).toHaveBeenCalledWith("short");
     expect([...rows.keys()]).toEqual(["run", "at-cutoff", "wf-at"]);
   });
 });

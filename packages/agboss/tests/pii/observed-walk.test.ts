@@ -275,7 +275,7 @@ describe("a project's detector", () => {
     ) as HumanMessage;
     expect(outBlock.content).toEqual([{ type: "text" }]);
     const outStrBlock = walkedNow(
-      new ObservedWalk(() => "abc", reading.texts, new Set()).value(nonObjBlock),
+      new ObservedWalk(() => "abc", observerReading().texts, new Set()).value(nonObjBlock),
       (t) => t,
     ) as HumanMessage;
     expect(outStrBlock.content).toEqual([{ type: "text" }]);
@@ -413,6 +413,22 @@ describe("a project's detector", () => {
     const subFields = errorFieldsOf(new SubError("hi")).map(({ name }) => name);
     expect(subFields).not.toContain("helper");
     expect(subFields).not.toContain("__proto__");
+
+    // gettersOf stops at Error.prototype and at Object.prototype
+    const errorProtoGetter = "testErrorProtoGetter";
+    Object.defineProperty(Error.prototype, errorProtoGetter, {
+      get: () => "secret",
+      configurable: true,
+    });
+    try {
+      expect(errorFieldsOf(new SubError("hi")).map(({ name }) => name)).not.toContain(
+        errorProtoGetter,
+      );
+    } finally {
+      Reflect.deleteProperty(Error.prototype, errorProtoGetter);
+    }
+    const plainProtoError = Object.create(Object.prototype) as Error;
+    expect(errorFieldsOf(plainProtoError).map(({ name }) => name)).not.toContain("__proto__");
 
     // all STATUS_NAMES read from prototype getters; own property shadows getter
     const backing = {

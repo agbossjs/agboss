@@ -368,6 +368,17 @@ describe("ran-call", () => {
     });
     expect(errorOutput.closed.isWithheld).toBeUndefined();
     expect(offload).not.toHaveBeenCalled();
+
+    const okWithInvalidCause = await ranCallOf(baseDeps(), baseTask(), baseClosing(), {
+      output: asFixture<Parameters<typeof ranCallOf>[3]["output"]>({
+        kind: "ok",
+        value: { ok: true },
+        cause: new InvalidToolOutputError({ issues: [] }),
+      }),
+      step,
+      staged: new StagedFiles(),
+    });
+    expect(okWithInvalidCause.closed.isWithheld).toBeUndefined();
   });
 });
 
@@ -451,19 +462,24 @@ describe("withheld-advice, withheld-answer, and invalid-output", () => {
       output: undefined,
     });
     const err = new Error("raw-record-err");
+    const recordOnce = vi.fn().mockImplementationOnce(() => {
+      throw err;
+    });
     await expect(
       savedOrWithheld({}, tool, ready, baseCall, {
-        recordOf: () => {
-          throw err;
-        },
+        recordOf: recordOnce,
         save: () => Promise.resolve(),
       }),
     ).rejects.toBe(err);
+    expect(recordOnce).toHaveBeenCalledTimes(1);
 
     const invalid = asFixture<Parameters<typeof savedOrWithheld>[2]>({
       callId: "c1",
       piiKey: "k",
       prepared: { kind: "invalid" },
+    });
+    const recordInvalidOnce = vi.fn().mockImplementationOnce(() => {
+      throw err;
     });
     await expect(
       savedOrWithheld(
@@ -472,15 +488,17 @@ describe("withheld-advice, withheld-answer, and invalid-output", () => {
         invalid,
         { ...baseCall, output: { kind: "ok", value: "x" } },
         {
-          recordOf: () => {
-            throw err;
-          },
+          recordOf: recordInvalidOnce,
           save: () => Promise.resolve(),
         },
       ),
     ).rejects.toBe(err);
+    expect(recordInvalidOnce).toHaveBeenCalledTimes(1);
 
     const cancel = new ExecutionCancelledError({ message: "stop" });
+    const recordCancelOnce = vi.fn().mockImplementationOnce(() => {
+      throw cancel;
+    });
     await expect(
       savedOrWithheld(
         {},
@@ -488,13 +506,12 @@ describe("withheld-advice, withheld-answer, and invalid-output", () => {
         ready,
         { ...baseCall, output: { kind: "ok", value: "raw" } },
         {
-          recordOf: () => {
-            throw cancel;
-          },
+          recordOf: recordCancelOnce,
           save: () => Promise.resolve(),
         },
       ),
     ).rejects.toBe(cancel);
+    expect(recordCancelOnce).toHaveBeenCalledTimes(1);
 
     const noDecisions = await savedOrWithheld(
       {},
