@@ -5,12 +5,21 @@
  * undo's mark read back only onto an entry still open.
  */
 import { describe, expect, it } from "vitest";
+import { ExecutionCancelledError } from "../../../src/core/errors.js";
 import { CompensationEntryStatus, CompensationReason } from "../../../src/flow/compensation.js";
+import { CompensationStatus } from "../../../src/flow/compensation.js";
+import { asGivenUp, isGivenUpEnd } from "../../../src/flow/runtime/given-up.js";
 import {
+  causeOfMark,
   childFailureKeyOf,
+  childUnwindingKeyOf,
   compensatedKeyOf,
+  markFromStore,
   markUndone,
   markUnwinding,
+  markValueOf,
+  unwindingAbove,
+  unwindingMarkOf,
   unwindingOf,
   withUndoneMarks,
   UNWINDING_KEY,
@@ -102,5 +111,103 @@ describe("#633: a done undo's mark read back", () => {
     const committed = entryOf("k-1", { status: CompensationEntryStatus.Committed });
 
     expect(await withUndoneMarks({ trees, tree: TREE }, [committed])).toEqual([committed]);
+  });
+
+  it("preserves isGivenUp and undoId across unwindingMarkOf, markValueOf, markFromStore, and causeOfMark", () => {
+    const givenUp = asGivenUp(new ExecutionCancelledError({ message: "child dropped" }));
+    const mark = unwindingMarkOf(givenUp);
+    expect(mark.isGivenUp).toBe(true);
+
+    const withoutUndoId = markValueOf(mark);
+    expect(
+      typeof withoutUndoId === "object" && withoutUndoId !== null && "undoId" in withoutUndoId,
+    ).toBe(false);
+
+    const withUndoId = markValueOf({ ...mark, undoId: "undo-9" });
+    expect(withUndoId).toMatchObject({ undoId: "undo-9", isGivenUp: true });
+    expect(markFromStore(withUndoId)).toMatchObject({ isGivenUp: true, undoId: "undo-9" });
+    expect("undoId" in (markFromStore(Object.assign({}, withUndoId, { undoId: 99 })) ?? {})).toBe(
+      false,
+    );
+
+    const rebuilt = causeOfMark({
+      reason: CompensationReason.ExecutionCancelled,
+      cause: { name: "ExecutionCancelledError", message: "stopped here" },
+      isGivenUp: true,
+    });
+    expect(rebuilt).toBeInstanceOf(ExecutionCancelledError);
+    expect(rebuilt.message).toBe("stopped here");
+    expect(isGivenUpEnd(rebuilt)).toBe(true);
+  });
+
+  it("unwindingAbove reports tree, child, or undefined", async () => {
+    const trees = storeOf();
+    expect(await unwindingAbove(trees, TREE, "child-1")).toBeUndefined();
+
+    await markUnwinding(
+      { trees, tree: TREE, key: childUnwindingKeyOf("child-1") },
+      { reason: CompensationReason.ExecutionCancelled, cause: { name: "E", message: "m" } },
+    );
+    expect(await unwindingAbove(trees, TREE, "child-1")).toBe("child");
+
+    await markUnwinding(
+      { trees, tree: TREE, key: UNWINDING_KEY },
+      { reason: CompensationReason.ExecutionFailed, cause: { name: "E", message: "m" } },
+    );
+    expect(await unwindingAbove(trees, TREE, "child-1")).toBe("tree");
+  });
+
+  it("writes plain and skipped undo marks without mixing their fields", async () => {
+    const trees = storeOf();
+    const plain = closedOf(entryOf("plain"));
+    await markUndone({ trees, tree: TREE }, plain);
+    const plainRaw = await trees.findByIdInTree(TREE, compensatedKeyOf("plain"));
+    expect(plainRaw).toBeDefined();
+    expect(typeof plainRaw === "object" && plainRaw !== null && "skipped" in plainRaw).toBe(false);
+
+    const skippedDetails = {
+      otherSteps: [{ name: "charge", undo: "u-1" }],
+      others: [{ name: "mail", executionId: "e-2" }],
+    };
+    const skippedEntry = closedOf(entryOf("skip-1"), CompensationStatus.Skipped);
+    if (skippedEntry.undo === undefined) throw new Error("expected undo");
+    await markUndone(
+      { trees, tree: TREE },
+      { ...skippedEntry, undo: { ...skippedEntry.undo, skipped: skippedDetails } },
+    );
+    expect(await trees.findByIdInTree(TREE, compensatedKeyOf("skip-1"))).toMatchObject({
+      skipped: { own: [], ...skippedDetails },
+    });
+
+    const [readSkipped, readPlain] = await withUndoneMarks({ trees, tree: TREE }, [
+      entryOf("skip-1"),
+      entryOf("plain"),
+    ]);
+    expect(readSkipped?.undo).toMatchObject({
+      status: CompensationStatus.Skipped,
+      skipped: skippedDetails,
+    });
+    expect(readPlain?.undo?.status).toBe(CompensationStatus.Compensated);
+    expect(readPlain?.undo !== undefined && "skipped" in readPlain.undo).toBe(false);
+  });
+
+  it("defaults missing otherSteps to [] and rejects invalid skipped undo marks", async () => {
+    const trees = storeOf();
+    await trees.saveIfAbsentInTree(TREE, compensatedKeyOf("skip-no-steps"), {
+      ...done,
+      skipped: { own: [], others: [{ name: "mail", executionId: "e-2" }] },
+    });
+    const [readNoSteps] = await withUndoneMarks({ trees, tree: TREE }, [entryOf("skip-no-steps")]);
+    expect(readNoSteps?.undo?.skipped).toStrictEqual({
+      otherSteps: [],
+      others: [{ name: "mail", executionId: "e-2" }],
+    });
+
+    await trees.saveIfAbsentInTree(TREE, compensatedKeyOf("skip-bad"), {
+      ...done,
+      skipped: "corrupt",
+    });
+    const [readBad] = await withUndoneMarks({ trees, tree: TREE }, [entryOf("skip-bad")]);
+    expect(readBad?.status).toBe(CompensationEntryStatus.Open);
   });
 });

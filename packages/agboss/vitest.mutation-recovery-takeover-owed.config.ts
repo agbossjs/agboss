@@ -23,7 +23,7 @@ export default defineConfig({
       "tests/app/steer.test.ts",
       "tests/app/stop-across-instances.test.ts",
       "tests/app/takeover-span-link.test.ts",
-      "tests/app/takeover-{limit,outage,payload,position,reading,reading-units,slow-effect,streak,unbegun}.test.ts",
+      "tests/app/takeover-{limit,outage,owed-units,payload,position,reading,reading-units,refused,slow-effect,streak,unbegun,undo}.test.ts",
       "tests/app/tree-drain-units.test.ts",
       "tests/app/tree-resume-take-units.test.ts",
       "tests/app/unpause-after-answered-park.test.ts",

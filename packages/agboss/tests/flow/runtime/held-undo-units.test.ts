@@ -12,7 +12,7 @@ import {
   type HeldVisitSite,
 } from "../../../src/flow/compensation.js";
 import { KeyedEffectKind } from "../../../src/flow/context/keyed-effects.js";
-import { heldUndoOf } from "../../../src/flow/runtime/compensation/held-undo.js";
+import { heldUndoOf, owedEntryOf } from "../../../src/flow/runtime/compensation/held-undo.js";
 import type { UnwindSite } from "../../../src/flow/runtime/compensation/unwind.js";
 import { markUndone } from "../../../src/flow/runtime/compensation/unwinding-marks.js";
 import { recordToolCost } from "../../../src/finops/usage.js";
@@ -20,10 +20,14 @@ import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { seconds } from "../../../src/units/index.js";
 import { closedOf, entryOf, TREE } from "./fixtures/compensation-entries.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
-const mocks = vi.hoisted(() => ({ unwound: vi.fn() }));
+const mocks = vi.hoisted(() => ({ unwound: vi.fn(), heldForPerson: vi.fn() }));
 
 vi.mock("../../../src/flow/runtime/compensation/unwind.js", () => ({ unwound: mocks.unwound }));
+vi.mock("../../../src/flow/runtime/compensation/undo-person.js", () => ({
+  heldForPerson: mocks.heldForPerson,
+}));
 
 const USAGE = recordToolCost("release-room-action", 0.5);
 
@@ -51,6 +55,8 @@ const unwindAsked = (): UnwindSite => mocks.unwound.mock.calls[0]?.[0] as Unwind
 
 beforeEach(() => {
   mocks.unwound.mockReset();
+  mocks.heldForPerson.mockReset();
+  mocks.heldForPerson.mockResolvedValue(undefined);
   mocks.unwound.mockImplementation((site: UnwindSite) =>
     Promise.resolve({
       closed: site.known
@@ -197,5 +203,69 @@ describe("#633: undone as an undo of its own", () => {
       CompensationEntryStatus.Closed,
     ]);
     expect(held.usage).toEqual([USAGE]);
+  });
+
+  it("owedEntryOf returns only an open own entry matching the node", () => {
+    const open = entryOf("open");
+    const node = asFixture<Parameters<typeof owedEntryOf>[0]["node"]>({
+      id: "release-room-action",
+    });
+    expect(owedEntryOf({ entries: [], node, scope: {} })).toBeUndefined();
+    expect(owedEntryOf({ entries: [open], node, scope: {} })).toBe(open);
+    expect(owedEntryOf({ entries: [closedOf(open)], node, scope: {} })).toBeUndefined();
+    const mixed = entryOf("mixed", {
+      foreign: { own: ["reserve-room-action"], others: [{ name: "charge", executionId: "e-9" }] },
+    });
+    expect(owedEntryOf({ entries: [mixed], node, scope: {} })).toBeUndefined();
+  });
+
+  it("holds for a person when the entry mixes own and foreign effects, writing skipped entries with or without parts/lease", async () => {
+    const foreign = {
+      own: ["reserve-room-action"],
+      others: [{ name: "charge", executionId: "e-9" }],
+    };
+    const mixed = entryOf("mixed", { foreign });
+    const write = vi.fn();
+    const parts = asFixture<NonNullable<HeldVisitSite["parts"]>>({ registry: { write } });
+    const withLease = siteOf([mixed], parts);
+    const frameWithLease = asFixture<HeldVisitSite["frame"]>({
+      execution: {
+        tenant: { tenantId: "acme" },
+        executionId: "root-1",
+        lease: { scopeKey: "scope-1" },
+      },
+    });
+    const res = await heldUndoOf({ ...withLease.site, frame: frameWithLease });
+
+    expect(mocks.heldForPerson).toHaveBeenCalledWith(
+      expect.objectContaining({ about: mixed, notOwn: foreign }),
+      expect.objectContaining({
+        frame: frameWithLease,
+        tree: TREE,
+        parts,
+        all: [mixed],
+      }),
+    );
+    expect(write).toHaveBeenCalledExactlyOnceWith(
+      TREE,
+      [
+        expect.objectContaining({
+          key: "mixed",
+          status: CompensationEntryStatus.Committed,
+          undoSkipped: foreign,
+        }),
+      ],
+      "scope-1",
+    );
+    expect(res.compensations).toHaveLength(1);
+
+    write.mockClear();
+    const noScope = await heldUndoOf(withLease.site);
+    expect(write).toHaveBeenCalledExactlyOnceWith(TREE, noScope.compensations, undefined);
+
+    const noParts = siteOf([mixed]);
+    const resNoParts = await heldUndoOf(noParts.site);
+    expect(resNoParts.compensations).toHaveLength(1);
+    expect(mocks.unwound).not.toHaveBeenCalled();
   });
 });
