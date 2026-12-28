@@ -557,4 +557,88 @@ describe("#1617 AC1: raw head parsing, sink identity, backpressure, and request 
     res2.destroy();
     expect(res2.writableNeedDrain).toBe(false);
   });
+
+  it("ignores empty chunks written before or after headers, destroys res on abort before headers, and enforces single-pull and sync destroy when let go", async () => {
+    const emptyAnswer = await fetchedThrough((_req, res) => {
+      res.writeHead(200);
+      res.write(Buffer.alloc(0));
+      res.end("ok");
+    }, request());
+    expect(await emptyAnswer.text()).toBe("ok");
+
+    const zeroBeforeHead = await fetchedThrough((_req, res) => {
+      const sink = res.socket;
+      sink?.write(Buffer.alloc(0));
+      res.writeHead(200).end("clean");
+    }, request());
+    expect(await zeroBeforeHead.text()).toBe("clean");
+
+    const abortController = new AbortController();
+    let abortedRes: ServerResponse | undefined;
+    let abortedReq: IncomingMessage | undefined;
+    const reqSeen = deferred<undefined>();
+    const pendingAbort = fetchedThrough(
+      (req, res) => {
+        abortedReq = req;
+        abortedRes = res;
+        reqSeen.resolve(undefined);
+      },
+      new Request("http://bridge.test/", { signal: abortController.signal }),
+    );
+    await reqSeen.promise;
+    abortController.abort();
+    await expect(pendingAbort).rejects.toThrow("the listener ended without a response");
+    expect(abortedReq?.destroyed).toBe(true);
+    expect(abortedRes?.destroyed).toBe(true);
+
+    // Direct reader.read spy proves isPulling prevents concurrent read() calls
+    const firstRead = deferred<{ done: false; value: Uint8Array }>();
+    const readSpy = vi.fn(() => firstRead.promise);
+    const cancelSpy = vi.fn(() => Promise.resolve());
+    const pullingReq = incomingOf(
+      asFixture<Request>({
+        url: "http://bridge.test/",
+        method: "POST",
+        headers: new Headers(),
+        body: { getReader: () => ({ read: readSpy, cancel: cancelSpy }) },
+      }),
+      asFixture<Socket>(
+        new Sink(
+          () => undefined,
+          (d) => {
+            d();
+          },
+        ),
+      ),
+    );
+    pullingReq.req._read(0);
+    pullingReq.req._read(0);
+    expect(readSpy).toHaveBeenCalledTimes(1);
+    pullingReq.over();
+    firstRead.resolve({ done: false, value: new Uint8Array([1]) });
+
+    // Direct spy proves isLetGo destroys synchronously without calling reader.read()
+    const letGoRead = vi.fn(() => Promise.resolve({ done: true, value: undefined }));
+    const letGoCancel = vi.fn(() => Promise.resolve());
+    const letGoReq = incomingOf(
+      asFixture<Request>({
+        url: "http://bridge.test/",
+        method: "POST",
+        headers: new Headers(),
+        body: { getReader: () => ({ read: letGoRead, cancel: letGoCancel }) },
+      }),
+      asFixture<Socket>(
+        new Sink(
+          () => undefined,
+          (d) => {
+            d();
+          },
+        ),
+      ),
+    );
+    letGoReq.over();
+    letGoReq.req._read(0);
+    expect(letGoReq.req.destroyed).toBe(true);
+    expect(letGoRead).not.toHaveBeenCalled();
+  });
 });

@@ -1099,12 +1099,25 @@ describe("local-disk-erase remaining branches", () => {
     writeFileSync(blockerFile, "x");
     await expect(isRealDirectory(join(blockerFile, "child"))).rejects.toThrow();
 
-    // non-missing readdir error (ENOTDIR) throws from namesIn via removeStoredFile
-    const notDirFolder = makeTempDir();
-    writeFileSync(join(notDirFolder, hashOf("t-file")), "x");
-    await expect(
-      removeStoredFile(notDirFolder, fileOf({ tenantId: "t-file", ownerId: "o", fileId: "f" })),
-    ).rejects.toThrow();
+    // non-missing readdir error (EACCES) inside namesIn via removeOwnerIndex is rethrown
+    if (process.getuid?.() !== 0) {
+      const unreadableOwnerFolder = makeTempDir();
+      const unreadableOwnerDir = join(
+        unreadableOwnerFolder,
+        hashOf("eacces-t"),
+        OWNERS_DIR,
+        hashOf("o1"),
+      );
+      mkdirSync(unreadableOwnerDir, { recursive: true });
+      chmodSync(unreadableOwnerDir, 0o000);
+      try {
+        await expect(
+          removeOwnerIndex(unreadableOwnerFolder, { tenantId: "eacces-t", ownerId: "o1" }),
+        ).rejects.toThrow();
+      } finally {
+        chmodSync(unreadableOwnerDir, 0o755);
+      }
+    }
 
     // own metadata removes file even when another owner holds a marker for that fileHash
     const sharedOwned = fileOf({ tenantId: "own-t", ownerId: "owner-1", fileId: "owned-f" });

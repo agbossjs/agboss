@@ -880,5 +880,14 @@
     "anchor": "if (unwanted.aborted) { hold.release();",
     "kind": "runtime-error",
     "reason": "a hold granted after end() is kept and granted() fires on the ended fork, which crashes Stryker's Vitest runner with 'TypeError: Cannot convert object to primitive value'; fence-workers-remote-units.test.ts directly asserts the late hold is released and granted is not called"
+  },
+  {
+    "shard": "fork-rules",
+    "file": "src/core/error-families/fork-errors.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "> = defineFamily({",
+    "kind": "runtime-error",
+    "reason": "defineFamily gets no options: it throws while the module loads ('Cannot convert undefined or null to object'), outside any test, which Stryker counts as an error, not a kill; run alone: the same"
   }
 ]

@@ -458,10 +458,15 @@ describe("hold-calls-asked units", () => {
     await keepUnknownEffects({ trees: ctx2.trees, tree: TREE }, "root-1", [
       { name: "a", executionId: "root-1", isAskable: true },
     ]);
+    const findInTreeSpy = vi.spyOn(ctx2.trees, "findByIdInTree");
     expect(await callsAskedAgain(ctx2.sources, makeLooked())).toEqual({
       isLifted: false,
       since: { heldAt: TREE.hold.heldAt, holdEpoch: TREE.hold.holdEpoch },
     });
+    expect(findInTreeSpy.mock.calls.map(([, key]) => key)).toEqual([
+      "@agboss/effects-unknown/0",
+      "@agboss/effects-unknown/1",
+    ]);
     expect(ctx2.findAllByTenantIdAndRootExecutionId).not.toHaveBeenCalled();
 
     // Effect not to-settle -> empty asked list
