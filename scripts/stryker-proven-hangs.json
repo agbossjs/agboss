@@ -1044,15 +1044,6 @@
     "reason": "ROLES is constructed with new Map(Object.values(ExecutionRole).map(...)) at module load time, so returning undefined throws \"Iterator value undefined is not an entry object\" while 13 deploy test files load, outside any test; Stryker counts that as a RuntimeError instead of a kill"
   },
   {
-    "shard": "environments-secrets",
-    "file": "src/environments/secret.ts",
-    "mutator": "ArrowFunction",
-    "replacement": "() => undefined",
-    "anchor": "optional: (variable: string): OptionalSecretRef => new OptionalSecretReference(variable) as OptionalSecretRef,",
-    "kind": "runtime-error",
-    "reason": "tests/environments/secret-env-snapshot.test.ts (and define-env.test.ts, short-secret-unscrubbed.test.ts) call secret.optional(...) at module load time, so returning undefined makes defineEnv throw outside any test; Stryker counts that as a RuntimeError instead of a kill"
-  },
-  {
     "shard": "erasure-actors-app",
     "file": "src/core/actors/actor-tables.ts",
     "mutator": "ObjectLiteral",
