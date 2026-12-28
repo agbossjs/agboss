@@ -64,6 +64,10 @@ jobs:
           path: ${{ env.PACKAGE_DIR }}/reports/stryker-incremental-${{ matrix.shard }}.json
           key: stryker-${{ matrix.shard }}-${{ steps.conditions.outputs.hash }}-${{ github.sha }}-${{ github.run_id }}
           restore-keys: stryker-${{ matrix.shard }}-${{ steps.conditions.outputs.hash }}-
+      # #1609: Stryker reuses a static mutant's cached result even after a test that kills it was written
+      - name: Test the cached run's survivors again
+        if: ${{ !inputs.cold }}
+        run: node scripts/mutation-forget-survivors.mjs ${{ env.PACKAGE_DIR }}/reports/stryker-incremental-${{ matrix.shard }}.json
       - name: Mutation testing of the shard
         id: mutation
         env:

@@ -26,9 +26,20 @@ afterAll(() => {
   removeRoots();
 });
 
+// no DOM and no ambient types: a language service loads them all, past the test's time on a busy runner
+const LEAN_TSCONFIG = JSON.stringify({
+  ...(JSON.parse(TSCONFIG) as { compilerOptions: object }),
+  compilerOptions: {
+    ...(JSON.parse(TSCONFIG) as { compilerOptions: object }).compilerOptions,
+    lib: ["ES2022"],
+    types: [],
+    skipLibCheck: true,
+  },
+});
+
 const projectOf = (prefix: string, files: Readonly<Record<string, string>>) => {
   const root = freshRoot(prefix);
-  writeFiles(root, { "tsconfig.json": TSCONFIG, ...files });
+  writeFiles(root, { "tsconfig.json": LEAN_TSCONFIG, ...files });
   const project = openProjectSource({ root, files: Object.keys(files) });
   return { root, project };
 };
