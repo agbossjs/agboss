@@ -1213,10 +1213,10 @@ describe("#1618: RefreshingCache", () => {
     };
     let rejectSecond: ((error: unknown) => void) | undefined;
     let calls = 0;
-    const cache = new RefreshingCache(() => {
+    const cache = new RefreshingCache<string>(() => {
       calls += 1;
       if (calls === 1) return Promise.resolve({ value: "old", lifetimeMs: 1_000 });
-      return new Promise((_, reject) => {
+      return new Promise<never>((_, reject) => {
         rejectSecond = reject;
       });
     }, clock);
