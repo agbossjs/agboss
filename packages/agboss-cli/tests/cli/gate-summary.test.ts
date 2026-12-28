@@ -128,9 +128,21 @@ describe("#1629 AC1: renders counts, attribution reasons, and next commands", ()
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // RegressionDetected holds two cases: the plain one and the one a draft may cover
-    expect(text).toContain("| ` RegressionDetected ` | 2 |");
-    expect(text).toContain("| ` intentDriftSuspected ` | 1 |");
-    expect(text).toContain("| ` unattributed ` | 1 |");
+    expect(text).toContain(
+      [
+        "| Attribution | Failed Cases | Meaning |",
+        "| --- | --- | --- |",
+        "| ` judge-unreliable ` | 1 | the judge that scored it is not reliable |",
+        "| ` eval.simulator-invalid ` | 1 | the simulator that drove it is invalid |",
+        "| ` suspected-provider-drift ` | 1 | the provider may have moved (a suspicion) |",
+        "| ` inconclusive ` | 1 | the samples do not decide |",
+        "| ` RegressionDetected ` | 2 | the change broke behaviour it did not claim to change |",
+        "| ` against-rewritten-expectation ` | 1 | judged against an expectation rewritten under an intent |",
+        "| ` unsigned-rewrite ` | 1 | the expectation was rewritten and no intent covers it |",
+        "| ` unattributed ` | 1 | no attribution (a project that signs nothing) |",
+        "| ` intentDriftSuspected ` | 1 | a draft intent change may cover it: nobody signed it |",
+      ].join("\n"),
+    );
   });
 
   it("lists each failed case with its failed checks, its attribution and the command that settles it", () => {
@@ -157,17 +169,39 @@ describe("#1629 AC1: renders counts, attribution reasons, and next commands", ()
   });
 
   it("tells each suite's cases and spend", () => {
-    expect(text).toContain("| ` refunds-eval-suite ` | 9 | 0 | 9 | $1.5000 |");
+    expect(text).toContain(
+      [
+        "| Suite | Cases | Passed | Failed | Spent |",
+        "| --- | --- | --- | --- | --- |",
+        "| ` refunds-eval-suite ` | 9 | 0 | 9 | $1.5000 |",
+      ].join("\n"),
+    );
   });
 });
 
 describe("#1629: the heading and the folding", () => {
   it("a pass says so; a candidate step and a plain gate differ in their suffix", () => {
-    expect(renderGateSummary(base)).toContain(
-      "## ✅ AGBoss Gate — pull-request (Candidate Stages) (passed)",
+    expect(renderGateSummary(base)).toBe(
+      [
+        "## ✅ AGBoss Gate — pull-request (Candidate Stages) (passed)",
+        "",
+        "| Stage | Status | Exit |",
+        "| --- | --- | --- |",
+        "| ` language ` | passed | ` 0 ` |",
+        "| ` gate ` | passed | ` 0 ` |",
+        "",
+      ].join("\n"),
     );
-    expect(renderGateSummary({ ...base, trigger: "release" })).toContain(
-      "## ✅ AGBoss Gate — release (passed)",
+    expect(renderGateSummary({ ...base, trigger: "release" })).toBe(
+      [
+        "## ✅ AGBoss Gate — release (passed)",
+        "",
+        "| Stage | Status | Exit |",
+        "| --- | --- | --- |",
+        "| ` language ` | passed | ` 0 ` |",
+        "| ` gate ` | passed | ` 0 ` |",
+        "",
+      ].join("\n"),
     );
   });
 
@@ -279,7 +313,10 @@ describe("#1629: the cap and the escaping", () => {
   it("a code that is not one prints as unknown", () => {
     const outcome = failedOutcome({}, `x ${PII}`);
 
-    expect(summaryInputOf("release", outcome, false).code).toBe("unknown");
+    expect(summaryInputOf("release", outcome, false)).toMatchObject({
+      exitCode: 5,
+      code: "unknown",
+    });
   });
 
   it("extracts regressed suites from modelSwitch matrix comparisons and defaults missing result to empty lists", () => {
@@ -296,7 +333,8 @@ describe("#1629: the cap and the escaping", () => {
     expect(summaryInputOf("release", outcome, false).switched).toEqual([
       { suite: "moved", cases: 2 },
     ]);
-    expect(summaryInputOf("release", asFixture<CommandOutcome>({}), false)).toMatchObject({
+    const empty = summaryInputOf("release", asFixture<CommandOutcome>({}), false);
+    expect(empty).toMatchObject({
       exitCode: 0,
       stages: [],
       deferred: [],
@@ -304,22 +342,43 @@ describe("#1629: the cap and the escaping", () => {
       verdicts: [],
       switched: [],
     });
+    expect("holdout" in empty).toBe(false);
+    expect("code" in empty).toBe(false);
   });
 
-  it("renders a dash for failed checks when a failed case names none, and unattributed when attribution is absent", () => {
+  it("renders a dash for failed checks when a failed case names none, joins multiple checks, and omits zero attribution rows", () => {
     const bare = asFixture<EvalCaseReport>({
       name: "bare-case",
       passHatK: false,
       cohorts: [],
       runResults: [{ passed: false, checks: [] }],
     });
+    const twoChecks = asFixture<EvalCaseReport>({
+      name: "two-checks",
+      passHatK: false,
+      cohorts: [],
+      runResults: [
+        {
+          passed: false,
+          checks: [
+            { check: "trajectory", kind: EvalCheckKind.Tools, status: CheckStatus.Failed },
+            { check: "polite-judge", kind: EvalCheckKind.Judge, status: CheckStatus.Failed },
+          ],
+        },
+      ],
+    });
     const text = renderGateSummary({
       ...base,
       exitCode: 5,
       code: "eval.regressed",
-      verdicts: caseVerdictsOf([reportOf("s", [bare])]),
+      verdicts: caseVerdictsOf([reportOf("s", [bare, twoChecks])]),
     });
     expect(text).toContain("| ` s / bare-case ` | - | unattributed |");
+    expect(text).toContain(
+      "| ` s / two-checks ` | ` trajectory `, ` polite-judge ` | unattributed |",
+    );
+    expect(text).not.toContain("judge-unreliable");
+    expect(text).not.toContain("intentDriftSuspected");
   });
 });
 
@@ -393,15 +452,23 @@ describe("#1629 AC2: writes to GITHUB_STEP_SUMMARY automatically and honors flag
     const dir = tempDir();
     const file = join(dir, "step.md");
 
-    summarized(
+    const disabled = summarized(
       invoked(dir, { "no-summary": true }, { GITHUB_STEP_SUMMARY: file }),
       "release",
       passed,
       false,
     );
-    summarized(invoked(dir, {}, {}), "release", passed, false);
-    summarized(invoked(dir, {}, { GITHUB_STEP_SUMMARY: "" }), "release", passed, false);
+    const missing = summarized(invoked(dir, {}, {}), "release", passed, false);
+    const empty = summarized(
+      invoked(dir, {}, { GITHUB_STEP_SUMMARY: "" }),
+      "release",
+      passed,
+      false,
+    );
 
+    expect(disabled).toBe(passed);
+    expect(missing).toBe(passed);
+    expect(empty).toBe(passed);
     expect(existsSync(file)).toBe(false);
   });
 
@@ -459,7 +526,13 @@ describe("#1629 AC2: writes to GITHUB_STEP_SUMMARY automatically and honors flag
 
     expect(() => {
       summaryFlagsOf(context);
-    }).toThrow(/--summary and --no-summary are exclusive/u);
+    }).toThrow(
+      expect.objectContaining({
+        kind: "usage",
+        code: "usage.option-value",
+        message: "--summary and --no-summary are exclusive — see agboss help gate run",
+      }),
+    );
     expect(() => {
       summaryFlagsOf(invoked(tempDir(), { summary: "a.md" }, {}));
     }).not.toThrow();
