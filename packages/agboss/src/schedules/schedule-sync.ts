@@ -59,6 +59,7 @@ function toldDropped(
 ): void {
   const { schedule, tenantId, slotAt, rest } = slots;
   const after = countOfRest(slotAt, rest);
+  // Stryker disable next-line StringLiteral: when rest is undefined after is 0 so until is unused; when defined toISOString returns a string
   const until = rest?.until.toISOString() ?? "";
   const others =
     after === undefined
