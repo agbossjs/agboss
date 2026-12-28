@@ -266,7 +266,9 @@ describe("#1615: the bounds and the calendar", () => {
   );
 
   it("a timeout above a day, or none at all, is [limits.timeout-invalid]", async () => {
-    expect(await one({ timeout: hours(25) })).toContain("[limits.timeout-invalid]");
+    const overDay = await one({ timeout: hours(25) });
+    expect(overDay).toContain("[limits.timeout-invalid]");
+    expect(overDay).toContain("timeout");
     expect(await one({ timeout: ms(0) })).toContain("[limits.timeout-invalid]");
   });
 
@@ -483,6 +485,9 @@ describe("#1615: violation details, messages, and decorator defaults", () => {
     const starts = startsOf({ workflows: [NotAWorkflow, DigestWorkflow] });
     expect(starts.has(TickStart)).toBe(true);
     expect(starts.has(NotAWorkflow)).toBe(false);
+    expect(new Set(starts.keys())).toStrictEqual(
+      new Set([TickStart, TextStart, OptionalStart, MapStart]),
+    );
 
     const options: ApplicationOptions = {
       name: "no-schedules-application",

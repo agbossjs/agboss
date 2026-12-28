@@ -2257,10 +2257,11 @@ describe("in-memory and SQLite split demand, wake queues, clauses, and refusals 
     ).toBe(true);
     const updatedRow = sdb
       .prepare(
-        "SELECT row_version FROM agboss_wake_refusals WHERE tenant_id = 't' AND kind = 'root' AND row_id = 'lr'",
+        "SELECT row_version, refused_at FROM agboss_wake_refusals WHERE tenant_id = 't' AND kind = 'root' AND row_id = 'lr'",
       )
-      .get() as { row_version: string };
+      .get() as { row_version: string; refused_at: number };
     expect(updatedRow.row_version).toBe("2");
+    expect(updatedRow.refused_at).toBe(sqMs);
 
     // --- cluster-demand-gauges.ts ---
     const gMap = new Map<string, ObservableGauge>();
@@ -2305,6 +2306,238 @@ describe("in-memory and SQLite split demand, wake queues, clauses, and refusals 
     );
     expect(gObs.some((o) => o.name === "agboss.cluster.roots.unclaimable")).toBe(false);
     expect(gObs.some((o) => o.name === "agboss.cluster.work.refused")).toBe(false);
+    expect(gWarn).toHaveBeenCalledTimes(1);
     expect(seconds(1)).toBe(1000);
+  });
+
+  it("kills remaining unleased-roots mutants: gauges, wake-refuser, waiting-look, sqlite/memory demand, wake queues, refusals", async () => {
+    // --- cluster-demand-gauges: demand undefined, unclaimable undefined, isTruncated toggle ---
+    const makeGaugeFixture = () => {
+      const warn = vi.fn();
+      const meter = asFixture<Meter>({
+        createObservableGauge: (name: string) => asFixture<ObservableGauge>({ name }),
+      });
+      const result = asFixture<Parameters<ReturnType<typeof demandGaugesOf>["callback"]>[0]>({
+        observe: () => undefined,
+      });
+      return { warn, meter, result };
+    };
+    const noDemand = makeGaugeFixture();
+    await demandGaugesOf(noDemand.meter, { log: { ...silentLog, warn: noDemand.warn } }).callback(
+      noDemand.result,
+    );
+    expect(noDemand.warn).not.toHaveBeenCalled();
+
+    const trunc = makeGaugeFixture();
+    let isTruncated = false;
+    const truncReg = demandGaugesOf(trunc.meter, {
+      demand: () =>
+        Promise.resolve({
+          unleasedRunningRoots: 0,
+          unfinishedMoves: 0,
+          queuedRoots: 0,
+          queuedChildren: 0,
+          unleasedRunningChildren: 0,
+          duePauseActions: 0,
+          dueHoldActions: 0,
+          dueSchedules: 0,
+          unfinishedErasures: 0,
+          totalWakeDemand: 0,
+          ...(isTruncated ? { isTruncated: true as const } : {}),
+        }),
+      log: { ...silentLog, warn: trunc.warn },
+    });
+    await truncReg.callback(trunc.result);
+    expect(trunc.warn).not.toHaveBeenCalled();
+    isTruncated = true;
+    await truncReg.callback(trunc.result);
+    expect(trunc.warn).toHaveBeenCalledTimes(1);
+    isTruncated = false;
+    await truncReg.callback(trunc.result);
+    expect(trunc.warn).toHaveBeenCalledTimes(1);
+    isTruncated = true;
+    await truncReg.callback(trunc.result);
+    expect(trunc.warn).toHaveBeenCalledTimes(2);
+
+    // --- wake-refuser: optional wakeVersionOf / refuseWake absent must not log warning ---
+    const refWarn = vi.fn();
+    const optionalRefuser = wakeRefuserOf(
+      asFixture<RefusalStore>({}),
+      asFixture<OwnBuild>({ application: "shop", ref: { buildId: "b1", buildSequence: 1 } }),
+      { ...silentLog, warn: refWarn },
+    );
+    const refRow = {
+      kind: WakeRefusalKind.Root,
+      tenantId: "t",
+      rowId: "r1",
+      rootExecutionId: "r1",
+    };
+    expect(await optionalRefuser.seen(refRow)).toBeUndefined();
+    await optionalRefuser.leftByBuild(refRow, "1", WakeRefusalReason.Incompatible);
+    expect(refWarn).not.toHaveBeenCalled();
+
+    // --- waiting-look: sweep at exact boundary & missing codecBlocked ---
+    const startDate = new Date(TEST_START);
+    const lookClock = new VirtualClock(startDate);
+    const sweepWakeRefusals = vi.fn(() => Promise.resolve());
+    const look = waitingLookOf(
+      asFixture<WaitingSources>({
+        infrastructure: {
+          clock: lookClock,
+          rootQueue: {
+            findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+            codecBlocked: undefined,
+          },
+          childQueue: {
+            findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+          },
+          payloadCodec: {
+            encode: (v: unknown) => v,
+            decode: (v: unknown) => v,
+            keyId: "k1",
+          },
+        },
+        own: {
+          application: "shop",
+          ref: { buildId: "b1", buildSequence: 1 },
+          snapshot: { workflows: {} },
+          clock: lookClock,
+          records: { listBuilds: () => Promise.resolve([]) },
+          refreshedRank: () => Promise.resolve(1),
+        },
+        leases: {
+          sweepWakeRefusals,
+          findWaitingRows: () => Promise.resolve({ items: [] }),
+        },
+        refuser: { blockedHere: vi.fn(), leftByBuild: vi.fn() },
+        claims: {},
+        workflows: new Set(["wf"]),
+        recipients: () => [],
+        signal: new AbortController().signal,
+      }),
+    );
+    await look.run();
+    expect(sweepWakeRefusals).toHaveBeenCalledTimes(1);
+    await lookClock.advance(ms(10 * 60_000));
+    await look.run();
+    expect(sweepWakeRefusals).toHaveBeenCalledTimes(2);
+
+    // --- InMemoryChildExecutionQueueRepository.claimsFairly ---
+    expect(InMemoryChildExecutionQueueRepository.claimsFairly).toBe(true);
+
+    // --- in-memory-demand: record with no statusTransitions does not throw ---
+    const mem = makeInMemory();
+    const memDb = mem.db;
+    const memClock = mem.clock;
+    await seedRoot(
+      {
+        records: mem.records,
+        rootQueue: mem.rootQueue,
+        childQueue: mem.childQueue,
+        leases: mem.leases,
+        pausedExecutions: mem.pauses,
+      },
+      { runId: "no-trans", status: ExecutionRecordStatus.Running },
+    );
+    expect(unleasedRootsIn(memDb, memClock.now(), { workflows: ["wf"] }).unfinishedMoves).toBe(0);
+
+    // --- in-memory-split-demand: limit 0 returns empty items ---
+    expect(childDemandByRootIn(memDb, memClock.now(), {}, { limit: 0 })).toStrictEqual({
+      items: [],
+    });
+
+    // --- in-memory-wake-queues: pauseRows undefined, non-due mailbox, !isTold ---
+    expect(
+      waitingIn(memDb, WakeRefusalKind.Notice, memClock.now(), { workflows: ["wf"] }),
+    ).toStrictEqual([]);
+    const dueBox: StoredMailbox = asFixture<StoredMailbox>({
+      tenantId: "t",
+      pauseId: "p-not-due",
+      recipient: "r1",
+      delivered: 0,
+      notices: [{}],
+      nextAttemptAt: new Date(memClock.now().getTime() + 60_000),
+      status: "pending",
+    });
+    const dueBoxNow: StoredMailbox = asFixture<StoredMailbox>({
+      tenantId: "t",
+      pauseId: "p-orphan",
+      recipient: "r2",
+      delivered: 0,
+      notices: [{}],
+      nextAttemptAt: new Date(memClock.now().getTime() - 1_000),
+      status: "pending",
+    });
+    memDb.pauseRows = {
+      hasOpen: () => false,
+      pauses: () => [],
+      mailboxes: () => [dueBox, dueBoxNow],
+    };
+    expect(
+      waitingIn(memDb, WakeRefusalKind.Notice, memClock.now(), { buildId: "b1" }),
+    ).toStrictEqual([]);
+
+    // --- in-memory-wake-refusals: build undefined in hasRank ---
+    memDb.wakeRefusals.set("k-nobuild", {
+      kind: WakeRefusalKind.Root,
+      tenantId: "t",
+      rowId: "r-nb",
+      rootExecutionId: "r-nb",
+      application: "shop",
+      version: "1",
+      reason: WakeRefusalReason.Failed,
+      attempts: 1,
+      nextAttemptAt: memClock.now().getTime() + 60_000,
+      build: undefined,
+    });
+    expect(
+      isRefused(
+        memDb,
+        {
+          kind: WakeRefusalKind.Root,
+          tenantId: "t",
+          rowId: "r-nb",
+        },
+        { buildId: "b1" },
+        memClock.now(),
+      ),
+    ).toBe(false);
+
+    // --- sqlite-split-demand-roots: missing fence row (both workflows undefined and defined) ---
+    // --- sqlite-split-demand: limit 0 returns empty items ---
+    const { conn, clock: sqClock } = makeSqlite();
+    expect(
+      childDemandRootsOf(
+        conn.database,
+        sqClock.now().getTime(),
+        [{ tenantId: "t", rootExecutionId: "missing-root" }],
+        {},
+      ),
+    ).toStrictEqual([
+      {
+        tenantId: "t",
+        rootExecutionId: "missing-root",
+        acceptsQueuedChildren: true,
+        isRunning: false,
+      },
+    ]);
+    expect(
+      childDemandRootsOf(
+        conn.database,
+        sqClock.now().getTime(),
+        [{ tenantId: "t", rootExecutionId: "missing-root" }],
+        { workflows: ["wf"] },
+      ),
+    ).toStrictEqual([
+      {
+        tenantId: "t",
+        rootExecutionId: "missing-root",
+        acceptsQueuedChildren: false,
+        isRunning: false,
+      },
+    ]);
+    expect(
+      childDemandByRootOf(conn.database, sqClock.now().getTime(), {}, { limit: 0 }),
+    ).toStrictEqual({ items: [] });
   });
 });

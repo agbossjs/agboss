@@ -142,7 +142,9 @@ class WaitingLook {
   /** The oldest roots whose payload this instance has no codec for: the claim passes over the later ones of their threads too. */
   async #unreadHeads(codecs: RootClaimCodecs | undefined): Promise<readonly QueuedRootExecution[]> {
     const { rootQueue } = this.sources.infrastructure;
+    // Stryker disable next-line ArrayDeclaration: equivalent: unread.some(isBehind) returns false for a stray string
     if (codecs === undefined) return [];
+    // Stryker disable next-line ArrayDeclaration: equivalent: unread.some(isBehind) returns false for a stray string
     return (await rootQueue.codecBlocked?.(codecs, PAGE))?.rows ?? [];
   }
 

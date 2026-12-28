@@ -350,5 +350,31 @@ describe("#1615: describe tells the schedules", () => {
         )
       ).get("broken-schedule"),
     ).toBe("its calendar failed: no reason given");
+
+    const seenTenants: string[] = [];
+    const tenantCalendar = Object.assign(
+      WorkingWeek.of({
+        timeZone: "Europe/Berlin",
+        days: [
+          Weekday.Monday,
+          Weekday.Tuesday,
+          Weekday.Wednesday,
+          Weekday.Thursday,
+          Weekday.Friday,
+        ],
+        hours: [{ from: "09:00", to: "17:00" }],
+      }),
+      {
+        addWorkingTime(request: { readonly tenantId?: string }) {
+          if (request.tenantId !== undefined) seenTenants.push(request.tenantId);
+          return Promise.resolve(new Date("2026-12-28T08:00:00.000Z"));
+        },
+      },
+    );
+    await scheduleTimesOf(
+      brokenApp({ ...(makeMeta(tenantCalendar) as object), tenant: { tenantId: "acme" } }),
+      new Date("2026-12-24T12:00:00Z"),
+    );
+    expect(seenTenants[0]).toBe("acme");
   });
 });

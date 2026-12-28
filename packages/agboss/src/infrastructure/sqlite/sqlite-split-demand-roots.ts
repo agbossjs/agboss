@@ -53,6 +53,7 @@ function rowToRootState(
     acceptsQueuedChildren,
     isRunning:
       acceptsQueuedChildren &&
+      // Stryker disable next-line ConditionalExpression: equivalent: row.has_record === null implies row.status is null (not "running")
       row.has_record !== null &&
       row.status === "running" &&
       row.is_refused !== 1,
