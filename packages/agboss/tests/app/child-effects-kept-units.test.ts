@@ -455,13 +455,24 @@ describe("#1850: childEffectsKept", () => {
     await done.promise;
     expect(call).toBe(2);
 
-    // compensation undefined when lease aborted: does not throw
-    const noComp = makeChild({
-      closedWhere: () => Promise.resolve([]),
-      leaseSignal: AbortSignal.abort(),
-      compensation: undefined,
-    });
-    await expect(childEffectsKept(noComp.child)).resolves.toBeUndefined();
+    // compensation undefined when lease aborted: does not throw or leak an unhandled rejection
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const noComp = makeChild({
+        closedWhere: () => Promise.resolve([]),
+        leaseSignal: AbortSignal.abort(),
+        compensation: undefined,
+      });
+      await expect(childEffectsKept(noComp.child)).resolves.toBeUndefined();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("passes exact { tenantId, rootExecutionId } to interruptOf and findByIdInTree, and handles undefined queueFindAll", async () => {

@@ -500,4 +500,79 @@ describe("environments-secrets r3: remaining killable survivors", () => {
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain("secret.from: source must be a SecretDriver");
   });
+
+  it("secret-runtime close() waits for an in-flight refresh, ignores a lease resolved just before abort, and does not re-arm", async () => {
+    // 1. close() waits for group.flight to finish before resolving (kills #groups.push, map arrow, and ?? -> &&)
+    const waitClock = new VirtualClock();
+    let waitCalls = 0;
+    const waitProvider = customProvider("p", () => {
+      waitCalls += 1;
+      if (waitCalls === 1) return Promise.resolve({ value: "v1" });
+      return new Promise(() => undefined);
+    });
+    const waitMgr = new SecretRotationManager({ clock: waitClock, fetch: globalThis.fetch });
+    const waitB = binding("KW", waitProvider, {
+      refreshInterval: seconds(5),
+      timeout: seconds(60),
+    });
+    const waitHeld = await waitMgr.start([waitB]);
+    const waitS = waitHeld.get(waitB);
+    if (waitS === undefined) throw new Error("expected secret");
+    await waitClock.advance(seconds(5));
+    await flushMicrotasks();
+    expect(waitCalls).toBe(2);
+    const order: string[] = [];
+    const settledP = secretSettled(waitS, "v1").then(() => {
+      order.push("settled");
+    });
+    const closeP = waitMgr.close().then(() => {
+      order.push("closed");
+    });
+    await Promise.all([settledP, closeP]);
+    expect(order).toEqual(["settled", "closed"]);
+    expect(waitS.reveal()).toBe("v1");
+
+    // 2. close() after untilAborted resolved skips take() on line 243 (kills cond & NoCoverage bool)
+    const takeClock = new VirtualClock();
+    let takeCalls = 0;
+    let resolveTake: (() => void) | undefined;
+    const takeProvider = customProvider("p", () => {
+      takeCalls += 1;
+      if (takeCalls === 1) return Promise.resolve({ value: "v1" });
+      return new Promise((resolve) => {
+        resolveTake = () => {
+          resolve({ value: "v2-after-abort" });
+        };
+      });
+    });
+    const takeMgr = new SecretRotationManager({ clock: takeClock, fetch: globalThis.fetch });
+    const takeB = binding("KT", takeProvider, { refreshInterval: seconds(5) });
+    const takeHeld = await takeMgr.start([takeB]);
+    const takeS = takeHeld.get(takeB);
+    if (takeS === undefined) throw new Error("expected secret");
+    await takeClock.advance(seconds(5));
+    await flushMicrotasks();
+    resolveTake?.();
+    await Promise.resolve(); // let untilAborted's asked.then(resolve) settle before abort()
+    await takeMgr.close();
+    expect(takeS.reveal()).toBe("v1");
+
+    // 3. close() during refresh (without secretInvalidate) does not call #arm/sleep (kills line 250)
+    const armClock = new VirtualClock();
+    const armSleepSpy = vi.spyOn(armClock, "sleep");
+    let armCalls = 0;
+    const armProvider = customProvider("p", () => {
+      armCalls += 1;
+      if (armCalls === 1) return Promise.resolve({ value: "v1" });
+      return new Promise(() => undefined);
+    });
+    const armMgr = new SecretRotationManager({ clock: armClock, fetch: globalThis.fetch });
+    const armB = binding("KA", armProvider, { refreshInterval: seconds(5) });
+    await armMgr.start([armB]);
+    await armClock.advance(seconds(5));
+    await flushMicrotasks();
+    const sleepsBefore = armSleepSpy.mock.calls.length;
+    await armMgr.close();
+    expect(armSleepSpy.mock.calls.length).toBe(sleepsBefore);
+  });
 });

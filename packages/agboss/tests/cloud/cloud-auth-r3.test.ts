@@ -162,22 +162,33 @@ describe("cloud-auth r3: remaining killable survivors", () => {
     await assertion;
 
     // Background renewal (remaining > LEAST_LEFT_MS) rejects after cache.rejected() — must not cause unhandledRejection
-    const clock2 = new VirtualClock();
-    let calls2 = 0;
-    let rejectBg: ((err: Error) => void) | undefined;
-    const cache2 = new RefreshingCache<string>(() => {
-      calls2 += 1;
-      if (calls2 === 1) return Promise.resolve({ value: "v1", lifetimeMs: ms(60_000) });
-      return new Promise((_resolve, reject) => {
-        rejectBg = reject;
-      });
-    }, clock2);
-    expect(await cache2.get()).toBe("v1");
-    await clock2.advance(ms(40_000)); // remaining = 20_000 > LEAST_LEFT_MS
-    expect(await cache2.get()).toBe("v1");
-    cache2.rejected((v) => v === "v1");
-    rejectBg?.(new Error("bg failure after reject"));
-    await flushMicrotasks();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const clock2 = new VirtualClock();
+      let calls2 = 0;
+      let rejectBg: ((err: Error) => void) | undefined;
+      const cache2 = new RefreshingCache<string>(() => {
+        calls2 += 1;
+        if (calls2 === 1) return Promise.resolve({ value: "v1", lifetimeMs: ms(60_000) });
+        return new Promise((_resolve, reject) => {
+          rejectBg = reject;
+        });
+      }, clock2);
+      expect(await cache2.get()).toBe("v1");
+      await clock2.advance(ms(40_000)); // remaining = 20_000 > LEAST_LEFT_MS
+      expect(await cache2.get()).toBe("v1");
+      cache2.rejected((v) => v === "v1");
+      rejectBg?.(new Error("bg failure after reject"));
+      await flushMicrotasks();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("renewedOnce handles undefined init, aborted body read as doubted, abort right after ready resolves, and 200 acceptance", async () => {
@@ -544,5 +555,67 @@ describe("cloud-auth r3: remaining killable survivors", () => {
 
     const defaultDriver = S3Driver({ bucket: "b" });
     expect("sessionToken" in defaultDriver.settings).toBe(false);
+  });
+
+  it("S3Client resets idle timeout after a delayed refusal body stream closes before key renewal", async () => {
+    const clock = new VirtualClock(new Date("2026-01-05T00:00:00.000Z"));
+    const expiredBody = Buffer.from("<Error><Code>ExpiredToken</Code></Error>", "utf8");
+    let fetches = 0;
+    let renewedCalls = 0;
+    const s1 = liveSecret("S1", () => `v${String(renewedCalls + 1)}`);
+    const s2 = liveSecret("S2", () => `k${String(renewedCalls + 1)}`);
+    secretRotates(s1, {
+      told: () => undefined,
+      settled: () =>
+        clock.sleep(ms(600)).then(() => {
+          renewedCalls += 1;
+        }),
+    });
+    secretRotates(s2, {
+      told: () => undefined,
+      settled: () => Promise.resolve(),
+    });
+    const client = new S3Client(
+      {
+        bucket: "b",
+        region: "us-east-1",
+        endpoint: "https://s3.test",
+        auth: {
+          kind: "credentials",
+          keys: { accessKeyId: "v1", secretAccessKey: "k1" },
+        },
+        secrets: [s1, s2],
+        commandTimeout: seconds(1),
+      },
+      clock,
+      () => {
+        fetches += 1;
+        if (fetches === 1) {
+          // Deliver the refusal bytes at t=0 (calling onRead/moved), then hold the stream open
+          // for 600ms before closing (read.done does not call onRead/moved).
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(expiredBody);
+              void clock.sleep(ms(600)).then(() => {
+                controller.close();
+              });
+            },
+          });
+          return Promise.resolve(new Response(stream, { status: 403 }));
+        }
+        return Promise.resolve(new Response("ok-after-renewal", { status: 200 }));
+      },
+      {},
+    );
+    const resultPromise = client.get("k");
+    await flushMicrotasks(10);
+    await clock.advance(ms(600)); // stream closes at t=600ms; moved() resets idle deadline to t=1600ms
+    await flushMicrotasks(10);
+    await clock.advance(ms(600)); // renewal settles at t=1200ms (> 1000ms since last chunk, < 1000ms since moved())
+    await flushMicrotasks(10);
+    const body = await resultPromise;
+    expect(Buffer.from(body ?? []).toString("utf8")).toBe("ok-after-renewal");
+    expect(fetches).toBe(2);
+    expect(renewedCalls).toBe(1);
   });
 });

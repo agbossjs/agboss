@@ -85,6 +85,98 @@ async function failureOf(send: () => Promise<unknown>) {
   return { isUnsent, code: (cause as { readonly code?: string } | undefined)?.code };
 }
 
+it("ignores malformed diagnostics channel payloads and multiple requests or non-object causes", async () => {
+  const uncaught: unknown[] = [];
+  const onUncaught = (error: unknown) => {
+    uncaught.push(error);
+  };
+  process.on("uncaughtException", onUncaught);
+  try {
+    await tracedFetch(
+      () => Promise.resolve(),
+      () => undefined,
+    );
+    const made = channel("undici:request:create");
+    const headers = channel("undici:client:sendHeaders");
+    const errorCh = channel("undici:request:error");
+    const connectErr = channel("undici:client:connectError");
+    class TwoReq {
+      readonly kind = "two";
+    }
+    const seed = new TwoReq();
+    made.publish({ request: seed });
+    headers.publish({ request: seed });
+    channel("undici:request:bodySent").publish({ request: seed });
+
+    expect(() => {
+      made.publish(null);
+      made.publish({ request: null });
+      made.publish({ request: "not-an-object" });
+      headers.publish({ request: undefined });
+      headers.publish({ request: {} });
+      channel("undici:request:bodySent").publish({ request: {} });
+      errorCh.publish({ request: undefined });
+      connectErr.publish({ error: undefined });
+    }).not.toThrow();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(uncaught).toEqual([]);
+
+    // an untracked plain object published on written channels must not mark Object as heard
+    await expect(
+      tracedFetch(() => {
+        const plain = {};
+        const err = new Error("connect ECONNREFUSED");
+        made.publish({ request: plain });
+        connectErr.publish({ error: err });
+        errorCh.publish({ request: plain, error: err });
+        return Promise.reject(new TypeError("fetch failed", { cause: err }));
+      }, vi.fn()),
+    ).rejects.toThrow("fetch failed");
+    const plainUnsent = vi.fn();
+    await expect(
+      tracedFetch(() => {
+        const plain = {};
+        const err = new Error("connect ECONNREFUSED");
+        made.publish({ request: plain });
+        connectErr.publish({ error: err });
+        errorCh.publish({ request: plain, error: err });
+        return Promise.reject(new TypeError("fetch failed", { cause: err }));
+      }, plainUnsent),
+    ).rejects.toThrow("fetch failed");
+    expect(plainUnsent).not.toHaveBeenCalled();
+
+    // two requests created in one tracedFetch -> never proven unsent
+    const unsent = vi.fn();
+    await expect(
+      tracedFetch(() => {
+        const r1 = new TwoReq();
+        const r2 = new TwoReq();
+        const err = new Error("connect ECONNREFUSED");
+        made.publish({ request: r1 });
+        made.publish({ request: r2 });
+        connectErr.publish({ error: err });
+        errorCh.publish({ request: r1, error: err });
+        return Promise.reject(new TypeError("fetch failed", { cause: err }));
+      }, unsent),
+    ).rejects.toThrow("fetch failed");
+    expect(unsent).not.toHaveBeenCalled();
+
+    // unheard request class and missing cause -> never throws, never calls unsent
+    class NeverHeard {
+      readonly kind = "unheard";
+    }
+    await expect(
+      tracedFetch(() => {
+        made.publish({ request: new NeverHeard() });
+        return Promise.reject(new TypeError("no cause"));
+      }, unsent),
+    ).rejects.toThrow("no cause");
+    expect(unsent).not.toHaveBeenCalled();
+  } finally {
+    process.off("uncaughtException", onUncaught);
+  }
+});
+
 describe("#1843: a fetch that failed before its connection was made sent nothing", () => {
   it("a refused connection", async () => {
     expect(await failureOf(post(`http://${await deadAddress()}/`))).toEqual({
@@ -278,81 +370,4 @@ it("a fetch that did not fail gives its value", async () => {
       () => undefined,
     ),
   ).resolves.toBe(3);
-});
-
-it("ignores malformed diagnostics channel payloads and multiple requests or non-object causes", async () => {
-  const made = channel("undici:request:create");
-  const headers = channel("undici:client:sendHeaders");
-  const errorCh = channel("undici:request:error");
-  const connectErr = channel("undici:client:connectError");
-  class TwoReq {
-    readonly kind = "two";
-  }
-  const seed = new TwoReq();
-  made.publish({ request: seed });
-  headers.publish({ request: seed });
-  channel("undici:request:bodySent").publish({ request: seed });
-
-  expect(() => {
-    made.publish(null);
-    made.publish({ request: null });
-    made.publish({ request: "not-an-object" });
-    headers.publish({ request: undefined });
-    headers.publish({ request: {} });
-    channel("undici:request:bodySent").publish({ request: {} });
-    errorCh.publish({ request: undefined });
-    connectErr.publish({ error: undefined });
-  }).not.toThrow();
-
-  // an untracked plain object published on written channels must not mark Object as heard
-  await expect(
-    tracedFetch(() => {
-      const plain = {};
-      const err = new Error("connect ECONNREFUSED");
-      made.publish({ request: plain });
-      connectErr.publish({ error: err });
-      errorCh.publish({ request: plain, error: err });
-      return Promise.reject(new TypeError("fetch failed", { cause: err }));
-    }, vi.fn()),
-  ).rejects.toThrow("fetch failed");
-  const plainUnsent = vi.fn();
-  await expect(
-    tracedFetch(() => {
-      const plain = {};
-      const err = new Error("connect ECONNREFUSED");
-      made.publish({ request: plain });
-      connectErr.publish({ error: err });
-      errorCh.publish({ request: plain, error: err });
-      return Promise.reject(new TypeError("fetch failed", { cause: err }));
-    }, plainUnsent),
-  ).rejects.toThrow("fetch failed");
-  expect(plainUnsent).not.toHaveBeenCalled();
-
-  // two requests created in one tracedFetch -> never proven unsent
-  const unsent = vi.fn();
-  await expect(
-    tracedFetch(() => {
-      const r1 = new TwoReq();
-      const r2 = new TwoReq();
-      const err = new Error("connect ECONNREFUSED");
-      made.publish({ request: r1 });
-      made.publish({ request: r2 });
-      connectErr.publish({ error: err });
-      errorCh.publish({ request: r1, error: err });
-      return Promise.reject(new TypeError("fetch failed", { cause: err }));
-    }, unsent),
-  ).rejects.toThrow("fetch failed");
-  expect(unsent).not.toHaveBeenCalled();
-
-  // unheard request class and missing cause -> never throws, never calls unsent
-  class NeverHeard {
-    readonly kind = "unheard";
-  }
-  await expect(
-    tracedFetch(() => {
-      made.publish({ request: new NeverHeard() });
-      return Promise.reject(new TypeError("no cause"));
-    }, unsent),
-  ).rejects.toThrow("no cause");
-  expect(unsent).not.toHaveBeenCalled();
 });

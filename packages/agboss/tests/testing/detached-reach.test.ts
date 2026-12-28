@@ -267,7 +267,7 @@ describe("detachedPartsOf non-store contracts, value tokens, and ProofSqliteConn
         );
         for (const id of [1, 2]) {
           try {
-            db.prepare("INSERT INTO trig_tbl (id) VALUES (?)").run(id);
+            db.exec(`INSERT INTO trig_tbl (id) VALUES (${String(id)})`);
           } catch (error) {
             errors.push(error instanceof Error ? error.message : String(error));
           }

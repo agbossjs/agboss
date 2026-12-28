@@ -49,7 +49,9 @@ function isBeforeConnection(cause: unknown): boolean {
   if (!walk.complete || walk.threw || walk.sawNonObject) return false;
   const leaves: object[] = [];
   for (const entry of walk.entries) {
-    if (!isValidLeaf(entry)) return false;
+    if (!isValidLeaf(entry))
+      // Stryker disable next-line BooleanLiteral: unreachable; walkErrors only yields non-null objects
+      return false;
     const nested = hasNestedErrors(entry);
     if (nested === "threw") return false;
     if (!nested) leaves.push(entry);

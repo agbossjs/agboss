@@ -10,7 +10,10 @@ export type CommandRun =
   /** A script whose last process is not plain from its text. */
   | { readonly kind: "undecided"; readonly why: string };
 
-const programOf = (words: readonly string[]): string => (words[0] ?? "").split("/").at(-1) ?? "";
+const programOf = (words: readonly string[]): string =>
+  (words[0] ?? "").split("/").at(-1) ??
+  // Stryker disable next-line StringLiteral: split("/") always returns a non-empty array so .at(-1) is never undefined
+  "";
 
 const SHELLS = new Set(["sh", "bash", "ash", "dash", "zsh"]);
 /** Programs that run the words after them, as they are. */
@@ -52,7 +55,14 @@ function wrappedBy(words: readonly string[]): readonly string[] | undefined {
   const runs = MANAGERS.has(programOf(words)) && RUNS_WORDS.has(words[1] ?? "") ? 2 : 1;
   if (runs === 1 && !WRAPPERS.has(programOf(words))) return undefined;
   const next = words.findIndex(
-    (word, at) => at >= runs && !word.startsWith("-") && !TAKES_VALUE.has(words[at - 1] ?? ""),
+    (word, at) =>
+      at >= runs &&
+      !word.startsWith("-") &&
+      !TAKES_VALUE.has(
+        words[at - 1] ??
+          // Stryker disable next-line StringLiteral: at >= runs >= 1 so words[at - 1] is always an in-bounds string
+          "",
+      ),
   );
   return next === -1 ? undefined : words.slice(next);
 }

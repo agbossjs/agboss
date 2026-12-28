@@ -33,8 +33,8 @@ describe("#1662: agboss deploy helm", () => {
     );
 
     const values = first.files.find((f) => f.path === "values.yaml")?.content ?? "";
-    expect(values).toContain('nameOverride: ""\n');
-    expect(values).toContain('fullnameOverride: ""\n');
+    expect(values).toMatch(/^nameOverride: ""$/m);
+    expect(values).toMatch(/^fullnameOverride: ""$/m);
     expect(values).toContain("repository: orders\n");
     expect(values).toContain('tag: "1"\n');
     expect(values).not.toContain("digest:");

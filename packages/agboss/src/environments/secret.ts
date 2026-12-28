@@ -65,8 +65,12 @@ export class Secret {
 }
 
 function secretAccess(): SecretAccess {
-  // Stryker disable next-line StringLiteral: equivalent: unreachable guard — Secret's static block initializes access unconditionally at module load
-  if (access === undefined) throw new Error("unreachable: Secret's static block did not run");
+  if (access === undefined)
+    // Stryker disable next-line CallExpression: equivalent: unreachable guard — Secret's static block initializes access unconditionally at module load
+    throw new Error(
+      // Stryker disable next-line StringLiteral: equivalent: unreachable guard — Secret's static block initializes access unconditionally at module load
+      "unreachable: Secret's static block did not run",
+    );
   return access;
 }
 

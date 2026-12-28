@@ -441,6 +441,27 @@ describe("agboss executions watch, as a command (#1613)", () => {
       });
   });
 
+  it("omits executionId from remote --no-follow nextCommand if positionals drops it before remoteStream re-reads it", async () => {
+    let reads = 0;
+    const context = asFixture<CommandContext>({
+      get positionals() {
+        reads += 1;
+        return reads === 1 ? ["watch", "e4"] : ["watch"];
+      },
+      values: { "no-follow": true, remote: "https://control.example.test" },
+      io: { env: {} },
+    });
+
+    await expect(executionWatch(context)).rejects.toMatchObject({
+      kind: "usage",
+      code: "remote.option-unsupported",
+      advice: {
+        nextCommand: "agboss executions get --remote https://control.example.test",
+      },
+    });
+    expect(reads).toBe(2);
+  });
+
   it("a wrong --after is a usage error, before anything is opened", async () => {
     const call = await agboss([...WATCH, "--after", "abc"], CWD, ENV);
 

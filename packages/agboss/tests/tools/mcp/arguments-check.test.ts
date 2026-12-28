@@ -316,6 +316,18 @@ describe("#1843: a check never holds up the process", () => {
     );
   });
 
+  it("one step over MOST_STEPS stops the check and warns without an exponential schema", () => {
+    const over = checkOf({
+      type: "object",
+      properties: {
+        amount: { type: "array", items: { type: "number", allOf: [{ allOf: [{}] }] } },
+      },
+    });
+    over("pay", { amount: Array.from({ length: 6667 }, () => 1) });
+    expect(warned).toHaveLength(1);
+    expect(warned[0]?.message).toContain("takes too long to check");
+  });
+
   it("references that double at every level stop at the limit, and the next call is judged again", () => {
     const levels = Array.from({ length: 60 }, (_, level) => [
       `l${String(level)}`,

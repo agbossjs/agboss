@@ -37,8 +37,13 @@ function valuesBefore(source: ForkSource, index: number) {
     const writer = writerOf(valueId);
     return writer !== undefined && order.has(writer);
   };
-  // Stryker disable next-line StringLiteral: equivalent: has(value.valueId) guarantees writerOf(valueId) is defined
-  const writtenAt = (valueId: string): number => order.get(writerOf(valueId) ?? "") ?? -1;
+  const writtenAt = (valueId: string): number =>
+    order.get(
+      // Stryker disable next-line StringLiteral: equivalent: has(value.valueId) guarantees writerOf(valueId) is defined
+      writerOf(valueId) ?? "",
+    ) ??
+    // Stryker disable next-line UnaryOperator: unreachable: has(value.valueId) guarantees writer is in order
+    -1;
   const all: readonly (ScopeValueRecord | OutdatedValueRecord)[] = [
     ...source.scope,
     ...source.outdatedValues,
