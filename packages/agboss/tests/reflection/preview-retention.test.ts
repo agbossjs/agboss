@@ -493,6 +493,9 @@ describe("#1664: a stored preview is checked again when it is read", () => {
   it("is not returned once a shortened retention has passed, the workflow keeps no history now, or the run's record is gone", () => {
     expect(isPreviewKept(sample, policy([["w", 5_000]], 6_000))).toBe(false);
     expect(isPreviewKept(sample, policy([], 0))).toBe(false);
+    const now = vi.fn(() => endedAt);
+    expect(isPreviewKept(sample, { historyTtls: new Map(), now })).toBe(false);
+    expect(now).not.toHaveBeenCalled();
     expect(isPreviewKept({ workflow: "w", endedAt: undefined }, policy([["w", 5_000]], 0))).toBe(
       false,
     );

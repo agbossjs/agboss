@@ -2108,5 +2108,295 @@
     "replacement": "true",
     "nth": 1,
     "reason": "When maxConcurrentPerTenant is undefined, active >= undefined evaluates active >= NaN, which is always false for every number."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/takeover-position.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    return undefined;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "The try/catch is the last statement of async function positionOf, so falling off the end of an empty catch block resolves to undefined identically to return undefined. Prettier does not keep a Stryker disable comment above } catch {."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/takeover-position.ts",
+    "mutator": "EqualityOperator",
+    "line": "for (let from = 0; from < open.length; from += TASKS_AT_ONCE) {",
+    "original": "from < open.length",
+    "replacement": "from <= open.length",
+    "nth": 1,
+    "reason": "When from === open.length, open.slice(from, from + TASKS_AT_ONCE) is empty, Promise.all([]) resolves to [], parts.push(...[]) adds nothing, and from += 16 exits the loop. Line 87 also has from >= open.length, so a disable comment cannot isolate this mutant."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/takeover-reading.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return typeof after === \"number\" && typeof lifts === \"number\"",
+    "original": "typeof lifts === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "noteOf is private and only called at line 74 immediately before if (before?.lifts !== begun.lifts) break;, where begun.lifts is always a number returned by liftsOf; strict inequality between any non-number and a number is always true, identical to undefined !== number. Line 45 has four ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/takeover-reading.ts",
+    "mutator": "StringLiteral",
+    "line": "const kindOf = ({ isSpared }: BegunNote): DeathKind => (isSpared ? \"spared\" : \"counted\");",
+    "original": "\"counted\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "kindOf is private and only passed to added(streak, kind), which checks only kind === \"spared\" and kind === \"slow\"; both \"counted\" and \"\" increment streak.counted and leave slow untouched. Line 50 has two StringLiteral mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/takeover-limit.ts",
+    "mutator": "ConditionalExpression",
+    "line": "deps.takeoverLimit === undefined ? undefined : reachedOf(streak, deps.takeoverLimit.max);",
+    "original": "deps.takeoverLimit === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "heldBy is private and only called from readingLimitReached and countedAt, both of which return early when readonly deps.takeoverLimit is undefined. Line 157 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/takeover-streak.ts",
+    "mutator": "StringLiteral",
+    "line": "KINDS.find((kind) => value.startsWith(`${kind} `)) ?? \"counted\";",
+    "original": "\"counted\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "kindIn is private and only passed to added(streak, kind), which checks only kind === \"spared\" and kind === \"slow\"; both \"counted\" and \"\" increment streak.counted and leave slow untouched. Line 61 has two StringLiteral mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/takeover-streak.ts",
+    "mutator": "StringLiteral",
+    "line": "const value = typeof found === \"string\" ? found : \"\";",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "value is only passed to kindIn(value) and known.includes(value); neither \"\" nor \"Stryker was here!\" starts with \"counted \", \"slow \", or \"spared \", so kindIn returns \"counted\" and known.includes returns false for both. Line 89 has two StringLiteral mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/policy.ts",
+    "mutator": "ConditionalExpression",
+    "line": "workflow !== undefined && workflows.includes(workflow),",
+    "original": "workflow !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "workflows holds only Class constructors (never undefined), so workflows.includes(undefined) is always false. Line 208 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/service.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (tenantId !== undefined) checkedTenantId(tenantId);",
+    "original": "tenantId !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "checkedTenant(true, TenantOperation.Reflection, tenantId) on line 115 throws ValidationError.TenantRequired unless typeof tenantId === \"string\", so tenantId is never undefined at line 116. Line 116 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/instance-scoring.ts",
+    "mutator": "ConditionalExpression",
+    "line": "...(infrastructure.steerSeal === undefined ? {} : { previewSeal: infrastructure.steerSeal }),",
+    "original": "infrastructure.steerSeal === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "previewSeal is only read as instance.previewSeal (src/reflection/scoring.ts:150), never via in/Object.keys, so spreading {} and spreading { previewSeal: undefined } produce the same observable value undefined. Line 25 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/score-pair.ts",
+    "mutator": "EqualityOperator",
+    "line": "const expiresAt = claim.expiresAt < claimedUntil ? claimedUntil : claim.expiresAt;",
+    "original": "claim.expiresAt < claimedUntil",
+    "replacement": "claim.expiresAt <= claimedUntil",
+    "nth": 1,
+    "reason": "Differs from < only when claim.expiresAt.getTime() === claimedUntil.getTime(), in which case both branches pass a Date with the identical timestamp to store.claimScore. Line 132 has two EqualityOperator mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/score-request.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof value === \"number\" && Number.isFinite(value) && value > 0;",
+    "original": "typeof value === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Number.isFinite(value) returns false for every non-number without type coercion, so typeof value === \"number\" && Number.isFinite(value) is identical to Number.isFinite(value). Line 25 has five ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/score-turn.ts",
+    "mutator": "ConditionalExpression",
+    "line": "report: report === undefined ? undefined : JSON.stringify(report),",
+    "original": "report === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "JSON.stringify(undefined) returns undefined, so both branches produce undefined when report === undefined. Line 107 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/scoring.ts",
+    "mutator": "OptionalChaining",
+    "line": "const now = policy?.now?.();",
+    "original": "policy?.now",
+    "replacement": "policy.now",
+    "nth": 1,
+    "reason": "Line 107 already returns true when policy?.historyTtls is undefined, so policy is guaranteed defined at line 110. Line 110 has two OptionalChaining mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/scoring.ts",
+    "mutator": "OptionalChaining",
+    "line": "const history = instance.workflows.find((one) => one.executionHistory !== undefined)",
+    "original": "instance.workflows.find((one) => one.executionHistory !== undefined)\n          ?.executionHistory?.repository",
+    "replacement": "instance.workflows.find(one => one.executionHistory !== undefined)?.executionHistory.repository",
+    "nth": 1,
+    "reason": "The find predicate requires one.executionHistory !== undefined, so when find returns a match, executionHistory is guaranteed defined. Line 153 has two OptionalChaining mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/anomaly-sample.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (previewTtl === undefined) return false;",
+    "original": "previewTtl === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When previewTtl is undefined, endedAt.getTime() + undefined is NaN and NaN >= ... on line 95 always evaluates to false with no side effects. Line 94 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/feedback-delta.ts",
+    "mutator": "EqualityOperator",
+    "line": "const isDisagreement = isRunJudgedOk(run.steps) === score < 0 && score !== 0;",
+    "original": "score < 0",
+    "replacement": "score <= 0",
+    "nth": 1,
+    "reason": "The trailing && score !== 0 excludes 0, so score < 0 and score <= 0 evaluate identically whenever score !== 0. Line 39 has two EqualityOperator mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/histogram.ts",
+    "mutator": "EqualityOperator",
+    "line": "ms <= 0",
+    "original": "ms <= 0",
+    "replacement": "// Stryker disable next-line ConditionalExpression: values <= 0 are <= LATENCY_BOUNDS_MS[0] so findIndex still returns 0\nms < 0",
+    "nth": 1,
+    "reason": "When ms === 0, 0 <= LATENCY_BOUNDS_MS[0] (50), so findIndex on line 14 still returns 0. Line 11 has two EqualityOperator mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/preview-seal.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const payload = value.output === undefined ? { input: value.input } : value;",
+    "original": "value.output === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "For the typed shape { readonly input: unknown; readonly output?: unknown }, JSON.stringify omits undefined properties, so { input: value.input, output: undefined } serializes identically to { input: value.input }. Line 41 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/preview-seal.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    return undefined;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "The try/catch is the last statement of parseJsonOrUndefined, so falling off the end of an empty catch block returns undefined identically. Prettier does not keep a Stryker disable comment above } catch {."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/repeat-ended.ts",
+    "mutator": "ConditionalExpression",
+    "line": "endedAt !== undefined && Date.parse(endedAt) > parts.now.getTime() - parts.repeatAfterMs;",
+    "original": "endedAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Date.parse(String(undefined)) is NaN, so NaN > parts.now.getTime() - parts.repeatAfterMs is always false. Line 68 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/summary.ts",
+    "mutator": "EqualityOperator",
+    "line": ".sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))",
+    "original": "a < b",
+    "replacement": "a <= b",
+    "nth": 1,
+    "reason": "by is a Map keyed by bucket.workflow, so every compared pair has distinct strings a !== b, making a < b identical to a <= b. Line 71 has four EqualityOperator mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/summary.ts",
+    "mutator": "ConditionalExpression",
+    "line": ".sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))",
+    "original": "a > b",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "by is a Map keyed by bucket.workflow, so a !== b; whenever !(a < b), a > b is guaranteed true. Line 71 has multiple ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/summary.ts",
+    "mutator": "ConditionalExpression",
+    "line": ".sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))",
+    "original": "a > b",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "by keys are distinct (a !== b), and V8 TimSort branches only on comparator < 0, so returning 0 instead of 1 when a > b produces identical ordering and comparison counts (verified on all 5040 permutations of 7 and merge/gallop arrays). Line 71 has multiple ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/summary.ts",
+    "mutator": "EqualityOperator",
+    "line": ".sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))",
+    "original": "a > b",
+    "replacement": "a >= b",
+    "nth": 1,
+    "reason": "by keys are distinct (a !== b), so a >= b is identical to a > b. Line 71 has four EqualityOperator mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/summary.ts",
+    "mutator": "EqualityOperator",
+    "line": ".sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))",
+    "original": "a > b",
+    "replacement": "a <= b",
+    "nth": 1,
+    "reason": "by keys are distinct (a !== b), so when !(a < b), a <= b is always false, returning 0 instead of 1; V8 TimSort branches only on comparator < 0, so sorting is identical (verified on all 5040 permutations of 7 and merge/gallop arrays). Line 71 has four EqualityOperator mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/sqlite/sqlite-reflection-scores.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const passed = settlement.passed === undefined ? null : Number(settlement.passed);",
+    "original": "settlement.passed === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "node:sqlite binds Number(undefined) (NaN) as SQL NULL, identical to binding null (verified directly with DatabaseSync). Line 98 has two ConditionalExpression mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/reflection/hotspot-detector.ts",
+    "mutator": "EqualityOperator",
+    "line": "(a.hotspot.id < b.hotspot.id ? -1 : 1);",
+    "original": "a.hotspot.id < b.hotspot.id",
+    "replacement": "a.hotspot.id <= b.hotspot.id",
+    "nth": 1,
+    "reason": "Hotspot ids are injectively encoded from (kind, workflow, node) via idPart (% and : escaped) and emitted at most once per tuple within hotspotsOf, so a.hotspot.id !== b.hotspot.id. Line 137 has two EqualityOperator mutants."
+  },
+  {
+    "package": "agboss",
+    "file": "src/files/redaction-regions.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (value === undefined) return undefined;",
+    "original": "value === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When value is undefined, value.trim() throws TypeError inside the try block and the empty catch block immediately returns undefined with no side effects. Line 56 has two ConditionalExpression mutants."
   }
 ]

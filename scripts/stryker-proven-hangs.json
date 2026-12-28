@@ -952,5 +952,23 @@
     "anchor": "this.#atWork.delete(tracked); });",
     "kind": "wall-clock",
     "reason": "removing this.#atWork.delete(tracked) leaves every settled promise in this.#atWork, so settled() loops forever on while (this.#atWork.size > 0) await Promise.all(this.#atWork); run alone in a fresh Stryker process it timed out at 1039.6 s"
+  },
+  {
+    "shard": "pii-text",
+    "file": "src/pii/written-text.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (value === \"\") return found;",
+    "kind": "runtime-error",
+    "reason": "skipping the empty-value guard enters for (let at = read.text.indexOf(\"\"); at >= 0; at = read.text.indexOf(\"\", at + 1)); because indexOf(\"\", n) always returns min(n, length) >= 0, it loops forever pushing into found until the worker dies with ERR_WORKER_OUT_OF_MEMORY (JS heap out of memory), which Stryker counts as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "pii-text",
+    "file": "src/pii/written-text.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"Stryker was here!\"",
+    "anchor": "if (value === \"\") return found;",
+    "kind": "runtime-error",
+    "reason": "replacing \"\" with \"Stryker was here!\" lets a whitespace-only name (folded to \"\") bypass the guard into for (let at = read.text.indexOf(\"\"); at >= 0; at = read.text.indexOf(\"\", at + 1)); because indexOf(\"\", n) always returns min(n, length) >= 0, it loops forever pushing into found until the worker dies with ERR_WORKER_OUT_OF_MEMORY (JS heap out of memory), which Stryker counts as a RuntimeError instead of a kill"
   }
 ]

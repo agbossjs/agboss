@@ -268,6 +268,9 @@ describe("text-reading edge cases", () => {
   it("rejects data-like text at MAX_NESTED_TEXTS depth and allows one level shallower", () => {
     expect(readText(noName, '{"a":1}', 7)).toEqual({ value: { a: 1 } });
     expect(readText(noName, '{"a":1}', 8)).toBe(true);
+    // A non-data-like string with a brace/bracket later in the text is not rejected as nested or too deep JSON
+    expect(readText(noName, 'x {"a":1}', 8)).toBe(false);
+    expect(readText(noName, `x ${"[".repeat(MAX_LEVELS + 1)}`, 0)).toBe(false);
   });
 });
 

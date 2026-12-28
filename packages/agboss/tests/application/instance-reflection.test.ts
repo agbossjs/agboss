@@ -216,7 +216,7 @@ describe("an instance's reflection recorder (#1664)", () => {
   });
 
   it("still counts a run when reading its pauses rejects, and uses now when endedAt is missing", async () => {
-    const { parts, store, history, totals } = instance({ business: NOW });
+    const { parts, store, history, warnings, totals } = instance({ business: NOW });
     const failingParts = asFixture<Parameters<typeof reflectionLifeOf>[0]>({
       ...parts,
       infrastructure: {
@@ -236,6 +236,8 @@ describe("an instance's reflection recorder (#1664)", () => {
     expect(await store.queryBuckets({ scope: "primary" })).toMatchObject([
       { totalRuns: 1, pausesOpened: 0, pausesClosed: 0 },
     ]);
+    // A failed pause read falls back to an empty list and logs no reflection.failed warning
+    expect(warnings).toEqual([]);
 
     const askedAt = new Date("2026-01-05T09:00:02.000Z");
     const openPause = { tenantId: "acme", rootExecutionId: "no-end", pauseId: "p-open", askedAt };

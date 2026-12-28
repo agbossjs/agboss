@@ -67,6 +67,19 @@ describe("#1664: a judge's call that fails and does not say what it cost", () =>
     expect(desk.judgeCalls).toBe(4);
   });
 
+  it("resets the unknown-cost streak when the judge's own model answers with its cost", async () => {
+    const one = await desk.instance(toned);
+    await ran(one, 5);
+    // Calls 1 and 2 fail, call 3 answers (resetting the streak), calls 4 and 5 fail (streak is 2 < 3)
+    judgeAnswers((call) => call === 3);
+
+    const report = await one.app.reflection.scoreSample(ALL);
+
+    expect(report).toMatchObject({ passed: 1, noVerdict: 4 });
+    expect(report.stoppedBy).toBeUndefined();
+    expect(desk.judgeCalls).toBe(5);
+  });
+
   it("stops the scoring too when a judge of code judges the same runs in between", async () => {
     const both = deskApplication({
       judges: [
