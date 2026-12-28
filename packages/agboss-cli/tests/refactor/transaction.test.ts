@@ -10,7 +10,10 @@ import { applyWorkspace, REAL_OPS, type FileOps } from "../../src/refactor/trans
 import { VirtualWorkspace } from "../../src/refactor/virtual-workspace.js";
 import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
 
-const writeSpyState: { onWrite?: (file: string, options: unknown) => void } = {};
+const writeSpyState: {
+  onWrite?: (file: string, options: unknown) => void;
+  onChmod?: (file: string, mode: fs.Mode) => void;
+} = {};
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
@@ -23,6 +26,10 @@ vi.mock("node:fs", async (importOriginal) => {
     ) => {
       if (typeof file === "string") writeSpyState.onWrite?.(file, options);
       actual.writeFileSync(file, data, options);
+    },
+    chmodSync: (file: fs.PathLike, mode: fs.Mode) => {
+      if (typeof file === "string") writeSpyState.onChmod?.(file, mode);
+      actual.chmodSync(file, mode);
     },
   };
 });
@@ -369,10 +376,14 @@ describe.skipIf(process.platform === "win32")("#998: the permission bits of the 
 
   it("writes private files with mode from the first byte and overrides umask via chmod", () => {
     const root = freshRoot("tx-mode-umask");
-    const previous = process.umask(0o022);
     const seenModes: unknown[] = [];
+    const seenChmods: { readonly file: string; readonly mode: fs.Mode }[] = [];
     writeSpyState.onWrite = (file, options) => {
       if (file.includes(".env.agboss-tmp-")) seenModes.push(options);
+    };
+    writeSpyState.onChmod = (file, mode) => {
+      if (file.includes(".env.agboss-tmp-") || file.includes("shared.txt.agboss-tmp-"))
+        seenChmods.push({ file, mode });
     };
     try {
       const workspace = new VirtualWorkspace(root);
@@ -381,10 +392,14 @@ describe.skipIf(process.platform === "win32")("#998: the permission bits of the 
       applyWorkspace(workspace);
     } finally {
       writeSpyState.onWrite = undefined;
-      process.umask(previous);
+      writeSpyState.onChmod = undefined;
     }
 
     expect(seenModes).toEqual([{ mode: 0o600 }]);
+    expect(seenChmods).toEqual([
+      { file: expect.stringContaining(".env.agboss-tmp-") as string, mode: 0o600 },
+      { file: expect.stringContaining("shared.txt.agboss-tmp-") as string, mode: 0o660 },
+    ]);
     expect(bitsOf(join(root, ".env"))).toBe(0o600);
     expect(bitsOf(join(root, "shared.txt"))).toBe(0o660);
   });

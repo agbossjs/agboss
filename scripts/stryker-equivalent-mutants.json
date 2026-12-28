@@ -3738,5 +3738,15 @@
     "replacement": "false",
     "nth": 1,
     "reason": "callKeyDigestUnder is HMAC-SHA256 over the length-prefixed injective identityOf(tenantId, name, idempotencyKey), and nearKeys holds distinct step keys; matches(stepKey) and matches(other) for other !== stepKey can both be true only on an HMAC-SHA256 collision (even across the up-to-two secrets)."
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/mcp-cli/call-remote.ts",
+    "mutator": "OptionalChaining",
+    "line": "? isText(remote?.base) && isText(remote?.token)",
+    "original": "remote?.token",
+    "replacement": "remote.token",
+    "nth": 1,
+    "reason": "isText(remote?.base) on the left of && returns false whenever remote is null or undefined (typeof undefined !== \"string\"), so && short-circuits and remote.token is never evaluated unless remote is non-nullish"
   }
 ]

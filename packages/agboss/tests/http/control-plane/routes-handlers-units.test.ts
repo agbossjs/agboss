@@ -309,6 +309,7 @@ describe("reflection routes", () => {
       ctx({ app: asFixture<AnyTenantApp>({ reflection: { scoreSample } }), req, res }),
     );
     expect(planned.target).toStrictEqual({ workflow: "wf" });
+    expect(planned.result?.()).toStrictEqual({});
     await planned.run();
     expect(seenSignal?.aborted).toBe(true);
     expect(planned.result?.()).toStrictEqual({ scored: 3, spentUsd: 0.5, spentTokens: 100 });

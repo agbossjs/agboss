@@ -1321,5 +1321,23 @@
     "anchor": "return { name: call.name, callId: call.idempotencyKey, executionId, needsUndoByHand: true }; }",
     "kind": "wall-clock",
     "reason": "missingCheckpointEffect sets needsUndoByHand: false, which keepUnknownEffects preserves in found via ...marks, while effectsIn/flagsOf drops any value other than true when reading back from the tree; isSame sees undefined !== false so keepUnknownEffects's for (;;) loop writes @agboss/effects-unknown/N forever before recordedCallsListed can return (reproduced alone on CI as a wall-clock Timeout of 1271.0 s)"
+  },
+  {
+    "shard": "cancel-stops",
+    "file": "src/core/step-local.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "constructor() { super();",
+    "kind": "runtime-error",
+    "reason": "emptying StepLocal's constructor removes super(); classes extending StepLocal are instantiated at module load, so test files (run-once-call.test.ts, interrupt-requests-units.test.ts, cancel-other-workflow.test.ts) throw 'Must call super constructor in derived class before accessing this or returning from derived constructor' outside any test, which Stryker counts as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "cli-day2-mcp",
+    "file": "src/mcp-cli/stdio-jsonrpc.ts",
+    "mutator": "OptionalChaining",
+    "replacement": "this.requests.get(id).abort",
+    "anchor": "this.requests.get(id)?.abort(new Cancelled(\"the client cancelled the request\"));",
+    "kind": "runtime-error",
+    "reason": "when an unknown or missing requestId is cancelled, serveJsonRpc's `const one = answer(line).finally(() => answers.delete(one))` deletes the rejected promise from `answers` before `await Promise.all(answers)` runs, so any test invoking serveJsonRpc emits an unhandledRejection (reproduced even with a single-line stream in mcp-cli-units.test.ts) and Stryker's vitest-runner crashes with 'Cannot convert object to primitive value'"
   }
 ]

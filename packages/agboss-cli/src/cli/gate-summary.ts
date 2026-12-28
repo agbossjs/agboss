@@ -169,7 +169,11 @@ export function renderGateSummary(input: GateSummaryInput): string {
   const failed = failedOf(input);
   const heading = isPassed
     ? `## ✅ AGBoss Gate — ${cellOf(input.trigger)}${modeOf(input)} (passed)`
-    : `## ❌ AGBoss Gate — ${cellOf(input.trigger)}${modeOf(input)} (exit ${String(input.exitCode)}: ${codeOf(input.code ?? "")})`;
+    : `## ❌ AGBoss Gate — ${cellOf(input.trigger)}${modeOf(input)} (exit ${String(input.exitCode)}: ${codeOf(
+        input.code ??
+          // Stryker disable next-line StringLiteral: unreachable because isPassed checked input.code === undefined
+          "",
+      )})`;
   const parts = [
     stagesTable(input),
     suitesTable(input.verdicts),
