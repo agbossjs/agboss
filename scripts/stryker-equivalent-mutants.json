@@ -3427,7 +3427,7 @@
     "original": "() => \"1\"",
     "replacement": "() => undefined",
     "nth": 1,
-    "reason": "findTargetReferences creates a fresh DocumentRegistry and LanguageService for a single findRenameLocations call; acquireOrUpdateDocument only compares entry.sourceFile.version !== version2, which is false when every file returns the same constant (\"1\" or undefined)"
+    "reason": "findTargetReferences creates a fresh DocumentRegistry and LanguageService for a single findRenameLocations call; isProgramUptoDate short-circuits while program is undefined, createLanguageServiceSourceFile stores version verbatim without checking it, acquireOrUpdateDocument only compares entry.sourceFile.version !== version2 (false when every file returns the same constant, \"1\" or undefined), and BuilderProgram checks on sourceFile.version are never reached by createLanguageService"
   },
   {
     "package": "agboss-cli",
@@ -3437,7 +3437,7 @@
     "original": "\"1\"",
     "replacement": "\"\"",
     "nth": 1,
-    "reason": "findTargetReferences creates a fresh DocumentRegistry and LanguageService for a single findRenameLocations call; acquireOrUpdateDocument only compares entry.sourceFile.version !== version2, which is false when every file returns the same constant (\"1\" or \"\")"
+    "reason": "findTargetReferences creates a fresh DocumentRegistry and LanguageService for a single findRenameLocations call; isProgramUptoDate short-circuits while program is undefined, createLanguageServiceSourceFile stores version verbatim without checking it, acquireOrUpdateDocument only compares entry.sourceFile.version !== version2 (false when every file returns the same constant, \"1\" or \"\"), and BuilderProgram checks on sourceFile.version are never reached by createLanguageService"
   },
   {
     "package": "agboss-cli",
@@ -3467,7 +3467,7 @@
     "original": "declPath !== undefined",
     "replacement": "true",
     "nth": 1,
-    "reason": "otherFiles is a ReadonlySet<string>, so otherFiles.has(undefined) is always false"
+    "reason": "otherFiles is a ReadonlySet<string> (the only production caller, isDedicatedTest in remove.ts, passes a Set<string>), so otherFiles.has(undefined) is always false"
   },
   {
     "package": "agboss-cli",
@@ -3477,7 +3477,7 @@
     "original": "targetPath !== path",
     "replacement": "true",
     "nth": 1,
-    "reason": "referencedFilesOf is private to workflowScopeOf, whose BFS loop seeds workflow.file into visited and skips any next already in visited"
+    "reason": "referencedFilesOf is private to workflowScopeOf, whose BFS loop adds every path to visited before pushing it to queue (starting with workflow.file), so current is always already in visited and any self-reference targetPath === current is skipped by visited.has(next)"
   },
   {
     "package": "agboss-cli",
@@ -3547,7 +3547,7 @@
     "original": "\".\"",
     "replacement": "\"\"",
     "nth": 1,
-    "reason": "for any directory entry name returned by readdirSync, posix.join(\".\", name) === name and posix.join(\"\", name) === name"
+    "reason": "replacing \".\" with \"\" still takes the true branch for relDir === \"\" and falls through to posix.join(\".\", name) for relDir === \".\", and for any directory entry name returned by readdirSync, posix.join(\".\", name) === name"
   },
   {
     "package": "agboss-cli",
@@ -3607,7 +3607,7 @@
     "original": "a < b",
     "replacement": "a <= b",
     "nth": 1,
-    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value), whose keys are distinct strings, so a === b never occurs"
+    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); V8 TimSort never compares an element with itself, so a === b never occurs"
   },
   {
     "package": "agboss-cli",
@@ -3627,7 +3627,7 @@
     "original": "a > b",
     "replacement": "true",
     "nth": 1,
-    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings), so !(a < b) guarantees a > b"
+    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); V8 TimSort never compares an element with itself, so !(a < b) guarantees a > b (and V8 TimSort only branches on comparator < 0 anyway)"
   },
   {
     "package": "agboss-cli",
@@ -3637,7 +3637,7 @@
     "original": "a > b",
     "replacement": "a >= b",
     "nth": 1,
-    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings), so a >= b equals a > b"
+    "reason": "byCodeUnits is private and only passed to Array.prototype.sort on Object.keys(value) (distinct strings); V8 TimSort never compares an element with itself, so a >= b equals a > b (and V8 TimSort only branches on comparator < 0 anyway)"
   },
   {
     "package": "agboss-cli",
