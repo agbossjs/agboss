@@ -455,12 +455,12 @@ describe("slotsToLookAt — former slots", () => {
     expect(noOther.former?.kept).toBeUndefined();
     expect(noOtherSpy.calls).toBe(1);
 
-    // First cadence has no slot in [first, until] (first > until) -> one === undefined (stops after 1 call, never passes NaN)
-    const noOneSpy = listedSlots([at(10), at(20)]);
+    // First cadence has no slot in [first, until] while second does -> one === undefined, other !== undefined (stops after 1 call, never passes NaN)
+    const noOneSpy = listedSlots([at(15)]);
     const noOne = await slotsToLookAt(
       recordWith({
-        passedSlotAt: date(30),
-        passedRest: { until: date(20), cadence: `every ${String(5 * MINUTE)} ms` },
+        passedSlotAt: date(11),
+        passedRest: { until: date(19), cadence: `every ${String(10 * MINUTE)} ms` },
       }),
       optionsWith(noOneSpy),
       at(200),

@@ -26,6 +26,8 @@ import {
   decoratedSchedulesOf,
   scheduleOf as scheduleMetaOf,
 } from "../../src/schedules/schedule.decorator.js";
+import { recordDeclaration } from "../../src/flow/decorators/declaration.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { inputViolations, startsOf } from "../../src/schedules/schedule-input-rules.js";
 import { scheduleViolations } from "../../src/schedules/schedule-rules.js";
 import { asFixture } from "../helpers/as-fixture.js";
@@ -268,7 +270,7 @@ describe("#1615: the bounds and the calendar", () => {
   it("a timeout above a day, or none at all, is [limits.timeout-invalid]", async () => {
     const overDay = await one({ timeout: hours(25) });
     expect(overDay).toContain("[limits.timeout-invalid]");
-    expect(overDay).toContain("timeout");
+    expect(overDay).toContain("nightly-schedule: timeout");
     expect(await one({ timeout: ms(0) })).toContain("[limits.timeout-invalid]");
   });
 
@@ -482,22 +484,43 @@ describe("#1615: violation details, messages, and decorator defaults", () => {
     class NotAWorkflow {
       readonly isWorkflow = false;
     }
-    const starts = startsOf({ workflows: [NotAWorkflow, DigestWorkflow] });
+    class UndecoratedNode {
+      readonly isUndecorated = true;
+    }
+    class SyntheticWorkflow {
+      readonly isSynthetic = true;
+    }
+    recordDeclaration(SyntheticWorkflow, {
+      kind: ComponentKind.Workflow,
+      options: {
+        name: "synthetic-workflow",
+        version: "1.0.0",
+        historyTtl: days(1),
+        flow: [{ source: { kind: ComponentKind.WorkflowStart, node: UndecoratedNode }, steps: [] }],
+      },
+    });
+    const starts = startsOf({ workflows: [NotAWorkflow, SyntheticWorkflow, DigestWorkflow] });
     expect(starts.has(TickStart)).toBe(true);
     expect(starts.has(NotAWorkflow)).toBe(false);
+    expect(starts.has(UndecoratedNode)).toBe(false);
     expect(new Set(starts.keys())).toStrictEqual(
       new Set([TickStart, TextStart, OptionalStart, MapStart]),
     );
 
+    let readWorkflows = 0;
     const options: ApplicationOptions = {
       name: "no-schedules-application",
       version: "1.0.0",
       modelProvider: TestModelProvider,
-      workflows: [DigestWorkflow],
+      get workflows(): readonly Class[] {
+        readWorkflows += 1;
+        return [DigestWorkflow];
+      },
       budgets: TEST_BUDGETS,
     };
     const components = asFixture<ComponentOptions>({ scheduleMetaOf: () => undefined });
     expect(scheduleViolations(options, components)).toEqual([]);
+    expect(readWorkflows).toBe(0);
   });
 
   it("strips undefined options so defaults apply, records decorator name, and filters undecorated schedules", async () => {

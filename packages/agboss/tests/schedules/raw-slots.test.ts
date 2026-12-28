@@ -3,7 +3,7 @@
  * pod that comes back after a month answers at once. Held against the slots themselves, stepped one by one, over the
  * daylight-saving changes. The work is counted (time-zone questions), never timed.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { isCronProblem, parseCron } from "../../src/schedules/cron-parser.js";
 import { cronSlots } from "../../src/schedules/cron-slots.js";
 import { everySlots } from "../../src/schedules/interval-slots.js";
@@ -76,13 +76,34 @@ describe("#1615 the slots of a span", () => {
 
   it("asks the time zone per stretch of days, never per slot: a year of a minute cron", () => {
     const slots = cron("* * * * *", "Pacific/Auckland");
-    const asked = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const limit = 5_000;
+    const original = Object.getOwnPropertyDescriptor(
+      Intl.DateTimeFormat.prototype,
+      "formatToParts",
+    );
+    const originalFn = original?.value as Intl.DateTimeFormat["formatToParts"] | undefined;
+    let calls = 0;
+    Intl.DateTimeFormat.prototype.formatToParts = function (
+      this: Intl.DateTimeFormat,
+      date?: Date | number,
+    ): Intl.DateTimeFormatPart[] {
+      calls += 1;
+      if (calls >= limit)
+        throw new Error(`formatToParts called ${String(calls)} times (limit ${String(limit)})`);
+      if (originalFn === undefined) throw new Error("expected original formatToParts");
+      return originalFn.call(this, date);
+    };
     const from = Date.parse("2031-01-01T00:00:00.000Z");
 
-    const { count } = slots.within(from, from + 365 * DAY);
+    try {
+      const { count } = slots.within(from, from + 365 * DAY);
 
-    // the hour the zone repeats in autumn fires on its first pass only
-    expect(count).toBe(365 * 24 * 60 - 60);
-    expect(asked.mock.calls.length).toBeLessThan(5_000);
+      // the hour the zone repeats in autumn fires on its first pass only
+      expect(count).toBe(365 * 24 * 60 - 60);
+      expect(calls).toBeLessThan(limit);
+    } finally {
+      if (original !== undefined)
+        Object.defineProperty(Intl.DateTimeFormat.prototype, "formatToParts", original);
+    }
   });
 });

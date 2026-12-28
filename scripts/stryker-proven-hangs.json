@@ -1339,5 +1339,59 @@
     "anchor": "this.requests.get(id)?.abort(new Cancelled(\"the client cancelled the request\"));",
     "kind": "runtime-error",
     "reason": "when an unknown or missing requestId is cancelled, serveJsonRpc's `const one = answer(line).finally(() => answers.delete(one))` deletes the rejected promise from `answers` before `await Promise.all(answers)` runs, so any test invoking serveJsonRpc emits an unhandledRejection (reproduced even with a single-line stream in mcp-cli-units.test.ts) and Stryker's vitest-runner crashes with 'Cannot convert object to primitive value'"
+  },
+  {
+    "shard": "schedules-run",
+    "file": "src/schedules/scheduler.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (due.length === 0) return; for (const one of due) {",
+    "kind": "wall-clock",
+    "reason": "with the empty-due return disabled, Loop.#claimed() loops forever awaiting this.#due(...) whenever claimDue returns [] (an async microtask loop that no timer can interrupt, since stopping is never aborted while claimDue resolves); reproduced locally as a hang on scheduler.test.ts and on CI rerun alone (2152.1 s)"
+  },
+  {
+    "shard": "files-redaction",
+    "file": "src/files/redactor-prompts.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"\"",
+    "anchor": "export const VERIFY_PROMPT_VERSION = createHash(\"sha256\") .update(REDACTOR_VERIFY_SYSTEM)",
+    "kind": "runtime-error",
+    "reason": "createHash(\"\") runs at module load time and throws \"Digest method not supported\" while loading redactor.test.ts, failed-step-spend.test.ts, and redaction-billing.test.ts, outside any test; Stryker counts that as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "flow-compensation",
+    "file": "src/flow/analyse/compensation-state.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const isKnown = state.sidePaths.some((known) => sidePathKey(known) === sidePathKey(entry));",
+    "kind": "runtime-error",
+    "reason": "replacing the duplicate check predicate with () => undefined keeps every repeated side-path entry in a loop instead of deduplicating it, so the BFS grows state.sidePaths without bound until the worker dies with ERR_WORKER_OUT_OF_MEMORY (JS heap out of memory); reproduced locally as a hang on compensation-walk-repeated.test.ts"
+  },
+  {
+    "shard": "http-adapter",
+    "file": "src/http/app-http-handler.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": ".finally(() => { inFlight.delete(task);",
+    "kind": "wall-clock",
+    "reason": "emptying the .finally handler leaves settled task promises in inFlight forever, so idle() loops forever awaiting Promise.all([...inFlight]) (a microtask loop no timer can interrupt); reproduced on CI rerun alone (1266.4 s)"
+  },
+  {
+    "shard": "http-adapter",
+    "file": "src/http/app-http-handler.ts",
+    "mutator": "CallExpression",
+    "replacement": ";",
+    "anchor": "inFlight.delete(task); answering.delete(res);",
+    "kind": "wall-clock",
+    "reason": "removing inFlight.delete(task) leaves settled task promises in inFlight forever, so idle() loops forever awaiting Promise.all([...inFlight]) (a microtask loop no timer can interrupt); reproduced on CI rerun alone (637.6 s)"
+  },
+  {
+    "shard": "pii-text",
+    "file": "src/pii/text-reading.ts",
+    "mutator": "Regex",
+    "replacement": "/\\s*[\"[{]/u",
+    "anchor": "const isDataLike = (text: string): boolean => /^\\s*[\"[{]/u.test(text);",
+    "kind": "wall-clock",
+    "reason": "dropping ^ turns isDataLike into a quadratic backtracking regex (measured locally: 10k spaces 49 ms, 20k 195 ms, 40k 793 ms); on the 500k-space input in sensitive-names.test.ts it blocks the V8 thread synchronously for minutes with no JS timer able to interrupt it, and CI rerun alone timed out at 1612.1 s"
   }
 ]
