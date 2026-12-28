@@ -24,6 +24,7 @@ export function notifyHost(
   req: IncomingMessage,
 ): void {
   try {
+    // Stryker disable next-line OptionalChaining: calling undefined inside try/catch is caught and ignored identically
     onError?.(error, req);
   } catch {
     // the hook is the host's: its own failure never changes the answer

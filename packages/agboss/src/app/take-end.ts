@@ -96,6 +96,7 @@ async function endIfMarked(
   parts: TreeMoveParts,
   state: TreeState,
   lease: HeldExecutionLease,
+  // Stryker disable next-line BooleanLiteral: every caller of unexported endIfMarked passes isFirstPass explicitly
   isFirstPass = false,
 ): Promise<ExecutionOutput | Error> {
   const { endCancelled } = await lazyLoad(import("./cancel-requests.js"));

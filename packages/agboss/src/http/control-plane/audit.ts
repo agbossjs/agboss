@@ -119,6 +119,7 @@ export class ChangeAudit {
       own: { phase, action, requestId: this.requestId, ...this.#about(change), ...more },
       ...(change?.tenantId === undefined ? {} : { given: { tenantId: change.tenantId } }),
     });
+    // Stryker disable next-line ArrowFunction: late.signal.reason is never read
     const late = timeoutOn(clock, WRITE_WITHIN, () => new Error("the audit entry was not taken"));
     try {
       return await Promise.race([

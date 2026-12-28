@@ -2,7 +2,7 @@
  * #1878: where an execution stands, from its checkpoints alone — what changes the digest, what only waits, and that a position that cannot be
  * read is none (the caller then takes it for progress).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { positionOf, type PositionSources } from "../../src/app/takeover-position.js";
 import type { ExecutionGraph } from "../../src/flow/runtime/build.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
@@ -37,7 +37,12 @@ function graphOf({ threads, under = {} }: World): ExecutionGraph {
         if (at !== undefined) {
           const stored = under[`${thread}|${at}`];
           return Promise.resolve(
-            stored && { checkpoint: { id: stored.id, channel_values: stored.values ?? {} } },
+            stored && {
+              checkpoint: {
+                id: stored.id,
+                channel_values: "values" in stored ? stored.values : {},
+              },
+            },
           );
         }
         const found = threads[thread];
@@ -274,6 +279,18 @@ describe("#1878: what only waits", () => {
     };
 
     expect((await of(world))?.isIdle).toBe(false);
+
+    const waiting = {
+      threads: {
+        root: {
+          head: "1",
+          tasks: [task("a", "asked")],
+          writes: [["a", "__resume__", 1] as const],
+        },
+      },
+    };
+
+    expect((await of(waiting))?.isIdle).toBe(true);
   });
 
   it("nothing in progress is no wait: the next step was not begun", async () => {
@@ -343,5 +360,11 @@ describe("#1878: a position that cannot be read", () => {
     expect(await of({ threads: {} })).toBeUndefined();
     const without = asFixture<ExecutionGraph>({ checkpointer: undefined });
     expect(await positionOf(sources(), without, "root")).toBeUndefined();
+
+    const getTuple = vi.fn(() => Promise.resolve(undefined));
+    const callable = Object.assign(() => undefined, { getTuple });
+    const withCallable = asFixture<ExecutionGraph>({ checkpointer: callable });
+    expect(await positionOf(sources(), withCallable, "root")).toBeUndefined();
+    expect(getTuple).not.toHaveBeenCalled();
   });
 });

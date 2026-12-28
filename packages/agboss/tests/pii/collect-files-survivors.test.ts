@@ -194,6 +194,27 @@ describe("collect-files callbacks, spend, logging, and error handling", () => {
       baseDeps,
     );
     expect(noPolicy.piiMasked).toEqual({});
+    expect(noPolicy.seen).toHaveLength(1);
+    expect(JSON.stringify(noPolicy.messages[0]?.content ?? "")).not.toContain("not shown");
+
+    filePiecesOf.mockResolvedValueOnce({
+      pieces: [],
+      tokens: {},
+      maskedTexts: [],
+      usage: [],
+    });
+    const noSettingsDeps = asFixture<Parameters<typeof fileMessagesOf>[2]>({
+      agent: { name: "alpha" },
+      fileRuntime: { settings: undefined },
+      budgets: { check: vi.fn(), tally: vi.fn((r: readonly UsageRecord[]) => r) },
+      log: { error: vi.fn() },
+    });
+    const noSettings = await fileMessagesOf(
+      stateOf({ count: 5, bytes: 500 }),
+      [{ callId: "c1", tool: "fetch", args: {} }],
+      noSettingsDeps,
+    );
+    expect(noSettings.seen).toHaveLength(1);
 
     const { PiiPolicySet } = await import("../../src/pii/policy-set.js");
     const { runtimePolicyOf } = await import("../../src/pii/runtime-policy.js");

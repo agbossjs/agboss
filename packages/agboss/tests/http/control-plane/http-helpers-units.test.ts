@@ -13,7 +13,7 @@ import { ControlPlaneAuthResult } from "../../../src/http/control-plane/auth-res
 import { bodyOf } from "../../../src/http/control-plane/body.js";
 import { interruptDryRun, pauseDryRun } from "../../../src/http/control-plane/dry-run.js";
 import { answerFor } from "../../../src/http/control-plane/failure.js";
-import { instantOf } from "../../../src/http/control-plane/instant.js";
+import { INSTANT_FORM, instantOf } from "../../../src/http/control-plane/instant.js";
 import { controlPlaneHttpListener } from "../../../src/http/control-plane/listener.js";
 import { streamOf } from "../../../src/http/control-plane/ndjson.js";
 import { queryOf } from "../../../src/http/control-plane/query.js";
@@ -160,6 +160,7 @@ describe("control-plane instantOf", () => {
   it("rejects malformed ISO strings across anchors, digits, separators, fraction, and offset", () => {
     const invalid = [
       "x2026-12-01",
+      "foo 2026-12-01",
       "2026-12-01x",
       "26-12-01",
       "202a-12-01",
@@ -185,6 +186,7 @@ describe("control-plane instantOf", () => {
       "2026-13-01",
     ];
     for (const text of invalid) expect(instantOf(text), text).toBeUndefined();
+    expect(INSTANT_FORM).toBe("an ISO 8601 date, or a time with its offset");
   });
 });
 
@@ -213,13 +215,27 @@ describe("control-plane bodyOf", () => {
     });
     expect(oversized.pause).toHaveBeenCalledOnce();
 
-    for (const len of ["abc", "abc999", "999abc"]) {
+    for (const len of ["abc", "abc999", "999abc", "1e9", "0x99999", "+99999"]) {
       const req = new FakeReq({ headers: { ...jsonHeaders, "content-length": len } });
       const pending = bodyOf(req.asMessage(), 100, ["ok"]);
       req.emit("end");
-      await expect(pending).resolves.toStrictEqual({});
+      await expect(pending, len).resolves.toStrictEqual({});
       expect(req.pause).not.toHaveBeenCalled();
     }
+    const arrayLen = new FakeReq({
+      headers: asFixture<Record<string, string | undefined>>({
+        ...jsonHeaders,
+        "content-length": ["999999"],
+      }),
+    });
+    const arrayPending = bodyOf(arrayLen.asMessage(), 100, ["ok"]);
+    arrayLen.emit("end");
+    await expect(arrayPending).resolves.toStrictEqual({});
+    expect(arrayLen.pause).not.toHaveBeenCalled();
+    expect(arrayLen.listenerCount("data")).toBe(0);
+    expect(arrayLen.listenerCount("end")).toBe(0);
+    expect(arrayLen.listenerCount("error")).toBe(0);
+    expect(arrayLen.listenerCount("close")).toBe(0);
   });
 
   it("rejects already closed or destroyed incomplete requests and accepts already-ended ones", async () => {
@@ -315,7 +331,7 @@ describe("control-plane target", () => {
       path: "/x",
       query: new URLSearchParams(),
     });
-    for (const bad of ["//control/v1/x", "control/v1/x", "/control/v1/../x"]) {
+    for (const bad of ["//", "//control/v1/x", "control/v1/x", "/control/v1/../x"]) {
       expect(() => pathUnder("/control/v1", new FakeReq({ url: bad }).asMessage())).toThrowError(
         expect.objectContaining({
           status: 400,
@@ -376,6 +392,10 @@ describe("control-plane refusal and closeAfterFlush", () => {
     const nullSocketRes = new FakeRes(null);
     sendRefusal(nullSocketRes.asResponse(), new ControlPlaneRefusal(413, "big", "too big"), clock);
     expect(nullSocketRes.writtenHeaders).toMatchObject({ connection: "close" });
+    const nullSocketBody = JSON.parse(Buffer.concat(nullSocketRes.chunks).toString("utf8")) as {
+      error: Record<string, unknown>;
+    };
+    expect("pauseIds" in nullSocketBody.error).toBe(false);
 
     const deadSocket = makeSocket(true);
     const deadRes = new FakeRes(deadSocket);
@@ -711,6 +731,70 @@ describe("control-plane listener option validation and error handling", () => {
       expect(noMethodRes.ended).toBe(true);
     });
     expect(seenOps[0]).toBe("GET /unknown");
+    expect(noMethodRes.statusCode).toBe(404);
+    expect(JSON.parse(Buffer.concat(noMethodRes.chunks).toString("utf8"))).toStrictEqual({
+      ok: false,
+      error: { code: "control.not-found", message: "no such route" },
+    });
+
+    const multiMethodRes = new FakeRes();
+    listener(
+      new FakeReq({ url: "/control/v1/experiments", method: "DELETE" }).asMessage(),
+      multiMethodRes.asResponse(),
+    );
+    await vi.waitFor(() => {
+      expect(multiMethodRes.ended).toBe(true);
+    });
+    expect(multiMethodRes.statusCode).toBe(405);
+    expect(multiMethodRes.writtenHeaders.allow).toBe("GET, POST");
+
+    const unauthListener = controlPlaneHttpListener(app, {
+      authenticator: {
+        authenticate: () => Promise.resolve(ControlPlaneAuthResult.unauthenticated("nope")),
+      },
+      base: "/control/v1",
+      auditKey,
+      env,
+      onError,
+    });
+    const unauthRes = new FakeRes();
+    unauthListener(
+      new FakeReq({ url: "/control/v1/executions", method: "GET" }).asMessage(),
+      unauthRes.asResponse(),
+    );
+    await vi.waitFor(() => {
+      expect(unauthRes.ended).toBe(true);
+    });
+    expect(unauthRes.statusCode).toBe(401);
+    expect(unauthRes.headers.has("x-request-id")).toBe(false);
+
+    const streamOnError = vi.fn();
+    const streamApp = asFixture<AnyTenantApp>({
+      resolve: app.resolve.bind(app),
+      watchExecution: () =>
+        (async function* () {
+          await Promise.resolve();
+          yield* [];
+        })(),
+    });
+    const streamListener = controlPlaneHttpListener(streamApp, {
+      authenticator,
+      base: "/control/v1",
+      auditKey,
+      env,
+      onError: streamOnError,
+    });
+    const streamRes = new FakeRes();
+    const streamReq = new FakeReq({
+      url: "/control/v1/executions/e1/stream?tenantId=acme",
+      method: "GET",
+    });
+    streamListener(streamReq.asMessage(), streamRes.asResponse());
+    await vi.waitFor(() => {
+      expect(streamRes.ended).toBe(true);
+    });
+    expect(streamRes.writeHead).toHaveBeenCalledTimes(1);
+    expect(streamOnError).not.toHaveBeenCalled();
 
     const badMethodRes = new FakeRes();
     listener(

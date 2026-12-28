@@ -90,6 +90,7 @@ function closeAfterFlush(res: ServerResponse, clock: Clock): void {
   const grace = timeoutOn(
     clock,
     TOO_LARGE_CLOSE_GRACE,
+    // Stryker disable next-line ArrowFunction: grace.signal.reason is never read
     () => new Error("the 413 close grace elapsed"),
   );
   grace.signal.addEventListener(
@@ -97,6 +98,7 @@ function closeAfterFlush(res: ServerResponse, clock: Clock): void {
     () => {
       if (!socket.destroyed) socket.destroy();
     },
+    // Stryker disable next-line ObjectLiteral: AbortSignal aborts at most once
     { once: true },
   );
   socket.once("close", () => {

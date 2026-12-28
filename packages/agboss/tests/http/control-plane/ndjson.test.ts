@@ -4,7 +4,7 @@
  */
 import { EventEmitter } from "node:events";
 import type { ServerResponse } from "node:http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { streamOf, wasStreamFailure } from "../../../src/http/control-plane/ndjson.js";
 import { seconds } from "../../../src/units/index.js";
 import { VirtualClock } from "../../../src/testing/index.js";
@@ -15,12 +15,14 @@ class FakeResponse extends EventEmitter {
   destroyed = false;
   ended = false;
   status = 0;
+  headers: Record<string, string> = {};
   readonly lines: string[] = [];
   constructor(private readonly blockedAt: number) {
     super();
   }
-  writeHead(status: number): this {
+  writeHead(status: number, headers: Record<string, string> = {}): this {
     this.status = status;
+    this.headers = headers;
     this.headersSent = true;
     return this;
   }
@@ -56,6 +58,7 @@ describe("#1626: streamOf", () => {
     const fake = new FakeResponse(0);
     await streamOf(asResponse(fake), new VirtualClock(), () => Promise.resolve());
     expect([fake.status, fake.lines, fake.ended]).toEqual([200, [], true]);
+    expect(fake.headers).toStrictEqual({ "content-type": "application/x-ndjson" });
   });
 
   it("is a refusal, not a stream, when the producer fails before its first line", async () => {
@@ -77,8 +80,10 @@ describe("#1626: streamOf", () => {
   });
 
   it("waits for a reader that drains, and goes on", async () => {
+    const clock = new VirtualClock();
+    const sleepSpy = vi.spyOn(clock, "sleep");
     const fake = new FakeResponse(1);
-    const done = streamOf(asResponse(fake), new VirtualClock(), async (write) => {
+    const done = streamOf(asResponse(fake), clock, async (write) => {
       await write("one");
       await write("two");
     });
@@ -87,6 +92,7 @@ describe("#1626: streamOf", () => {
     expect(fake.lines).toEqual(["one\n", "two\n"]);
     expect(fake.listenerCount("drain")).toBe(0);
     expect(fake.listenerCount("close")).toBe(0);
+    expect(sleepSpy.mock.calls[0]?.[1]?.aborted).toBe(true);
   });
 
   it("is let go of when the reader hangs up while the stream waits for it", async () => {
@@ -99,6 +105,7 @@ describe("#1626: streamOf", () => {
     await done;
     expect([fake.destroyed, fake.ended, wasStreamFailure(fake)]).toEqual([true, false, true]);
     expect(fake.lines).toEqual(["one\n"]);
+    expect(fake.listenerCount("drain")).toBe(0);
   });
 
   it("is let go of when the reader takes nothing for a minute on the clock, not before", async () => {
