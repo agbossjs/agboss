@@ -53,6 +53,7 @@ describe("#1626: the request target", () => {
 
   it("takes a plain path, with its percent-encoding and its query", async () => {
     expect(await raw("/control/v1/health?probe=liveness")).toMatch(/^HTTP\/1\.1 200 /u);
+    expect(await raw("/control/v1/health//")).toMatch(/^HTTP\/1\.1 404 /u);
     expect(await raw("/control/v1/threads/a%2Fb/history")).toMatch(/^HTTP\/1\.1 200 /u);
     expect(fake.calls.at(-1)?.args[0]).toBe("a/b");
     expect(await raw("/elsewhere")).toMatch(/^HTTP\/1\.1 404 /u);

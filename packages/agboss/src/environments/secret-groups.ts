@@ -39,6 +39,7 @@ export function groupsOf(bindings: readonly SecretBinding[]): Group[] {
   for (const binding of bindings) {
     if (!ids.has(binding.provider)) ids.set(binding.provider, ids.size);
     // a pinned binding is asked once, so it never shares a fetch with one that is renewed
+    // Stryker disable next-line EqualityOperator: equivalent: pinned is only a boolean partition key in id, so negating it creates the exact same groups
     const pinned = binding.refreshInterval === Ttl.Forever;
     const id = [
       ids.get(binding.provider),

@@ -107,6 +107,7 @@ function carriedBy(request: AnsweredRequest): AnsweredRequest {
 
 /** Whether the credential of a request is none of its secrets: `Authorization` holds another, and the secrets are headers beside it. */
 const isBesideAnother = ({ init, sent }: AnsweredRequest): boolean =>
+  // Stryker disable next-line OptionalChaining: equivalent: renewedOnce returns early when sent is empty, and carriedBy only keeps secrets carried in init.headers
   sent.every((one) => one.isHeader) && new Headers(init?.headers).has("authorization");
 
 /** What a server knows a repeated request by, when a header says it. */
@@ -152,6 +153,7 @@ async function repeatOf(
   signal: AbortSignal | undefined,
   rules: RequestRules,
 ): Promise<(() => Promise<AnsweredRequest>) | undefined> {
+  // Stryker disable next-line OptionalChaining: equivalent: refused.sent is non-empty after carriedBy, so refused.init is always defined
   if (!isRepeatable(refused.init?.body) || !rules.mayRepeat()) return undefined;
   if (!(await secretsRenewed(refused.sent, signal))) return undefined;
   // one that cannot be made ready: the refusal is the answer, for an error made before a request says that nothing was sent

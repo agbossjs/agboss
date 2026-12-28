@@ -283,9 +283,20 @@ describe("control-plane bodyOf", () => {
 
     const closeAfterEnd = new FakeReq({ headers: jsonHeaders, readableEnded: true });
     const endPending = bodyOf(closeAfterEnd.asMessage(), 100, []);
+    let endState = "open";
+    void endPending.then(
+      () => {
+        endState = "resolved";
+      },
+      () => {
+        endState = "rejected";
+      },
+    );
     closeAfterEnd.emit("close");
     expect(closeAfterEnd.listenerCount("end")).toBe(0);
-    await expect(Promise.race([endPending, Promise.resolve("open")])).resolves.toBe("open");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(endState).toBe("open");
 
     const bigReq = new FakeReq({ headers: jsonHeaders });
     const bigPending = bodyOf(bigReq.asMessage(), 4, []);

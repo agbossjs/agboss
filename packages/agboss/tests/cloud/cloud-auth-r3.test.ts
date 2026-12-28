@@ -3,7 +3,7 @@
  * survivor in secret stores, DB IAM auth, RefreshingCache, renewedOnce, secretRequest, VaultClient,
  * S3 answers/auth/client, UnreadableRecords, and S3Driver.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AwsAuth } from "../../src/cloud/auth-descriptors.js";
 import { AwsSecretsManagerProvider } from "../../src/cloud/aws-secrets-manager.js";
 import { MongoIamAuth } from "../../src/cloud/db-mongo-auth.js";
@@ -68,6 +68,10 @@ describe("cloud-auth r3: remaining killable survivors", () => {
       region: "us-east-1",
       auth: AwsAuth.iam(),
     });
+    let markSecondReady: (() => void) | undefined;
+    const secondReady = new Promise<void>((resolve) => {
+      markSecondReady = resolve;
+    });
     const iamSource = driver.createSource(
       { region: "us-east-1" },
       {
@@ -78,17 +82,17 @@ describe("cloud-auth r3: remaining killable survivors", () => {
         },
         fetch: () => {
           imds += 1;
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                AccessKeyId: `AK${String(imds)}`,
-                SecretAccessKey: `SK${String(imds)}`,
-                Token: `TK${String(imds)}`,
-                Expiration: new Date(clock2.now().getTime() + 120_000).toISOString(),
-              }),
-              { status: 200 },
-            ),
+          const res = new Response(
+            JSON.stringify({
+              AccessKeyId: `AK${String(imds)}`,
+              SecretAccessKey: `SK${String(imds)}`,
+              Token: `TK${String(imds)}`,
+              Expiration: new Date(clock2.now().getTime() + 120_000).toISOString(),
+            }),
+            { status: 200 },
           );
+          if (imds === 2) markSecondReady?.();
+          return Promise.resolve(res);
         },
       },
     );
@@ -97,8 +101,9 @@ describe("cloud-auth r3: remaining killable survivors", () => {
     // Remaining = 59_000ms (> LEAST_LEFT_MS), so background renewal fetches AK2 while returning AK1
     const stillFirst = await iamSource.credentials();
     expect(stillFirst.accessKeyId).toBe("AK1");
-    await flushMicrotasks();
-    // Wait — credentials() updated `last` to AK1, while cache holds AK2 now
+    await secondReady;
+    await flushMicrotasks(20);
+    // Cache holds AK2 now while `last` is still AK1
     iamSource.rejected("AK1");
     expect(iamSource.nextRefreshInMs()).toBeUndefined();
   });
@@ -237,12 +242,14 @@ describe("cloud-auth r3: remaining killable survivors", () => {
       settled: () => Promise.resolve(),
     });
     let calls3 = 0;
+    const okResponse = new Response("ok", { status: 200 });
+    const cloneSpy = vi.spyOn(okResponse, "clone");
     const okRes = await renewedOnce(
       () => {
         calls3 += 1;
         return Promise.resolve(() =>
           Promise.resolve({
-            response: new Response("ok", { status: 200 }),
+            response: okResponse,
             init: { headers: { authorization: "Bearer secret-three" } },
             sent: [{ secret: s3, value: "secret-three", isHeader: false }],
           }),
@@ -254,6 +261,7 @@ describe("cloud-auth r3: remaining killable survivors", () => {
     expect(okRes.status).toBe(200);
     expect(calls3).toBe(1);
     expect(said3).toEqual(["accepted"]);
+    expect(cloneSpy).not.toHaveBeenCalled();
 
     // 4. Signal aborts in the microtask between ready(refused) resolving and repeatOf resuming
     const controller = new AbortController();
@@ -352,6 +360,7 @@ describe("cloud-auth r3: remaining killable survivors", () => {
   it("VaultClient keeps renewable grant when rejected is called with a different token and omits undefined namespace", async () => {
     const clock = new VirtualClock(new Date("2026-01-05T00:00:00.000Z"));
     const paths: string[] = [];
+    const sentNamespaces: boolean[] = [];
     const client = new VaultClient({
       address: new URL("https://vault.test"),
       login: {
@@ -360,11 +369,12 @@ describe("cloud-auth r3: remaining killable survivors", () => {
         role: "app",
         jwt: () => Promise.resolve("j"),
       },
-      fetch: (input) => {
+      fetch: (input, init) => {
         const url = new URL(
           typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
         );
         paths.push(url.pathname);
+        sentNamespaces.push(new Headers(init?.headers).has("x-vault-namespace"));
         if (url.pathname.endsWith("/renew-self")) {
           return Promise.resolve(
             new Response(
@@ -387,11 +397,20 @@ describe("cloud-auth r3: remaining killable survivors", () => {
     });
     const h1 = await client.headers();
     expect("x-vault-namespace" in h1).toBe(false);
+    expect(sentNamespaces).toEqual([false]);
     // Rejecting a different token must NOT drop the renewable grant
     client.rejected("other-token");
     await clock.advance(ms(61_000));
     await client.headers();
     expect(paths).toEqual(["/v1/auth/kubernetes/login", "/v1/auth/token/renew-self"]);
+    // Rejecting the current token MUST drop the renewable grant so the next call logs in instead of renewing
+    client.rejected("t-1");
+    await client.headers();
+    expect(paths).toEqual([
+      "/v1/auth/kubernetes/login",
+      "/v1/auth/token/renew-self",
+      "/v1/auth/kubernetes/login",
+    ]);
   });
 
   it("s3-answers parses ListBucketResult with attributes and rejects non-ok responses without listing problem", () => {
