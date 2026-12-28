@@ -225,24 +225,35 @@ describe("#1492: the poll look", () => {
   });
 
   it("a poll that fails is told by name of the execution, never thrown, and the others go on", async () => {
-    const { instance, polled, warn } = look(
-      [due("acme", "root-1", "p-1", 1), due("acme", "root-2", "p-2", 2)],
-      (pause) => {
-        if (pause.pauseId === "p-1") return Promise.reject(new Error("the store is down"));
-        return Promise.resolve();
-      },
-    );
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const { instance, polled, warn } = look(
+        [due("acme", "root-1", "p-1", 1), due("acme", "root-2", "p-2", 2)],
+        (pause) => {
+          if (pause.pauseId === "p-1") return Promise.reject(new Error("the store is down"));
+          return Promise.resolve();
+        },
+      );
 
-    await instance.run();
-    await instance.settled();
+      await instance.run();
+      await instance.settled();
+      await new Promise<void>((resolve) => setImmediate(resolve));
 
-    expect(polledIds(polled)).toEqual(["p-1", "p-2"]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
-      "pause.poll-failed",
-      "the poll of a pause of execution root-1 failed: Error: the store is down",
-      { tenantId: "acme", executionId: "root-1" },
-    );
+      expect(unhandled).toEqual([]);
+      expect(polledIds(polled)).toEqual(["p-1", "p-2"]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        "pause.poll-failed",
+        "the poll of a pause of execution root-1 failed: Error: the store is down",
+        { tenantId: "acme", executionId: "root-1" },
+      );
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("a stop ends the look between two pauses; a poll that failed because of it is not told", async () => {

@@ -162,22 +162,33 @@ describe("cloud-auth r3: remaining killable survivors", () => {
     await assertion;
 
     // Background renewal (remaining > LEAST_LEFT_MS) rejects after cache.rejected() — must not cause unhandledRejection
-    const clock2 = new VirtualClock();
-    let calls2 = 0;
-    let rejectBg: ((err: Error) => void) | undefined;
-    const cache2 = new RefreshingCache<string>(() => {
-      calls2 += 1;
-      if (calls2 === 1) return Promise.resolve({ value: "v1", lifetimeMs: ms(60_000) });
-      return new Promise((_resolve, reject) => {
-        rejectBg = reject;
-      });
-    }, clock2);
-    expect(await cache2.get()).toBe("v1");
-    await clock2.advance(ms(40_000)); // remaining = 20_000 > LEAST_LEFT_MS
-    expect(await cache2.get()).toBe("v1");
-    cache2.rejected((v) => v === "v1");
-    rejectBg?.(new Error("bg failure after reject"));
-    await flushMicrotasks();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const clock2 = new VirtualClock();
+      let calls2 = 0;
+      let rejectBg: ((err: Error) => void) | undefined;
+      const cache2 = new RefreshingCache<string>(() => {
+        calls2 += 1;
+        if (calls2 === 1) return Promise.resolve({ value: "v1", lifetimeMs: ms(60_000) });
+        return new Promise((_resolve, reject) => {
+          rejectBg = reject;
+        });
+      }, clock2);
+      expect(await cache2.get()).toBe("v1");
+      await clock2.advance(ms(40_000)); // remaining = 20_000 > LEAST_LEFT_MS
+      expect(await cache2.get()).toBe("v1");
+      cache2.rejected((v) => v === "v1");
+      rejectBg?.(new Error("bg failure after reject"));
+      await flushMicrotasks();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("renewedOnce handles undefined init, aborted body read as doubted, abort right after ready resolves, and 200 acceptance", async () => {

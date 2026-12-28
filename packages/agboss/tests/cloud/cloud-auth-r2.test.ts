@@ -416,8 +416,19 @@ describe("cloud-auth r2: secret stores & db auth", () => {
     expect(calls).toBe(2);
 
     // reject background renewal while held is still valid — no unhandled rejection
-    rejectRenewal?.(new Error("bg fail"));
-    await flushMicrotasks();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      rejectRenewal?.(new Error("bg fail"));
+      await flushMicrotasks();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
 
     // advance to exact expiry (remaining === 0)
     await clock.advance(ms(20_000));

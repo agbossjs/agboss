@@ -478,25 +478,36 @@ describe("a process that only waits for its own children leaves its step slot to
   });
 
   it("one that waits again before it got a slot back asks for none, and one that ends meanwhile keeps none", async () => {
-    const slots = new StepSlots(1, rig.clock);
-    supervisor = rig.start({ slots });
-    await settle();
-    const parent = await start("parent", 2);
-    parent.says(true);
-    const deeper = await start("deeper", 3);
-    parent.says(false);
-    parent.says(true);
-    await settle();
-    expect(slots.waitingSteps()).toBe(0);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const slots = new StepSlots(1, rig.clock);
+      supervisor = rig.start({ slots });
+      await settle();
+      const parent = await start("parent", 2);
+      parent.says(true);
+      const deeper = await start("deeper", 3);
+      parent.says(false);
+      parent.says(true);
+      await settle();
+      expect(slots.waitingSteps()).toBe(0);
 
-    parent.says(false);
-    parent.exit();
-    await settle();
-    expect(slots.waitingSteps()).toBe(0);
-    deeper.exit();
-    await settle();
-    expect(slots.busySlots()).toBe(0);
-    await stopAll();
+      parent.says(false);
+      parent.exit();
+      await settle();
+      expect(slots.waitingSteps()).toBe(0);
+      deeper.exit();
+      await settle();
+      expect(slots.busySlots()).toBe(0);
+      await stopAll();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("the processes stay few: at most as many at one depth as there are slots, waiting ones counted", async () => {

@@ -112,16 +112,27 @@ describe("#1850: the bound of a cancel", () => {
   });
 
   it("is 15 s where the application says nothing, and a late failure needs no log", async () => {
-    const { bound, clock } = boundOf();
-    const { end, failed } = endOf<string>();
-    const answers = seen(bound.within(TREE, end, "late"));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const { bound, clock } = boundOf();
+      const { end, failed } = endOf<string>();
+      const answers = seen(bound.within(TREE, end, "late"));
 
-    await clock.advance(seconds(14));
-    expect(answers).toEqual([]);
-    await clock.advance(seconds(1));
-    expect(answers).toEqual(["late"]);
-    failed(new Error("late"));
-    await clock.advance(seconds(1));
+      await clock.advance(seconds(14));
+      expect(answers).toEqual([]);
+      await clock.advance(seconds(1));
+      expect(answers).toEqual(["late"]);
+      failed(new Error("late"));
+      await clock.advance(seconds(1));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("a tree that is left makes the answer pending", () => {
@@ -142,21 +153,32 @@ describe("#1850: the bound of a cancel", () => {
   });
 
   it("a compensation config without a log still handles a late failure", async () => {
-    const clock = new VirtualClock();
-    const moving = vi.fn(<T>(move: Promise<T>): Promise<T> => move);
-    const bound = new CancelBound({
-      clock,
-      live: { moving },
-      deps: { compensation: { timeout: seconds(1) } },
-    } as never);
-    const { end, failed } = endOf<string>();
-    const answers = seen(bound.within(TREE, end, "late"));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const clock = new VirtualClock();
+      const moving = vi.fn(<T>(move: Promise<T>): Promise<T> => move);
+      const bound = new CancelBound({
+        clock,
+        live: { moving },
+        deps: { compensation: { timeout: seconds(1) } },
+      } as never);
+      const { end, failed } = endOf<string>();
+      const answers = seen(bound.within(TREE, end, "late"));
 
-    await clock.advance(seconds(1));
-    failed(new Error("late"));
-    await clock.advance(seconds(1));
+      await clock.advance(seconds(1));
+      failed(new Error("late"));
+      await clock.advance(seconds(1));
+      await new Promise<void>((resolve) => setImmediate(resolve));
 
-    expect(answers).toEqual(["late"]);
-    expect(bound.isPending).toBe(true);
+      expect(answers).toEqual(["late"]);
+      expect(bound.isPending).toBe(true);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

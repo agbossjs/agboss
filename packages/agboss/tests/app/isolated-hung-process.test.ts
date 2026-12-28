@@ -157,38 +157,49 @@ describe("a process that lost its child's lease and does not close", () => {
   });
 
   it("while it waits for its step slot: it leaves the queue, and no slot stays taken for it", async () => {
-    const slots = new StepSlots(1, clock);
-    await supervised(
-      async (fork) => {
-        const row = await claim(fork);
-        fork.tells.onWaiting(true, 1);
-        const other = await slots.take(
-          { depth: 3, closesBranch: false },
-          new AbortController().signal,
-        );
-        fork.tells.onWaiting(false, 1);
-        await settle();
-        expect([slots.busySlots(), slots.waitingSteps()]).toEqual([1, 1]);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const slots = new StepSlots(1, clock);
+      await supervised(
+        async (fork) => {
+          const row = await claim(fork);
+          fork.tells.onWaiting(true, 1);
+          const other = await slots.take(
+            { depth: 3, closesBranch: false },
+            new AbortController().signal,
+          );
+          fork.tells.onWaiting(false, 1);
+          await settle();
+          expect([slots.busySlots(), slots.waitingSteps()]).toEqual([1, 1]);
 
-        await requeue(row);
-        await pass(seconds(10));
-        expect(fork.signals).toEqual(["SIGTERM", "SIGKILL"]);
-        expect([slots.busySlots(), slots.waitingSteps()]).toEqual([1, 0]);
+          await requeue(row);
+          await pass(seconds(10));
+          expect(fork.signals).toEqual(["SIGTERM", "SIGKILL"]);
+          expect([slots.busySlots(), slots.waitingSteps()]).toEqual([1, 0]);
 
-        // the slot goes to the child's new process, not to the one that is gone
-        other?.release();
-        await until(async () => {
-          await pass(seconds(1));
-          return forks.length === 2;
-        }, "the child's new process");
-        expect(slots.busySlots()).toBe(1);
-        forks[1]?.exit();
-        await settle();
-        expect(slots.busySlots()).toBe(0);
-      },
-      undefined,
-      slots,
-    );
+          // the slot goes to the child's new process, not to the one that is gone
+          other?.release();
+          await until(async () => {
+            await pass(seconds(1));
+            return forks.length === 2;
+          }, "the child's new process");
+          expect(slots.busySlots()).toBe(1);
+          forks[1]?.exit();
+          await settle();
+          expect(slots.busySlots()).toBe(0);
+        },
+        undefined,
+        slots,
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("one that ends on SIGTERM is not killed", async () => {

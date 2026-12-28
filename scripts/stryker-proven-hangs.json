@@ -596,15 +596,6 @@
   {
     "shard": "erasure-actors-stores",
     "file": "src/infrastructure/sqlite/sqlite-actor-anonymise.ts",
-    "mutator": "BooleanLiteral",
-    "replacement": "true",
-    "anchor": "return request.anonymiseOrgId ? [raw, { id: request.pseudonym, drain: false }] : [raw];",
-    "kind": "wall-clock",
-    "reason": "setting drain to true on the pseudonym pass keeps offset at 0 while rewritten rows stay indexed under request.pseudonym, so done is never 0 and the async loop awaits connection.serve forever; passesOf runs once before the loop so Stryker's hit counter never fires; reproduced alone (--concurrency 1 --timeoutMS 180000) as a wall-clock Timeout (217.4 s)"
-  },
-  {
-    "shard": "erasure-actors-stores",
-    "file": "src/infrastructure/sqlite/sqlite-actor-anonymise.ts",
     "mutator": "AssignmentOperator",
     "replacement": "offset -= pass.drain ? 0 : BATCH",
     "anchor": "for (let offset = 0; ; offset += pass.drain ? 0 : BATCH) {",
@@ -1015,5 +1006,266 @@
     "anchor": "optional: (variable: string): OptionalSecretRef => new OptionalSecretReference(variable) as OptionalSecretRef,",
     "kind": "runtime-error",
     "reason": "returning undefined from secret.optional() throws 'defineEnv: \"other\" is no env(…) or secret(…) reference' at module load in tests/environments/secret-env-snapshot.test.ts outside any test, which Stryker counts as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "erasure-actors-stores",
+    "file": "src/infrastructure/sqlite/sqlite-actor-anonymise.ts",
+    "mutator": "BooleanLiteral",
+    "replacement": "true",
+    "anchor": "{ id: request.pseudonym, drain: false }, ];",
+    "kind": "wall-clock",
+    "reason": "setting drain to true on the pseudonym pass keeps offset at 0 while rewritten rows stay indexed under request.pseudonym, so done is never 0 and the async loop awaits connection.serve forever; passesOf runs once before the loop so Stryker's hit counter never fires; reproduced alone (--concurrency 1 --timeoutMS 180000) as a wall-clock Timeout (217.4 s)"
+  },
+  {
+    "shard": "cli-deploy",
+    "file": "src/cli/cli-codes-deploy.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const of = ( kind: CliErrorKind,",
+    "kind": "runtime-error",
+    "reason": "DEPLOY_CODES calls of(...) at module load time, so returning undefined throws \"of is not a function or its return value is not iterable\" while tests/cli/deploy-codes.test.ts loads, outside any test; Stryker counts that as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "cloud-auth",
+    "file": "src/cloud/crc32c.ts",
+    "mutator": "AssignmentOperator",
+    "replacement": "bit -= 1",
+    "anchor": "for (let bit = 0; bit < 8; bit += 1)",
+    "kind": "wall-clock",
+    "reason": "TABLE is built at module load with for (let bit = 0; bit < 8; bit -= 1): bit counts 0, -1, -2, ... down to -2^53 where bit - 1 === bit in IEEE-754 doubles, so it never reaches 8 (synchronous infinite loop at import); reproduced alone in CI as a wall-clock Timeout (635.0 s)"
+  },
+  {
+    "shard": "deploy-rules",
+    "file": "src/deploy/deploy-role.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "Object.values(ExecutionRole).map((role) => [role, role]), );",
+    "kind": "runtime-error",
+    "reason": "ROLES is constructed with new Map(Object.values(ExecutionRole).map(...)) at module load time, so returning undefined throws \"Iterator value undefined is not an entry object\" while 13 deploy test files load, outside any test; Stryker counts that as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "environments-secrets",
+    "file": "src/environments/secret.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "optional: (variable: string): OptionalSecretRef => new OptionalSecretReference(variable) as OptionalSecretRef,",
+    "kind": "runtime-error",
+    "reason": "tests/environments/secret-env-snapshot.test.ts (and define-env.test.ts, short-secret-unscrubbed.test.ts) call secret.optional(...) at module load time, so returning undefined makes defineEnv throw outside any test; Stryker counts that as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "erasure-actors-app",
+    "file": "src/core/actors/actor-tables.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "export const OUTBOUND_CALLS_ACTORS: ActorTable = {",
+    "kind": "runtime-error",
+    "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(OUTBOUND_CALLS_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test (same as the other 6 *_ACTORS tables already listed)"
+  },
+  {
+    "shard": "erasure-sqlite-core",
+    "file": "src/infrastructure/sqlite/sqlite-rewrite.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (tooLarge !== undefined) return { problem: tooLarge, isRecorded };",
+    "kind": "runtime-error",
+    "reason": "tests/infrastructure/erase-rewrite.test.ts calls seedWithCopy() in beforeAll with maxErasureRewrite: 0 expecting #tooLarge() to skip VACUUM; making this guard false runs VACUUM on every seed so no seed leaves a copy and beforeAll throws outside any test run, which Stryker counts as a RuntimeError"
+  },
+  {
+    "shard": "erasure-sqlite-core",
+    "file": "src/infrastructure/sqlite/sqlite-rewrite.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "#tooLarge(): string | undefined {",
+    "kind": "runtime-error",
+    "reason": "tests/infrastructure/erase-rewrite.test.ts calls seedWithCopy() in beforeAll with maxErasureRewrite: 0 expecting #tooLarge() to skip VACUUM; emptying #tooLarge() makes it return undefined so VACUUM runs on every seed, no seed leaves a copy, and beforeAll throws outside any test run, which Stryker counts as a RuntimeError"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/infrastructure/sqlite/sqlite-execution-stream.repository.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "step: (batch) => this.connection.serve(() =>",
+    "kind": "wall-clock",
+    "reason": "step returns undefined, so markedStreamsErased gets erased = undefined, evaluates undefined < MARKED_BATCH as false, and loops forever in drained() awaiting step (same mechanism as erasure-sqlite-stores sqlite-erase-marked.ts)"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-mask-window.ts",
+    "mutator": "MethodExpression",
+    "replacement": "Math.max(limit - back, last - 1)",
+    "anchor": "let at = Math.min(limit - back, last - 1);",
+    "kind": "wall-clock",
+    "reason": "last starts at Infinity, so Math.max(limit - back, Infinity - 1) is Infinity; while (at >= 1 && !/\\s/u.test(text.charAt(at - 1))) at -= 1 spins synchronously forever because Infinity - 1 === Infinity"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-mask-window.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "while (at >= 1 && !/\\s/u.test(text.charAt(at - 1))) at -= 1;",
+    "kind": "wall-clock",
+    "reason": "replacing the while guard with true makes spacesUpTo spin synchronously forever in the loop"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-mask-window.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "at < 1",
+    "anchor": "while (at >= 1 && !/\\s/u.test(text.charAt(at - 1))) at -= 1;",
+    "kind": "wall-clock",
+    "reason": "when at < 1, text.charAt(at - 1) is \"\", !/\\s/u.test(\"\") is true, and at -= 1 decrements down toward -Infinity without ever failing at < 1 (synchronous infinite loop)"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-mask-window.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const wholeAt = (text: string, at: number): number =>",
+    "kind": "wall-clock",
+    "reason": "wholeAt returns undefined, so in placesUpTo the guard if (at < 1) return evaluates undefined < 1 as false and yields undefined forever (also reproduced locally as OOM in 3.5 s in stream-masker-bounds.test.ts)"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-observability-masker.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (typeof cut === \"string\") { if (window.length >= WINDOW_CAP) this.#fail();",
+    "kind": "wall-clock",
+    "reason": "skipping the NoCut string guard falls through to this.#text = this.#text.slice(cut.at) where cut is a string (cut.at is undefined), leaving this.#text unchanged so while (!this.#isDropped && this.#text !== \"\") loops forever awaiting #provenCutOf; reproduced locally as a hang on stream-masker-cut-safety.test.ts"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-observability-masker.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"\"",
+    "anchor": "if (typeof cut === \"string\") { if (window.length >= WINDOW_CAP) this.#fail();",
+    "kind": "wall-clock",
+    "reason": "comparing typeof cut === \"\" is always false, so NoCut strings fall through to this.#text = this.#text.slice(cut.at) (slice(undefined) leaves #text unchanged) and while (!this.#isDropped && this.#text !== \"\") loops forever awaiting #provenCutOf; reproduced locally as a timeout (10 s) on stream-masker-cut-safety.test.ts"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-observability-masker.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "if (typeof cut === \"string\") { if (window.length >= WINDOW_CAP) this.#fail();",
+    "kind": "wall-clock",
+    "reason": "emptying the NoCut string branch drops the return and falls through to this.#text = this.#text.slice(cut.at) (slice(undefined) leaves #text unchanged), so while (!this.#isDropped && this.#text !== \"\") loops forever awaiting #provenCutOf"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-observability-masker.ts",
+    "mutator": "MethodExpression",
+    "replacement": "this.#text",
+    "anchor": "this.#text = this.#text.slice(cut.at); this.#looked = this.#text.length;",
+    "kind": "wall-clock",
+    "reason": "replacing this.#text.slice(cut.at) with this.#text never shrinks #text, so while (!this.#isDropped && this.#text !== \"\") loops forever awaiting #provenCutOf; reproduced locally as a timeout (10 s) on stream-masker-edges.test.ts"
+  },
+  {
+    "shard": "fuzz",
+    "file": "src/testing/fuzz/refused-files.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (refuser === undefined || agents.includes(refuser)) return ended;",
+    "kind": "wall-clock",
+    "reason": "removes the only return inside for (;;) in untilTaken, creating an unconditional infinite loop awaiting run([...agents]); reproduced alone in CI as a wall-clock Timeout (926.3 s)"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): GcpAuth { const { auth, credentials, tokenUrl } = options;",
+    "kind": "runtime-error",
+    "reason": "vertexAuthOf runs at module load when VertexGeminiDriver(...) is called in @ModelProvider decorators and top-level drivers (vertex-gcp-auth.test.ts, gemini-drivers.test.ts); emptying it returns undefined and throws outside any test (same as the 3 existing gemini driver entries)"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "if (auth !== undefined) { if (credentials !== undefined || tokenUrl !== undefined)",
+    "kind": "runtime-error",
+    "reason": "vertexAuthOf runs at module load when VertexGeminiDriver(...) is called in @ModelProvider decorators and top-level drivers (vertex-gcp-auth.test.ts, gemini-drivers.test.ts); forcing auth !== undefined true makes it throw \"give auth, or credentials (with tokenUrl), not both\" outside any test"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "auth === undefined",
+    "anchor": "if (auth !== undefined) { if (credentials !== undefined || tokenUrl !== undefined)",
+    "kind": "runtime-error",
+    "reason": "vertexAuthOf runs at module load when VertexGeminiDriver(...) is called in @ModelProvider decorators and top-level drivers (vertex-gcp-auth.test.ts, gemini-drivers.test.ts); inverting auth !== undefined makes it throw \"give auth, or credentials (with tokenUrl), not both\" outside any test"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "if (credentials !== undefined || tokenUrl !== undefined) throw new ConfigError.ModelProvider({",
+    "kind": "runtime-error",
+    "reason": "vertexAuthOf runs at module load when VertexGeminiDriver(...) is called in @ModelProvider decorators and top-level drivers (vertex-gcp-auth.test.ts, gemini-drivers.test.ts); forcing the conflict guard true throws outside any test"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "credentials === undefined",
+    "anchor": "if (credentials !== undefined || tokenUrl !== undefined) throw new ConfigError.ModelProvider({",
+    "kind": "runtime-error",
+    "reason": "vertexAuthOf runs at module load when VertexGeminiDriver(...) is called in @ModelProvider decorators and top-level drivers (vertex-gcp-auth.test.ts, gemini-drivers.test.ts); inverting credentials !== undefined throws outside any test"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "tokenUrl === undefined",
+    "anchor": "if (credentials !== undefined || tokenUrl !== undefined) throw new ConfigError.ModelProvider({",
+    "kind": "runtime-error",
+    "reason": "vertexAuthOf runs at module load when VertexGeminiDriver(...) is called in @ModelProvider decorators and top-level drivers (vertex-gcp-auth.test.ts, gemini-drivers.test.ts); inverting tokenUrl !== undefined throws outside any test"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (credentials !== undefined) return GcpAuth.serviceAccount(credentials, { tokenUrl }); if (tokenUrl !== undefined)",
+    "kind": "runtime-error",
+    "reason": "vertexAuthOf runs at module load when VertexGeminiDriver(...) is called in @ModelProvider decorators and top-level drivers (vertex-gcp-auth.test.ts, gemini-drivers.test.ts); forcing credentials !== undefined false makes tokenUrl fall through and throw \"tokenUrl needs credentials\" outside any test"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "credentials === undefined",
+    "anchor": "if (credentials !== undefined) return GcpAuth.serviceAccount(credentials, { tokenUrl }); if (tokenUrl !== undefined)",
+    "kind": "runtime-error",
+    "reason": "vertexAuthOf runs at module load when VertexGeminiDriver(...) is called in @ModelProvider decorators and top-level drivers (vertex-gcp-auth.test.ts, gemini-drivers.test.ts); inverting credentials !== undefined makes tokenUrl fall through and throw \"tokenUrl needs credentials\" outside any test"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/infrastructure/execution-stream.repository.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "kept.push(structuredClone({ ...event, sequence: last })); }",
+    "kind": "wall-clock",
+    "reason": "each stored event becomes {}, so slice.events.at(-1)?.sequence is undefined in watchedExecution pageOf(); cursor stays at 0 (< slice.lastSequence), skipping both isOver() and gate.wait(), and the async loop spins forever awaiting readAfter (reproduced locally as a timeout on execution-sse.test.ts / instance-watch.test.ts, which run before stream-recording-tap.test.ts)"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/infrastructure/execution-stream.repository.ts",
+    "mutator": "UnaryOperator",
+    "replacement": "+max",
+    "anchor": "events: kept.slice(-max), };",
+    "kind": "wall-clock",
+    "reason": "kept.slice(+max) returns [] whenever kept.length <= max, so slice.events.at(-1)?.sequence is undefined in watchedExecution pageOf(); cursor stays at 0 (< slice.lastSequence), skipping both isOver() and gate.wait(), and the async loop spins forever awaiting readAfter (reproduced locally as a timeout on execution-sse.test.ts / instance-watch.test.ts, which run before stream-recording-tap.test.ts)"
+  },
+  {
+    "shard": "execution-stream",
+    "file": "src/run/stream/stream-segment-cut.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[\"Stryker was here\"]",
+    "anchor": "const found: number[] = []; const latest = Math.min(text.length - limits.holdback, limits.openAt);",
+    "kind": "wall-clock",
+    "reason": "cutCandidates yields \"Stryker was here\" as a cut offset; provenCutOf returns { at: \"Stryker was here\", ... }, so StreamObservabilityMasker.#drained runs this.#text.slice(\"Stryker was here\") which equals this.#text.slice(0) = this.#text and loops forever awaiting #provenCutOf (reproduced locally as a timeout on stream-masker-cut-safety.test.ts, which runs before stream-segment-cut.test.ts)"
   }
 ]
