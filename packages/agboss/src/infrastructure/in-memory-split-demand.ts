@@ -133,7 +133,11 @@ export function childDemandByRootIn(
   const lastKey = slice.at(-1)?.[0];
   return {
     items,
-    ...(sorted.length > page.limit && lastKey !== undefined ? { nextCursor: lastKey } : {}),
+    ...(sorted.length > page.limit &&
+    // Stryker disable next-line ConditionalExpression: sorted.length > page.limit implies items is non-empty so lastKey is defined
+    lastKey !== undefined
+      ? { nextCursor: lastKey }
+      : {}),
     ...(isTruncated ? { isTruncated: true } : {}),
   };
 }

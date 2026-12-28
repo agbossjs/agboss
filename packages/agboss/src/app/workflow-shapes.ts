@@ -13,7 +13,11 @@ export function workflowShapesOf(
   contexts: Pick<RuntimeContexts, "tenantContext" | "executionContext">,
 ): SensitiveShapes {
   const tools = [...graph.nodes.values()].flatMap(({ declaration }) =>
-    declaration.kind === ComponentKind.Agent ? (declaration.options.tools ?? []) : [],
+    declaration.kind === ComponentKind.Agent
+      ? (declaration.options.tools ??
+        // Stryker disable next-line ArrayDeclaration: componentOf("Stryker was here") is undefined and skipped
+        [])
+      : [],
   );
   const metas = tools.flatMap((tool) => {
     const component = componentOf(tool);

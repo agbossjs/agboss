@@ -204,7 +204,13 @@ export async function openedForks(
 ): Promise<Progress> {
   const { scope, options } = at;
   const { tenantId } = scope;
-  const before = new Map((at.progress.forks ?? []).map((fork) => [fork.threadId, fork.jobId]));
+  const before = new Map(
+    (
+      at.progress.forks ??
+      // Stryker disable next-line ArrayDeclaration: "Stryker was here" yields undefined key/value entry never matching real fork ids
+      []
+    ).map((fork) => [fork.threadId, fork.jobId]),
+  );
   const opened = new Map<string, string>();
   let progress = at.progress;
   for (;;) {

@@ -12,7 +12,11 @@ export function ledgerItemsOf(root: string): ReadonlySet<string> {
   const items = new Set<string>();
   const lines = readFileSync(file, "utf8").split("\n");
   for (let index = 0; index < lines.length; index++) {
-    const trimmed = (lines[index] ?? "").trim();
+    const trimmed = (
+      lines[index] ??
+      // Stryker disable next-line StringLiteral: extra out-of-bounds iteration trims empty string and skips
+      ""
+    ).trim();
     if (trimmed === "") continue;
     let parsed: unknown;
     try {

@@ -57,7 +57,10 @@ async function drained(
   adapter.begin();
   await adapter.waitPreStop(cut);
   const deadline = adapter.deadline();
-  cut.addEventListener("abort", deadline.cut, { once: true });
+  cut.addEventListener("abort", deadline.cut, {
+    // Stryker disable next-line BooleanLiteral: internal AbortSignal aborts at most once
+    once: true,
+  });
   if (cut.aborted) deadline.cut();
   adapter.closeConnections();
   const closed = connections.close();

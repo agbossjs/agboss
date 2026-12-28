@@ -194,7 +194,13 @@ export class ReflectionRecorder {
   /** Nothing was written. A feedback is told nowhere else, so it is tried again when the collection may have been called off. */
   #refusedAsErased(pending: Pending, error: unknown): void {
     if (!(error instanceof ExecutionError.Erased) || pending.whenErased === undefined) return;
-    if (pending.whenErased === "wait") this.#refused.push({ ...pending, whenErased: "warn" });
+    if (pending.whenErased === "wait")
+      this.#refused.push({
+        ...pending,
+        whenErased:
+          // Stryker disable next-line StringLiteral: line 196-197 only distinguishes undefined and "wait"
+          "warn",
+      });
     else this.#warn("reflection.failed", pending.of, "was dropped: its run's data is gone");
   }
 

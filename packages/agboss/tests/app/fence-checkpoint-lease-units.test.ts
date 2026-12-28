@@ -180,8 +180,17 @@ describe("observed-pass-wait (#1852)", () => {
       deps: { stepEntries: undefined, clock: CLOCK, compensation: { trees }, log: undefined },
     });
 
+    const noRetakeLog = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const noRetakeParts = makeParts({
+      deps: {
+        stepEntries: undefined,
+        clock: CLOCK,
+        compensation: { trees },
+        log: noRetakeLog,
+      },
+    });
     // Missing retakeAboveFence returns a failed result (cannot proceed)
-    const noRetake = passWaitOfRun(partsWithTrees, state, {
+    const noRetake = passWaitOfRun(noRetakeParts, state, {
       signal: new AbortController().signal,
       scopeKey: "s",
       token: 5,
@@ -190,6 +199,11 @@ describe("observed-pass-wait (#1852)", () => {
     } as never);
     noRetake.capture(captureTarget() as never);
     await expect(noRetake.settle()).rejects.toThrow("may have taken effect");
+    expect(noRetakeLog.warn).toHaveBeenCalledWith(
+      "execution.late-write-failed",
+      expect.stringContaining("(Error)"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
     expect((await unknownEffectsOf({ trees, tree: TREE })).effects).toEqual([
       { name: "book", executionId: "exec-1" },
     ]);
@@ -205,7 +219,14 @@ describe("observed-pass-wait (#1852)", () => {
     await expect(takenByOther.settle()).rejects.toThrow("another instance took the lease");
 
     // Still fenced after retake calls pauseOf with strict check (throws/fails when store errors!)
+    const stillFencedLog = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() };
     const stillFencedParts = makeParts({
+      deps: {
+        stepEntries: undefined,
+        clock: undefined,
+        compensation: undefined,
+        log: stillFencedLog,
+      },
       leases: {
         pauseOf: vi
           .fn()
@@ -225,6 +246,11 @@ describe("observed-pass-wait (#1852)", () => {
     } as never);
     stillFencedErr.capture(captureTarget() as never);
     await expect(stillFencedErr.settle()).rejects.toThrow("may have taken effect");
+    expect(stillFencedLog.warn).toHaveBeenCalledWith(
+      "execution.late-write-failed",
+      expect.stringContaining("(Error)"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
 
     const erased = passWaitOfRun(makeParts(), state, {
       signal: new AbortController().signal,

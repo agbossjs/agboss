@@ -18,7 +18,13 @@ const DOMAINS: Readonly<Record<string, string>> = {
 
 /** The public host of an AWS service in `region`. */
 export const awsHostOf = (service: string, region: string): string =>
-  `${service}.${region}.${DOMAINS[region.split("-")[0] ?? ""] ?? "amazonaws.com"}`;
+  `${service}.${region}.${
+    DOMAINS[
+      region.split("-")[0] ??
+        // Stryker disable next-line StringLiteral: split("-") always returns at least one element so the fallback is unreachable
+        ""
+    ] ?? "amazonaws.com"
+  }`;
 
 /**
  * The STS endpoint of a region (China's partition has its own suffix). The last guard of what goes there: anything but a

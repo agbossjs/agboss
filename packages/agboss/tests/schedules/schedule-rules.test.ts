@@ -26,7 +26,7 @@ import {
   decoratedSchedulesOf,
   scheduleOf as scheduleMetaOf,
 } from "../../src/schedules/schedule.decorator.js";
-import { startsOf } from "../../src/schedules/schedule-input-rules.js";
+import { inputViolations, startsOf } from "../../src/schedules/schedule-input-rules.js";
 import { scheduleViolations } from "../../src/schedules/schedule-rules.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import type { ComponentOptions } from "../../src/components/component-options.js";
@@ -509,5 +509,32 @@ describe("#1615: violation details, messages, and decorator defaults", () => {
       scheduleOf({ notARealOption: true } as Partial<Record<keyof ScheduleOptions, unknown>>),
     ]);
     expect(unknown[0]?.message).toContain("@Schedule");
+  });
+
+  it("reports a generic refusal message when input validation throws a non-Error value", () => {
+    const throwingInput: Record<string, unknown> = {};
+    Object.defineProperty(throwingInput, "value", {
+      enumerable: true,
+      get() {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- intentionally throws a non-Error value to test refusalOf fallback
+        throw "non-error-thrown";
+      },
+    });
+    const cls = scheduleOf({ start: MapStart });
+    const meta = scheduleMetaOf(cls);
+    if (meta === undefined) throw new Error("expected schedule metadata");
+    const options: ApplicationOptions = {
+      name: "scheduled-application",
+      version: "1.0.0",
+      modelProvider: TestModelProvider,
+      workflows: [DigestWorkflow],
+      budgets: TEST_BUDGETS,
+    };
+    const [found] = inputViolations(options, startsOf(options), cls, {
+      ...meta,
+      input: throwingInput,
+    });
+    expect(found?.code).toBe("schedule.input-invalid");
+    expect(found?.message).toBe("nightly-schedule: it was refused");
   });
 });

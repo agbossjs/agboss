@@ -74,7 +74,12 @@ function comparable(value: unknown, dto?: DtoClass, depth = 0): unknown {
   if (depth >= MAX_DEPTH) throw new NotComparable();
   if (Array.isArray(value))
     return Array.from(value as readonly unknown[], (item) => comparable(item, dto, depth + 1));
-  if (typeof value !== "object" || value === null) throw new NotComparable();
+  if (
+    typeof value !== "object" ||
+    // Stryker disable next-line ConditionalExpression: leafOf(null) returns null before this check is reached
+    value === null
+  )
+    throw new NotComparable();
   const declared = declaredOf(value, dto);
   // a DTO the caller made itself has its fields and no mark of the framework's
   if (declared.size === 0 && !isDtoOrPlainObject(value)) throw new NotComparable();

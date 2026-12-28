@@ -48,7 +48,9 @@ async function rootEffectsOf(
   try {
     const queue = deps.remoteChildren?.queue;
     const rows =
-      (await queue?.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId)) ?? [];
+      (await queue?.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId)) ??
+      // Stryker disable next-line ArrayDeclaration: "Stryker was here".executionId is undefined, never matching any real execution id
+      [];
     const run = { thread: rootExecutionId, executionId: rootExecutionId, rootExecutionId };
     return await runEffectsOf(
       { deps, saver, tenantId, ...run },
@@ -101,7 +103,11 @@ export async function assertNoneLost(
 ): Promise<void> {
   const lost = await rootLostEffectsOf(deps, call.tree);
   const trees = deps.compensation?.trees;
-  if (lost.length === 0 || trees === undefined) {
+  if (
+    lost.length === 0 ||
+    // Stryker disable next-line ConditionalExpression: rootLostEffectsOf already returns [] when trees is undefined
+    trees === undefined
+  ) {
     assertNoneUnknown(unknown);
     return;
   }
@@ -144,7 +150,12 @@ async function untoldByHand(
     readonly tree: ExecutionTree;
   },
 ): Promise<readonly KeptEffect[]> {
-  if (remoteChildren?.settled !== undefined || at.trees === undefined) return [];
+  if (
+    remoteChildren?.settled !== undefined ||
+    // Stryker disable next-line ConditionalExpression: caller already guarantees at.trees is defined
+    at.trees === undefined
+  )
+    return [];
   const { effects, count } = await unknownEffectsOf({ trees: at.trees, tree: at.tree });
   if (count === 0 || (await areEffectsTold({ trees: at.trees, tree: at.tree }, count))) return [];
   return owedAtEnd(

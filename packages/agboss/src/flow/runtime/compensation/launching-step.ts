@@ -15,7 +15,10 @@ export const launchingNodeOf = (namespace: string): string =>
   namespace
     .slice(namespace.lastIndexOf("|") + 1)
     .split(":", 1)
-    .join("");
+    .join(
+      // Stryker disable next-line StringLiteral: split(":", 1) always returns exactly one element so join never inserts a separator
+      "",
+    );
 
 /** A workflow whose node launched a child: its records and its graph. */
 export interface Launcher extends ComponentRecords {
@@ -85,7 +88,12 @@ export function openedExecutionOf(
   });
   const [first] = levels;
   const last = levels.at(-1);
-  if (first === undefined || last === undefined) return holder;
+  if (
+    first === undefined ||
+    // Stryker disable next-line ConditionalExpression: non-empty array has both first and last defined
+    last === undefined
+  )
+    return holder;
   if (known.length < levels.length) {
     const { executionId } = holder;
     const launch = { executionId, nodeId: childPath[0] ?? "", visitNumber: 1 };

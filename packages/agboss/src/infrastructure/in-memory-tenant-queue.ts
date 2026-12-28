@@ -240,5 +240,9 @@ export function activeTenantsPageIn(
   const sorted = [...tenants].sort(byBytes);
   const items = sorted.slice(0, page.limit);
   const last = items.at(-1);
-  return sorted.length > page.limit && last !== undefined ? { items, nextCursor: last } : { items };
+  return sorted.length > page.limit &&
+    // Stryker disable next-line ConditionalExpression: sorted.length > page.limit implies items is non-empty so last is defined
+    last !== undefined
+    ? { items, nextCursor: last }
+    : { items };
 }

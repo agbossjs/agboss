@@ -649,9 +649,11 @@ describe("#1616: sqlite fair-claim and tenant-queue-state edge cases", () => {
       expect(
         activeTenantsPageOf(db, "child_execution_queue", { limit: 401 }).nextCursor,
       ).toBeUndefined();
+      const allSqlTenants = activeTenantsPageOf(db, "child_execution_queue", { limit: 1000 });
+      expect(allSqlTenants.nextCursor).toBeUndefined();
       expect(
-        activeTenantsPageOf(db, "child_execution_queue", { limit: 1000 }).nextCursor,
-      ).toBeUndefined();
+        activeTenantsPageOf(db, "child_execution_queue", { limit: allSqlTenants.items.length }),
+      ).toStrictEqual({ items: allSqlTenants.items });
 
       // activeSql omits json_each when externalActiveByTenant is absent or has only invalid entries
       const emptyExternal = activeSql(T0.getTime(), {});

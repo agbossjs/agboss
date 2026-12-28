@@ -47,7 +47,12 @@ interface Ranked {
   readonly rank: readonly [severity: number, kind: number, impact: number];
 }
 
-const SEVERITIES: readonly HotspotSeverity[] = ["critical", "high", "medium"];
+const SEVERITIES: readonly HotspotSeverity[] = [
+  // Stryker disable next-line StringLiteral: indexOf returns -1 for the first element, still strictly before "high" and "medium"
+  "critical",
+  "high",
+  "medium",
+];
 // Stryker disable next-line StringLiteral: indexOf returns -1 for the first element, still strictly before every NODE_RULES index (>= 1), and judge-human-drift is always critical
 const KINDS: readonly HotspotKind[] = ["judge-human-drift", ...NODE_RULES.map(([kind]) => kind)];
 

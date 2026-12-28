@@ -100,7 +100,12 @@ async function serveProbe(
       : kind === "detail"
         ? await detailOf(app)
         : await readinessOf(app, readiness);
-  if (answer.report !== undefined && kind !== "detail") serving.probed(kind, answer.report, req);
+  if (
+    answer.report !== undefined &&
+    // Stryker disable next-line ConditionalExpression: detailOf never sets answer.report
+    kind !== "detail"
+  )
+    serving.probed(kind, answer.report, req);
   writeJson(res, answer);
 }
 

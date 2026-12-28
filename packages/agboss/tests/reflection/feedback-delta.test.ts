@@ -54,6 +54,7 @@ describe("the delta of a feedback (#1664)", () => {
     expect(feedback(judged(true), 1).delta.judgeHumanDisagreements).toBe(0);
     expect(feedback(judged(false), -1).delta.judgeHumanDisagreements).toBe(0);
     expect(feedback(judged(true), 0).delta.judgeHumanDisagreements).toBe(0);
+    expect(feedback(judged(false), 0).delta.judgeHumanDisagreements).toBe(0);
   });
 
   it("counts no disagreement with a judge whose own call failed: it gave no verdict", () => {

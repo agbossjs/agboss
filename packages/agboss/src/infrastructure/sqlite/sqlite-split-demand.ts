@@ -139,7 +139,9 @@ export function childDemandByRootOf(
   const last = slice.at(-1);
   return {
     items,
-    ...(rows.length > page.limit && last !== undefined
+    ...(rows.length > page.limit &&
+    // Stryker disable next-line ConditionalExpression: rows.length > page.limit implies items is non-empty so last is defined
+    last !== undefined
       ? { nextCursor: `${last.tenant_id}\u0000${last.root_execution_id}` }
       : {}),
     ...(running.isTruncated ? { isTruncated: true } : {}),

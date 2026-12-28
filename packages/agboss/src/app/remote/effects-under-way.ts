@@ -106,7 +106,12 @@ function taskAt(
 ): { readonly place: string; readonly step: string } {
   const dispatched = task.path?.[1];
   const branch = typeof dispatched === "number" ? launch?.branches[dispatched] : undefined;
-  if (launch === undefined || launch === null || branch?.node !== task.name) {
+  if (
+    launch === undefined ||
+    // Stryker disable next-line ConditionalExpression: null?.node is undefined so branch?.node !== task.name handles null
+    launch === null ||
+    branch?.node !== task.name
+  ) {
     const visit = (visits?.[task.name] ?? 0) + 1;
     return {
       place: placeOf(executionId, [task.name, visit]),
@@ -195,7 +200,12 @@ export async function childEffectsOf(
   try {
     const deps = parts.registry.depsOf(row.workflow);
     const saver = deps?.pause?.checkpointer;
-    if (deps === undefined || saver === undefined) return undefined;
+    if (
+      deps === undefined ||
+      // Stryker disable next-line ConditionalExpression: reading undefined saver inside try throws and catch returns undefined
+      saver === undefined
+    )
+      return undefined;
     const { thread } = await decodedRun(parts.serde, row.run);
     const { tenantId, executionId, rootExecutionId } = row;
     const run = { deps, saver, tenantId, thread, executionId, rootExecutionId };

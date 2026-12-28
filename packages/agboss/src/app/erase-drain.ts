@@ -218,7 +218,11 @@ export async function draining(
   const stuck = drain.left.length > 0 && !isGivenUp(options, waiting);
   const progress: Progress = {
     ...from,
-    ...(stuck && waiting !== undefined ? { waiting } : {}),
+    ...(stuck &&
+    // Stryker disable next-line ConditionalExpression: omitting { waiting: undefined } matches omitting waiting
+    waiting !== undefined
+      ? { waiting }
+      : {}),
     cancelled: drain.cancelled,
     unfinishedUndo: drain.left,
   };

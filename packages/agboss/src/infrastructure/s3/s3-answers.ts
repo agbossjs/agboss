@@ -80,7 +80,11 @@ function characterOf(entity: string): string | undefined {
 /** An XML text with its entities read; `undefined` when one of them names no character. */
 function unescaped(text: string): string | undefined {
   // what stands before each `&`, then the entity and the text after it
-  const [start = "", ...rest] = text.split("&");
+  const [
+    // Stryker disable next-line StringLiteral: split("&") always returns at least one element
+    start = "",
+    ...rest
+  ] = text.split("&");
   let read = start;
   for (const piece of rest) {
     const end = piece.indexOf(";");
@@ -107,7 +111,11 @@ const LISTING = /<ListBucketResult[\s>][^]*<\/ListBucketResult>/;
  */
 export function listingPageOf(answer: S3Answer, prefix: string): S3ListingPage {
   if (!answer.ok) throw new S3RequestError({ operation: "LIST", status: answer.status });
-  const page = pageOf(LISTING.exec(Buffer.from(answer.body).toString("utf8"))?.[0] ?? "");
+  const page = pageOf(
+    LISTING.exec(Buffer.from(answer.body).toString("utf8"))?.[0] ??
+      // Stryker disable next-line StringLiteral: match[0] is always defined when exec matches and pageOf treats non-matching text identically
+      "",
+  );
   if (page?.keys.every((key) => key.startsWith(prefix)) !== true)
     throw new S3RequestError({
       operation: "LIST",
@@ -123,7 +131,13 @@ export function listingPageOf(answer: S3Answer, prefix: string): S3ListingPage {
 /** The page of a listing's XML; `undefined` when it cannot be read whole. */
 function pageOf(xml: string): S3ListingPage | undefined {
   const keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)]
-    .map((match) => unescaped(match[1] ?? ""))
+    .map((match) =>
+      unescaped(
+        match[1] ??
+          // Stryker disable next-line StringLiteral: regex group 1 is always captured on every match
+          "",
+      ),
+    )
     .filter((key) => key !== undefined);
   if (keys.length !== [...xml.matchAll(/<Contents[\s>]/g)].length) return undefined;
   if (xml.includes("<IsTruncated>false</IsTruncated>")) return { keys, next: undefined };

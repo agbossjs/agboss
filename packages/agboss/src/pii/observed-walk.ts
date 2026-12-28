@@ -29,7 +29,9 @@ export type Walk = Generator<string, unknown, string>;
 const CLEAN_KEYS = 4096;
 
 const isContentBlock = (value: unknown): value is ContentBlock =>
-  typeof value === "object" && value !== null;
+  typeof value === "object" &&
+  // Stryker disable next-line ConditionalExpression: { ...null, type } equals { type }
+  value !== null;
 
 /** The names a DTO's class declares: code, not data. */
 const declaredOf = (value: object): ReadonlySet<string> => {

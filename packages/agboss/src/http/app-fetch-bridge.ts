@@ -12,7 +12,11 @@ const HOP_BY_HOP = new Set(["connection", "transfer-encoding", "keep-alive"]);
 
 /** The status and headers of the head `HTTP/1.1 200 OK\r\nname: value…`. */
 function headOf(text: string): { readonly status: number; readonly headers: Headers } {
-  const [statusLine = "", ...lines] = text.split("\r\n");
+  const [
+    // Stryker disable next-line StringLiteral: split("\r\n") always returns at least one element
+    statusLine = "",
+    ...lines
+  ] = text.split("\r\n");
   const headers = new Headers();
   for (const line of lines) {
     const colon = line.indexOf(":");

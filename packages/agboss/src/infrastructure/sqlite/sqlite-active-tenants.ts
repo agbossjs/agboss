@@ -138,5 +138,9 @@ export function activeTenantsPageOf(
   const all = rows.map((row) => String(row.tenant_id));
   const items = all.slice(0, page.limit);
   const last = items.at(-1);
-  return all.length > page.limit && last !== undefined ? { items, nextCursor: last } : { items };
+  return all.length > page.limit &&
+    // Stryker disable next-line ConditionalExpression: all.length > page.limit implies items is non-empty so last is defined
+    last !== undefined
+    ? { items, nextCursor: last }
+    : { items };
 }

@@ -72,7 +72,10 @@ export class WaitingMark {
     this.clock = clock;
     this.#token = lease.token;
     this.#key = treeKeyOf(lease.tenantId, lease.rootExecutionId);
-    lost.addEventListener("abort", () => void this.close(), { once: true });
+    lost.addEventListener("abort", () => void this.close(), {
+      // Stryker disable next-line BooleanLiteral: AbortSignal aborts at most once
+      once: true,
+    });
     if (lease.takenOverFrom === undefined) return;
     this.#written = undefined;
     this.#write();

@@ -26,7 +26,10 @@ export function pathUnder(
   req: IncomingMessage,
 ): { path: string; query: URLSearchParams } | undefined {
   const target = req.url ?? "/";
-  const raw = target.split("?", 1)[0] ?? "";
+  const raw =
+    target.split("?", 1)[0] ??
+    // Stryker disable next-line StringLiteral: split("?", 1) always returns at least one element so the fallback is unreachable
+    "";
   const url =
     raw.startsWith("/") && !raw.startsWith("//")
       ? new URL(target, "http://control-plane.invalid")

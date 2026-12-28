@@ -26,7 +26,12 @@ import {
 
 /** When the time of the attempt under way is over; none: unreadable, untimed, or ended. */
 export function overAt(call: OutboundCallRecord | undefined): number | undefined {
-  if (call?.status !== OutboundCallStatus.Pending || call.timeout === undefined) return undefined;
+  if (
+    call?.status !== OutboundCallStatus.Pending ||
+    // Stryker disable next-line ConditionalExpression: Number.isFinite(undefined) is false on the next line
+    call.timeout === undefined
+  )
+    return undefined;
   if (!Number.isFinite(call.timeout) || call.timeout < 0) return undefined;
   const started = Date.parse(call.attemptStartedAt ?? call.recordedAt);
   if (!Number.isFinite(started)) return undefined;
