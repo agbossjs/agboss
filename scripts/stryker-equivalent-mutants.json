@@ -1308,5 +1308,275 @@
     "replacement": "true",
     "nth": 1,
     "reason": "#record is called only when #tried returned a problem with isRecorded !== true; #tried returns early unless isRecorded || isAsked || this.#unrecorded !== undefined, so when erasure is undefined (isAsked is false) this.#unrecorded is always defined and erasure === this.#unrecorded is false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/calls-asked.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (value === undefined) return undefined;",
+    "original": "value === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When value is undefined, finiteNumberIn uses optional chaining and checks typeof === \"number\", returning undefined for both heldAt and holdEpoch so askLiftedOf still returns undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/calls-asked.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return typeof found === \"number\" && Number.isFinite(found) ? found : undefined;",
+    "original": "typeof found === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Number.isFinite returns false without type coercion for every non-number value, so the typeof guard is redundant."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/hold-commands.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "return one === undefined ? [] : [one];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "Private namedTrees only reaches this return when selection.executionId is defined; sole caller selectedPage immediately filters with rootExecutionId === executionId, which drops the string sentinel."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/hold-of-calls.ts",
+    "mutator": "ConditionalExpression",
+    "line": "surface.costLedger !== undefined &&",
+    "original": "surface.costLedger !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "bookCompletedTreePrices immediately checks if (surface.costLedger === undefined || surface.outboundCalls === undefined) return; on its first line without touching any field or log."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/observed-pass.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (found === undefined || found === error) return error;",
+    "original": "found === error",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When found === error, carrySpend(error, unrecordedSpendOf(error, scope), scope) computes spendNotIn(joinedSpend([], spend), spend), which is empty by call id or object identity, so carrySpend returns without mutating anything."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/context/frame-hold.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const held = of !== undefined && hold.unknown?.has(of) === true ? hold.error : holdIn(hold);",
+    "original": "of !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "hold.unknown is a Map<string, UnknownCall> populated exclusively with string keys from stepIdentityOf(run.key), so hold.unknown?.has(undefined) is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/unknown-calls.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (unknownIn(error) !== undefined)",
+    "original": "unknownIn(error) !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When unknownIn(error) is undefined, keptUnknownCalls passes [] to keptCalls, which returns immediately without touching trees or log; treeOfExecution is a pure read of frame.execution."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/unknown-calls.ts",
+    "mutator": "OptionalChaining",
+    "line": "parts?.log?.warn(",
+    "original": "parts?.log",
+    "replacement": "parts.log",
+    "nth": 1,
+    "reason": "Line 151 returns early whenever parts?.trees is undefined, so parts is guaranteed defined when line 160 runs."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/late-write-flush.ts",
+    "mutator": "StringLiteral",
+    "line": "return (await retakeOrFail(ctx, [target, ...remaining], error)) ? \"continue\" : \"stop\";",
+    "original": "\"continue\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "Sole caller flushSingle only tests next === \"stop\", so any other string (including \"\") behaves identically."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/pass-wait-helpers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "scopeKey === undefined && executionId === undefined",
+    "original": "scopeKey === undefined && executionId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "When both scopeKey and executionId are undefined, the fallback predicate evaluates (true || ...) && (true || ...), which always returns true without touching entry properties."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/pass-wait.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (stepEntries === undefined) return [];",
+    "original": "stepEntries === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Every caller of private #openNow() guards with this.hasOpen(), which returns false whenever stepEntries is undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/pass-wait.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (stepEntries === undefined || !this.hasOpen()) return;",
+    "original": "stepEntries === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "this.hasOpen() returns false whenever stepEntries is undefined, so !this.hasOpen() is already true in that case."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/child-parked.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return isPause(error) || isPause(reason) || isStop(error) || isStop(reason);",
+    "original": "isPause(error) || isPause(reason)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "ExecutionPausedError extends ExecutionStoppedError, so isPause(x) implies isStop(x) for every value x."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/runtime/child-parked.ts",
+    "mutator": "LogicalOperator",
+    "line": "return isPause(error) || isPause(reason) || isStop(error) || isStop(reason);",
+    "original": "isPause(error) || isPause(reason)",
+    "replacement": "isPause(error) && isPause(reason)",
+    "nth": 1,
+    "reason": "ExecutionPausedError extends ExecutionStoppedError, so isPause(x) implies isStop(x) for every value x."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/outbound-call-unknown.ts",
+    "mutator": "ConditionalExpression",
+    "line": "now !== undefined && (now.status !== found.status || now.attemptOwner !== found.attemptOwner)",
+    "original": "now !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "When now is undefined, reading now.status throws a TypeError that is caught by the enclosing try/catch returning false, matching the original return value."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/outbound-call-unknown.ts",
+    "mutator": "BlockStatement",
+    "line": "} catch {",
+    "original": "{\n    // not readable now: what the lookup said stands, and the call's outcome is not known\n    return false;\n  }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "Private isMovedOn is only called from unsettledBy as `if (await isMovedOn(run, found)) return undefined;`, where returning undefined is falsy just like false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-effects.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "...(exits.next === undefined ? [] : [exits.next]),",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "Private edgesOf is only called by nextOf, which maps edge.to (undefined for a string), and reachableNodes drops keys missing from graph.nodes via ?? []."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-effects.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "return [...(exits === undefined ? [] : edgesOf(exits).map((edge) => edge.to)), ...launched];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "nextOf only feeds reachableNodes, which drops \"Stryker was here\" via graph.nodes.get(id) ?? [] because no node has that id."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-effects.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const child = node.component === deps.graph.type ? deps : deps.childDepsOf?.(node.component);",
+    "original": "node.component === deps.graph.type",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "effectsOfFork seeds above with [deps.graph.type] and recurses with [...above, node.component] as deps switches to child, so line 63 already returns [] whenever node.component === deps.graph.type."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-surrogates.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return typeof input === \"function\" ? (input as DtoClass) : undefined;",
+    "original": "typeof input === \"function\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "WorkflowStartInput is always a DtoClass function, a ListWrapper object, or a plain field-map object; non-function variants have no Symbol.metadata so fieldsOf(input) returns [] just like dto === undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-counters.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return on === undefined || next === undefined || launched !== undefined ? null : { ...on, next };",
+    "original": "next === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Private sidePathAfter is only called via countersWith from countersAfter, which passes entered: string to mainStepsOf, so next is always a string and never undefined."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-project.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return writer !== undefined && order.has(writer);",
+    "original": "writer !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "order is a Map<string, number> keyed exclusively by strings from stepKey(step), so order.has(undefined) is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-visits.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (frontier !== undefined && isMainPath(graph, frontier))",
+    "original": "frontier !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "isMainPath checks graph.nodes.has(nodeId), and graph.nodes only has string keys, so isMainPath(graph, undefined) is always false."
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/fork-source.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (found === undefined || workflow === undefined)",
+    "original": "found === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Line 229 defines workflow = found && workflowNamed(...), so whenever found === undefined, workflow is also undefined and the second branch already triggers."
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/graph-proof.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const component = typeof value === \"function\" ? componentOf(value) : undefined;",
+    "original": "typeof value === \"function\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Private partsOf is only called from line 28 inside if (typeof value === \"function\"), so typeof value === \"function\" is always true."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/analyse/compensation-walk.ts",
+    "mutator": "ConditionalExpression",
+    "line": "finding.kind !== CompensationFindingKind.OutOfOrder && finding.finish,",
+    "original": "finding.kind !== CompensationFindingKind.OutOfOrder",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "Both callers of private claimOf in withoutDoubled skip OutOfOrder findings before calling claimOf."
+  },
+  {
+    "package": "agboss",
+    "file": "src/flow/analyse/compensation-walk.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (finding.kind === CompensationFindingKind.OutOfOrder || !finding.isRepeated)",
+    "original": "finding.kind === CompensationFindingKind.OutOfOrder",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "OutOfOrder findings never carry an isRepeated property, so !finding.isRepeated is !undefined (true) for every OutOfOrder finding."
   }
 ]
