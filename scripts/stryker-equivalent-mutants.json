@@ -3728,5 +3728,15 @@
     "replacement": "{}",
     "nth": 1,
     "reason": "falling off the end of eventOf returns undefined, identical to return undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (matches(stepKey)) return true;",
+    "original": "matches(stepKey)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "callKeyDigestUnder is HMAC-SHA256 over the length-prefixed injective identityOf(tenantId, name, idempotencyKey), and nearKeys holds distinct step keys; matches(stepKey) and matches(other) for other !== stepKey can both be true only on an HMAC-SHA256 collision (even across the up-to-two secrets)."
   }
 ]

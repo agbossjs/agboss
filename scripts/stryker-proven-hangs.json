@@ -1258,5 +1258,68 @@
     "anchor": "const found: number[] = []; const latest = Math.min(text.length - limits.holdback, limits.openAt);",
     "kind": "wall-clock",
     "reason": "cutCandidates yields \"Stryker was here\" as a cut offset; provenCutOf returns { at: \"Stryker was here\", ... }, so StreamObservabilityMasker.#drained runs this.#text.slice(\"Stryker was here\") which equals this.#text.slice(0) = this.#text and loops forever awaiting #provenCutOf (reproduced locally as a timeout on stream-masker-cut-safety.test.ts, which runs before stream-segment-cut.test.ts)"
+  },
+  {
+    "shard": "recovery-pass",
+    "file": "src/app/recover-root.ts",
+    "mutator": "BooleanLiteral",
+    "replacement": "true",
+    "anchor": "await gate(root, { stamps: false, isPointKnown: treesReadBy(deps).has(runId) });",
+    "kind": "runtime-error",
+    "reason": "setting stamps: true lets decideResume call stamp without holding a lease (same mechanism as the existing ObjectLiteral {} entry on this line); in the cold run Stryker's Vitest runner crashed with 'TypeError: Cannot convert object to primitive value' in errorToString ('Test runner crashed'), counted as a RuntimeError instead of a kill; tests/app/recover-root-units.test.ts now also asserts stamps: false directly"
+  },
+  {
+    "shard": "recovery-takeover-limits",
+    "file": "src/app/takeover-streak.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const heldKey = (lifts: number, index: number): string => `@agboss/takeover-held/${String(lifts)}/${String(index)}`;",
+    "kind": "wall-clock",
+    "reason": "heldKey returns undefined, so after the first keptHeldDetail write every call to heldDetails reads key undefined and sees the stored detail forever (infinite awaited-promise loop); reproduced alone on CI as a wall-clock Timeout (1627.5 s); tests/app/takeover-streak.test.ts now also asserts the exact @agboss/takeover-held/0/0 key on the first write"
+  },
+  {
+    "shard": "reflection-rollup",
+    "file": "src/reflection/recorder.ts",
+    "mutator": "CallExpression",
+    "replacement": ";",
+    "anchor": "read.catch(() => undefined); return read;",
+    "kind": "runtime-error",
+    "reason": "removing the rejection handler on the background variantOf read causes an unhandled promise rejection when variantOf rejects, crashing Stryker's Vitest runner with 'TypeError: Cannot convert object to primitive value' in errorToString ('Test runner crashed'), counted as a RuntimeError instead of a kill (same mechanism as cloud-auth refreshing-cache.ts)"
+  },
+  {
+    "shard": "undone-effects-flow",
+    "file": "src/flow/runtime/compensation/mixed-kept.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[\"Stryker was here\"]",
+    "anchor": "Array.isArray(value) ? value.flatMap((one: unknown) => read(one) ?? []) : [];",
+    "kind": "wall-clock",
+    "reason": "listOf returns [\"Stryker was here\"] for absent non-array fields when keepUnknownEffects builds found[i].mixed, while effectsIn reads the saved array back through keptMixedOf and drops the invalid string so isSame(stored, found[i]) is always false; keepUnknownEffects's for (;;) loop writes @agboss/effects-unknown/N forever (reproduced alone on CI as a wall-clock Timeout of 980.6 s and locally as a hang inside tests/flow/runtime/undo-target-units.test.ts)"
+  },
+  {
+    "shard": "undone-effects-flow",
+    "file": "src/flow/runtime/compensation/mixed-kept.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "export const treeValueOf = (value: object): ExecutionTreeValue => JSON.parse(JSON.stringify(value)) as ExecutionTreeValue;",
+    "kind": "wall-clock",
+    "reason": "treeValueOf returns undefined, so saveIfAbsentInTree stores undefined under @agboss/effects-unknown/0 while listsOf stops at findByIdInTree(...) === undefined; missing stays non-empty forever and keepUnknownEffects's for (;;) loop spins indefinitely on awaited store calls (static mutant; wall-clock Timeout in the cold run)"
+  },
+  {
+    "shard": "unwind-calls",
+    "file": "src/app/compensation/owed-undos.ts",
+    "mutator": "BooleanLiteral",
+    "replacement": "false",
+    "anchor": "return { name, callId, executionId, undoOf, needsUndoByHand: true }; }",
+    "kind": "wall-clock",
+    "reason": "leftToPerson sets needsUndoByHand: false, which keepUnknownEffects preserves in found via ...marks, while effectsIn/flagsOf drops any value other than true when reading back from the tree; isSame sees undefined !== false so keepUnknownEffects's for (;;) loop writes @agboss/effects-unknown/N forever before openedUndos can return (reproduced alone on CI as a wall-clock Timeout of 1239.2 s)"
+  },
+  {
+    "shard": "unwind-calls",
+    "file": "src/app/compensation/recorded-calls.ts",
+    "mutator": "BooleanLiteral",
+    "replacement": "false",
+    "anchor": "return { name: call.name, callId: call.idempotencyKey, executionId, needsUndoByHand: true }; }",
+    "kind": "wall-clock",
+    "reason": "missingCheckpointEffect sets needsUndoByHand: false, which keepUnknownEffects preserves in found via ...marks, while effectsIn/flagsOf drops any value other than true when reading back from the tree; isSame sees undefined !== false so keepUnknownEffects's for (;;) loop writes @agboss/effects-unknown/N forever before recordedCallsListed can return (reproduced alone on CI as a wall-clock Timeout of 1271.0 s)"
   }
 ]

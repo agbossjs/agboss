@@ -104,6 +104,8 @@ describe("#1878: keptHeldDetail and heldDetailOf", () => {
 
     expect(await heldDetailOf(trees, TREE)).toBeUndefined();
     await keptHeldDetail(trees, TREE, "first detail");
+    expect(saves).toHaveBeenCalledWith(TREE, "@agboss/takeover-held/0/0", "first detail");
+    expect(await trees.findByIdInTree(TREE, "@agboss/takeover-held/0/0")).toBe("first detail");
     await keptHeldDetail(trees, TREE, "first detail");
     expect(saves).toHaveBeenCalledTimes(1);
     expect(await trees.findByIdInTree(TREE, "@agboss/takeover-held/0/1")).toBeUndefined();

@@ -210,6 +210,7 @@ describe("#633: recoverRootOf", () => {
       policy: undefined,
     })(recordOf(), signal);
 
+    expect(mocks.gateOptions.at(-1)).toEqual({ stamps: false, isPointKnown: false });
     const [request] = mocks.requests;
     await expect(request?.point()).resolves.toEqual({ node: "n" });
     expect(mocks.restingPointOfRoot).toHaveBeenCalledExactlyOnceWith(deps, {

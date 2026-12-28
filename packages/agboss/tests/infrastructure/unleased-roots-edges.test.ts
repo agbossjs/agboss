@@ -1170,6 +1170,7 @@ describe("in-memory and SQLite split demand, wake queues, clauses, and refusals 
 
     const dPage = childDemandByRootOf(db, nowMs, {}, { limit: 3 });
     expect(childDemandByRootOf(db, nowMs, {}, { limit: -1 })).toEqual({ items: [] });
+    expect(childDemandByRootOf(db, nowMs, {}, { limit: -2 })).toEqual({ items: [] });
     expect(dPage.items.map((one) => one.rootExecutionId)).toEqual(["a-1", "a-2", "a-3"]);
     expect(dPage.nextCursor).toBe(treeKeyOf("A", "a-3"));
     expect(
