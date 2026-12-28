@@ -766,6 +766,17 @@ describe("fork-replay edge cases", () => {
     });
     const state = { ...BASE_STATE, target: { nodeId: "s", visitNumber: 2, index: 1 } };
 
+    // Legacy 0.1.3 record without a2aCalls constructs ForkReplay without throwing
+    const legacyRecord = asFixture<ExecutionHistoryRecord>({
+      ...record,
+      actionCalls: undefined,
+      a2aCalls: undefined,
+    });
+    const legacyReplay = new ForkReplay(legacyRecord, state, false);
+    expect(
+      await legacyReplay.answerTo({ boundary: "a2a", name: "peer.send", input: { q: "new" } }),
+    ).toBeUndefined();
+
     const replayLive = new ForkReplay(record, state, false);
     expect(
       await replayLive.answerTo({ boundary: "tool", name: "tool-a", input: { q: "before" } }),
