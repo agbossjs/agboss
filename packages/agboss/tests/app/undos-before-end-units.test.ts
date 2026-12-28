@@ -89,6 +89,21 @@ describe("what the tree ends with", () => {
     expect(ended.compensations).toEqual([paid.undo]);
   });
 
+  it("appends skipped undo records after the tree's own compensation records", () => {
+    const paid = failedEntry("paid");
+    const skipped = failedEntry("skipped").undo;
+    if (skipped === undefined) throw new Error("expected undo record");
+
+    const ended = endOf(
+      "root-1",
+      cancelled,
+      { known: [paid], mirrored: [], awaited: none },
+      { closed: [], failures: [], skipped: [skipped] },
+    );
+
+    expect(ended.compensations).toEqual([paid.undo, skipped]);
+  });
+
   it("a cause whose chain comes back to itself is read once", () => {
     const first = new Error("first");
     first.cause = new Error("second", { cause: first });

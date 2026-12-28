@@ -19,7 +19,7 @@ export default defineConfig({
       "tests/app/{compensation-*,kept-undo-*,undo-*,action-fence,child-failure-once,*end-once*,finished-work*,error-class-route,zombie-evidence,cancel*,execution-fence}.test.ts",
       "tests/app/{held-undo,held-undo-units,kept-entries,kept-entries-units}.test.ts",
       "tests/app/{unknown-call-cancel,unknown-call-undo,owed-undo-calls,owed-undo-crash,owed-undo-crash.sqlite}.test.ts",
-      "tests/app/{unwinding-takeover-units,tree-unwind-units}.test.ts",
+      "tests/app/{unwinding-takeover-units,tree-unwind-units,undos-before-end-units,late-undo-last-look}.test.ts",
       "tests/budgets/{held-undo,held-branch,exemption-scope}.test.ts",
       "tests/errors/recorded-error.test.ts",
       "tests/flow/runtime/held-undo.test.ts",

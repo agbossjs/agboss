@@ -11,6 +11,13 @@ import type { AppDeps } from "../../src/app/app-deps.js";
 import type { CancelParts } from "../../src/app/cancel-requests.js";
 import type { ExecutionLeases, HeldExecutionLease } from "../../src/app/execution-leases.js";
 import { unwindingDeps } from "../../src/app/tree-unwind.js";
+import { UndoingLease } from "../../src/app/lease-undos.js";
+import { BeginUndoAnswer, UndoScope } from "../../src/infrastructure/execution-undo.js";
+import type { FrameLease } from "../../src/flow/context/frame.js";
+import type {
+  ExecutionLease,
+  ExecutionLeaseRepository,
+} from "../../src/infrastructure/execution-lease.repository.js";
 import { endedUnwindingAtTake, endUnwindingIfFree } from "../../src/app/unwinding-takeover.js";
 import { CompensationReason } from "../../src/flow/compensation.js";
 import {
@@ -191,11 +198,13 @@ describe("#633: the sweep's take of a root mid-undo", () => {
     const take = tryHold.mock.calls[0]?.[1] as {
       reason: string;
       isTakeover: boolean;
+      isReading: boolean;
       isOver: () => Promise<boolean>;
     };
     expect(tryHold.mock.calls[0]?.[0]).toEqual(TREE);
-    expect([take.reason, take.isTakeover, await take.isOver()]).toEqual([
+    expect([take.reason, take.isTakeover, take.isReading, await take.isOver()]).toEqual([
       LeaseTakeoverReason.Unwinding,
+      true,
       true,
       true,
     ]);
@@ -262,5 +271,65 @@ describe("#633: a pass's root unwind", () => {
 
     expect((error as Error).message).toBe("undone");
     expect(undo).toEqual({ compensations: [{ status: "x" }] });
+  });
+});
+
+class TestUndoingLease extends UndoingLease {
+  readonly lostCalled = vi.fn((): never => {
+    throw new Error("lease-lost-called");
+  });
+  readonly #held: ExecutionLease;
+
+  constructor(repository: ExecutionLeaseRepository, held: ExecutionLease) {
+    super({ repository, events: { emit: () => undefined } as never }, TREE, {
+      token: held.token,
+      takenOverFrom: held.takenOverFrom,
+    });
+    this.#held = held;
+  }
+
+  protected override heldNow(): ExecutionLease | undefined {
+    return this.#held;
+  }
+
+  protected override lost(): never {
+    return this.lostCalled();
+  }
+}
+
+describe("UndoingLease", () => {
+  const held = {
+    rootExecutionId: "root-1",
+    token: 7,
+    holderInstanceId: "inst-1",
+    takenOverFrom: undefined,
+  } as ExecutionLease;
+  const req = { undoId: "u".repeat(64), scope: UndoScope.Tree };
+
+  it("calls lost when beginUndo returns LeaseLost and returns other answers", async () => {
+    const beginUndo = vi
+      .fn()
+      .mockResolvedValueOnce(BeginUndoAnswer.Begun)
+      .mockResolvedValueOnce(BeginUndoAnswer.LeaseLost);
+    const repo = { beginUndo, finishUndo: vi.fn(), markedOf: vi.fn() } as never;
+    const lease = new TestUndoingLease(repo, held) as TestUndoingLease & FrameLease;
+
+    await expect(lease.beginUndo(TREE, req)).resolves.toBe(BeginUndoAnswer.Begun);
+    expect(lease.lostCalled).not.toHaveBeenCalled();
+
+    await expect(lease.beginUndo(TREE, req)).rejects.toThrow("lease-lost-called");
+    expect(lease.lostCalled).toHaveBeenCalledOnce();
+  });
+
+  it("calls lost when finishUndo returns false", async () => {
+    const finishUndo = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const repo = { beginUndo: vi.fn(), finishUndo, markedOf: vi.fn() } as never;
+    const lease = new TestUndoingLease(repo, held) as TestUndoingLease & FrameLease;
+
+    await expect(lease.finishUndo(TREE, req.undoId)).resolves.toBeUndefined();
+    expect(lease.lostCalled).not.toHaveBeenCalled();
+
+    await expect(lease.finishUndo(TREE, req.undoId)).rejects.toThrow("lease-lost-called");
+    expect(lease.lostCalled).toHaveBeenCalledOnce();
   });
 });

@@ -223,4 +223,95 @@ describe("#786: a claimed root and an erasure an instance left", () => {
     ]);
     expect(wait.first).toBe(minutes(5));
   });
+
+  it("handles undefined optional store methods/own, custom wait, NUL warning key, exact 1000 cap, and executionId attribute", async () => {
+    const warn = vi.fn();
+    const refuseWake = vi.fn(() => Promise.resolve(true));
+    const optionalStore = asFixture<RefusalStore>({
+      wakeVersionOf: undefined,
+      refuseWake: undefined,
+      isCancelRequested: () => Promise.resolve(false),
+      stopOf: () => Promise.resolve(undefined),
+    });
+    const noOwn = wakeRefuserOf(optionalStore, undefined, asFixture<FrameworkLog>({ warn }));
+    await expect(noOwn.seen(ROOT)).resolves.toBeUndefined();
+    await expect(
+      noOwn.leftByBuild(ROOT, "1", WakeRefusalReason.Incompatible),
+    ).resolves.toBeUndefined();
+    await expect(noOwn.blockedHere(ROOT)).resolves.toBeUndefined();
+    await expect(noOwn.failed(ROOT, WakeRefusalReason.Failed)).resolves.toBeUndefined();
+
+    // Custom wait is forwarded to refuseWake
+    const customWait = { first: minutes(2), most: minutes(10) };
+    const customStore: RefusalStore = {
+      wakeVersionOf: () => Promise.resolve("3"),
+      refuseWake,
+      isCancelRequested: () => Promise.resolve(false),
+      stopOf: () => Promise.resolve(undefined),
+    };
+    const custom = wakeRefuserOf(
+      customStore,
+      asFixture<OwnBuild>({ application: "shop", ref: BUILD }),
+      asFixture<FrameworkLog>({ warn }),
+    );
+    await custom.failed(ROOT, WakeRefusalReason.Failed, customWait);
+    expect(refuseWake).toHaveBeenCalledWith(expect.objectContaining({ wait: customWait }));
+    expect(warn).toHaveBeenCalledWith(
+      "wake.work-refused",
+      expect.any(String),
+      expect.objectContaining({ executionId: "root-1" }),
+    );
+
+    // NUL separator prevents ("ab", "c") and ("a", "bc") from colliding in warned set
+    warn.mockClear();
+    const nulRefuser = wakeRefuserOf(
+      customStore,
+      asFixture<OwnBuild>({ application: "shop", ref: BUILD }),
+      asFixture<FrameworkLog>({ warn }),
+    );
+    await nulRefuser.failed(
+      { kind: WakeRefusalKind.QueuedRoot, tenantId: "ab", rowId: "c", rootExecutionId: "" },
+      WakeRefusalReason.Failed,
+    );
+    await nulRefuser.failed(
+      { kind: WakeRefusalKind.QueuedRoot, tenantId: "a", rowId: "bc", rootExecutionId: "" },
+      WakeRefusalReason.Failed,
+    );
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0]?.[2]).not.toHaveProperty("executionId");
+
+    // Exact 1000 warning cap: clears on the 1001st distinct key (when size === 1000)
+    warn.mockClear();
+    const capRefuser = wakeRefuserOf(
+      customStore,
+      asFixture<OwnBuild>({ application: "shop", ref: BUILD }),
+      asFixture<FrameworkLog>({ warn }),
+    );
+    const keyRow = (i: number) => ({
+      kind: WakeRefusalKind.Erasure,
+      tenantId: "t",
+      rowId: `j-${String(i)}`,
+      rootExecutionId: "",
+    });
+    for (let i = 0; i < 1000; i += 1) await capRefuser.failed(keyRow(i), WakeRefusalReason.Failed);
+    expect(warn).toHaveBeenCalledTimes(1000);
+    // Still at 1000: row 0 is still remembered, so no new warning
+    await capRefuser.failed(keyRow(0), WakeRefusalReason.Failed);
+    expect(warn).toHaveBeenCalledTimes(1000);
+    // 1001st distinct row hits size === 1000, clearing the set before adding j-1000
+    await capRefuser.failed(keyRow(1000), WakeRefusalReason.Failed);
+    expect(warn).toHaveBeenCalledTimes(1001);
+    // j-0 was cleared so it warns again; j-1000 is kept so it does not
+    await capRefuser.failed(keyRow(0), WakeRefusalReason.Failed);
+    await capRefuser.failed(keyRow(1000), WakeRefusalReason.Failed);
+    expect(warn).toHaveBeenCalledTimes(1002);
+
+    // refuseWake: undefined resolves cleanly
+    const noWrite = wakeRefuserOf(
+      { ...customStore, refuseWake: undefined },
+      asFixture<OwnBuild>({ application: "shop", ref: BUILD }),
+      asFixture<FrameworkLog>({ warn }),
+    );
+    await expect(noWrite.failed(ROOT, WakeRefusalReason.Failed)).resolves.toBeUndefined();
+  });
 });

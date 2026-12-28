@@ -119,4 +119,290 @@ describe("#786: the look at the rows no claim of this worker takes", () => {
       behind: [WakeRefusalReason.Blocked, BUILD],
     });
   });
+
+  it("handles schedule intervals, missing own.ref, optional methods, cached eligibility, abort, paging, blockedHere, missing root, multiple unread heads, and child status", async () => {
+    let now = 2_000_000;
+    const sweepWakeRefusals = vi.fn(() => Promise.resolve(0));
+    const findWaitingRows = vi.fn(() => Promise.resolve({ items: [] as WaitingRow[] }));
+    const listBuilds = vi.fn(() => Promise.resolve([]));
+    const blockedHere = vi.fn(() => Promise.resolve());
+    const leftByBuild = vi.fn(() => Promise.resolve());
+    const makeSources = (over: Record<string, unknown> = {}) =>
+      asFixture<WaitingSources>({
+        infrastructure: {
+          rootQueue: {
+            findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+            codecBlocked: () => Promise.resolve(undefined),
+          },
+          childQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+          clock: { now: () => new Date(now) },
+          payloadCodec: { knownIds: ["gzip"], unknownWait: 600_000 },
+        },
+        leases: { findWaitingRows, sweepWakeRefusals },
+        own: {
+          application: "shop",
+          ref: BUILD,
+          snapshot: { workflows: {} },
+          clock: { now: () => new Date(now) },
+          refreshedRank: () => Promise.resolve(BUILD.buildSequence),
+          records: { listBuilds },
+        },
+        claims: {},
+        refuser: { blockedHere, leftByBuild },
+        workflows: new Set(["desk"]),
+        recipients: () => ["listener:mine"],
+        signal: new AbortController().signal,
+        ...over,
+      });
+
+    // No own.ref returns early without sweeping or listing
+    const noRef = waitingLookOf(makeSources({ own: { application: "shop", ref: undefined } }));
+    await noRef.run();
+    expect(sweepWakeRefusals).not.toHaveBeenCalled();
+    expect(findWaitingRows).not.toHaveBeenCalled();
+
+    // Interval gating: runs at 0, skips at +29_999, runs at +30_000 (no sweep), sweeps at +600_000
+    const look = waitingLookOf(makeSources());
+    await look.run();
+    expect(sweepWakeRefusals).toHaveBeenCalledTimes(1);
+    expect(findWaitingRows).toHaveBeenCalledTimes(3);
+
+    now += 29_999;
+    await look.run();
+    expect(findWaitingRows).toHaveBeenCalledTimes(3);
+
+    now += 1;
+    await look.run();
+    expect(findWaitingRows).toHaveBeenCalledTimes(6);
+    expect(sweepWakeRefusals).toHaveBeenCalledTimes(1);
+
+    now += 600_000;
+    await look.run();
+    expect(sweepWakeRefusals).toHaveBeenCalledTimes(2);
+
+    // Optional store methods undefined (sweepWakeRefusals, findWaitingRows, codecBlocked)
+    const sparse = waitingLookOf(
+      makeSources({
+        leases: { findWaitingRows: undefined, sweepWakeRefusals: undefined },
+        infrastructure: {
+          rootQueue: {
+            findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+            codecBlocked: undefined,
+          },
+          childQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+          clock: { now: () => new Date(now) },
+          payloadCodec: undefined,
+        },
+      }),
+    );
+    await expect(sparse.run()).resolves.toBeUndefined();
+
+    // Abort mid-page stops before checking remaining rows; blocked calls blockedHere (not leftByBuild)
+    const ac = new AbortController();
+    const at = (ms: number) => new Date(NOW.getTime() + ms);
+    const head1 = rootOf("head-1", { threadId: "t1", queuedAt: at(1), payloadCodec: "zstd" });
+    const head2 = rootOf("head-2", { threadId: "t2", queuedAt: at(1), payloadCodec: "zstd" });
+    const behindT1 = rootOf("behind-t1", { threadId: "t1", queuedAt: at(2) });
+    const findRoot = vi.fn((_t: string, id: string) => {
+      if (id === "missing") return Promise.resolve(undefined);
+      if (id === "behind-t1") return Promise.resolve(behindT1);
+      if (id === "abort-1") {
+        ac.abort();
+        return Promise.resolve(undefined);
+      }
+      return Promise.resolve(undefined);
+    });
+    const pagedRows = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [
+          {
+            kind: WakeRefusalKind.QueuedRoot,
+            tenantId: TENANT,
+            rowId: "behind-t1",
+            rootExecutionId: "behind-t1",
+            version: "1",
+          },
+        ],
+        next: "p2",
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            kind: WakeRefusalKind.QueuedRoot,
+            tenantId: TENANT,
+            rowId: "missing",
+            rootExecutionId: "missing",
+            version: "1",
+          },
+          {
+            kind: WakeRefusalKind.QueuedRoot,
+            tenantId: TENANT,
+            rowId: "abort-1",
+            rootExecutionId: "abort-1",
+            version: "1",
+          },
+          {
+            kind: WakeRefusalKind.QueuedRoot,
+            tenantId: TENANT,
+            rowId: "after-abort",
+            rootExecutionId: "after-abort",
+            version: "1",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            kind: WakeRefusalKind.QueuedChild,
+            tenantId: TENANT,
+            rowId: "c-missing",
+            rootExecutionId: "r",
+            version: "1",
+          },
+          {
+            kind: WakeRefusalKind.QueuedChild,
+            tenantId: TENANT,
+            rowId: "c-running",
+            rootExecutionId: "r",
+            version: "1",
+          },
+          {
+            kind: WakeRefusalKind.QueuedChild,
+            tenantId: TENANT,
+            rowId: "c-queued",
+            rootExecutionId: "r",
+            version: "1",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ items: [] });
+    const findChild = vi.fn((_t: string, id: string) => {
+      if (id === "c-missing") return Promise.resolve(undefined);
+      if (id === "c-running") return Promise.resolve({ status: ExecutionRecordStatus.Running });
+      return Promise.resolve({
+        status: ExecutionRecordStatus.Queued,
+        snapshotHash: "other-snap",
+        buildSequence: 99,
+      });
+    });
+    const pagedLook = waitingLookOf(
+      makeSources({
+        infrastructure: {
+          rootQueue: {
+            findByTenantIdAndExecutionId: findRoot,
+            codecBlocked: () => Promise.resolve({ count: 2, rows: [head1, head2] }),
+          },
+          childQueue: { findByTenantIdAndExecutionId: findChild },
+          clock: { now: () => new Date(now) },
+          payloadCodec: { knownIds: ["gzip"], unknownWait: 600_000 },
+        },
+        leases: { findWaitingRows: pagedRows, sweepWakeRefusals },
+        signal: ac.signal,
+      }),
+    );
+    blockedHere.mockClear();
+    leftByBuild.mockClear();
+    await pagedLook.run();
+    expect(blockedHere).toHaveBeenCalledTimes(1);
+    expect(leftByBuild).not.toHaveBeenCalled();
+    expect(findRoot.mock.calls.map(([, id]) => id)).toEqual(["behind-t1", "missing", "abort-1"]);
+    // Once aborted on root page, child and notice pages stop at the first row
+    expect(findChild).not.toHaveBeenCalled();
+
+    // Child verdicts when signal is NOT aborted
+    const childLook = waitingLookOf(
+      makeSources({
+        leases: {
+          findWaitingRows: vi
+            .fn()
+            .mockResolvedValueOnce({ items: [] })
+            .mockResolvedValueOnce({
+              items: [
+                {
+                  kind: WakeRefusalKind.QueuedChild,
+                  tenantId: TENANT,
+                  rowId: "c-missing",
+                  rootExecutionId: "r",
+                  version: "1",
+                },
+                {
+                  kind: WakeRefusalKind.QueuedChild,
+                  tenantId: TENANT,
+                  rowId: "c-running",
+                  rootExecutionId: "r",
+                  version: "1",
+                },
+                {
+                  kind: WakeRefusalKind.QueuedChild,
+                  tenantId: TENANT,
+                  rowId: "c-queued",
+                  rootExecutionId: "r",
+                  version: "1",
+                },
+              ],
+            })
+            .mockResolvedValueOnce({ items: [] }),
+          sweepWakeRefusals,
+        },
+        infrastructure: {
+          rootQueue: {
+            findByTenantIdAndExecutionId: () => Promise.resolve(undefined),
+            codecBlocked: () => Promise.resolve(undefined),
+          },
+          childQueue: { findByTenantIdAndExecutionId: findChild },
+          clock: { now: () => new Date(now) },
+          payloadCodec: undefined,
+        },
+      }),
+    );
+    leftByBuild.mockClear();
+    await childLook.run();
+    expect(findChild.mock.calls.map(([, id]) => id)).toEqual([
+      "c-missing",
+      "c-running",
+      "c-queued",
+    ]);
+    expect(leftByBuild).toHaveBeenCalledTimes(1);
+    expect(leftByBuild).toHaveBeenCalledWith(
+      expect.objectContaining({ rowId: "c-queued" }),
+      "1",
+      WakeRefusalReason.Incompatible,
+    );
+
+    // codecs undefined never invokes codecBlocked
+    const codecBlockedSpy = vi.fn(() => Promise.resolve({ count: 0, rows: [] }));
+    const noCodecLook = waitingLookOf(
+      makeSources({
+        infrastructure: {
+          rootQueue: {
+            findByTenantIdAndExecutionId: () => Promise.resolve(rootOf("ok", { workflow: "desk" })),
+            codecBlocked: codecBlockedSpy,
+          },
+          childQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+          clock: { now: () => new Date(now) },
+          payloadCodec: undefined,
+        },
+        leases: {
+          findWaitingRows: vi
+            .fn()
+            .mockResolvedValueOnce({
+              items: [
+                {
+                  kind: WakeRefusalKind.QueuedRoot,
+                  tenantId: TENANT,
+                  rowId: "ok",
+                  rootExecutionId: "ok",
+                  version: "1",
+                },
+              ],
+            })
+            .mockResolvedValue({ items: [] }),
+          sweepWakeRefusals,
+        },
+      }),
+    );
+    await noCodecLook.run();
+    expect(codecBlockedSpy).not.toHaveBeenCalled();
+  });
 });

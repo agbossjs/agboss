@@ -14,6 +14,10 @@ import {
   type CompensationEntry,
 } from "../../../src/flow/compensation.js";
 import {
+  undoOf as undoRequestOf,
+  UndoKind,
+} from "../../../src/flow/runtime/compensation/undo-names.js";
+import {
   unwoundJoin,
   type JoinUnwindSite,
 } from "../../../src/flow/runtime/compensation/join-unwind.js";
@@ -27,6 +31,7 @@ import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { VirtualClock } from "../../../src/testing/index.js";
 import { seconds, type Milliseconds } from "../../../src/units/index.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { closedOf, entryOf, TREE } from "./fixtures/compensation-entries.js";
 
 const mocks = vi.hoisted(() => ({ unwound: vi.fn() }));
@@ -154,7 +159,24 @@ describe("#633: the join's unwind", () => {
       timeout: seconds(6),
     });
     expect(unwind.undoSiteOf(entryOf("x")).reason).toBe(CompensationReason.JoinFailed);
+    expect(unwind.beginning.undo).toStrictEqual(undoRequestOf(UndoKind.Join, "root-1", LAUNCH));
+    expect(unwind.beginning.excluded).toStrictEqual([]);
     expect(unwind.clock).toBe(CLOCK);
+  });
+
+  it("enters the launcher's visit as non-undoable while unwinding", async () => {
+    const { site } = siteOf([inLaunch("mine")]);
+    const leave = vi.fn();
+    const enter = vi.fn(() => leave);
+    const withVisits = asFixture<JoinUnwindSite>({
+      ...site,
+      deps: { ...site.deps, stepEntries: { visits: { enter } } },
+    });
+
+    await unwoundJoin(withVisits);
+
+    expect(enter).toHaveBeenCalledExactlyOnceWith(expect.anything(), { isUndoable: false });
+    expect(leave).toHaveBeenCalledOnce();
   });
 
   it("#1713: each undo reads with the run's contexts, key and tokens", async () => {
@@ -245,5 +267,7 @@ describe("#1281: a quorum that went on undoes its excluded branches only", () =>
       false,
     ]);
     expect(unwind.undoSiteOf(entryOf("x")).reason).toBe(CompensationReason.QuorumExcluded);
+    expect(unwind.beginning.undo).toStrictEqual(undoRequestOf(UndoKind.Quorum, "root-1", LAUNCH));
+    expect(unwind.beginning.excluded).toStrictEqual([1]);
   });
 });
