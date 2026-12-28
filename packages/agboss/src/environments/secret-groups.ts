@@ -55,6 +55,7 @@ export function groupsOf(bindings: readonly SecretBinding[]): Group[] {
   for (const group of groups.values()) {
     group.interval = intervalOf(group.bindings);
     group.timeout = timeoutOf(group.bindings);
+    // Stryker disable next-line MethodExpression: every binding in a group shares the same pinned boolean from line 42
     group.isPinned = group.bindings.every((one) => one.refreshInterval === Ttl.Forever);
   }
   return [...groups.values()];
@@ -65,6 +66,7 @@ const newGroup = (): Group => ({
   cells: [],
   interval: Number.POSITIVE_INFINITY,
   timeout: undefined,
+  // Stryker disable next-line BooleanLiteral: groupsOf overwrites isPinned before returning every group
   isPinned: false,
   ttl: undefined,
   backoff: 0,
