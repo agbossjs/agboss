@@ -1,7 +1,7 @@
 /** #1625 AC6 — how the MCP server runs its calls: which run at once, what each sees of the environment, how each is ended. */
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMANDS } from "../../src/cli/commands.js";
 import type { CliIo } from "../../src/cli/context.js";
 import { CI_VARIABLES } from "../../src/eval/judge-gate-trust.js";
@@ -291,6 +291,19 @@ describe("the variables a call gets", () => {
 });
 
 describe("one call in a process of its own", () => {
+  // Guard against rethrowStop mutating its guard and sending SIGTERM (pid, undefined) to this worker.
+  beforeEach(() => {
+    const realKill = process.kill.bind(process);
+    vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (pid === process.pid) throw new Error(`unexpected self-kill (${String(signal)})`);
+      return realKill(pid, signal);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const limits = {
     readOnly: false,
     isRemote: false,

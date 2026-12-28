@@ -42,6 +42,7 @@ function sealed() {
         "lookup",
         "lookupService",
         "lookupExtra",
+        "mylookup",
         "resolve",
         "reverse",
         "myReverse",
@@ -169,6 +170,7 @@ describe("what the seal refuses", () => {
       [prototypeOf(modules["node:dgram"], "Socket"), "close"],
       [dns, "getServers"],
       [dns, "lookupExtra"],
+      [dns, "mylookup"],
       [dns, "myReverse"],
       [prototypeOf(dns, "Resolver"), "cancel"],
       [prototypeOf(children, "ChildProcess"), "kill"],
@@ -316,5 +318,56 @@ describe("node:sqlite", () => {
     expect(attempts).toHaveLength(2);
     // Node 22 has neither of some: nothing is added
     expect(db.enableLoadExtension).toBeUndefined();
+  });
+
+  it("uses own builtins by default and calls syncBuiltinESMExports in-process", async () => {
+    class Stub {
+      readonly stub = true;
+    }
+    const traceEvents: Surface = { createTracing: () => "real" };
+    const modules: Record<string, Surface> = {
+      "node:net": { Socket: Stub, Server: Stub },
+      "node:dgram": { Socket: Stub },
+      "node:dns": { Resolver: Stub, promises: { Resolver: Stub } },
+      "node:child_process": { ChildProcess: Stub },
+      "node:worker_threads": {},
+      "node:sqlite": { DatabaseSync: Stub },
+      "node:module": {},
+      "node:trace_events": traceEvents,
+      "node:fs": { promises: {} },
+      "node:inspector": {},
+    };
+    const syncBuiltinESMExports = vi.fn();
+    const saved = (["kill", "execve", "dlopen"] as const).map(
+      (key) => [key, Object.getOwnPropertyDescriptor(process, key)] as const,
+    );
+
+    vi.resetModules();
+    vi.doMock("node:module", () => ({
+      createRequire: () => (name: string) => modules[name] ?? {},
+      syncBuiltinESMExports,
+    }));
+    try {
+      const fresh = await import("../../src/test/seal.js");
+      const attempts: SealedError[] = [];
+      fresh.sealProcess((refusal) => attempts.push(refusal));
+
+      expect(syncBuiltinESMExports).toHaveBeenCalledOnce();
+      expect(() => at(traceEvents, "createTracing")()).toThrow("write a trace file: refused");
+      expect(() => process.kill(process.pid + 1, 0)).toThrow(
+        `signal the process ${String(process.pid + 1)}: refused`,
+      );
+      expect(attempts.map((one) => one.attempt)).toEqual([
+        "write a trace file",
+        `signal the process ${String(process.pid + 1)}`,
+      ]);
+    } finally {
+      for (const [key, descriptor] of saved) {
+        if (descriptor === undefined) Reflect.deleteProperty(process, key);
+        else Object.defineProperty(process, key, descriptor);
+      }
+      vi.doUnmock("node:module");
+      vi.resetModules();
+    }
   });
 });
