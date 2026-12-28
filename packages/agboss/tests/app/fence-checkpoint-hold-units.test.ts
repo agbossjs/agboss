@@ -1110,3 +1110,78 @@ describe("unknown-effects-text, unknown-calls, step-hold, and frame-hold (#1843)
     expect(caughtByMayCall).toBe(hardHold);
   });
 });
+
+describe("equivalent-mutant review disproofs", () => {
+  it("selectedPage returns an empty list when executionId changes between filter capture and lookup", async () => {
+    const stores = makeStores();
+    const surface = makeSurface(stores);
+    let reads = 0;
+    const query = {
+      get executionId(): string | undefined {
+        reads += 1;
+        return reads === 1 ? undefined : "missing-exec";
+      },
+    };
+
+    expect(await selectedPage(surface, query, 10)).toEqual({ trees: [] });
+  });
+
+  it("liftedOnceSettled does not read log or calls when costLedger is undefined", async () => {
+    const stores = makeStores();
+    await keepUnknownEffects({ trees: stores.trees, tree: TREE }, "run-1", [
+      { name: "pay", callId: "call-1" },
+    ]);
+    await stores.leases.raiseFrameworkHold(TREE, { reason: HoldReason.EffectOutcomeUnknown });
+    const base = makeSurface(stores, {
+      calls: {
+        findByTenantIdAndIdempotencyKey: () =>
+          Promise.resolve({ status: OutboundCallStatus.Completed } as never),
+        findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]),
+      },
+    });
+    let logReads = 0;
+    let callsReadsAfterSettle = 0;
+    let settled = false;
+    const surface: HoldSurface = {
+      ...base,
+      costLedger: undefined,
+      get log(): HoldSurface["log"] {
+        if (settled) logReads += 1;
+        return {
+          debug: () => undefined,
+          info: () => undefined,
+          warn: () => undefined,
+          error: () => undefined,
+        };
+      },
+      get calls(): HoldSurface["calls"] {
+        if (settled) callsReadsAfterSettle += 1;
+        return {
+          findByTenantIdAndIdempotencyKey: () => {
+            settled = true;
+            return Promise.resolve({ status: OutboundCallStatus.Completed } as never);
+          },
+          findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]),
+        };
+      },
+    };
+
+    expect(await liftedOnceSettled(surface, TREE, {})).toBe(true);
+    expect(logReads).toBe(0);
+    expect(callsReadsAfterSettle).toBe(0);
+  });
+
+  it("keptUnknownCallsOf does not touch frame.execution when the error is not a CallOutcomeUnknownError", async () => {
+    const stores = makeStores();
+    let executionReads = 0;
+    const frame = {
+      get execution(): Parameters<typeof keptUnknownCallsOf>[1]["execution"] {
+        executionReads += 1;
+        throw new Error("execution should not be read");
+      },
+    };
+
+    await keptUnknownCallsOf({ trees: stores.trees }, frame, new Error("plain failure"));
+    expect(executionReads).toBe(0);
+  });
+});

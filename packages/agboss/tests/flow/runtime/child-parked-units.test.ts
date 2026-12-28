@@ -271,3 +271,42 @@ describe("#1341c: a drain", () => {
     expect(undrained(undefined)).toBeUndefined();
   });
 });
+
+describe("child-parked equivalent-mutant review disproofs", () => {
+  it("does not mark unwinding when isPause sees a paused cause that is gone on the subsequent isStop walk", async () => {
+    const { parent, marked } = parentOf();
+    let causeReads = 0;
+    const wrapper = new Error("wrapped");
+    Object.defineProperty(wrapper, "cause", {
+      get() {
+        causeReads += 1;
+        // causeReads 1: handedOverOf -> fencedErrorOf -> errorChainOf
+        // causeReads 2: isPausedOrStopped -> isPause(error)
+        // causeReads 3+: isPausedOrStopped -> isStop(error)
+        return causeReads <= 2 ? pause() : undefined;
+      },
+    });
+    const thrown = asGivenUp(wrapper);
+
+    await givenUpStreamErrorOf(parent, IDENTITY, calm)(thrown);
+    expect(await marked()).toBeUndefined();
+  });
+
+  it("checks isPause on an ExecutionStoppedError cause chain before short-circuiting on isStop", async () => {
+    const { parent } = parentOf();
+    const middle = new Error("middle");
+    let causeReads = 0;
+    Object.defineProperty(middle, "cause", {
+      get() {
+        causeReads += 1;
+        return undefined;
+      },
+    });
+    const stopped = new ExecutionStoppedError({ cause: middle });
+    const thrown = asGivenUp(stopped);
+
+    await givenUpStreamErrorOf(parent, IDENTITY, calm)(thrown);
+    // 1 read in handedOverOf -> fencedErrorOf, 1 read in isPause(stopped); isStop stops at stopped
+    expect(causeReads).toBe(2);
+  });
+});

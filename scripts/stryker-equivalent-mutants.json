@@ -1117,7 +1117,7 @@
     "original": "/^https?:$/",
     "replacement": "/^https?:/",
     "nth": 1,
-    "reason": "URL.protocol for HTTP/HTTPS always ends with a single colon"
+    "reason": "URL.protocol is always a URL scheme followed by a single trailing colon (schemes cannot contain \":\"), so nothing can follow \":\" and /^https?:/ matches only \"http:\" and \"https:\", identical to /^https?:$/"
   },
   {
     "package": "agboss",
@@ -1138,16 +1138,6 @@
     "replacement": "false",
     "nth": 1,
     "reason": "AwsAuth.credentials drops undefined properties in frozen()"
-  },
-  {
-    "package": "agboss",
-    "file": "src/storage/s3-driver.ts",
-    "mutator": "ConditionalExpression",
-    "line": "...(auth.kind === \"iam\"",
-    "original": "auth.kind === \"iam\"",
-    "replacement": "true",
-    "nth": 1,
-    "reason": "non-iam AwsAuth has no metadataTimeout or exchangeTimeout so both inner spreads are empty"
   },
   {
     "package": "agboss",
@@ -1247,7 +1237,7 @@
     "original": "typeof target === \"object\"",
     "replacement": "true",
     "nth": 1,
-    "reason": "String targets returned above and assertDirectBinding rejects null/undefined, so target is always an object here"
+    "reason": "String targets returned above, SecretBindingTarget excludes other primitives and functions, and assertDirectBinding rejects null/undefined, so target is always a non-null object here"
   },
   {
     "package": "agboss",
@@ -1281,33 +1271,13 @@
   },
   {
     "package": "agboss",
-    "file": "src/app/hold-commands.ts",
-    "mutator": "ArrayDeclaration",
-    "line": "return one === undefined ? [] : [one];",
-    "original": "[]",
-    "replacement": "[\"Stryker was here\"]",
-    "nth": 1,
-    "reason": "Private namedTrees only reaches this return when selection.executionId is defined; sole caller selectedPage immediately filters with rootExecutionId === executionId, which drops the string sentinel."
-  },
-  {
-    "package": "agboss",
-    "file": "src/app/hold-of-calls.ts",
-    "mutator": "ConditionalExpression",
-    "line": "surface.costLedger !== undefined &&",
-    "original": "surface.costLedger !== undefined",
-    "replacement": "true",
-    "nth": 1,
-    "reason": "bookCompletedTreePrices immediately checks if (surface.costLedger === undefined || surface.outboundCalls === undefined) return; on its first line without touching any field or log."
-  },
-  {
-    "package": "agboss",
     "file": "src/app/observed-pass.ts",
     "mutator": "ConditionalExpression",
     "line": "if (found === undefined || found === error) return error;",
     "original": "found === error",
     "replacement": "false",
     "nth": 1,
-    "reason": "When found === error, carrySpend(error, unrecordedSpendOf(error, scope), scope) computes spendNotIn(joinedSpend([], spend), spend), which is empty by call id or object identity, so carrySpend returns without mutating anything."
+    "reason": "When found === error, isExecutionCancelled(error) and isPaidError(error) are disjoint, so ownSpendOf returns [] without mutating owners or calling showOn; carrySpend(error, unrecordedSpendOf(error, scope), scope) computes spendNotIn(joinedSpend([], spend), spend), which is empty by call id or object identity, so carrySpend returns without mutating anything."
   },
   {
     "package": "agboss",
@@ -1322,22 +1292,12 @@
   {
     "package": "agboss",
     "file": "src/flow/runtime/unknown-calls.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (unknownIn(error) !== undefined)",
-    "original": "unknownIn(error) !== undefined",
-    "replacement": "true",
-    "nth": 1,
-    "reason": "When unknownIn(error) is undefined, keptUnknownCalls passes [] to keptCalls, which returns immediately without touching trees or log; treeOfExecution is a pure read of frame.execution."
-  },
-  {
-    "package": "agboss",
-    "file": "src/flow/runtime/unknown-calls.ts",
     "mutator": "OptionalChaining",
     "line": "parts?.log?.warn(",
     "original": "parts?.log",
     "replacement": "parts.log",
     "nth": 1,
-    "reason": "Line 151 returns early whenever parts?.trees is undefined, so parts is guaranteed defined when line 160 runs."
+    "reason": "Line 153 returns early whenever parts?.trees is undefined, so parts is guaranteed defined when line 160 runs."
   },
   {
     "package": "agboss",
@@ -1358,46 +1318,6 @@
     "replacement": "false",
     "nth": 1,
     "reason": "When both scopeKey and executionId are undefined, the fallback predicate evaluates (true || ...) && (true || ...), which always returns true without touching entry properties."
-  },
-  {
-    "package": "agboss",
-    "file": "src/run/pass-wait.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (stepEntries === undefined) return [];",
-    "original": "stepEntries === undefined",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "Every caller of private #openNow() guards with this.hasOpen(), which returns false whenever stepEntries is undefined."
-  },
-  {
-    "package": "agboss",
-    "file": "src/run/pass-wait.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (stepEntries === undefined || !this.hasOpen()) return;",
-    "original": "stepEntries === undefined",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "this.hasOpen() returns false whenever stepEntries is undefined, so !this.hasOpen() is already true in that case."
-  },
-  {
-    "package": "agboss",
-    "file": "src/flow/runtime/child-parked.ts",
-    "mutator": "ConditionalExpression",
-    "line": "return isPause(error) || isPause(reason) || isStop(error) || isStop(reason);",
-    "original": "isPause(error) || isPause(reason)",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "ExecutionPausedError extends ExecutionStoppedError, so isPause(x) implies isStop(x) for every value x."
-  },
-  {
-    "package": "agboss",
-    "file": "src/flow/runtime/child-parked.ts",
-    "mutator": "LogicalOperator",
-    "line": "return isPause(error) || isPause(reason) || isStop(error) || isStop(reason);",
-    "original": "isPause(error) || isPause(reason)",
-    "replacement": "isPause(error) && isPause(reason)",
-    "nth": 1,
-    "reason": "ExecutionPausedError extends ExecutionStoppedError, so isPause(x) implies isStop(x) for every value x."
   },
   {
     "package": "agboss",
@@ -1602,16 +1522,6 @@
   {
     "package": "agboss",
     "file": "src/infrastructure/ended-tree-gc.ts",
-    "mutator": "ConditionalExpression",
-    "line": "const found = open.length === 0 ? [] : [...(await ask(open))];",
-    "original": "open.length === 0",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "verdictsOf is unexported and its sole call site passes ask = (open) => heldTreesOf(stores, open, isOver). When open.length === 0, heldTreesOf loops 0 times over trees, breaks immediately on open.length === 0 for paged stores, and returns [] without calling any store method or isOver."
-  },
-  {
-    "package": "agboss",
-    "file": "src/infrastructure/ended-tree-gc.ts",
     "mutator": "ArrayDeclaration",
     "line": "const found = open.length === 0 ? [] : [...(await ask(open))];",
     "original": "[]",
@@ -1722,16 +1632,6 @@
   {
     "package": "agboss",
     "file": "src/application/hold-calls-pending.ts",
-    "mutator": "EqualityOperator",
-    "line": "if (over > at) at = over;",
-    "original": "over > at",
-    "replacement": "over >= at",
-    "nth": 1,
-    "reason": "When over === at, assigning at = over leaves at unchanged (epoch timestamps from Date.parse + non-negative timeout are never -0); cannot be isolated with a next-line comment because the same line has both EqualityOperator -> >= and -> <=."
-  },
-  {
-    "package": "agboss",
-    "file": "src/application/hold-calls-pending.ts",
     "mutator": "ConditionalExpression",
     "line": "return dueAt !== undefined && dueAt <= now && !(await isHolderAlive(sources, fresh));",
     "original": "dueAt !== undefined",
@@ -1817,7 +1717,7 @@
     "original": "trees === undefined",
     "replacement": "false",
     "nth": 1,
-    "reason": "isEnding is private and only called inside toldOfLate's try/catch; when trees is undefined, interruptOf swallows its rejection and returns undefined, then trees.findByIdInTree on line 71 throws TypeError, which toldOfLate catches with no log and runs finally { leave?.(); } just like returning false."
+    "reason": "isEnding is private and only called inside toldOfLate's try/catch; when trees is undefined, interruptOf swallows its rejection and returns undefined, then trees.findByIdInTree on line 72 throws TypeError, which toldOfLate catches with no log and runs finally { leave?.(); } just like returning false."
   },
   {
     "package": "agboss",
@@ -2087,7 +1987,7 @@
     "original": "[]",
     "replacement": "[\"Stryker was here\"]",
     "nth": 1,
-    "reason": "components in src/components/metadata.ts is a WeakMap; componentOf(\"Stryker was here\") returns undefined without throwing and is dropped by line 23 (component?.kind === \"tool\"). Cannot hold a disable comment because prettier collapses comments after `:` onto `: // ...`, which stryker-disables.mjs rejects."
+    "reason": "components in src/components/metadata.ts is a WeakMap; componentOf(\"Stryker was here\") returns undefined without throwing and is dropped by line 24 (component?.kind === \"tool\"). Cannot hold a disable comment because prettier collapses comments after `:` onto `: // ...`, which stryker-disables.mjs rejects."
   },
   {
     "package": "agboss",
