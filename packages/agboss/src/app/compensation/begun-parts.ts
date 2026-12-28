@@ -28,6 +28,7 @@ import type { UndoTakeover } from "../undo-takeover.js";
  */
 
 const partsOf = (marks: TreeMarks | undefined): readonly TreeUndoMark[] =>
+  // Stryker disable next-line ArrayDeclaration: a bare string has no scope, so the filter below drops it
   (marks?.undos ?? []).filter((undo) => undo.scope === UndoScope.Part);
 
 /** Every entry of the tree, its checkpoint's and the instance's, each undone one closed by its mark. */
@@ -103,6 +104,7 @@ async function endedParts(
   readonly closed: readonly CompensationEntry[];
   readonly failure: BegunPartFailure | undefined;
 }> {
+  // Stryker disable next-line ArrayDeclaration: a bare string has key undefined, which partsOfStopped's keys.has drops
   const closed: CompensationEntry[] = [];
   const failed: EndedPartResult[] = [];
   const begun = parts.flatMap(({ undo, mark }) =>
@@ -132,6 +134,7 @@ async function endedParts(
       : {
           error: new ExecutionError.CompensationFailed({
             failures: records,
+            // Stryker disable next-line OptionalChaining: records.length > 0 implies failed.length > 0, so failed[0] is always defined
             cause: failed[0]?.cause,
           }),
           keys: new Set(failed.flatMap((result) => result.keys)),
@@ -174,6 +177,7 @@ export async function partsOfStopped(
   const { closed } = await endedParts(deps, state, call, parts);
   await assertNoneLost(deps, { ...call, tree }, unknown);
   if (parts.length === 0) return [];
+  // Stryker disable next-line ArrayDeclaration: "Stryker was here" matches no CompensationEntry key
   const keys = new Set(parts.flatMap(({ mark }) => mark?.entries ?? []));
   const { entries } = await entriesOfTree(deps, state);
   return compensationRecordsOf(

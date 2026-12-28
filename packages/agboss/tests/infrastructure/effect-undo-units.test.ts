@@ -617,36 +617,35 @@ describe("fenced-effect-writer", () => {
       origin: { executionId: "exec-1", nodeId: "pay", visitNumber: 1 },
     });
     let relyCalls = 0;
+    const neverRelyOn = (): Promise<never> => {
+      relyCalls += 1;
+      return Promise.reject(new Error("unexpected relyOn call"));
+    };
     const noFrame = await givenInStep(ownKey, undefined, {
       run: () => Promise.resolve({ token: 1 }),
-      relyOn: () => {
-        relyCalls += 1;
-        return Promise.resolve({ reliance: Reliance.Missing });
-      },
+      relyOn: neverRelyOn,
     });
     expect(noFrame).toStrictEqual({ token: 1 });
     expect(relyCalls).toBe(0);
 
+    let noFrameBizRuns = 0;
     const noFrameBiz = await givenInStep(bizKey(), undefined, {
-      run: () =>
-        Promise.resolve({
+      run: () => {
+        noFrameBizRuns += 1;
+        if (noFrameBizRuns > 1) return Promise.reject(new Error("unexpected noFrameBiz retry"));
+        return Promise.resolve({
           token: 1,
           replayedFrom: { executionId: "exec-1", nodeId: "pay", visitNumber: 1 },
-        }),
-      relyOn: () => {
-        relyCalls += 1;
-        return Promise.resolve({ reliance: Reliance.Missing });
+        });
       },
+      relyOn: neverRelyOn,
     });
     expect(noFrameBiz.token).toBe(1);
     expect(relyCalls).toBe(0);
 
     const noBizUnknown = await givenInStep(ownKey, frameOf("exec-1"), {
       run: () => Promise.resolve({ token: 1, isWriterUnknown: true as const }),
-      relyOn: () => {
-        relyCalls += 1;
-        return Promise.resolve({ reliance: Reliance.Missing });
-      },
+      relyOn: neverRelyOn,
     });
     expect(noBizUnknown.token).toBe(1);
     expect(relyCalls).toBe(0);
@@ -661,10 +660,7 @@ describe("fenced-effect-writer", () => {
           token: 1,
           replayedFrom: { executionId: "exec-1", nodeId: "pay", visitNumber: 1 },
         }),
-      relyOn: () => {
-        relyCalls += 1;
-        return Promise.resolve({ reliance: Reliance.Missing });
-      },
+      relyOn: neverRelyOn,
     });
     expect(relyCalls).toBe(0);
 
@@ -679,7 +675,7 @@ describe("fenced-effect-writer", () => {
               source: StoreOutcomeSource.Transport,
             }),
           ),
-        relyOn: () => Promise.resolve({ reliance: Reliance.Missing }),
+        relyOn: neverRelyOn,
       }),
     ).rejects.toThrow();
     expect(effectsOfStep(unknownFrame.step)).toHaveLength(1);
@@ -688,7 +684,7 @@ describe("fenced-effect-writer", () => {
     await expect(
       givenInStep(ownKey, knownFrame, {
         run: () => Promise.reject(new StoreError.UnreadableRecord({ record: "r", fields: "f" })),
-        relyOn: () => Promise.resolve({ reliance: Reliance.Missing }),
+        relyOn: neverRelyOn,
       }),
     ).rejects.toThrow(StoreError.UnreadableRecord);
     expect(effectsOfStep(knownFrame.step)).toHaveLength(0);
@@ -699,11 +695,13 @@ describe("fenced-effect-writer", () => {
     const retried = await givenInStep(bizKey(), unknownWriterFrame, {
       run: () => {
         runs += 1;
+        if (runs > 5) return Promise.reject(new Error("unexpected retry loop"));
         if (runs <= 3) return Promise.resolve({ token: runs, isWriterUnknown: true as const });
         return Promise.resolve({ token: runs });
       },
       relyOn: (request) => {
         relyRequests.push(request);
+        if (relyRequests.length > 5) return Promise.reject(new Error("unexpected relyOn loop"));
         if (runs === 1)
           return Promise.resolve({
             reliance: Reliance.Relied,
@@ -736,9 +734,14 @@ describe("fenced-effect-writer", () => {
 
     const undoneFrame = frameOf("exec-1");
     let undoneErr: unknown;
+    let undoneRuns = 0;
     try {
       await givenInStep(bizKey(), undoneFrame, {
-        run: () => Promise.resolve({ token: 1, isWriterUnknown: true as const }),
+        run: () => {
+          undoneRuns += 1;
+          if (undoneRuns > 1) return Promise.reject(new Error("unexpected undone retry"));
+          return Promise.resolve({ token: 1, isWriterUnknown: true as const });
+        },
         relyOn: () => Promise.resolve({ reliance: Reliance.Undone }),
       });
     } catch (error) {

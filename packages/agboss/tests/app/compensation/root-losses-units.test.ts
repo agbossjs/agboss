@@ -199,9 +199,10 @@ describe("rootLossKept and assertNoneLost", () => {
     expect(mocks.runEffectsOf).toHaveBeenLastCalledWith(expect.anything(), new Set());
 
     // missing remoteChildren defaults to empty set without throwing
+    mocks.runEffectsOf.mockClear();
     const noRemote = depsOf({ remoteChildren: undefined }).deps;
     await rootLossKept(noRemote, TREE, false);
-    expect(mocks.runEffectsOf).toHaveBeenLastCalledWith(expect.anything(), new Set());
+    expect(mocks.runEffectsOf).toHaveBeenCalledWith(expect.anything(), new Set());
 
     // pause disabled or runEffectsOf throwing yields undefined found
     const noPause = depsOf({ pause: false }).deps;
@@ -480,6 +481,22 @@ describe("assertNoneOwed", () => {
         [],
       ),
     ).resolves.toBeUndefined();
+  });
+
+  it("skips querying effects-told/0 when count is 0 and remoteChildren.settled is absent", async () => {
+    const emptyNoRemote = depsOf({ remoteChildren: undefined, visits: [] });
+    if (emptyNoRemote.trees === undefined) throw new Error("expected trees");
+    const emptyFindSpy = vi.spyOn(emptyNoRemote.trees, "findByIdInTree");
+    mocks.settledChildrenOf.mockResolvedValue([]);
+    mocks.recordedCallsListed.mockResolvedValue([]);
+    await expect(
+      assertNoneOwed(
+        { deps: emptyNoRemote.deps } as TreeUndoSites,
+        { tree: TREE, signal: new AbortController().signal, lease: {} as never },
+        [],
+      ),
+    ).resolves.toBeUndefined();
+    expect(emptyFindSpy).not.toHaveBeenCalledWith(TREE, "@agboss/effects-told/0");
   });
 });
 
