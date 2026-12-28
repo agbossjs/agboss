@@ -871,16 +871,6 @@
   },
   {
     "package": "agboss",
-    "file": "src/environments/secret.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (access === undefined) throw new Error(\"unreachable: Secret's static block did not run\");",
-    "original": "access === undefined",
-    "replacement": "false",
-    "nth": 1,
-    "reason": "Secret's static block runs unconditionally at module load and sets access, and nothing ever resets access to undefined (line carries a Stryker disable for the unreachable StringLiteral)"
-  },
-  {
-    "package": "agboss",
     "file": "src/infrastructure/in-memory-erasure-reach.ts",
     "mutator": "ConditionalExpression",
     "line": "return root === undefined || database.rootTenants.get(root) !== lease.tenantId",
@@ -3678,5 +3668,25 @@
     "replacement": "false",
     "nth": 1,
     "reason": "remoteStream is private and called only from executionWatch after lines 153-154 throw usageError when executionId === undefined, so executionId is always a string inside remoteStream"
+  },
+  {
+    "package": "agboss",
+    "file": "src/environments/secret.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (access === undefined)",
+    "original": "access === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "Secret's static block runs unconditionally at module load and sets access, and nothing ever resets access to undefined (line carries a Stryker disable for the unreachable StringLiteral)"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/ended-tree-gc.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (isHeld === undefined) break;",
+    "original": "isHeld === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "verdictsOf is private and only invoked via ownHeld(endedTrees, ...) in fenceRowsExpiry; on undefined, noted(tree) is skipped because isHeld is falsy, any later cached entry has known[at] === true so noted(tree) is skipped there too, and ownHeld's own `if (isHeld === undefined) break` stops at the exact same first undefined element returned from verdicts.heldOf"
   }
 ]

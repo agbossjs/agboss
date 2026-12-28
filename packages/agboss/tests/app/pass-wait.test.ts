@@ -856,4 +856,42 @@ describe("#1852 PassWait unit guarantees", () => {
       leaveVisit();
     }
   });
+
+  it("#stopIfInterrupted returns false when interruption is not aborted even if a step is open", async () => {
+    const stepEntries = new StepEntries();
+    const leaveVisit = stepEntries.visits.enter(makeFrame("scope-1", "late-step"));
+    const fake = makeFakeClock();
+    const { log, warnings } = makeLog();
+    const lease = {
+      signal: new AbortController().signal,
+      scopeKey: "scope-1",
+      leaveToExpire: vi.fn(),
+    };
+    let hasWhereCalls = 0;
+    const origHasWhere = stepEntries.visits.hasWhere.bind(stepEntries.visits);
+    vi.spyOn(stepEntries.visits, "hasWhere").mockImplementation((tree, match) => {
+      hasWhereCalls += 1;
+      // Return true for #runSettle (1), #waitForSteps (2), and #stopIfInterrupted (4); false inside awaitPools (3) so it exits without abort.
+      if (hasWhereCalls === 3) return false;
+      return origHasWhere(tree, match);
+    });
+    const wait = new PassWait({
+      tree: TREE,
+      scopeKey: "scope-1",
+      stepEntries,
+      lease,
+      clock: fake.clock,
+      timeout: seconds(5),
+      interruption: new AbortController().signal,
+      log,
+    });
+    try {
+      await wait.settle();
+      expect(wait.hasUnstored).toBe(false);
+      expect(lease.leaveToExpire).not.toHaveBeenCalled();
+      expect(warnings).toEqual([]);
+    } finally {
+      leaveVisit();
+    }
+  });
 });

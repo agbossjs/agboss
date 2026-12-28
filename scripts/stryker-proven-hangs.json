@@ -988,5 +988,32 @@
     "anchor": "if (edge.from !== node || seen.has(edge.to) || !follows(edge)) continue;",
     "kind": "wall-clock",
     "reason": "replacing || !follows(edge) with && !follows(edge) makes the guard false whenever follows(edge) is true (including the default () => true), so every edge's target is re-enqueued on every visit even when already in seen: the BFS queue grows without bound and never empties (synchronous infinite loop); run alone in a fresh Stryker process it hit the wall-clock timeout (2292.1 s)"
+  },
+  {
+    "shard": "cloud-auth",
+    "file": "src/cloud/crc32c.ts",
+    "mutator": "AssignmentOperator",
+    "replacement": "bit -= 1",
+    "anchor": "for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? (value >>> 1) ^ 0x82f63b78 : value >>> 1;",
+    "kind": "wall-clock",
+    "reason": "decrementing bit from 0 stays strictly below 8 forever at module load (IEEE-754 floats saturate around -2^53), creating a synchronous infinite loop during module initialization that no timer or test can end; run alone in a fresh Stryker process it timed out at 635.0 s"
+  },
+  {
+    "shard": "cloud-auth",
+    "file": "src/cloud/refreshing-cache.ts",
+    "mutator": "CallExpression",
+    "replacement": ";",
+    "anchor": "renewed.catch(() => undefined);",
+    "kind": "runtime-error",
+    "reason": "removing the rejection handler on the background renewal promise causes an unhandled promise rejection during test runs, which crashes Stryker's Vitest runner with 'TypeError: Cannot convert object to primitive value' in errorToString ('Test runner crashed'), counted as a RuntimeError instead of a kill"
+  },
+  {
+    "shard": "environments-secrets",
+    "file": "src/environments/secret.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "optional: (variable: string): OptionalSecretRef => new OptionalSecretReference(variable) as OptionalSecretRef,",
+    "kind": "runtime-error",
+    "reason": "returning undefined from secret.optional() throws 'defineEnv: \"other\" is no env(…) or secret(…) reference' at module load in tests/environments/secret-env-snapshot.test.ts outside any test, which Stryker counts as a RuntimeError instead of a kill"
   }
 ]
