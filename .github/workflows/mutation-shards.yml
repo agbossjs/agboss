@@ -64,10 +64,14 @@ jobs:
           path: ${{ env.PACKAGE_DIR }}/reports/stryker-incremental-${{ matrix.shard }}.json
           key: stryker-${{ matrix.shard }}-${{ steps.conditions.outputs.hash }}-${{ github.sha }}-${{ github.run_id }}
           restore-keys: stryker-${{ matrix.shard }}-${{ steps.conditions.outputs.hash }}-
-      - name: Mutation testing of the shard (break below 100 % killed or justified)
+      - name: Mutation testing of the shard
+        id: mutation
         env:
           FORCE: ${{ inputs.cold && '--force' || '' }}
         run: npm run test:mutation -w "$WORKSPACE" -- $FORCE
+      # #1609: Stryker's thresholds.break is null; this gate fails on unlisted Survived, any NoCoverage, or a Killed listed equivalent
+      - name: No unlisted survivor or NoCoverage (#1609)
+        run: node scripts/stryker-equivalents.mjs --report ${{ env.PACKAGE_DIR }}/reports/mutation/${{ matrix.shard }}.json
       # saved whether the shard passed or not: the next run of a failed shard tests only what changed
       - name: Keep the shard's mutation run
         if: always()
@@ -83,6 +87,7 @@ jobs:
       # timeoutMS is above each shard's whole run (stryker.config.mjs), so a Timeout left must be a proven hang;
       # one that is not listed is run again alone (agbossjs/mongodb#103: a loaded runner moves it between mutants)
       - name: No Timeout that is not a proven hang (#1367)
+        if: ${{ !cancelled() && steps.mutation.outcome == 'success' }}
         run: node scripts/stryker-timeouts.mjs --rerun --rerun-dir ${{ env.PACKAGE_DIR }} ${{ env.PACKAGE_DIR }}/reports/mutation/${{ matrix.shard }}.json
       - if: always()
         uses: actions/upload-artifact@v7

@@ -251,7 +251,7 @@ $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Step
   a test of the shard, its vitest config or its definition; `-- --base <ref>` takes another base; `scripts/mutation-changed.mjs`
   lists them), each as CI's shard job ran it: the reach check (`scripts/check-mutation-reach.mjs`: a shard's tests must run
   every file it mutates), the incremental Stryker run (its last run's results are kept in `reports/stryker-incremental-<shard>.json`,
-  so a second run costs a few minutes), and the Timeout check (`scripts/stryker-timeouts.mjs --rerun`). It exits 1 when a shard
+  so a second run costs a few minutes), the equivalents gate (`scripts/stryker-equivalents.mjs --report`), and the Timeout check (`scripts/stryker-timeouts.mjs --rerun`). It exits 1 when a shard
   is below 100 % killed or justified, or a mutant is unjustified; with no shard touched it says so and exits 0. Changes to shared
   test helpers (`tests/helpers`, `src/testing`) are not followed: run those shards by hand
   (`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`, or `-w @agboss/cli` for `cli-<shard>`). A cold run in GitHub

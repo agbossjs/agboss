@@ -99,6 +99,17 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
     expect(job).toContain("startsWith(matrix.shard, 'cli-') && 'packages/agboss-cli'");
     expect(job).toContain("startsWith(matrix.shard, 'cli-') && '@agboss/cli'");
     expect(job).toContain('npm run test:mutation -w "$WORKSPACE" -- $FORCE');
+    expect(job).toContain("id: mutation");
+    expect(job).toContain(
+      "node scripts/stryker-equivalents.mjs --report ${{ env.PACKAGE_DIR }}/reports/mutation/${{ matrix.shard }}.json",
+    );
+    expect(job).toContain("if: ${{ !cancelled() && steps.mutation.outcome == 'success' }}");
+    expect(job.indexOf("stryker-equivalents.mjs --report")).toBeGreaterThan(
+      job.indexOf("npm run test:mutation"),
+    );
+    expect(job.indexOf("stryker-timeouts.mjs --rerun")).toBeGreaterThan(
+      job.indexOf("stryker-equivalents.mjs --report"),
+    );
     expect(job).toContain(
       "path: ${{ env.PACKAGE_DIR }}/reports/stryker-incremental-${{ matrix.shard }}.json",
     );
@@ -189,9 +200,15 @@ describe("`npm run mutation:touched` (the local gate before a merge)", () => {
     );
     expect(run.stdout).toContain("MUTATION_SHARD=fence-tree npm run test:mutation -w @agboss/core");
     expect(run.stdout).toContain(
+      "node scripts/stryker-equivalents.mjs --report packages/agboss/reports/mutation/fence-tree.json",
+    );
+    expect(run.stdout).toContain(
       "node scripts/stryker-timeouts.mjs --rerun --rerun-dir packages/agboss packages/agboss/reports/mutation/fence-tree.json",
     );
     expect(run.stdout).toContain("MUTATION_SHARD=cli-stream npm run test:mutation -w @agboss/cli");
+    expect(run.stdout).toContain(
+      "node scripts/stryker-equivalents.mjs --report packages/agboss-cli/reports/mutation/cli-stream.json",
+    );
     expect(run.stdout).toContain(
       "--rerun-dir packages/agboss-cli packages/agboss-cli/reports/mutation/cli-stream.json",
     );
@@ -259,5 +276,85 @@ describe("the shard summary (scripts/mutation-summary.mjs)", () => {
     );
     expect(run.stdout).toContain("src/a.ts:12 Survived ConditionalExpression -> true");
     expect(run.stdout).toContain('src/a.ts:30 NoCoverage StringLiteral -> ""');
+  });
+
+  it("shows listed equivalent survivors as excused and excludes them from Survived and total (#1609)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mutation-summary-eq-"));
+    const source = "export const pick = (a: string) => a === a ? a : a;\n";
+    const list = join(dir, "equivalents.json");
+    const report = join(dir, "demo.json");
+    const instrumenterOut = await runProcess(
+      "node",
+      [
+        "--input-type=module",
+        "-e",
+        "const { instrumentFile } = await import(process.argv[2]); console.log(JSON.stringify((await instrumentFile('src/a.ts', process.argv[3])).mutants));",
+        "inline",
+        join(repo, "scripts/stryker-equivalents.mjs"),
+        source,
+      ],
+      { cwd: repo },
+    );
+    const instrumented = JSON.parse(instrumenterOut.stdout) as {
+      mutator: string;
+      line: string;
+      original: string;
+      replacement: string;
+      nth: number;
+      start: { line: number; column: number };
+      end: { line: number; column: number };
+    }[];
+    const target = instrumented.find((m) => m.mutator === "ConditionalExpression");
+    if (target === undefined) throw new Error("expected ConditionalExpression mutant");
+    writeFileSync(
+      list,
+      JSON.stringify([
+        {
+          package: "agboss",
+          file: "src/a.ts",
+          mutator: target.mutator,
+          line: target.line,
+          original: target.original,
+          replacement: target.replacement,
+          nth: target.nth,
+          reason: "both branches return a",
+        },
+      ]),
+    );
+    writeFileSync(
+      report,
+      JSON.stringify({
+        files: {
+          "src/a.ts": {
+            source,
+            mutants: instrumented.map((m) => ({
+              id: "ignored",
+              mutatorName: m.mutator,
+              replacement: m.replacement,
+              status: m === target ? "Survived" : "Killed",
+              location: { start: m.start, end: m.end },
+            })),
+          },
+        },
+      }),
+    );
+    const run = await runProcess("node", [
+      join(repo, "scripts/mutation-summary.mjs"),
+      "--shard",
+      "demo",
+      "--equivalents",
+      list,
+      "--table",
+      report,
+    ]);
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("100 %");
+    expect(run.stdout).toContain("Excused 1");
+    expect(run.stdout).toContain("Survived 0");
+    expect(run.stdout).toContain(
+      `src/a.ts:${String(target.start.line)} Survived (excused) ${target.mutator} -> ${target.replacement}`,
+    );
+    expect(run.stdout).toContain("| shard | score | killed | survived | excused |");
   });
 });
