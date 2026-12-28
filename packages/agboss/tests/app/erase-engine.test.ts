@@ -1810,6 +1810,49 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(lateCompErrors.length).toBeGreaterThanOrEqual(1);
     });
 
+    it("swept skips missing onLeft for BlockedByUndo and keeps failed backoff while more pages exist", async () => {
+      const blockedBackend = make();
+      await seedTrees(blockedBackend, { stuck: "u-blocked" });
+      await blockedBackend.leases.openErasure({
+        jobId: "job-blocked",
+        selector: owner("u-blocked"),
+        options: JSON.stringify({ undoDrainTimeout: 0 }),
+      });
+      const runningControl: ExecutionControl = {
+        cancelExecution: () => Promise.resolve(ExecutionCancelOutcome.Requested),
+        executionStateOf: () => Promise.resolve({ status: DurableExecutionStatus.Running }),
+        claimExecutionId: () => Promise.resolve(true),
+      };
+      expect(
+        await swept(blockedBackend.surface({ control: runningControl, stores: {} }), {
+          onLeft: undefined,
+        }),
+      ).toBe(1);
+      expect(
+        (await erasureStatusIn(blockedBackend.surface({ control: runningControl }), "job-blocked"))
+          ?.status,
+      ).toBe(EraseStatus.BlockedByUndo);
+
+      const pageBackend = make();
+      const now = pageBackend.clock.now().getTime();
+      const failed = new Map([["job-later", { until: now + 60_000, pause: seconds(60) }]]);
+      for (let i = 0; i < 21; i += 1)
+        await pageBackend.leases.openErasure({
+          jobId: `job-page-${String(i)}`,
+          selector: owner(`u-page-${String(i)}`),
+          options: "{}",
+        });
+      let looks = 0;
+      await swept(pageBackend.surface({ stores: {} }), {
+        failed,
+        isStopped: () => {
+          looks += 1;
+          return looks > 1;
+        },
+      });
+      expect(failed.has("job-later")).toBe(true);
+    });
+
     it("erasureStatusIn handles fork-less erasing jobs, fork state, and legacy final reports without forks", async () => {
       const backend = make();
       const surface = backend.surface();

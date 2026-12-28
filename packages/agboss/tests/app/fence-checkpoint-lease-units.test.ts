@@ -252,7 +252,12 @@ describe("observed-pass-wait (#1852)", () => {
       { executionId: "exec-1", tenantId: "acme" },
     );
 
-    const erased = passWaitOfRun(makeParts(), state, {
+    const erasedLog = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const erasedParts = makeParts({
+      deps: { stepEntries: undefined, clock: CLOCK, compensation: undefined, log: erasedLog },
+    });
+    const erasedPut = vi.fn().mockResolvedValue(undefined);
+    const erased = passWaitOfRun(erasedParts, state, {
       signal: new AbortController().signal,
       scopeKey: "s",
       token: 5,
@@ -264,8 +269,14 @@ describe("observed-pass-wait (#1852)", () => {
         return Promise.reject(new Erased("gone"));
       },
     } as never);
-    erased.capture(captureTarget() as never);
+    erased.capture({ ...captureTarget(), saver: { putWrites: erasedPut } } as never);
     await expect(erased.settle()).resolves.toBeUndefined();
+    expect(erasedPut).not.toHaveBeenCalled();
+    expect(erasedLog.warn).toHaveBeenCalledWith(
+      "execution.late-write-refused",
+      expect.stringContaining("erased"),
+      { executionId: "exec-1", tenantId: "acme" },
+    );
 
     // Non-erased coded error keeps its code in the late-write-failed warning
     class CodedRetake extends Error {
@@ -400,6 +411,68 @@ describe("observed-pass-wait (#1852)", () => {
     } as never);
     okWait.capture(captureTarget() as never);
     await expect(okWait.settle()).resolves.toBeUndefined();
+
+    // Explicit compensation.timeout is passed through instead of COMPENSATION_TIMEOUT
+    const sleeps: number[] = [];
+    const customClock: Clock = {
+      now: () => new Date(1_000),
+      monotonicNow: () => 1_000,
+      sleep: (delay: number) => {
+        sleeps.push(delay);
+        return new Promise<void>(() => undefined);
+      },
+    };
+    const entriesCustom = new (
+      await import("../../src/flow/runtime/step-entries.js")
+    ).StepEntries();
+    let releaseCustom: () => void = () => undefined;
+    const customWork = entriesCustom.track(
+      {
+        execution: {
+          executionId: "exec-1",
+          threadId: "t-1",
+          tenant: { tenantId: "acme" },
+          workflow: { name: "wf", version: "1", startedVersion: "1" },
+          values: {},
+          signal: new AbortController().signal,
+          lease: {
+            scopeKey: "s",
+            leaseExecutionId: "exec-1",
+            assertHeld: () => undefined,
+            signal: new AbortController().signal,
+          },
+        },
+        step: { nodeId: "n", component: { name: "n", kind: "action" }, visitNumber: 1 },
+        services: {},
+      } as never,
+      () =>
+        new Promise<void>((r) => {
+          releaseCustom = r;
+        }),
+    );
+    const customWait = passWaitOfRun(
+      makeParts({
+        deps: {
+          stepEntries: entriesCustom,
+          clock: customClock,
+          compensation: { timeout: seconds(2) },
+          log: undefined,
+        },
+        leases: { pauseOf: vi.fn().mockResolvedValue({}) },
+      }),
+      state,
+      {
+        signal: new AbortController().signal,
+        scopeKey: "s",
+        token: 5,
+        leaveToExpire: vi.fn(),
+      } as never,
+    );
+    const customSettling = customWait.settle();
+    expect(sleeps).toEqual([seconds(2)]);
+    releaseCustom();
+    await customWork;
+    await customSettling;
   });
 });
 
