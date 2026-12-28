@@ -26,6 +26,7 @@ export const boundBeforeStep = (where: Where): Promise<BoundFailure | undefined>
 /** Before its launch is dispatched, the entries the step just `opened` among the others. */
 export async function boundAtDispatch(
   where: Where,
+  // Stryker disable next-line ArrayDeclaration: iterating a string yields characters whose status is never Open, so isOpen stays false
   opened: readonly CompensationEntry[] = [],
 ): Promise<Error | undefined> {
   const entries = [...where.state.compensations, ...opened];
