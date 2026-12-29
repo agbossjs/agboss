@@ -35,6 +35,8 @@ async function threadsWrittenBehind(now: Records, behind: Records) {
   const slow = await behind.append(record(completed, "run-2", Paused));
   await now.complete(slow.id, OUTCOME);
   await behind.append(record(completed, "past-2", Written));
+  // its history, which tells of the completion too, is gone: only the thread's activity keeps it
+  await now.forgetStatusHistory("default", completed);
 
   const completedBehind = await thread();
   const late = await behind.append(record(completedBehind, "run-3", Paused));

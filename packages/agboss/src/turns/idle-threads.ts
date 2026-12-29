@@ -100,8 +100,9 @@ function deleteRowsOf(
 }
 
 /**
- * A Turn that ran and began since the cutoff: it keeps its thread whatever `last_active_at` says (#1609). A store up to 0.1.3 let a
- * past Turn that a shadow replay wrote move that time back.
+ * A Turn that ran and began since the cutoff: it keeps its thread whatever `last_active_at` says (#1609), and so does a run
+ * that only ended since then, after a long pause (`StatusLog.changedSince`). A store up to 0.1.3 let a past Turn that a shadow
+ * replay wrote move that time back.
  */
 const RAN_SINCE = `SELECT 1 FROM terns z WHERE z.tenant_id = t.tenant_id AND z.thread_id = t.id
   AND z.status <> 'written' AND z.created_at >= ?`;
@@ -142,7 +143,7 @@ function removeThread(
         ...LIVE_STATUSES,
         ...(runs.length === 0 ? [""] : runs),
       );
-    if (stillIdle === undefined) {
+    if (stillIdle === undefined || log.changedSince(thread, cutoff)) {
       db.exec("ROLLBACK");
       return false;
     }

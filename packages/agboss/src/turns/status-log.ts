@@ -33,6 +33,11 @@ export interface StatusLog {
     readonly tenantId: string;
     readonly threadId: string;
   }) => readonly ThreadStatusTransition[];
+  /** Whether the thread's status changed at `since` or later (#1609): a run of it began, paused or ended then. A `written` Turn changes none. */
+  readonly changedSince: (
+    thread: { readonly tenantId: string; readonly threadId: string },
+    since: Date,
+  ) => boolean;
   /**
    * Removes the thread's rows from before `since`, but the last of them: every row from `since` on stays, and so does the
    * newest one before it, the transition into the state the thread was in at `since`. When the newest row of the thread is
@@ -147,6 +152,12 @@ export function sqliteStatusLog(database: DatabaseSync): StatusLog {
         )
         .all(tenantId, threadId)
         .map(transitionOfRow),
+    changedSince: ({ tenantId, threadId }, since) =>
+      database
+        .prepare(
+          `SELECT 1 FROM thread_status_transitions WHERE tenant_id = ? AND thread_id = ? AND at >= ? LIMIT 1`,
+        )
+        .get(tenantId, threadId, since.toISOString()) !== undefined,
     trimmed: trimmedOn(database),
     forgotten: ({ tenantId, threadId }) => {
       database
@@ -176,6 +187,8 @@ export function memoryStatusLog(
       return written;
     },
     historyOf: (thread) => rows.get(keyOf(thread)) ?? [],
+    changedSince: (thread, since) =>
+      (rows.get(keyOf(thread)) ?? []).some((row) => row.at.getTime() >= since.getTime()),
     trimmed: (thread, since) => {
       const kept = rows.get(keyOf(thread)) ?? [];
       const before = kept.findLastIndex((row) => row.at.getTime() < since.getTime());

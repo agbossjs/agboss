@@ -349,6 +349,28 @@ describe("#1609: a thread whose last activity was moved back, by a store up to 0
     },
   );
 
+  it("stays when its run ended inside the ttl after a pause longer than it, then goes", async () => {
+    const { store, records, now, advance } = setup();
+    const thread = await records.createThread({ workflow: WORKFLOW, tenantId: "default" });
+    const paused = await records.append(turn(thread, "run-paused", "paused"));
+    advance(hours(45 * 24));
+    await records.complete(paused.id, {
+      ...{ replyWith: "Done.", status: "answered", stopReason: "", route: [], steps: [] },
+      costUsd: usd(0),
+    });
+    movedBack(store, thread);
+    // a past turn written since: it makes no row of the history
+    await records.append(turn(thread, "run-past", "written"));
+    movedBack(store, thread);
+
+    advance(hours(1));
+    expect(await records.deleteIdleThreads(cutoffs(now()), ended)).toBe(0);
+    expect(await records.lastTurns("default", thread, 10)).toHaveLength(2);
+
+    advance(1);
+    expect(await records.deleteIdleThreads(cutoffs(now()), ended)).toBe(1);
+  });
+
   it("a turn that was only written, never run, does not keep it", async () => {
     const { store, records, now } = setup();
     const thread = await records.createThread({ workflow: WORKFLOW, tenantId: "default" });
