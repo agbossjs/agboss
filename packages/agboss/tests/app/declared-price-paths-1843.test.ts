@@ -15,6 +15,7 @@ import {
   LogLevel,
   OutboundRecovery,
   Reconciliation,
+  SpendRecorder,
   Ttl,
   Workflow,
   WorkflowFinish,
@@ -186,6 +187,37 @@ class OrderAgain {
   }
 }
 
+@Action({ ...PAYING, name: "give-back-action", description: "Gives the money back" })
+class GiveBack {
+  constructor(private readonly idempotency: Idempotency) {}
+
+  async execute(): Promise<void> {
+    await pay(this.idempotency, "back", 0.05);
+  }
+}
+
+/** Two payments in one step, and what undoes them: cut off in the second one, it runs again only for its undo. */
+@Action({
+  ...PAYING,
+  name: "two-payments-action",
+  compensateWith: GiveBack,
+  deps: [Idempotency, SpendRecorder],
+})
+class TwoPayments {
+  constructor(
+    private readonly idempotency: Idempotency,
+    private readonly spendRecorder: SpendRecorder,
+  ) {}
+
+  async execute(): Promise<void> {
+    // what only the second run spends, beside the prices it reads again
+    if (bank.sent.includes("held"))
+      this.spendRecorder.record({ service: "look-up", cost: usd(0.02) });
+    await pay(this.idempotency, "cheap", 0.1);
+    await pay(this.idempotency, "held", 0.1);
+  }
+}
+
 @Action({
   name: "done-action",
   description: "Does nothing",
@@ -293,6 +325,7 @@ function makeApp(name: string, isSqlite: boolean) {
     ),
     ninety: workflowOf("ninety", (s, f) => onStart(s).toAction(Ninety).toFinish(f)),
     single: workflowOf("single", (s, f) => onStart(s).toAction(First).toFinish(f)),
+    undone: workflowOf("undone", (s, f) => onStart(s).toAction(TwoPayments).toFinish(f)),
     held: workflowOf("held", (s, f) => onStart(s).toAction(Cheap).toAction(Held).toFinish(f)),
   };
 
@@ -484,6 +517,30 @@ for (const store of ["memory", "sqlite"] as const) {
       expect(codesOf(LogLevel.Error)).toEqual([]);
       expect(codesOf(LogLevel.Warn)).toContain("cost-ledger.booking-expired");
     });
+
+    test.for([0, 72])(
+      "cancelled over a call, settled %d hours later: the step run again for its undo books each spend once, and the tree ends at the first look",
+      async (heldFor, { app, clock }) => {
+        await app.ready();
+        bank.answers.set("held", "unknown");
+        const { executionId } = await execute(app, flows.undone.start, input, { threadId: "t" });
+        await app.cancel("t");
+        for (let hour = 0; hour < heldFor; hour += 1) await clock.advance(hours(1));
+        await clock.advance(seconds(6));
+
+        await settledExecuted(app);
+        const settledAt = clock.now();
+        for (let sweep = 0; sweep < 6; sweep += 1) await clock.advance(SWEEP_EVERY);
+
+        expect(codesOf(LogLevel.Error)).toEqual([]);
+        expect(codesOf(LogLevel.Warn)).not.toContain("execution.end-handed-over");
+        expect(bank.sent).toEqual(["cheap", "held", "back"]);
+        expect(await statusOf(app, executionId)).toBe("cancelled");
+        expect((await app.listHeld({ tenantId: "default" })).items).toEqual([]);
+        // the refund and the look-up are of this day; the payments too, unless they are three days old
+        expect(await tenantSpent(app, settledAt)).toBeCloseTo(heldFor === 0 ? 0.27 : 0.07, 9);
+      },
+    );
 
     test("a ledger that fails once as the tree is taken: the next look takes it again", async ({
       app,

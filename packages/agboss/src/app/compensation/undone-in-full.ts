@@ -1,4 +1,3 @@
-import { meterOf } from "../../budgets/execution-budgets.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { CompensationEntry, CompensationRecord } from "../../flow/compensation.js";
 import type { KeptEffect } from "../../flow/runtime/compensation/unknown-effects.js";
@@ -13,7 +12,6 @@ import {
 import { systemClock } from "../../infrastructure/clock.js";
 import type { AppDeps } from "../app-deps.js";
 import { isCancelEnd } from "../cancel-cut.js";
-import type { TreeState as CheckpointState } from "../pause-frame.js";
 import { cancelDeadlineOf } from "../remote/children-spend-wait.js";
 import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
@@ -25,16 +23,6 @@ import { undoLedgerOf } from "./tree-unwind-state.js";
 export { undoLedgerOf };
 
 /** A tree undone in full (#1843): what it has open, and what a cancelled one owes for calls carried out after all. */
-
-/** Writes the undo's spend to the execution's budgets' counters at once. */
-export async function recordAtOnce(
-  deps: AppDeps,
-  checkpoint: CheckpointState,
-  usage: readonly UsageRecord[],
-): Promise<void> {
-  if (deps.budgets === undefined) return;
-  await meterOf(deps.budgets, checkpoint.budgets ?? [], 0).record(usage);
-}
 
 /** One remote-child wait before `canUnwind` (#1850, #1872 Option A); bounded by one lease from the cancel mark. */
 export async function settleBeforeUnwind<TCause>(
@@ -80,8 +68,9 @@ async function owedUndosOf(
       // Stryker disable next-line ArrayDeclaration: equivalent: usage is never read when !isCancelEnd(cause)
       usage: [],
     };
-  const owed = await openedUndos(sites, known, unknown);
-  await recordAtOnce(sites.deps, sites.checkpoint, owed.usage);
+  const { prices, record } = undoLedgerOf(sites.deps, sites.checkpoint);
+  const owed = await openedUndos({ ...sites, prices }, known, unknown);
+  await record(owed.usage);
   return owed;
 }
 

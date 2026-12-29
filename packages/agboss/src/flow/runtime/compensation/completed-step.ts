@@ -13,6 +13,7 @@ import { readCallsOf } from "../../context/effect-makers.js";
 import { idempotencyKeyOf } from "../../context/idempotency.js";
 import { assertStepNotHeld } from "../../context/step-hold.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
+import { unrefusedBudgetServicesOf } from "../budget-services.js";
 import type { RuntimeNode } from "../graph-model.js";
 import { ComponentKind } from "../records.js";
 import { checkedActionValue, type ActionInstance } from "../runners/action.js";
@@ -109,6 +110,8 @@ function frameOf(
     }),
     whole: ends.signal,
     services: {
+      // it reads calls that ended, maybe before what the ledger still keeps: their prices are booked as a replay's (#1609)
+      ...(site.prices === undefined ? {} : unrefusedBudgetServicesOf(site.prices)),
       input: () => ends.input,
       reportUsage: (record: UsageRecord): void => {
         site.spent({ ...record, caller: `action:${node.id}` });

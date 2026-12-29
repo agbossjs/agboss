@@ -134,6 +134,7 @@ function siteOf(
     readonly pii?: unknown;
     readonly onReadCalls?: (keys: ReadonlySet<string>) => void;
     readonly spent?: (record: unknown) => void;
+    readonly prices?: CompletionSite["prices"];
   } = {},
 ): CompletionSite {
   return asFixture<CompletionSite>({
@@ -155,6 +156,7 @@ function siteOf(
     clock,
     spent: overrides.spent ?? vi.fn(),
     onReadCalls: overrides.onReadCalls,
+    prices: overrides.prices,
   });
 }
 
@@ -173,6 +175,27 @@ const stepOf = (
   });
 
 describe("completedForUndo", () => {
+  it("books a replayed price with the budgets of the tree, once, and is held back by none (#1609)", async () => {
+    const bookOnce = vi.fn();
+    const spent = vi.fn();
+    const record = asFixture<Parameters<CompletionSite["spent"]>[0]>({ costUsd: 0.1 });
+    let services: NonNullable<ReturnType<typeof currentFrame>>["services"] | undefined;
+    const instance = {
+      execute: async () => {
+        services = currentFrame()?.services;
+        await services?.bookOnce?.(record, [], "key-1");
+        return { done: true };
+      },
+    };
+
+    const prices = asFixture<NonNullable<CompletionSite["prices"]>>({ bookOnce });
+    await completedForUndo(siteOf(instance, { spent, prices }), stepOf(BookAction));
+
+    expect(bookOnce).toHaveBeenCalledWith(record, [], "key-1");
+    expect(spent).not.toHaveBeenCalled();
+    expect(services?.breachIf).toBeUndefined();
+  });
+
   it("runs an idempotent action with cancelled signal, reports usage and observer events, reads calls, and releases resources", async () => {
     const spent = vi.fn();
     const onReadCalls = vi.fn();
