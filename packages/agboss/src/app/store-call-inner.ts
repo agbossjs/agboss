@@ -5,16 +5,41 @@ import type { CallFacts, StoreCallParts } from "./store-call-outcome.js";
 /** The store inside the records (`ExecutionRecordRepository.builds`, #1465): an object of calls, each a store call like the records' own. */
 const INNER_STORE = "builds";
 
+type Read = (front: object, property: string | symbol) => unknown;
+
 /**
- * What a proxy of `store` stands on: `store`, or, when a property of it can never change (a frozen object), a copy whose
- * properties can — a proxy must answer such a property of its target as it is, so its calls could not be bounded.
+ * A proxy of `store` that answers a property as `read` says; everything else is the store's own. A proxy must answer a property of
+ * its target that can never change (a frozen object's) as it is, so its calls could not be bounded: before such a store it stands on
+ * an empty object, and what is asked, assigned, defined or deleted goes to the store.
  */
-export function proxyTargetOf<T extends object>(store: T): T {
-  const own = Object.getOwnPropertyDescriptors(store);
-  const names = Reflect.ownKeys(own) as (keyof typeof own)[];
-  if (names.every((name) => own[name].configurable === true)) return store;
-  for (const name of names) own[name].configurable = true;
-  return Object.create(Reflect.getPrototypeOf(store), own) as T;
+export function proxyOf<T extends object>(store: T, read: Read): T {
+  const own = Object.values(Object.getOwnPropertyDescriptors(store));
+  if (own.every(({ configurable }) => configurable === true))
+    return new Proxy<T>(store, { get: read });
+  return new Proxy<T>(Object.create(Reflect.getPrototypeOf(store)) as T, {
+    get: read,
+    has: (_front, name) => Reflect.has(store, name),
+    ownKeys: () => Reflect.ownKeys(store),
+    getOwnPropertyDescriptor: (_front, name) => {
+      const found = Reflect.getOwnPropertyDescriptor(store, name);
+      // a proxy may not call a property locked that its target does not have
+      return found === undefined ? undefined : { ...found, configurable: true };
+    },
+    set: (_front, name, value) => Reflect.set(store, name, value, store),
+    deleteProperty: (_front, name) => Reflect.deleteProperty(store, name),
+    defineProperty: (_front, name, asked) => {
+      // nor lock one: refused before the store is touched
+      if (asked.configurable === false) return false;
+      const isLocked = Reflect.getOwnPropertyDescriptor(store, name)?.configurable === false;
+      // the descriptor shown above says `configurable`; the store's own never can again
+      return Reflect.defineProperty(
+        store,
+        name,
+        isLocked ? { ...asked, configurable: false } : asked,
+      );
+    },
+    preventExtensions: () => false,
+  });
 }
 
 /** Where a value was read: the property of a store of `contract`, under the bounds of `parts`. */
@@ -42,21 +67,19 @@ export function innerStoreOf(
   known.set(value, ofValue);
   const before = ofValue.get(parts);
   if (before !== undefined) return before;
-  const proxy = new Proxy(proxyTargetOf(value), {
-    get(_front, name) {
-      const method: unknown = Reflect.get(value, name, value);
-      if (typeof method !== "function" || typeof name !== "string") return method;
-      return (...args: unknown[]): unknown => {
-        const facts = {
-          ...limitOf(contract, name),
-          contract: contract.name,
-          call: { contract, args },
-          store: owner.constructor.name,
-          operation: `${INNER_STORE}.${name}`,
-        };
-        return bound(facts, (): unknown => Reflect.apply(method, value, args));
+  const proxy = proxyOf(value, (_front, name) => {
+    const method: unknown = Reflect.get(value, name, value);
+    if (typeof method !== "function" || typeof name !== "string") return method;
+    return (...args: unknown[]): unknown => {
+      const facts = {
+        ...limitOf(contract, name),
+        contract: contract.name,
+        call: { contract, args },
+        store: owner.constructor.name,
+        operation: `${INNER_STORE}.${name}`,
       };
-    },
+      return bound(facts, (): unknown => Reflect.apply(method, value, args));
+    };
   });
   ofValue.set(parts, proxy);
   return proxy;

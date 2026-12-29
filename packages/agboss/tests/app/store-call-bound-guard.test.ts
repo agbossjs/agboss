@@ -160,6 +160,87 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
     expect(builds.asked).toBe(1);
   });
 
+  it.each([
+    ["a sealed store", (store: object) => Object.seal(store)],
+    [
+      "a store with one locked property",
+      (store: object) => Object.defineProperty(store, "id", { value: 1 }),
+    ],
+    ["an ordinary store", (store: object) => store],
+  ])(
+    "%s: what is assigned, defined and deleted through the bounded one is the store's",
+    async (_name, made) => {
+      const answering = (answer: string) => () => Promise.resolve(answer);
+      const read = answering("first");
+      const store = made({ read, note: "a", builds: made({ read }) }) as {
+        read: () => Promise<string>;
+        note?: string;
+        builds: { read: () => Promise<string> };
+      };
+      const bounded = boundedStoreOf(
+        ExecutionRecordRepository,
+        store,
+        new StoreBounds(new VirtualClock()),
+      );
+      for (const [front, behind] of [
+        [bounded, store],
+        [bounded.builds, store.builds],
+      ] as const) {
+        const second = answering("second");
+        front.read = second;
+        expect(behind.read).toBe(second);
+        expect(await front.read()).toBe("second");
+        const third = answering("third");
+        // a spy defines it as the descriptor it was shown
+        Object.defineProperty(front, "read", {
+          ...Object.getOwnPropertyDescriptor(front, "read"),
+          value: third,
+        });
+        expect(behind.read).toBe(third);
+        expect(Object.getOwnPropertyDescriptor(front, "read")?.value).toBe(third);
+        expect(Reflect.ownKeys(front)).toEqual(Reflect.ownKeys(behind));
+      }
+      expect(Reflect.deleteProperty(bounded, "note")).toBe(!Object.isSealed(store));
+      expect(["note" in bounded, "note" in store]).toEqual(
+        Object.isSealed(store) ? [true, true] : [false, false],
+      );
+    },
+  );
+
+  it("a frozen store takes no change through the bounded one, and says so as it would itself", () => {
+    const store = Object.freeze({ note: "a" }) as { note: string; more?: string };
+    const bounded = boundedStoreOf(
+      ExecutionRecordRepository,
+      store,
+      new StoreBounds(new VirtualClock()),
+    );
+    expect(() => {
+      bounded.note = "b";
+    }).toThrow(TypeError);
+    expect(() => {
+      bounded.more = "b";
+    }).toThrow(TypeError);
+    expect(Reflect.defineProperty(bounded, "note", { value: "b" })).toBe(false);
+    expect(Reflect.deleteProperty(bounded, "note")).toBe(false);
+    expect(bounded).toEqual({ note: "a" });
+  });
+
+  it("a lock the bounded one could not show is refused, and the store is left as it was", () => {
+    const store: { id?: number; note: string } = { note: "a" };
+    Object.defineProperty(store, "id", { value: 1 });
+    const bounded = boundedStoreOf(
+      ExecutionRecordRepository,
+      store,
+      new StoreBounds(new VirtualClock()),
+    );
+    expect(Reflect.defineProperty(bounded, "note", { configurable: false })).toBe(false);
+    expect(Reflect.preventExtensions(bounded)).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(store, "note")?.configurable).toBe(true);
+    expect(Object.isExtensible(store)).toBe(true);
+    bounded.note = "b";
+    expect(store.note).toBe("b");
+  });
+
   it("MAINTENANCE_METHODS is exactly the sweeps (deleteExpired and the delete…Before not yet renamed), each of them bounded by 5 minutes", () => {
     const found = new Set(
       CONTRACTS.flatMap(([, names]) => names).filter((name) =>
