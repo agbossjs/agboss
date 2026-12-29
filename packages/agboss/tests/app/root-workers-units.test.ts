@@ -12,8 +12,10 @@ import { RootHoldBack } from "../../src/app/remote/root-hold-back.js";
 import { RootQueueWatch } from "../../src/app/remote/root-queue-watch.js";
 import { requeuedStuckRoots, rootGivenBack } from "../../src/app/remote/root-stuck.js";
 import { rootWorkersOf } from "../../src/application/root-worker-start.js";
+import { leaseReleases } from "../../src/app/lease-releases.js";
 import { stoppedTimersOf } from "../../src/application/stopped-timers.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import { treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { ms, seconds } from "../../src/units/index.js";
@@ -87,6 +89,7 @@ function rig(
     completeByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(true)),
     requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
     completeIfClaimed: vi.fn(() => Promise.resolve(true)),
+    findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(rowOf("r-1"))),
     findRunningByStatus: vi.fn(() => Promise.resolve({ items: [] as QueuedRootExecution[] })),
     findParked: vi.fn(() => Promise.resolve({ items: [] as QueuedRootExecution[] })),
     ...(over.watchRejects === true
@@ -188,7 +191,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     await vi.waitFor(() => {
       expect(claimed(filtered)).toBeGreaterThan(0);
     });
-    expect(filtered.queue.claimNextQueued).toHaveBeenCalledWith(filter, undefined, undefined);
+    expect(filtered.queue.claimNextQueued).toHaveBeenCalledWith(filter, undefined, undefined, []);
     await filtered.workers.stop();
     live = undefined;
 
@@ -196,7 +199,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     await vi.waitFor(() => {
       expect(claimed(plain)).toBeGreaterThan(0);
     });
-    expect(plain.queue.claimNextQueued).toHaveBeenCalledWith(undefined, undefined, undefined);
+    expect(plain.queue.claimNextQueued).toHaveBeenCalledWith(undefined, undefined, undefined, []);
   });
 
   it("AC3: with one free slot it claims one root at a time, and the next as soon as the first has ended", async () => {
@@ -419,104 +422,41 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
   const REFUSED = [
     {
       name: "of a workflow this instance does not have",
-      row: rowOf("r-1", { workflow: "other" }),
-      told: "other is not a workflow of this application: it is left to another one, and ends failed once it has waited 600 s in the queue",
+      row: rowOf("r-1", { workflow: "other", threadId: "t-1" }),
+      told: "other is not a workflow of this application",
     },
     {
       name: "whose payload does not open here",
-      row: rowOf("r-1"),
-      told: "the payload of root r-1 cannot be opened by this instance: it is left to another one, and ends failed once it has waited 600 s in the queue",
+      row: rowOf("r-1", { threadId: "t-1" }),
+      told: "its payload cannot be opened by this instance",
     },
   ];
 
   it.each(REFUSED)(
-    "#1609: a root $name is held back for a growing pause, told once; the roots behind it run at once",
+    "#1609: a root $name goes back at once, told once, and the next claims skip it",
     async ({ row, told }) => {
       const made = started(
-        rig({
-          claims: [row, rowOf("r-2"), rowOf("r-3")],
-          runner: ({ executionId }) =>
-            Promise.resolve(
-              executionId === "r-1"
-                ? { kind: "unreadable" }
-                : { kind: "ended", status: ExecutionRecordStatus.Answered },
-            ),
-        }),
+        rig({ claims: [row, row], runner: () => Promise.resolve({ kind: "unreadable" }) }),
       );
       await vi.waitFor(() => {
-        expect(made.queue.completeByTenantIdAndExecutionId).toHaveBeenCalledTimes(2);
+        expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(2);
       });
-      const requeued = () => made.queue.requeueIfClaimed.mock.calls.length;
-      expect(requeued()).toBe(0);
-
-      for (const [index, pause] of [1, 2, 4, 8, 16, 16].entries()) {
-        await made.clock.advance(ms(pause * 1000 - 1));
-        await flush();
-        expect(requeued()).toBe(index);
-        const asked = claimed(made);
-        await made.clock.advance(ms(1));
-        await flush();
-        expect(requeued()).toBe(index + 1);
-        // another instance may run it: its return asks for no look here, the next sweep makes one
-        expect(claimed(made)).toBe(asked);
-        made.claims.push(row);
-        await made.clock.advance(ms(30_000 - pause * 1000));
-        await flush();
-        expect(made.claims).toHaveLength(0);
-      }
+      await flush();
 
       expect(made.queue.requeueIfClaimed).toHaveBeenLastCalledWith("default", "r-1", T0);
+      expect(made.queue.completeByTenantIdAndExecutionId).not.toHaveBeenCalled();
+      expect(made.queue.claimNextQueued).toHaveBeenLastCalledWith(undefined, undefined, undefined, [
+        { tenantId: "default", executionId: "r-1" },
+      ]);
       expect(made.warnings).toEqual([
-        ["root-queue.refused", told, { executionId: "r-1", tenantId: "default" }],
+        [
+          "root-queue.refused",
+          `${told}: root r-1 is left to an instance that can run it, and later roots of thread t-1 wait behind it; cancel it if there is none`,
+          { executionId: "r-1", tenantId: "default" },
+        ],
       ]);
     },
   );
-
-  it("#1609: a root put back for another instance: the wake-ups of the next second make one look after it, not a longer wait", async () => {
-    const made = started(
-      rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind: "unreadable" }) }),
-    );
-    // its return wakes this instance too, as a store's watch does
-    made.queue.requeueIfClaimed.mockImplementation(() => {
-      remoteChildSignals.rootQueued();
-      return Promise.resolve(true);
-    });
-    await vi.waitFor(() => {
-      expect(made.warnings).toHaveLength(1);
-    });
-    await flush();
-    const asked = claimed(made);
-    await made.clock.advance(seconds(1));
-    await flush();
-    expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(1);
-    await made.clock.advance(ms(999));
-    remoteChildSignals.rootQueued();
-    await flush();
-    expect(claimed(made)).toBe(asked);
-
-    await made.clock.advance(ms(1));
-    await flush();
-    expect(claimed(made)).toBe(asked + 1);
-    // over: a wake-up makes a look at once again
-    remoteChildSignals.rootQueued();
-    await flush();
-    expect(claimed(made)).toBe(asked + 2);
-  });
-
-  it("#1609: with 100 refused roots held back, the first to go back lets the claims go on at once", async () => {
-    const claims = Array.from({ length: 110 }, (_none, index) => rowOf(`r-${String(index)}`));
-    const made = started(rig({ claims, runner: () => Promise.resolve({ kind: "unreadable" }) }));
-    await vi.waitFor(() => {
-      expect(made.warnings.length).toBeGreaterThanOrEqual(100);
-    });
-    await flush();
-    expect(made.claims.length).toBeGreaterThan(0);
-
-    await made.clock.advance(seconds(1));
-    await vi.waitFor(() => {
-      expect(made.claims).toHaveLength(0);
-    });
-  });
 
   it("#1689: a root that ends with no record left to say why ends its row once, and the log says why", async () => {
     const status = ExecutionRecordStatus.Failed;
@@ -622,36 +562,44 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     });
   });
 
-  it("AC3: a root whose tree's lease is another's goes back without a word, and a look asked meanwhile waits a second", async () => {
-    let wake: () => void = () => undefined;
+  it("AC3: a root whose tree's lease is another's goes back without a word; claims skip it for a second, then a look finds it", async () => {
     const made = started(
-      rig({
-        claims: [rowOf("r-1")],
-        runner: async () => {
-          await later();
-          return { kind: "locked" };
-        },
-        watch: (onQueued) => {
-          wake = onQueued;
-        },
-      }),
+      rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind: "locked" }) }),
     );
+    const skipped = () => made.queue.claimNextQueued.mock.lastCall as unknown[];
 
     await vi.waitFor(() => {
       expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(1);
     });
+    await flush();
     expect(made.warnings).toEqual([]);
+    expect(skipped()[3]).toEqual([{ tenantId: "default", executionId: "r-1" }]);
     const asked = claimed(made);
-    made.claims.push(rowOf("r-2"));
-    wake();
     await made.clock.advance(ms(seconds(1) - 1));
     await flush();
     expect(claimed(made)).toBe(asked);
     await made.clock.advance(ms(1));
+    await flush();
 
+    expect(claimed(made)).toBe(asked + 1);
+    expect(skipped()[3]).toEqual([]);
+  });
+
+  it("AC3: a lease released in this process ends the skip of its root at once", async () => {
+    const made = started(
+      rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind: "locked" }) }),
+    );
     await vi.waitFor(() => {
-      expect(made.runner).toHaveBeenCalledTimes(2);
+      expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(1);
     });
+    await flush();
+    const asked = claimed(made);
+
+    leaseReleases.notify(treeKeyOf("default", "r-1"));
+    await flush();
+
+    expect(claimed(made)).toBe(asked + 1);
+    expect(leaseReleases.watched).toBe(0);
   });
 
   it("AC3: a root left to the recovery is neither ended nor put back", async () => {
@@ -1212,7 +1160,7 @@ describe("#1609, #1665, #1865: hold-back, watch, shadow stuck, and worker start 
       () => undefined,
     );
 
-    hb.hold(rowOf("r-1"), { kind: "unstarted" });
+    hb.hold(rowOf("r-1"));
     expect([...hb.and(["other"])].sort()).toStrictEqual(["default\u0000r-1", "other"]);
     expect(heldSignals[0]?.aborted).toBe(false);
     await clock.advance(seconds(1));
@@ -1222,20 +1170,20 @@ describe("#1609, #1665, #1865: hold-back, watch, shadow stuck, and worker start 
 
     // forget resets retry counter to 1s
     hb.forget("default\u0000r-1");
-    hb.hold(rowOf("r-1"), { kind: "unstarted" });
+    hb.hold(rowOf("r-1"));
     expect(warnings[1]?.[2]).toMatchObject({ attributes: { tries: 1, pauseMs: 1000 } });
     await clock.advance(seconds(1));
     await hb.settled();
 
     // missing claimedAt does not call requeueIfClaimed
-    hb.hold(rowOf("r-no-claim", { claimedAt: undefined }), { kind: "unstarted" });
+    hb.hold(rowOf("r-no-claim", { claimedAt: undefined }));
     await clock.advance(seconds(1));
     await hb.settled();
     expect(requeueIfClaimed).toHaveBeenCalledTimes(2);
 
     // requeue failure logs executionId and tenantId
     requeueIfClaimed.mockRejectedValueOnce(new Error("boom"));
-    hb.hold(rowOf("r-fail"), { kind: "unstarted" });
+    hb.hold(rowOf("r-fail"));
     await clock.advance(seconds(1));
     await hb.settled();
     expect(warnings.at(-1)).toStrictEqual([
@@ -1254,7 +1202,7 @@ describe("#1609, #1665, #1865: hold-back, watch, shadow stuck, and worker start 
           };
         }),
     );
-    hb.hold(rowOf("r-wait"), { kind: "unstarted" });
+    hb.hold(rowOf("r-wait"));
     await clock.advance(seconds(1));
     let isSettled = false;
     const settling = hb.settled().then(() => {

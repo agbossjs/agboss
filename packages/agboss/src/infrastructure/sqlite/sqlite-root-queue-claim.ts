@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
-import type { RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
+import type { RefusedRoot, RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import { ROOT_LEVEL, type QueueClaimFairness } from "../tenant-fairness.js";
 import { fairRowOf, type FairQueue } from "./sqlite-fair-claim.js";
-import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
+import { eligibleRootSql, rootOf } from "./sqlite-root-queue-rows.js";
+import { passedOverSql } from "./sqlite-root-queue-skips.js";
 import { chargedTenant, givenBack } from "./sqlite-tenant-queue-state.js";
 
 /**
@@ -27,6 +28,8 @@ export interface RootClaim {
   readonly eligibility: RootClaimEligibility | undefined;
   /** What the claimer can read of a payload (#1689). */
   readonly codecs: RootClaimCodecs | undefined;
+  /** The roots this instance cannot run (#1609). */
+  readonly refused?: readonly RefusedRoot[] | undefined;
   /** The tenants' share (#1616); omitted: the longest waiting. */
   readonly fairness: QueueClaimFairness | undefined;
   readonly at: number;
@@ -53,10 +56,10 @@ export function claimedRootOf(
 ): QueuedRootExecution | undefined {
   const { fairness, at, instanceId } = claim;
   const build = eligibleRootSql(claim.eligibility);
-  const skipped = claim.codecs === undefined ? undefined : unreadRootSql(claim.codecs, "f");
+  const skipped = passedOverSql(claim, "f");
   const eligible = {
-    sql: `${build.sql}${skipped === undefined ? "" : ` AND NOT ${skipped.sql}`}`,
-    params: [...build.params, ...(skipped?.params ?? [])],
+    sql: `${build.sql}${skipped.sql}`,
+    params: [...build.params, ...skipped.params],
   };
   const live =
     fairness === undefined

@@ -1,10 +1,9 @@
 import { StoreError } from "../core/error-families/store-errors.js";
+import { DEFAULT_UNKNOWN_CODEC_WAIT } from "../storage/payload-codec.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import type { AppDeps } from "./app-deps.js";
 import { QueueCodecUnknownError } from "./queue-codec-unknown.js";
-import { QueuePayloadUnreadableError } from "./queue-payload-unreadable.js";
-import { overdueOf } from "./queued-wait.js";
 import { openedQueuedPayload } from "./root-queue-payload.js";
 
 /** The end of a root whose tree is over for good (#1689): no record is left to say why, so the worker's log does. */
@@ -26,29 +25,24 @@ export function unreadableFor(
 ): Error | undefined {
   if (error instanceof StoreError.PayloadTooLarge) return error;
   if (!(error instanceof StoreError.UnknownCompressionCodec)) throw error;
-  const waitedMs = overdueOf(row, deps.steering.clock, deps.steering.codec);
-  return waitedMs === undefined
-    ? undefined
-    : new QueueCodecUnknownError({ codec: error.codec, waitedMs });
+  const waitedMs = deps.steering.clock.now().getTime() - row.queuedAt.getTime();
+  const wait = deps.steering.codec?.unknownWait ?? DEFAULT_UNKNOWN_CODEC_WAIT;
+  return waitedMs < wait ? undefined : new QueueCodecUnknownError({ codec: error.codec, waitedMs });
 }
 
 /**
- * The payload of a claimed row, `undefined` when it cannot be opened here, the reason when no worker is waited for any more: a payload
- * past its limit (#1689), and once the row has waited `unknownWait` one of a codec this build has no decoder for or one that does
- * not open (`queue.payload-unreadable`, #1609). Its caller ends the root failed, recorded, and the row with it, never a row every
- * worker claims and puts back.
+ * The payload of a claimed row, `undefined` when it cannot be opened here, the reason when no worker can ever read it — a codec
+ * this build has no decoder for, one past its limit (#1689): retrying cannot change it, so its caller ends the root failed,
+ * recorded, and the row with it, never a row every worker claims and puts back.
  */
 export async function openedPayloadOf(
   deps: AppDeps,
   row: QueuedRootExecution,
 ): Promise<Awaited<ReturnType<typeof openedQueuedPayload>> | Error> {
   try {
-    const { seal, codec, clock } = deps.steering;
-    const opened =
-      row.payload === null ? undefined : await openedQueuedPayload(seal, row, row.payload, codec);
-    if (opened !== undefined) return opened;
-    const waitedMs = overdueOf(row, clock, codec);
-    return waitedMs === undefined ? undefined : new QueuePayloadUnreadableError({ waitedMs });
+    return row.payload === null
+      ? undefined
+      : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
   } catch (error) {
     // an unknown codec within its wait: the row goes back to the queue, for a worker that reads it
     return unreadableFor(deps, row, error);

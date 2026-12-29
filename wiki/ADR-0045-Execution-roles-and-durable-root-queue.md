@@ -105,8 +105,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array
    `[tenantId, executionId, ownerId, threadId, workflow, start]`: a row moved to another owner, thread or workflow does not open. With
-   keys configured a plain payload is refused; an unreadable one is never guessed: it is left to an instance that can open it, and ends
-   `failed` once it has waited (*The pause*, below).
+   keys configured a plain payload is refused; an unreadable one is never guessed: it stays queued for an instance that can open
+   it (*The pause*, below).
 7. **A business key deduplicates retries.** `idempotencyKey` and `idempotencyTtl` (default 24 h, or `Ttl.Forever`) on `app.enqueue`
    use `@DatabaseStorage({ idempotencySecret })` (#825): per `(tenantId, key)`, the fingerprint of `(workflow, start, input)`; the same
    input answers the first root's ids with `deduplicated: true`, another is `IdempotencyError.KeyConflict`, a replay by another owner,
@@ -162,11 +162,12 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    `agboss.instance.roots.held_back` counts the roots held back now. A cancel meanwhile is written on the tree and read at the
    next try, by a strict read: a mark that cannot be read is unknown, never "not cancelled".
 
-   A root this instance cannot run, because it cannot open the payload or does not have the workflow, is held back in the same way (#1609):
-   told once (`root-queue.refused`). When its row goes back, the wake-ups of the next second do not make this instance look, or it
-   would take the row again before one that can run it. The claim that finds it past `unknownCodecWait`
-   (from `queuedAt`) ends it `failed`, so such rows cannot fill the hold-back for good. A root whose tree's lease is another's is not held back: it goes back at once
-   and the instance looks again after a second, for the row must be there for whoever can take the lease.
+   A root this instance cannot run, because it cannot open the payload or does not have the workflow, is not held back: its row goes back to the
+   queue at once, so it takes no place of its tenant's cap, and this instance's claims skip it from then on (`refused`, #1609), told once
+   (`root-queue.refused`). The later roots of its thread wait behind it here, as behind an unread codec. The row says nothing of it: any instance
+   that can run the root claims it. One instance's refusal ends no root, for the instance may be the one that is configured wrong: a root nobody can run stays
+   queued until it is cancelled. A root whose tree's lease is another's goes back in the same way and is skipped for a second, or until that lease
+   is released in this process: the row must be there for whoever can take the lease (#1996).
 
    **`onExecutionStart` is told at least once.** It is told after the record's move and before the first checkpoint, so a root
    begun again tells it again under the same `executionId`: whoever counts executions deduplicates by it.

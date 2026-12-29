@@ -12,6 +12,7 @@ import { rootQueueEdgeCases } from "./root-execution-queue-edge.cases.js";
 import { rootQueueParkedCases } from "./root-execution-queue-parked.cases.js";
 import { rootQueuePagingCases } from "./root-execution-queue-paging.cases.js";
 import { rootQueueKeyCases } from "./root-execution-queue-key.cases.js";
+import { ROOT_QUEUE_REFUSED_CASES } from "./root-execution-queue-refused.cases.js";
 import { rootQueueThreadCases } from "./root-execution-queue-thread.cases.js";
 import { ROOT_QUEUE_WATCH_CASES } from "./root-execution-queue-watch.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
@@ -212,6 +213,7 @@ export function rootExecutionQueueContract(
     ...rootQueueThreadCases(),
     ...rootQueueBuildCases(),
     ...rootQueueCodecCases(),
+    ...ROOT_QUEUE_REFUSED_CASES,
     ...rootQueueEdgeCases(),
     ...rootQueuePagingCases(),
     ...rootQueueParkedCases(),

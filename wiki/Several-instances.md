@@ -2106,9 +2106,9 @@ a parent waiting for `AnyWorker` children never deadlocks behind roots. A child 
 process it does not start) holds back none of its roots (#1609).
 
 - **A root an instance cannot run holds up nobody** (#1609): one whose payload it cannot open (another `piiSecret`, or none), or of a workflow it
-  does not have, is left to the other instances (one warning, `root-queue.refused`), and the roots behind it are claimed meanwhile. It
-  ends `failed` when nobody could run it for `@DatabaseStorage({ unknownCodecWait })` (default ten minutes from `app.enqueue`), an unopened payload
-  with `queue.payload-unreadable`.
+  does not have, goes back to the queue at once. This instance says so once (`root-queue.refused`) and skips it from then on, with the later roots
+  of its thread; it claims the others. Any instance that can run it does. If there is none, the root stays queued, however long: start an instance
+  that can run it, or cancel it. No instance ends it `failed` because it cannot run it itself.
 - **A business key** (`idempotencyKey`, `idempotencyTtl`, default 24 h, or `Ttl.Forever`): a retry of the same input under the same
   `(tenant, key)` answers the first root's ids with `deduplicated: true` and **its status as it is now** (`cancelled` after a cancel, `running`,
   `answered` …) — it never queues a second root, reopens a cancelled one or leaves its uploaded files behind. Another input is

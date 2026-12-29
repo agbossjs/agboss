@@ -4,9 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { QueueCodecUnknownError } from "../../src/app/queue-codec-unknown.js";
-import { QueuePayloadUnreadableError } from "../../src/app/queue-payload-unreadable.js";
-import { openedPayloadOf, unreadableFor } from "../../src/app/queued-unreadable.js";
-import { shadowRunnerOf } from "../../src/application/shadow-runner.js";
+import { unreadableFor } from "../../src/app/queued-unreadable.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { PayloadCodec } from "../../src/storage/payload-codec.js";
@@ -55,57 +53,6 @@ describe("#1689: unreadableFor", () => {
     const other = new Error("a store failed");
 
     expect(() => unreadableFor(depsAt(0, 5_000), row, other)).toThrow(other);
-  });
-});
-
-describe("#1609: openedPayloadOf", () => {
-  const plain = JSON.stringify({ input: { a: 1 }, contexts: {} });
-  const rowOf = (payload: string | null) => ({ ...row, payload }) as QueuedRootExecution;
-
-  it("a payload that opens is opened, however long its row has waited", async () => {
-    expect(await openedPayloadOf(depsAt(9_000, 5_000), rowOf(plain))).toMatchObject({
-      input: { a: 1 },
-    });
-  });
-
-  it.each([
-    ["one that is no envelope", "%%%"],
-    ["none at all", null],
-  ])("%s is left to another worker within its wait, and an error at it", async (_name, payload) => {
-    expect(await openedPayloadOf(depsAt(4_999, 5_000), rowOf(payload))).toBeUndefined();
-
-    const over = await openedPayloadOf(depsAt(5_000, 5_000), rowOf(payload));
-
-    expect(over).toBeInstanceOf(QueuePayloadUnreadableError);
-    expect(over).toMatchObject({ waitedMs: 5_000 });
-  });
-});
-
-describe("#1609: a queued shadow whose payload does not open", () => {
-  it.each([null, "%%%"])(
-    "payload %s: left within the wait, ended failed at it",
-    async (payload) => {
-      const run = shadowRunnerOf({} as never);
-      const shadow = { ...row, payload, isShadowDryRun: true } as QueuedRootExecution;
-      const at = (waitedMs: number) => run(shadow, { deps: depsAt(waitedMs, 5_000) } as never);
-
-      expect(await at(4_999)).toEqual({ kind: "unreadable" });
-      expect(await at(5_000)).toEqual({ kind: "ended", status: "failed" });
-    },
-  );
-});
-
-describe("#1609: QueuePayloadUnreadableError", () => {
-  it("its code, its name, its fact and its words", () => {
-    const error = new QueuePayloadUnreadableError({ waitedMs: 12_600 });
-
-    expect(QueuePayloadUnreadableError.code).toBe("queue.payload-unreadable");
-    expect(error.code).toBe("queue.payload-unreadable");
-    expect(error.name).toBe("QueuePayloadUnreadableError");
-    expect(error.waitedMs).toBe(12_600);
-    expect(error.message).toBe(
-      "queue.payload-unreadable: no worker of this application could open a queued root's payload in 13 s — it was sealed under another piiSecret, queued before there was one, or damaged",
-    );
   });
 });
 

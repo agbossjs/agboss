@@ -4,7 +4,7 @@ import { sweptIn } from "./in-memory-root-over.js";
 import { claimableIn } from "./in-memory-root-queue-ops.js";
 import { givenBackIn, prunedLevels } from "./in-memory-queue-levels.js";
 import { fairlyClaimed } from "./in-memory-tenant-queue.js";
-import type { RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
+import type { RefusedRoot, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import {
   claimedRoot,
@@ -23,6 +23,7 @@ export interface InMemoryRootClaim {
   readonly eligibility: RootClaimEligibility | undefined;
   readonly codecs: RootClaimCodecs | undefined;
   readonly fairness: QueueClaimFairness | undefined;
+  readonly refused: readonly RefusedRoot[] | undefined;
   readonly now: Date;
 }
 
@@ -31,8 +32,8 @@ export function claimedRootIn(
   database: InMemoryDatabase,
   claim: InMemoryRootClaim,
 ): QueuedRootExecution | undefined {
-  const { instanceId, eligibility, codecs, fairness, now } = claim;
-  const queued = claimableIn(database, eligibility, codecs).sort(rootClaimOrder);
+  const { instanceId, eligibility, codecs, fairness, refused, now } = claim;
+  const queued = claimableIn(database, eligibility, codecs, refused).sort(rootClaimOrder);
   const first = fairlyClaimed(database, queued, {
     fairness,
     now,

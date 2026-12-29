@@ -2,7 +2,7 @@
  * #1609: what does not stop the roots behind it: a queued child nobody here may claim, a root this instance cannot run.
  * The real queues of one instance, in memory and on SQLite, twenty minutes of the test's clock.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QueuedRootEnd } from "../../src/app/queued-root-end.js";
 import {
   startRootWorkers,
@@ -185,53 +185,174 @@ describe.each(["memory", "sqlite"] as const)("#1609: the root queue on %s", (kin
     });
   });
 
-  it.each(["unreadable", "unstarted"] as const)(
-    "a root that is %s holds back no root behind it, and is still there",
+  /** How many of the roots `ids` have each status. */
+  const statusesOf = async (queue: RootWorkerParts["queue"], ids: readonly string[]) => {
+    const counts: Record<string, number> = {};
+    for (const id of ids) {
+      const status = (await queue.findByTenantIdAndExecutionId("default", id))?.status ?? "none";
+      counts[status] = (counts[status] ?? 0) + 1;
+    }
+    return counts;
+  };
+  const idsOf = (prefix: string, count: number): string[] =>
+    Array.from({ length: count }, (_none, index) => `${prefix}-${String(index)}`);
+
+  it.each(["unreadable", "locked"] as const)(
+    "150 roots that are %s hold back no root behind them, and none of them is at work",
     async (end) => {
       const clock = new VirtualClock();
       const queues = queuesOf(kind, clock)("i1");
-      await enqueued(queues.queue, clock, ["bad-1", "bad-2", "r-1", "r-2"]);
+      const bad = idsOf("bad", 150);
+      await enqueued(queues.queue, clock, [...bad, "r-1"]);
 
       const ran = startedOn(queues, clock, { bad: { kind: end } });
-      await passed(clock, 3);
-      expect(ran).toEqual(["r-1", "r-2"]);
-      await passed(clock, 120);
+      await passed(clock, 1);
 
-      const { queued, running } = await queues.queue.countByStatus();
-      expect(queued + running).toBe(2);
+      expect(ran).toEqual(["r-1"]);
+      expect(await statusesOf(queues.queue, bad)).toEqual({ queued: 150 });
     },
   );
 
-  it("a root one instance cannot open is run by the one that can", async () => {
+  it("a root no store answered for holds back no root behind it, and is still there", async () => {
     const clock = new VirtualClock();
-    const instance = queuesOf(kind, clock);
-    await enqueued(instance("i1").queue, clock, ["bad-1"]);
-    startedOn(instance("i1"), clock, { bad: { kind: "unreadable" } });
-    // both are there by the time it goes back, and its return wakes both
+    const queues = queuesOf(kind, clock)("i1");
+    await enqueued(queues.queue, clock, ["bad-1", "bad-2", "r-1", "r-2"]);
 
-    const ran = startedOn(instance("i2"), clock);
-    await passed(clock, 90);
+    const ran = startedOn(queues, clock, { bad: { kind: "unstarted" } });
+    await passed(clock, 120);
 
-    expect(ran).toEqual(["bad-1"]);
+    expect(ran).toEqual(["r-1", "r-2"]);
+    const { queued, running } = await queues.queue.countByStatus();
+    expect(queued + running).toBe(2);
   });
 
-  it("a root of a workflow nobody has ends failed once it has waited as long as it may; the roots behind it ran", async () => {
+  describe.each([
+    ["cannot open the payload", { bad: { kind: "unreadable" } }],
+    ["does not have the workflow", { runners: new Map() }],
+  ] as const)("an instance that %s", (_name, misconfigured) => {
+    it("fails none of a backlog older than any wait: the good instance runs it all, in order", async () => {
+      const clock = new VirtualClock();
+      const instance = queuesOf(kind, clock);
+      const ids = idsOf("bad", 20);
+      await enqueued(instance("ingress").queue, clock, ids);
+      await passed(clock, minutes(11) / 1000);
+
+      startedOn(instance("i1"), clock, misconfigured);
+      await passed(clock, 1);
+      const ran = startedOn(instance("i2"), clock);
+      await passed(clock, 60);
+
+      expect(ran).toEqual(ids);
+      expect(await statusesOf(instance("ingress").queue, ids)).toEqual({ answered: 20 });
+    });
+
+    it("leaves them queued for as long as no other can run them, and says so once of each", async () => {
+      const clock = new VirtualClock();
+      const queues = queuesOf(kind, clock)("i1");
+      await enqueued(queues.queue, clock, ["bad-1", "bad-2"]);
+      const told: string[] = [];
+      startedOn(queues, clock, {
+        ...misconfigured,
+        log: {
+          info: () => undefined,
+          warn: (code, _text, subject) => told.push(`${code} ${String(subject?.executionId)}`),
+          error: () => undefined,
+        },
+      });
+
+      await passed(clock, minutes(30) / 1000);
+
+      expect(await statusesOf(queues.queue, ["bad-1", "bad-2"])).toEqual({ queued: 2 });
+      expect(told).toEqual(["root-queue.refused bad-1", "root-queue.refused bad-2"]);
+    });
+
+    it("takes no place of the tenant's cap: its next root runs and its child may be claimed", async () => {
+      const clock = new VirtualClock();
+      const instance = queuesOf(kind, clock);
+      const queues = instance("i1");
+      await enqueued(queues.queue, clock, ["bad-1", "bad-2"]);
+      const wiring = new QueueFairnessWiring(CAPPED, { clock });
+      startedOn(queues, clock, { ...misconfigured, fairness: wiring, runsChildren: false });
+      await passed(clock, 1);
+      await queues.childQueue.saveIfAbsent(queuedChild("c-1", { tenantId: "default" }));
+
+      const share = new QueueFairnessWiring(CAPPED, { clock }).claim();
+      for (let second = 0; second < 60; second += 1) {
+        expect(await instance("i2").childQueue.hasClaimable(undefined, share)).toBe(true);
+        await clock.advance(seconds(1));
+      }
+    });
+  });
+
+  it("the later roots of a refused root's thread wait behind it until it is cancelled", async () => {
     const clock = new VirtualClock();
     const { queue, childQueue } = queuesOf(kind, clock)("i1");
-    await queue.enqueue(
-      queuedRoot("r-lost", { workflow: "other", threadId: "lost", queuedAt: clock.now() }),
-    );
-    await enqueued(queue, clock, ["r-1"]);
-    const statusOf = async (id: string) =>
-      (await queue.findByTenantIdAndExecutionId("default", id))?.status;
+    for (const id of ["bad-1", "r-1"])
+      await queue.enqueue(queuedRoot(id, { threadId: "t", queuedAt: clock.now() }));
+    const ran = startedOn({ queue, childQueue }, clock, { bad: { kind: "unreadable" } });
+    await passed(clock, 60);
+    expect(ran).toEqual([]);
 
-    const ran = startedOn({ queue, childQueue }, clock);
-    await passed(clock, 3);
+    await queue.withdrawQueuedByExecutionId("default", "bad-1");
+    await passed(clock, 31);
+
     expect(ran).toEqual(["r-1"]);
-    await passed(clock, minutes(9) / 1000);
-    expect(["queued", "running"]).toContain(await statusOf("r-lost"));
-    await passed(clock, 90);
+  });
 
-    expect(await statusOf("r-lost")).toBe("failed");
+  it.each([
+    ["at once when it was changed", true, 0],
+    ["after a second when it was not", false, 1],
+  ])(
+    "a root to change once it is back is not claimed before that, and then %s",
+    async (_name, isChanged, after) => {
+      const clock = new VirtualClock();
+      const queues = queuesOf(kind, clock)("i1");
+      await enqueued(queues.queue, clock, ["r-1"]);
+      const seen: string[] = [];
+      const onQueued = async () => {
+        // its return woke this instance: a look would have claimed it by now
+        for (let turn = 0; turn < 5; turn += 1)
+          await new Promise((resolve) => setImmediate(resolve));
+        seen.push("changed");
+        return isChanged;
+      };
+      const run = () => {
+        seen.push("run");
+        return Promise.resolve(
+          seen.includes("changed") ? ANSWERED : { kind: "locked" as const, onQueued },
+        );
+      };
+      startedOn(queues, clock, { runners: new Map([["items-workflow", run]]) });
+
+      await passed(clock, 0);
+      await vi.waitFor(() => {
+        expect(seen).toContain("changed");
+      });
+      await passed(clock, after);
+
+      await vi.waitFor(() => {
+        expect(seen).toEqual(["run", "changed", "run"]);
+      });
+    },
+  );
+
+  it("a locked root is tried again once a second, not at its own return", async () => {
+    const clock = new VirtualClock();
+    const queues = queuesOf(kind, clock)("i1");
+    await enqueued(queues.queue, clock, ["r-1"]);
+    let tries = 0;
+    const back: QueuedRootEnd = { kind: "locked" };
+    const run = () => {
+      tries += 1;
+      return Promise.resolve(tries <= 20 ? back : ANSWERED);
+    };
+    startedOn(queues, clock, { runners: new Map([["items-workflow", run]]) });
+
+    await passed(clock, 19);
+    expect(tries).toBe(20);
+    await passed(clock, 1);
+
+    expect(tries).toBe(21);
+    expect(await statusesOf(queues.queue, ["r-1"])).toEqual({ answered: 1 });
   });
 });

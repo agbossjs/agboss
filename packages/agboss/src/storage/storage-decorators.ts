@@ -85,9 +85,7 @@ export interface DatabaseStorageOptions {
   /**
    * How long a queued root whose payload names a compression codec no worker of the application has a decoder for waits before
    * it fails with `queue.codec-unknown` (#1689): a worker that does not know the codec skips the row (and the later rows of its
-   * thread) and another that does claims it, as in a rolling deployment. The same wait bounds a queued root that no worker can run for
-   * another reason (#1609): its payload does not open (`queue.payload-unreadable`), or no worker has its workflow. Counted from
-   * `app.enqueue`. Default twenty claim timeouts (ten minutes).
+   * thread) and another that does claims it, as in a rolling deployment. Default twenty claim timeouts (ten minutes).
    */
   readonly unknownCodecWait?: Milliseconds | undefined;
 }

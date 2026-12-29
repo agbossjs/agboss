@@ -11637,6 +11637,14 @@ export interface ReflectionWindowRequest {
 }
 
 // @public
+export interface RefusedRoot {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
 export interface RegisteredBuild extends BuildRef {
     readonly drift: readonly BuildDrift[];
     // (undocumented)
@@ -11979,7 +11987,7 @@ export abstract class RootExecutionQueueRepository {
     activeCountsByTenant?(options?: {
         readonly areLeasesElsewhere?: boolean | undefined;
     }): Promise<ReadonlyMap<string, number>>;
-    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs, fairness?: QueueClaimFairness): Promise<QueuedRootExecution | undefined>;
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs, fairness?: QueueClaimFairness, refused?: readonly RefusedRoot[]): Promise<QueuedRootExecution | undefined>;
     codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
@@ -17257,6 +17265,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/record-seal.ts - (ae-undocumented) Missing documentation for "seal".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "entries".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "queuedAt".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimedAt".

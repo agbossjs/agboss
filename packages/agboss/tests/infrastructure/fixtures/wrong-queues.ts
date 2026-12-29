@@ -10,6 +10,7 @@ import { claimableIn } from "../../../src/infrastructure/in-memory-root-queue-op
 import { activeRowsIn, waitingShares } from "../../../src/infrastructure/in-memory-tenant-queue.js";
 import { levelKeyOf } from "../../../src/infrastructure/in-memory-queue-levels.js";
 import type {
+  RefusedRoot,
   RootClaimCodecs,
   RootClaimEligibility,
 } from "../../../src/infrastructure/root-claim.js";
@@ -95,8 +96,10 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
     fairness?: QueueClaimFairness,
+    refused?: readonly RefusedRoot[],
   ): Promise<QueuedRootExecution | undefined> {
-    if (fairness === undefined) return super.claimNextQueued(eligibility, codecs);
+    if (fairness === undefined)
+      return super.claimNextQueued(eligibility, codecs, undefined, refused);
     const locked = lockedRows.get(this.rows) ?? new Set<string>();
     lockedRows.set(this.rows, locked);
     const { active, systemTime, states } = this.snapshot(fairness);
@@ -105,7 +108,7 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
       startOf: (tenantId) => virtualStartOf(states.get(tenantId), systemTime),
       activeOf: (tenantId) => active.get(tenantId) ?? 0,
     };
-    const queued = claimableIn(this.rows, eligibility, codecs)
+    const queued = claimableIn(this.rows, eligibility, codecs, refused)
       .sort(rootClaimOrder)
       .filter((root) => !locked.has(root.executionId));
     const shared = queued.filter((root) => this.isShared(root));
@@ -220,6 +223,7 @@ export class LeakyRoots extends InMemoryRootExecutionQueueRepository {
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
     fairness?: QueueClaimFairness,
+    refused?: readonly RefusedRoot[],
   ): Promise<QueuedRootExecution | undefined> {
     const cap = fairness?.maxConcurrentPerTenant ?? Infinity;
     const full = [...this.#running].filter(([, count]) => count >= cap).map(([tenant]) => tenant);
@@ -232,6 +236,7 @@ export class LeakyRoots extends InMemoryRootExecutionQueueRepository {
             strategy: fairness.strategy,
             excludeTenantIds: [...(fairness.excludeTenantIds ?? []), ...full],
           },
+      refused,
     );
     if (claimed !== undefined) this.#count(claimed.tenantId, 1);
     return claimed;

@@ -28,11 +28,6 @@ export class LookPacing {
     private readonly stopped: AbortSignal,
   ) {}
 
-  /** Whether a refused take's backoff is running: a claim loop takes no further row now (#1614: it would claim the row it just put back). */
-  get isHeldOff(): boolean {
-    return this.#holdOff !== undefined;
-  }
-
   /** Whether the workers are being stopped, as of now: asked again after every wait. */
   isStopped(): boolean {
     return this.stopped.aborted;

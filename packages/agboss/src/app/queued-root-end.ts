@@ -19,11 +19,15 @@ export type QueuedRootEnd =
       readonly status: ExecutionRecordStatus;
       readonly unrecorded?: string;
     }
-  /** The tree's lease is another's: the row goes back to the queue after a pause. */
-  | { readonly kind: "locked" }
-  /** A store did not answer before the root began: no step ran, the row goes back to the queue after a pause (#1609). */
+  /**
+   * The tree's lease is another's, or the row is not to run as it is: it goes back to the queue, and this instance skips it for a second.
+   * `onQueued` changes the row once it is back, and says whether it did: the skip is over then. Without a skip meanwhile this instance,
+   * woken by the row's return, would claim it unchanged again and again.
+   */
+  | { readonly kind: "locked"; readonly onQueued?: () => Promise<boolean> }
+  /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
   | { readonly kind: "unstarted" }
-  /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue after a pause. */
+  /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
   | { readonly kind: "unreadable" }
   /** Its variant's profile cannot be built here (#1665): the row goes back, this instance's claims pass it by, and nothing waits for it. */
   | { readonly kind: "left" };

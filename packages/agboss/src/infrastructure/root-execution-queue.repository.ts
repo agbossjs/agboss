@@ -1,5 +1,10 @@
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
-import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
+import type {
+  CodecBlocked,
+  RefusedRoot,
+  RootClaimCodecs,
+  RootClaimEligibility,
+} from "./root-claim.js";
 import {
   type EndedOfVariant,
   type EnqueueRootOutcome,
@@ -25,7 +30,7 @@ export type {
   RunningRootPage,
   SlotTaken,
 };
-export type { CodecBlocked, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
+export type { CodecBlocked, RefusedRoot, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
 
 /** One queued root execution, as the queue keeps it (#1614, ADR-0045). */
 export interface QueuedRootExecution {
@@ -158,7 +163,8 @@ export abstract class RootExecutionQueueRepository {
    * A shadow execution (`isShadowDryRun`, #1665) is claimed only when no live root is that this call may take, the longest waiting shadow
    * first; `fairness` says nothing of it: it charges no tenant, moves no virtual time, adds no waiting share, takes no place under a cap
    * and is held back by none. Atomic: a root is claimed once. With `eligibility` (#1465 R11) it skips every row the claiming build may not start; with
-   * `codecs` (#1689) every row whose payload codec the claimer cannot read, and the later rows of that row's thread. With
+   * `codecs` (#1689) every row whose payload codec the claimer cannot read, and the later rows of that row's thread; with `refused`
+   * (#1609) every root it names, and the later rows of that root's thread while it is `Queued`. With
    * `fairness` (#1616) the tenant is chosen by its strategy instead of the longest wait, and a row whose tenant is at
    * `maxConcurrentPerTenant` (its roots and children at work, counted together: `markWaitingForChildren`) or in `excludeTenantIds` is
    * skipped — in the same atomic step, so a row the build or the cap skips never charges its tenant, and two claims at once never
@@ -168,6 +174,7 @@ export abstract class RootExecutionQueueRepository {
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
     fairness?: QueueClaimFairness,
+    refused?: readonly RefusedRoot[],
   ): Promise<QueuedRootExecution | undefined>;
   /**
    * The rows `claimNextQueued` skips for `codecs` (#1689): `count` of the `Queued` rows it passes over — the unread ones and the

@@ -19,6 +19,7 @@ splitQueuesContract(
         eligibility: unknown,
         codecs: unknown,
         fairness: Record<string, unknown> | undefined,
+        refused: Parameters<typeof stores.rootQueue.claimNextQueued>[3],
       ) => {
         const stripped =
           fairness === undefined ? undefined : { ...fairness, externalActiveByTenant: undefined };
@@ -26,6 +27,7 @@ splitQueuesContract(
           eligibility as Parameters<typeof stores.rootQueue.claimNextQueued>[0],
           codecs as Parameters<typeof stores.rootQueue.claimNextQueued>[1],
           stripped as Parameters<typeof stores.rootQueue.claimNextQueued>[2],
+          refused,
         );
       },
       hasQueuedUnderCap: (fairness: Record<string, unknown>) =>

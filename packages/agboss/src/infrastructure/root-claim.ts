@@ -98,6 +98,15 @@ export interface RootClaimCodecs {
   readonly giveUpBefore: Date;
 }
 
+/**
+ * A queued root the claiming instance found that it cannot run (#1609): its claims skip it, and every later `Queued` root of its thread, which
+ * waits behind it as behind an unread codec. The row itself says nothing of it: another instance's claim takes it.
+ */
+export interface RefusedRoot {
+  readonly tenantId: string;
+  readonly executionId: string;
+}
+
 /** Whether `root` names a codec the claimer cannot read and is still within the wait: the claim skips it. */
 export const isCodecBlocked = (
   root: QueuedRootExecution,
@@ -117,22 +126,31 @@ export const isQueuedBefore = (a: QueuedRootExecution, b: QueuedRootExecution): 
  * The `Queued` rows of `rows` a claim with `codecs` skips: the unread ones, and the later rows of their threads that wait
  * behind them. The first of the two lists is the unread rows alone, oldest first.
  */
-export function skippedForCodecs(
+export const skippedForCodecs = (
   rows: readonly QueuedRootExecution[],
   codecs: RootClaimCodecs | undefined,
-): {
+): SkippedRows => skippedRows(rows, (row) => isCodecBlocked(row, codecs));
+
+/** What a claim skips: the `Queued` rows it may not take, oldest first, and the later rows of their threads. */
+export interface SkippedRows {
   readonly unread: readonly QueuedRootExecution[];
   readonly waiting: readonly QueuedRootExecution[];
-} {
+}
+
+/** The `Queued` rows of `rows` that `isSkipped`, and those of their threads that wait behind them. */
+export function skippedRows(
+  rows: readonly QueuedRootExecution[],
+  isSkipped: (row: QueuedRootExecution) => boolean,
+): SkippedRows {
   const queued = rows.filter(
     (row) => row.status === ExecutionRecordStatus.Queued && row.erased !== true,
   );
   const unread = queued
-    .filter((row) => isCodecBlocked(row, codecs))
+    .filter((row) => isSkipped(row))
     .sort((a, b) => (isQueuedBefore(a, b) ? -1 : 1));
   const waiting = queued.filter(
     (row) =>
-      !isCodecBlocked(row, codecs) &&
+      !isSkipped(row) &&
       unread.some(
         (head) =>
           head.tenantId === row.tenantId &&

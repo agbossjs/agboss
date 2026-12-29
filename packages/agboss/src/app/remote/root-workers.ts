@@ -4,18 +4,16 @@ import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { WakeRefusalReason } from "../../infrastructure/wake-refusals.js";
 import { seconds } from "../../units/index.js";
 import type { QueuedRootEnd } from "../queued-root-end.js";
-import { waitForAbleOf } from "../queued-wait.js";
 import { claimRoomOf } from "../step-slots.js";
 import { releasedPins } from "./root-pins.js";
 import { claimedByLook } from "./root-claim-look.js";
 import { childrenWait } from "./children-wait.js";
-import { RootHoldBack, type HeldBecause } from "./root-hold-back.js";
+import { RootHoldBack } from "./root-hold-back.js";
 import { QueuedLeftovers } from "./root-leftovers.js";
 import { RootQueueWatch } from "./root-queue-watch.js";
-import { LookPacing } from "./look-pacing.js";
+import { RefusedRoots } from "./refused-roots.js";
 import { BlockedRoots } from "./root-skips.js";
 import { requeuedStuckRoots, rootGivenBack } from "./root-stuck.js";
-import { endOfUnknownWorkflow } from "./root-unknown-workflow.js";
 import type { RootWorkerParts } from "./root-worker-parts.js";
 
 export type { RootWorkerParts } from "./root-worker-parts.js";
@@ -41,7 +39,7 @@ class Workers implements RootWorkers {
   readonly #stopped = new AbortController();
   /** The claimed roots at work here, by tree key: each one's row and its run. */
   readonly #running = new Map<string, QueuedRootExecution & { readonly done: Promise<void> }>();
-  readonly #pacing: LookPacing;
+  readonly #refused: RefusedRoots;
   readonly #watch: RootQueueWatch;
   readonly #heldBack: RootHoldBack;
   readonly #blocked: BlockedRoots;
@@ -53,13 +51,10 @@ class Workers implements RootWorkers {
   #isRechecking = false;
 
   constructor(private readonly parts: RootWorkerParts) {
-    this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
+    this.#refused = new RefusedRoots(parts, this.#stopped.signal, () => void this.#look());
     this.#blocked = new BlockedRoots(parts);
     this.#heldBack = new RootHoldBack(parts, this.#stopped.signal, () => void this.#look());
-    const onQueued = (): void => {
-      this.#heldBack.woken(() => void this.#look());
-    };
-    this.#watch = new RootQueueWatch(parts.queue, onQueued, parts.log);
+    this.#watch = new RootQueueWatch(parts.queue, () => void this.#look(), parts.log);
     // told inside the call that left the place: a claim gets nothing of its context (#1865)
     this.#unsubscribe = parts.fairness?.whenPlaceFreed(() => void this.#look());
     this.#loop = this.#sweep();
@@ -83,6 +78,7 @@ class Workers implements RootWorkers {
       await this.#look();
       await requeuedStuckRoots(this.parts, this.#heldBack.and(this.#running.keys()));
       await leftovers.look();
+      await this.#refused.review();
       await releasedPins(this.parts);
       await this.parts.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
     }
@@ -93,13 +89,13 @@ class Workers implements RootWorkers {
     return claimRoomOf(this.parts.capacity, this.#running.values());
   }
 
-  /** A look now, or — within the backoff of a refused take — one when it ends (a wake-up is never skipped). */
-  #look(): Promise<void> {
-    return this.#pacing.deferred(() => this.#look()) ?? this.#askedLook();
+  /** Whether the workers are being stopped, as of now: asked again after every wait. */
+  #isStopped(): boolean {
+    return this.#stopped.signal.aborted;
   }
 
-  /** A look made now: asked once more, and run by the drain that is at work or by a new one. */
-  #askedLook(): Promise<void> {
+  /** A look now: asked once more, and run by the drain that is at work or by a new one. */
+  #look(): Promise<void> {
     this.#asked += 1;
     this.#looking ??= this.#drainLooks();
     return this.#looking;
@@ -118,17 +114,16 @@ class Workers implements RootWorkers {
   }
 
   async #claimAll(): Promise<void> {
-    // within the backoff of a refused take the loop claims no more: it would take back the row just put in the queue
-    while (!this.#pacing.isStopped() && this.#room() > 0) {
-      if (this.#pacing.isHeldOff || this.#heldBack.isFull) return;
+    while (!this.#isStopped() && this.#room() > 0) {
+      if (this.#heldBack.isFull) return;
       if (await childrenWait(this.parts)) {
         this.#recheckSoon();
         return;
       }
-      if (this.#pacing.isStopped()) return;
+      if (this.#isStopped()) return;
       const claimed = await this.#claim();
       if (claimed === undefined) return;
-      if (this.#pacing.isStopped()) return rootGivenBack(this.parts, claimed);
+      if (this.#isStopped()) return rootGivenBack(this.parts, claimed);
       this.#start(claimed);
     }
   }
@@ -148,7 +143,7 @@ class Workers implements RootWorkers {
   }
 
   #claim(): Promise<QueuedRootExecution | undefined> {
-    return claimedByLook(this.parts, this.#blocked);
+    return claimedByLook(this.parts, this.#blocked, this.#refused);
   }
 
   #start(row: QueuedRootExecution): void {
@@ -177,10 +172,7 @@ class Workers implements RootWorkers {
   async #run(row: QueuedRootExecution, key: string): Promise<void> {
     const runner = this.parts.runners.get(row.workflow);
     if (runner === undefined) {
-      const text = `${row.workflow} is not a workflow of this application`;
-      const end = await endOfUnknownWorkflow(this.parts, row);
-      if (end === undefined) this.#heldBack.hold(row, this.#refused(row, text));
-      else await this.#answered(row, key, end);
+      await this.#refuse(row, `${row.workflow} is not a workflow of this application`);
       return;
     }
     await this.#answered(row, key, await runner(row));
@@ -206,30 +198,32 @@ class Workers implements RootWorkers {
           );
         return;
       case "left":
-      case "locked":
-        // put back at once, never held: the instance that can take the lease must find the row
-        if (end.kind === "locked") this.#pacing.refused(key);
         await this.#requeue(row);
         return;
+      case "locked":
+        await this.#skipped(row, end.onQueued);
+        return;
       case "unstarted":
-        this.#heldBack.hold(row, end);
+        this.#heldBack.hold(row);
         return;
-      case "unreadable": {
-        const text = `the payload of root ${executionId} cannot be opened by this instance`;
-        this.#heldBack.hold(row, this.#refused(row, text));
+      case "unreadable":
+        await this.#refuse(row, "its payload cannot be opened by this instance");
         return;
-      }
     }
   }
 
-  /** A root this instance leaves to another, until it has waited for one as long as it may. */
-  #refused(row: QueuedRootExecution, text: string): HeldBecause {
-    const wait = String(waitForAbleOf(this.parts.codec) / 1000);
-    return {
-      kind: "refused",
-      text: `${text}: it is left to another one, and ends failed once it has waited ${wait} s in the queue`,
-      onLeft: () => this.parts.onLeft?.(row, WakeRefusalReason.Blocked) ?? Promise.resolve(),
-    };
+  /** Puts back a root that is not to run now, skipped here for a second, or until `onQueued` has changed it. */
+  async #skipped(row: QueuedRootExecution, onQueued?: () => Promise<boolean>): Promise<void> {
+    const unlock = this.#refused.lock(row);
+    await this.#requeue(row);
+    if ((await onQueued?.()) === true) unlock();
+  }
+
+  /** Leaves a root this instance cannot run to another: skipped here before it is back, for its return wakes this instance too. */
+  async #refuse(row: QueuedRootExecution, text: string): Promise<void> {
+    this.#refused.refuse(row, text);
+    await this.#requeue(row);
+    await this.parts.onLeft?.(row, WakeRefusalReason.Blocked);
   }
 
   #warn(code: string, { executionId, tenantId }: QueuedRootExecution, text: string): void {

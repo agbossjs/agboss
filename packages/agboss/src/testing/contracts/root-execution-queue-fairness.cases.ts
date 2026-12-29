@@ -11,6 +11,7 @@ import type { ContractTarget } from "./instance-context.js";
 import { queueFairnessGroups } from "./queue-fairness.cases.js";
 import * as subject from "./queue-fairness-subject.js";
 import { parkedFairnessCases } from "./root-queue-parked-fairness.cases.js";
+import { REFUSED_FAIRNESS_CASES } from "./root-execution-queue-refused.cases.js";
 import * as shadow from "./root-execution-queue-shadow.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
 
@@ -216,6 +217,7 @@ export const ROOT_LIVE_FIRST_CASES = shadow.rootQueueLiveFirstCases(ROOTS);
 /** Every case of the suite below. */
 export const ROOT_FAIRNESS_GROUPS = queueFairnessGroups(ROOTS, [
   ...shadow.rootQueueShadowCases(ROOTS),
+  ...REFUSED_FAIRNESS_CASES,
   ...ROOT_FAIRNESS_CASES,
 ]);
 

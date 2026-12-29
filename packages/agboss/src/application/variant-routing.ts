@@ -71,7 +71,7 @@ export interface TreeProfileParts {
   readonly shadow: RunShadow;
 }
 
-const LOCKED: QueuedRootEnd = { kind: "locked" };
+const LOCKED = { kind: "locked" } as const;
 
 /** The workflow of `set` named `name`: the set has every workflow of the instance. */
 function workflowNamed(set: BuiltApplication, name: string): BuiltApp {
@@ -81,16 +81,18 @@ function workflowNamed(set: BuiltApplication, name: string): BuiltApp {
   return found;
 }
 
-/** An aborted variant's row, queued after its rows were released: put back and released, so the next claim runs it on control. */
-async function released(
+/** An aborted variant's row, queued after its rows were released: put back, then released, so a later claim runs it on control. */
+const released = (
   { infrastructure: { rootQueue } }: TreeProfileParts,
-  row: QueuedRootExecution,
-): Promise<void> {
-  const { tenantId, executionId, claimedAt, experimentId, variantId } = row;
-  if (claimedAt === undefined || experimentId === undefined) return;
-  await rootQueue.requeueIfClaimed(tenantId, executionId, claimedAt);
-  await rootQueue.releasePinnedBuildForExperiment(experimentId, variantId);
-}
+  { experimentId, variantId }: QueuedRootExecution,
+): QueuedRootEnd =>
+  experimentId === undefined
+    ? LOCKED
+    : {
+        ...LOCKED,
+        onQueued: async () =>
+          (await rootQueue.releasePinnedBuildForExperiment(experimentId, variantId)) > 0,
+      };
 
 /** A claimed row run: a shadow's as one, a variant's on its set — or put back while that cannot be built — any other on `one`. */
 async function ranRow(
@@ -100,10 +102,7 @@ async function ranRow(
 ): ReturnType<BuiltApp["runQueued"]> {
   const { targetProfile: profile, executionId, tenantId } = row;
   const isShadow = row.isShadowDryRun === true;
-  if (!isShadow && (await isOfAborted(parts.infrastructure, row))) {
-    await released(parts, row);
-    return undefined;
-  }
+  if (!isShadow && (await isOfAborted(parts.infrastructure, row))) return released(parts, row);
   if (profile === undefined) return isShadow ? parts.shadow(row, one) : one.runQueued(row);
   try {
     // a shadow is opened and held only once its set is there: one this instance cannot run stays as it was queued

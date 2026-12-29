@@ -4,13 +4,8 @@ import type { RootExecutionQueueCounts, RunningRootPage } from "../root-queue-re
 import { z } from "zod";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import type { RootClaimCodecs } from "../root-claim.js";
-import {
-  CountRow,
-  dateOf,
-  rootOf,
-  unreadOnlySql,
-  unreadRootSql,
-} from "./sqlite-root-queue-rows.js";
+import { CountRow, dateOf, rootOf } from "./sqlite-root-queue-rows.js";
+import { unreadOnlySql, unreadRootSql } from "./sqlite-root-queue-skips.js";
 
 /** What the SQLite root queue reads of its rows without changing them (#1614). */
 

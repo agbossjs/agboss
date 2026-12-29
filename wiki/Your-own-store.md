@@ -821,7 +821,7 @@ capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core
 
 ### A queue that claims fairly (#1616)
 
-`claimNextQueued` and `claimFirstByStatusQueuedOrderByDepthDesc` take a last parameter, `fairness` (`QueueClaimFairness`): the
+`claimNextQueued` and `claimFirstByStatusQueuedOrderByDepthDesc` take a parameter `fairness` (`QueueClaimFairness`): the
 strategy, `maxConcurrentPerTenant` and the tenants this instance excludes. A queue that ignores it keeps the order of 0.1.3 and no cap,
 and passes every contract of `storeConformance`. One that honours it says so with `static readonly claimsFairly = true`, and runs:
 
@@ -1014,6 +1014,14 @@ then in the order claims one after another would take them. It charges no one.
 take a row for this instance now. One and the same row has to pass all of it: `queued`, not `IsolatedWorker`, its `excludeInstanceId` not this
 instance, the build's gate, the tenant not excluded and under its cap. It is a read: it charges no one and moves no `V`. The roots of an instance
 wait while it answers `true`, so a `true` for a child the instance may not claim stops them.
+
+**`refused`**, the last parameter of `claimNextQueued`, required of every store (#1609): the roots this instance found it cannot run, each by its
+`tenantId` and `executionId`. In the same atomic claim, live and shadow, fair or not, skip each of them and every later `queued` root of its
+thread (by `queuedAt`, then `executionId`), as for a codec in `codecs`. Skip only while the named root is itself `queued`, charge no tenant for a
+skipped row, and write nothing: another instance's claim, which does not name the root, takes it. An empty list is no filter. The list has no fixed
+length, so pass it as one value (a JSON or array parameter), not as one placeholder a root. The worker puts a refused row back at once and looks
+again, so a claim that ignores `refused` returns the same root for ever and nothing behind it runs. `rootExecutionQueueContract` and
+`rootQueueFairnessContract` have the cases.
 
 **Two more methods**, optional on the contract and needed with `claimsFairly`: `markWaitingForChildren(tenantId, executionId, isWaiting, leaseToken)`,
 on a `running` or `paused` row, and `hasQueuedUnderCap(fairness)`. A store with `watchQueued` wakes the claimers when a row starts to wait as when

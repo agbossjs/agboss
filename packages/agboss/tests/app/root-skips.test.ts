@@ -303,6 +303,7 @@ describe("BlockedRoots", () => {
 describe("#1616: a look whose rows a tenant's cap holds", () => {
   const lookWith = async (isCapped: boolean) => {
     const look = vi.fn(() => Promise.resolve());
+    const refused = { current: () => [], since: [] };
     const queue = { claimNextQueued: vi.fn(() => Promise.resolve(undefined)) };
     const claimed = vi.fn((_queue: string, claim: () => unknown) => claim());
     const skippedWhileWaiting = vi.fn(() => Promise.resolve(isCapped));
@@ -313,7 +314,7 @@ describe("#1616: a look whose rows a tenant's cap holds", () => {
       log: { warn: vi.fn() },
     } as never;
 
-    expect(await claimedByLook(parts, { look, told: new SkipsTold() })).toBeUndefined();
+    expect(await claimedByLook(parts, { look, told: new SkipsTold() }, refused)).toBeUndefined();
 
     expect(claimed).toHaveBeenCalledWith("root", expect.any(Function));
     expect(queue.claimNextQueued).toHaveBeenCalledTimes(1);

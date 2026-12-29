@@ -8,7 +8,6 @@ import {
   type RootQueuePayload,
 } from "../app/root-queue-payload.js";
 import type { QueuedRootEnd } from "../app/queued-root-end.js";
-import { overdueOf } from "../app/queued-wait.js";
 import type { AnyTenantApp, ExecutionOptions } from "../app/types.js";
 import type { Class } from "../components/injection.js";
 import { capOf } from "../experiments/experiment-spend.js";
@@ -64,13 +63,10 @@ async function openedShadow(
   { deps }: BuiltApp,
 ): Promise<OpenedShadow | QueuedRootEnd> {
   try {
-    const { seal, codec, clock } = deps.steering;
+    const { seal, codec } = deps.steering;
     const opened =
       row.payload === null ? undefined : await openedQueuedPayload(seal, row, row.payload, codec);
-    if (opened === undefined)
-      return overdueOf(row, clock, codec) === undefined
-        ? { kind: "unreadable" }
-        : ended(ExecutionRecordStatus.Failed);
+    if (opened === undefined) return { kind: "unreadable" };
     const { shadow } = opened;
     return shadow === undefined ? ended(ExecutionRecordStatus.Failed) : { ...opened, shadow };
   } catch (error) {

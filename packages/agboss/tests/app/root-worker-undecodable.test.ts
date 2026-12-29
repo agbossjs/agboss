@@ -208,10 +208,10 @@ describe("#1689: a row of a codec no worker reads, named in its header", () => {
   );
 });
 
-/** A store that keeps no header: the worker meets the row, holds it back between its tries until the same instant, then ends it. */
+/** A store that keeps no header: the worker meets the row, puts it back until the same instant, then ends it. */
 describe("#1689: a row of a codec no worker reads, with no header", () => {
   appOf()(
-    "is left to others within the wait, and past it ends failed with queue.codec-unknown",
+    "is put back within the wait, and past it ends failed with queue.codec-unknown",
     async ({ apps, clock }) => {
       const [ingress, worker] = apps;
       if (ingress === undefined || worker === undefined) throw new Error("two instances");
@@ -222,8 +222,7 @@ describe("#1689: a row of a codec no worker reads, with no header", () => {
       await clock.advance(seconds(31));
       await clock.advance(seconds(31));
 
-      // held back between two tries, the row is `running` (#1609); its record says that it waits
-      expect(["queued", "running"]).toContain(await statusIn(queue, id));
+      expect(await statusIn(queue, id)).toBe("queued");
       expect((await records.findByTenantIdAndRunId("default", id))?.status).toBe("queued");
 
       await clock.advance(minutes(11));

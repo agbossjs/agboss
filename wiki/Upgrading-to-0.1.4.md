@@ -341,22 +341,23 @@ await erasing;
 #### Add a `piiSecret` only when the root queue is empty
 
 With a `piiSecret` a worker opens only sealed payloads: a root that `app.enqueue` queued before there was a secret is not run any more, and a worker
-that has no secret yet, or another one, cannot open the roots queued under it (#1609). Such a root holds nobody up. The worker says so once
-(`root-queue.refused`), leaves it to an instance that can open it and claims the roots behind it. When it has waited
-`@DatabaseStorage({ unknownCodecWait })` (default ten minutes, counted from `app.enqueue`), the next worker that cannot open it ends it `failed`,
-with `queue.payload-unreadable` in its record. No step of it has run.
+that has no secret yet, or another one, cannot open the roots queued under it (#1609). Such a root stays queued. The worker says so once
+(`root-queue.refused`), leaves it to an instance that can open it and claims the roots of the other threads; the later roots of its thread wait
+behind it. It is not ended `failed`, however long it waits, for the worker with the wrong secret may be the only one that cannot open it.
 
 So, to add a first `piiSecret` to an application that queues roots:
 
 1. Stop what calls `app.enqueue`, and let the workers empty the queue (`agboss.cluster.roots.queued` is 0).
 2. Stop every instance, then start all of them with the secret.
-3. Let the callers in again. Queue a root that ended `queue.payload-unreadable` again, under a new `idempotencyKey`.
+3. Let the callers in again.
+
+If plain roots were left in the queue, the first of each thread is named by a `root-queue.refused` warning: cancel it, and queue it again under a new
+`idempotencyKey`. Or start an instance without the secret until it has run them; it cannot open the sealed ones and leaves them to the others.
 
 To replace a secret, name the old one in `previousPiiSecret`: the queued roots still open. Give both to every worker before an instance queues
-under the new one. A worker with a wrong secret can end every root that is older than the wait, so check the secret before you start one on a
-long queue.
+under the new one.
 
-A queued root of a workflow that no worker has ends in the same way, after the same wait.
+A queued root of a workflow that no worker has waits in the same way, until an instance that has the workflow starts or you cancel it.
 
 #### Tenants take turns in the queues
 
@@ -717,6 +718,7 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | `ChildExecutionQueueRepository` | `requeueIfClaimed(tenantId, executionId, claimedAt, queuedAt)` | one conditional update: the row is queued again only while it is `running` with this `claimedAt`. Never an insert |
 | | `findOpen(limit, after?)` | the ids of the queued and running children of every tenant, a page at a time |
 | | `hasClaimable(eligibility?, fairness?)` | whether `claimFirstByStatusQueuedOrderByDepthDesc` with the same arguments would claim a child for this instance now; a read (#1609). The roots of an instance wait only for such a child |
+| `RootExecutionQueueRepository` | `claimNextQueued(eligibility?, codecs?, fairness?, refused?)` | the new last argument names roots (`tenantId`, `executionId`) the instance cannot run: the claim skips them, and the later queued roots of their threads, and charges no one for them (#1609). A store that ignores it lets one such root stop the queue |
 | `ExecutionRecordRepository` | `appendIfRunAbsent(turn, context?)` | the record of a run is written once, however many instances try |
 | | `pruneThreadTurns(tenantId, threadId, keepLatest, …)` | removes finished turns past the window, never a running, paused, queued or pinned one, and what hangs on them |
 | | `append(turn, context?, expected?)` | refuses the write when the thread's owner is not the `expected` one |
