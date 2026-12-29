@@ -60,7 +60,7 @@ export interface CompactionWrite {
   readonly isQueue: boolean;
 }
 
-/** Stores what one compaction wrote and says what it did. */
+/** Stores what one compaction wrote and says what it did; `undefined` when another run's summary covers the turns already. */
 export async function storedCompaction<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   run: Pick<CompactionRun, "tenantId" | "threadId" | "rootExecutionId">,
@@ -71,18 +71,21 @@ export async function storedCompaction<TName extends string>(
   // a list with a first record has a last one: it is the first when the list has one record
   const last = write.due.at(-1) ?? first;
   const { tenantId, threadId, rootExecutionId } = run;
-  await deps.turns.addSummary({
+  const stored = await deps.turns.addSummary({
     tenantId,
     threadId,
     rootExecutionId,
     workflow: deps.config.name,
     memory: write.memory,
     fromTurnId: write.current?.fromTurnId ?? first.id,
+    firstNewTurnId: first.id,
     toTurnId: last.id,
     turns: (write.current?.turns ?? 0) + write.due.length,
     text: write.text,
     costUsd: write.costUsd,
   });
+  // a run beside this one summarised these turns first: the thread has its summary, this one is spent and dropped
+  if (stored === undefined) return undefined;
   return {
     memory: write.memory,
     fromTurn: await deps.turns.turnNumber(tenantId, threadId, first.id),

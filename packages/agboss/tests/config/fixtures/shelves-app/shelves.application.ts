@@ -73,6 +73,7 @@ export class ShelfListedBudget {}
   name: "shelf-memory",
   description: "Keeps the thread",
   ttl: hours(24),
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 3,
   turnsBetweenCompactions: 4,
 })
@@ -83,6 +84,7 @@ export class ShelfMemory {}
   name: "shelf-other-memory",
   description: "Keeps the thread a week",
   ttl: hours(168),
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 7,
 })
 export class ShelfOtherMemory {}

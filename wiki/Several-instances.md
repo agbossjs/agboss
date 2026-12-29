@@ -68,7 +68,7 @@ No store is listed one by one: the driver creates them all over one connection (
 does not provide is not needed). They are built on `node:sqlite` (no native driver to install; the
 checkpoint saver is our own `BaseCheckpointSaver`, serializing with LangGraph's `serde`, and not public)
 and share **one file**: the driver's `path` (`SqliteDriver({ path })`, read from the environment with
-`defineEnv` / `env("AGBOSS_SQLITE_PATH")` when the application starts; `SqliteDriver.inMemory()` for
+`defineEnv` / `env("SQLITE_PATH")` when the application starts; `SqliteDriver.inMemory()` for
 tests). An empty path fails the start naming it.
 
 <!-- snippet-context
@@ -79,7 +79,7 @@ import { hours } from "@agboss/core/units";
 ```ts
 // storages/job-scout.database-storage.ts — one file per machine; tests: SqliteDriver.inMemory()
 const databaseEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH"),
+  path: env("SQLITE_PATH"),
 });
 
 @DatabaseStorage({
@@ -143,7 +143,7 @@ export class JobScoutDatabaseStorage {}
   earlier runs (a workflow run on its own uses the infrastructure its application lists), a pause
   is resumed after a restart, and another instance on the file recovers a run whose process
   died ([Recovery](#recovery)). [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) lists all seven (the storage's path in dev:
-  `.agboss/job-scout.sqlite`, or `AGBOSS_SQLITE_PATH`); in this repository flow-patterns' two
+  `.agboss/job-scout.sqlite`, or `SQLITE_PATH`); in this repository flow-patterns' two
   applications list them between them (`.agboss/flow-patterns.sqlite`).
 
 ### Extending a SQLite implementation
@@ -653,7 +653,8 @@ same on every attempt, replay and holder.
   (after `notExecuted()` or a failure) is a compare-and-set — `markPending(key, expected, claim)` moves
   the intent only while its status, attempt and attempt owner are as the caller read them, in the
   fenced transaction with the caller's lease check. It takes the
-  attempt's own request with it (#1910), unless an earlier attempt may have arrived. A caller that loses it sends nothing and reads
+  attempt's own request with it (#1910), unless an earlier attempt may have arrived, and its declared price as it is
+  now (#1843), reserved before the claim: no room in a budget, nothing claimed or sent. A caller that loses it sends nothing and reads
   the intent again: completed → the winner's result (`Replayed`), pending → the winner is sending
   (`OutboundCallError.InFlight`, `outbound-call.in-flight`), at most three
   reads, then in flight. An attempt ends only for its owner: `markCompleted` / `markFailed` take the
@@ -840,7 +841,7 @@ same on every attempt, replay and holder.
 A store of another database implements `OutboundCallRepository` (fenced `findByKey` — the record
 with `readAt`, the store's time of the read —, `saveIfAbsent` — `attemptStartedAt` and
 `firstAttemptStartedAt` at the store's time —, `markPending` — the next `attemptStartedAt` at the
-store's time, the first kept, and the claim's `timeout` and `ttl` (left out: the ones before); a compare-and-set, `UPDATE … WHERE status = ? AND attempt = ? AND
+store's time, the first kept, the claim's `timeout`, `ttl`, `request` and `cost` (left out: the ones before; `cost: null`: none); a compare-and-set, `UPDATE … WHERE status = ? AND attempt = ? AND
 attempt_owner = ?` with one row changed —, `markCompleted` and `markFailed` — each a compare-and-set
 on the attempt owner, repeating the state it read in its `WHERE` and requiring one row changed —;
 the two listings — #825: `findAllByTenantIdAndStatus({ tenantId, status, limit, after? })` paged
@@ -1800,11 +1801,11 @@ its clock dates their records: start an instance without a `clockSkew` first. `r
 `testWith(App, { instances: 2, storage: "listed" })` each get an empty database of their own, and a pause made on
 `app` is not found on `apps[1]`. Such a test runs on a storage whose path is
 a file, a fresh one per test, as flow-patterns' `instancesFilePerTest()` does — it sets the variable the
-storage's driver reads (`SqliteDriver({ path: env("AGBOSS_SQLITE_PATH") })`) before each test:
+storage's driver reads (`SqliteDriver({ path: env("SQLITE_PATH") })`) before each test:
 
-```ts no-check: the project's own storage reads AGBOSS_SQLITE_PATH (see Environments)
+```ts no-check: the project's own storage reads SQLITE_PATH (see Environments)
 beforeEach(() => {
-  process.env.AGBOSS_SQLITE_PATH = join(mkdtempSync(join(tmpdir(), "app-instances-")), "stores.sqlite");
+  process.env.SQLITE_PATH = join(mkdtempSync(join(tmpdir(), "app-instances-")), "stores.sqlite");
 });
 
 const test = testWith(App, { instances: 2, storage: "listed" });
@@ -2100,9 +2101,15 @@ root into the `RootExecutionQueueRepository` (`@DatabaseStorage`: `InMemoryRootE
 contract suite `rootExecutionQueueContract` is in `@agboss/core/testing/contracts`), and the thread's first record in the status `queued`. With
 `piiSecret` the payload is sealed for exactly its row. A worker claims it (woken by the store's push, else at the next sweep), takes the tree
 lease at token 1, moves the record `queued → running`, emits `onExecutionStart` and runs it — once, even when two workers race or one dies
-between the claim and the start (its row is requeued after the lease). Queued children are always claimed before queued roots, so a parent
-waiting for `AnyWorker` children never deadlocks behind roots.
+between the claim and the start (its row is requeued after the lease). An instance claims the queued children it may run before any queued root, so
+a parent waiting for `AnyWorker` children never deadlocks behind roots. A child it may not claim (of another build, for another instance, of a
+process it does not start) holds back none of its roots (#1609).
 
+- **A root an instance cannot run holds up nobody** (#1609): one whose payload it cannot open (another `piiSecret`, or none), or of a workflow it
+  does not have, goes back to the queue at once. This instance says so once (`root-queue.refused`), claims the others, and tries it again after a
+  pause that doubles from 1 s to 4 min. Any instance that can run it does. If there is none, the root stays queued, however long: start an
+  instance that can run it, or cancel it. No instance ends it `failed` because it cannot run it itself. Later roots of its thread may run
+  before it.
 - **A business key** (`idempotencyKey`, `idempotencyTtl`, default 24 h, or `Ttl.Forever`): a retry of the same input under the same
   `(tenant, key)` answers the first root's ids with `deduplicated: true` and **its status as it is now** (`cancelled` after a cancel, `running`,
   `answered` …) — it never queues a second root, reopens a cancelled one or leaves its uploaded files behind. Another input is
@@ -2235,8 +2242,9 @@ class Orders {}
   not at work, and holds no place, while it only waits for its remote children, once its worker's lease ran out (30 s after a `SIGKILL`),
   or while its tree is under a hold of the framework. So a run nobody can continue, such as one of a build that is gone, blocks nothing.
 - **Children are capped like roots.** A root that fans out to 100 `AnyWorker` children under a cap of 2 runs two of them at a time; the
-  other slots of the cluster take other tenants' roots and children. A root waits only for children that may run now, never for those a
-  cap holds. Without a cap every queued child goes before any root, so one tenant's fan-out delays the roots of all: set one to prevent it.
+  other slots of the cluster take other tenants' roots and children. A root waits only for children that may run now on its instance, never for
+  those a cap holds. Without a cap every child the instance may run goes before any root, so one tenant's fan-out delays the roots of all: set one to
+  prevent it.
 - **A cap never deadlocks a tree**, at any cap and depth: a parent that waits leaves its place to its child. When its children ended it goes
   on at once, without a new claim, so for a moment a tenant may have more at work than its cap: as many more as it has parents that go on.
 - **A resumed run is never held back.** A paused root that is answered continues at once, whatever the cap. It counts as at work, so the

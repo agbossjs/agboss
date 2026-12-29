@@ -304,10 +304,11 @@ describe("AC1: agboss pauses reassign", () => {
       ["reassignPause", { pauseId: "p-1", assignees: [] }, {}],
       ["reassignPause", { pauseId: "p-1", timeout: workHours(8), dryRun: true }, {}],
     ]);
+    // a dry run only reads: it registers no build
     expect(opened).toEqual([
       { registersBuild: true },
       { registersBuild: true },
-      { registersBuild: true },
+      { registersBuild: false },
     ]);
     expect(said).toEqual([
       'reassigned: {"pauseId":"p-1","at":"2026-12-17T10:00:00.000Z"}',
@@ -318,6 +319,15 @@ describe("AC1: agboss pauses reassign", () => {
 });
 
 describe("AC1: agboss pauses timeout", () => {
+  it.each([
+    [{ yes: true }, true],
+    [{ "dry-run": true }, false],
+  ])("#1609: with %o it registers a build: %s", async (flags, registersBuild) => {
+    await pauses(contextOf(["timeout", "p-1"], { clear: true, ...flags }));
+
+    expect(opened).toEqual([{ registersBuild }]);
+  });
+
   it("both --timeout and --clear, and neither, are refused with the right codes", async () => {
     const both = await refused(
       contextOf(["timeout", "p-1"], { timeout: "4h", clear: true, yes: true }),

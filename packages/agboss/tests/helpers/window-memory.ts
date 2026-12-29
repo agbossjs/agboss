@@ -9,6 +9,7 @@ const windowMemory = (name: string, turns: number | "all") =>
     name,
     description: `Remembers ${String(turns)} turns of the thread in full`,
     ttl: Ttl.Forever,
+    keptHistory: turns === "all" ? { maxTurns: 1000 } : { maxTurns: Math.max(1, turns * 2) },
     uncompactedTurns: turns as number,
   });
 

@@ -44,7 +44,7 @@ class TickAgent {}
   description: "The last 2 bars in full; at most 4 turns kept",
   ttl: Ttl.Forever,
   uncompactedTurns: 2,
-  maxKeptTurns: 4,
+  keptHistory: { maxTurns: 4 },
 })
 class TickerMemory {}
 
@@ -115,7 +115,7 @@ describe("#1661 AC3: a stateful workflow's Turn.task", () => {
     expect(turn?.task).toBe('start tick-workflow-start: {"text":"bar 1"}');
   });
 
-  test("AC3: a thread that never goes idle keeps at most maxKeptTurns finished Turns, and the newest ones", async ({
+  test("AC3: a thread that never goes idle keeps at most keptHistory.maxTurns finished Turns, and the newest ones", async ({
     app,
     mockModel,
   }) => {

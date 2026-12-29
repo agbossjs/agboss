@@ -7,13 +7,14 @@ import { usd } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { record, WORKFLOW } from "./execution-record-idle-sweep.cases.js";
 import { answerOf } from "./pause-answer-log.cases.js";
+import { keptSizeCases } from "./execution-record-kept-size.cases.js";
 import { statusHistoryCases } from "./execution-record-pruning-history.cases.js";
 import type { ContractTarget } from "./instance-context.js";
 
 /**
- * The sliding window of an active thread (#1661, `pruneThreadTurns`): the ended records older than the newest `keepLatest`
- * go, whether or not the thread ever goes idle; a `running`, `paused` or `queued` record never, and none a compaction has
- * not summarised yet. A store of your own runs them with `threadPruningContract`.
+ * The limits of an active thread (#1661, `pruneThreadTurns`): the ended records past them go, oldest first, whether or not the
+ * thread ever goes idle; a `running`, `paused` or `queued` record never. A store of your own runs them with
+ * `threadPruningContract`; the size limit and a summary beside another run's are in `execution-record-kept-size.cases.ts`.
  */
 
 const tasks = async (store: ExecutionRecordRepository, thread: string): Promise<string[]> =>
@@ -34,7 +35,7 @@ const ANSWERED = ExecutionRecordStatus.Answered;
 
 const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
   {
-    name: "the ended records older than the newest keepLatest go, and the count is told; another thread's stay",
+    name: "the ended records older than the newest maxTurns go, and the count is told; another thread's stay",
     run: async ({ first, second }) => {
       const { thread } = await threadOf(first, [
         ANSWERED,
@@ -46,30 +47,33 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
       ]);
       const other = await threadOf(first, [ANSWERED, ANSWERED, ANSWERED]);
 
-      const removed = await second.pruneThreadTurns("default", thread, 4);
+      const { removed } = await second.pruneThreadTurns("default", thread, [{ maxTurns: 4 }]);
 
       expect(removed).toBe(2);
       expect(await tasks(first, thread)).toEqual(["t3", "t4", "t5", "t6"]);
       expect(await tasks(first, other.thread)).toEqual(["t1", "t2", "t3"]);
-      expect(await second.pruneThreadTurns("default", thread, 4)).toBe(0);
+      expect(await second.pruneThreadTurns("default", thread, [{ maxTurns: 4 }])).toEqual({
+        removed: 0,
+        unsummarised: 0,
+      });
     },
   },
   {
     name: "the window counts the records a memory reads (answered with a reply): a burst of failed ones never pushes them out",
     run: async ({ first, second }) => {
       const failed = ExecutionRecordStatus.Failed;
-      const { thread } = await threadOf(first, [
-        ANSWERED,
-        ANSWERED,
-        failed,
-        failed,
-        failed,
-        failed,
-      ]);
+      const statuses = [ANSWERED, ANSWERED, failed, failed, failed, failed];
+      const { thread } = await threadOf(first, statuses);
 
-      expect(await second.pruneThreadTurns("default", thread, 2)).toBe(2);
+      expect(await second.pruneThreadTurns("default", thread, [{ maxTurns: 2 }])).toEqual({
+        removed: 2,
+        unsummarised: 0,
+      });
       expect(await tasks(first, thread)).toEqual(["t1", "t2", "t5", "t6"]);
-      expect(await second.pruneThreadTurns("default", thread, 2)).toBe(0);
+      expect(await second.pruneThreadTurns("default", thread, [{ maxTurns: 2 }])).toEqual({
+        removed: 0,
+        unsummarised: 0,
+      });
     },
   },
   {
@@ -83,22 +87,17 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
         ANSWERED,
       ]);
 
-      const removed = await first.pruneThreadTurns("default", thread, 1);
+      const { removed } = await first.pruneThreadTurns("default", thread, [{ maxTurns: 1 }]);
 
       expect(removed).toBe(2);
       expect(await tasks(first, thread)).toEqual(["t1", "t3", "t5"]);
     },
   },
   {
-    name: "a record the named compaction has not summarised yet stays; one it summarised goes",
+    name: "a record the named compaction has not summarised yet stays past the limits; where that one was skipped it goes, and is told",
     run: async ({ first }) => {
-      const { thread, turns } = await threadOf(first, [
-        ANSWERED,
-        ANSWERED,
-        ANSWERED,
-        ANSWERED,
-        ANSWERED,
-      ]);
+      const statuses = Array.from({ length: 5 }, () => ANSWERED);
+      const { thread, turns } = await threadOf(first, statuses);
       const [one, two] = turns;
       if (one === undefined || two === undefined) throw new Error("turns");
       await first.addSummary({
@@ -113,9 +112,20 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
         costUsd: usd(0),
       });
 
-      expect(await first.pruneThreadTurns("default", thread, 1, ["queue-memory"])).toBe(2);
+      const queue = [{ memory: "queue-memory", summaries: 1 }];
+      expect(await first.pruneThreadTurns("default", thread, [{ maxTurns: 3 }], queue)).toEqual({
+        removed: 2,
+        unsummarised: 0,
+      });
       expect(await tasks(first, thread)).toEqual(["t3", "t4", "t5"]);
-      expect(await first.pruneThreadTurns("default", thread, 1, ["never-ran-memory"])).toBe(0);
+      const newest = [{ maxTurns: 1 }];
+      const skipped = queue.map((kept) => ({ ...kept, isSkipped: true }));
+      const none = { removed: 0, unsummarised: 0 };
+      expect(await first.pruneThreadTurns("default", thread, newest, queue)).toEqual(none);
+      expect(await tasks(first, thread)).toEqual(["t3", "t4", "t5"]);
+      const gone = { removed: 2, unsummarised: 2 };
+      expect(await first.pruneThreadTurns("default", thread, newest, skipped)).toEqual(gone);
+      expect(await tasks(first, thread)).toEqual(["t5"]);
     },
   },
   {
@@ -130,13 +140,21 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
         return Promise.resolve(pinned.has(tree.rootExecutionId));
       };
 
-      const removed = await second.pruneThreadTurns("default", thread, 2, [], isPinned);
+      const { removed } = await second.pruneThreadTurns(
+        "default",
+        thread,
+        [{ maxTurns: 2 }],
+        [],
+        isPinned,
+      );
 
       expect(removed).toBe(2);
       expect(await tasks(first, thread)).toEqual(["t1", "t4", "t5"]);
       expect(asked.toSorted()).toEqual(["t1", "t2", "t3"]);
       pinned.clear();
-      expect(await second.pruneThreadTurns("default", thread, 2, [], isPinned)).toBe(1);
+      expect(
+        await second.pruneThreadTurns("default", thread, [{ maxTurns: 2 }], [], isPinned),
+      ).toEqual({ removed: 1, unsummarised: 0 });
       expect(await tasks(first, thread)).toEqual(["t4", "t5"]);
     },
   },
@@ -155,14 +173,17 @@ const PAUSE_ANSWER_CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
       for (const run of ["t1", "t2", "t3", "t4", "elsewhere-1"])
         await first.savePauseAnswer("default", run, answerOf(`approver-${run}`, true));
 
-      const removed = await second.pruneThreadTurns("default", thread, 1, [], (tree) =>
-        Promise.resolve(tree.rootExecutionId === "t2"),
+      const { removed } = await second.pruneThreadTurns(
+        "default",
+        thread,
+        [{ maxTurns: 1 }],
+        [],
+        (tree) => Promise.resolve(tree.rootExecutionId === "t2"),
       );
 
       expect(removed).toBe(2);
       expect(await tasks(first, thread)).toEqual(["t2", "t4"]);
-      expect(await answersOf(first, "t1")).toBe(0);
-      expect(await answersOf(first, "t3")).toBe(0);
+      for (const run of ["t1", "t3"]) expect(await answersOf(first, run)).toBe(0);
       // the pinned one's record stays, so does its answer, and the newest
       expect(await answersOf(first, "t2")).toBe(1);
       expect(await answersOf(first, "t4")).toBe(1);
@@ -170,13 +191,16 @@ const PAUSE_ANSWER_CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
-    name: "#1689: the answers of a record that cannot go (running, or not yet summarised) are kept",
+    name: "#1689: the answers of a record that cannot go (running) are kept",
     run: async ({ first }) => {
       const { thread } = await threadOf(first, [ExecutionRecordStatus.Running, ANSWERED, ANSWERED]);
       for (const run of ["t1", "t2", "t3"])
         await first.savePauseAnswer("default", run, answerOf("approver", true));
 
-      expect(await first.pruneThreadTurns("default", thread, 1)).toBe(1);
+      expect(await first.pruneThreadTurns("default", thread, [{ maxTurns: 1 }])).toEqual({
+        removed: 1,
+        unsummarised: 0,
+      });
 
       expect(await answersOf(first, "t1")).toBe(1);
       expect(await answersOf(first, "t2")).toBe(0);
@@ -190,7 +214,12 @@ export function threadPruningContract(target: ContractTarget<ExecutionRecordRepo
   registerContract(
     "thread pruning (#1661)",
     target,
-    [{ cases: CASES }, { cases: PAUSE_ANSWER_CASES }, { cases: statusHistoryCases() }],
+    [
+      { cases: CASES },
+      { cases: keptSizeCases() },
+      { cases: PAUSE_ANSWER_CASES },
+      { cases: statusHistoryCases() },
+    ],
     pingOf,
   );
 }

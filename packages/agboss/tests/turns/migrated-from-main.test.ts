@@ -8,6 +8,7 @@ import { openTurnDatabase } from "../../src/turns/schema.js";
 
 const LATER = ["is_canary", "unavailable_profiles"];
 const RUNNING_ROOTS = "terns_running_roots_idx";
+const OPEN_ROOTS = "terns_open_roots_idx";
 
 const columnsOf = (db: DatabaseSync): unknown[] =>
   db
@@ -17,25 +18,27 @@ const columnsOf = (db: DatabaseSync): unknown[] =>
 
 const versionOf = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()?.user_version;
 
-const hasRunningRoots = (db: DatabaseSync): boolean =>
-  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(RUNNING_ROOTS) !==
+const hasIndex = (db: DatabaseSync, name: string): boolean =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) !==
   undefined;
 
-it("a file with the five migrations up to #786's index gets the canaries' columns when this build opens it", async () => {
+it("a file with the five migrations up to #786's index gets the canaries' columns and the open roots' index when this build opens it", async () => {
   const path = join(await mkdtemp(join(tmpdir(), "turns-")), "main.sqlite");
   const main = openTurnDatabase(path);
   for (const column of LATER) main.exec(`ALTER TABLE agboss_build_instances DROP COLUMN ${column}`);
+  main.exec(`DROP INDEX ${OPEN_ROOTS}`);
   main.exec("PRAGMA user_version = 5");
-  expect(hasRunningRoots(main)).toBe(true);
+  expect(hasIndex(main, RUNNING_ROOTS)).toBe(true);
   expect(columnsOf(main)).not.toEqual(expect.arrayContaining(LATER));
   main.close();
 
   const opened = openTurnDatabase(path);
 
   expect(columnsOf(opened)).toEqual(expect.arrayContaining(LATER));
-  expect(versionOf(opened)).toBe(6);
+  expect(hasIndex(opened, OPEN_ROOTS)).toBe(true);
+  expect(versionOf(opened)).toBe(7);
   opened.close();
   const again = openTurnDatabase(path);
-  expect(versionOf(again)).toBe(6);
+  expect(versionOf(again)).toBe(7);
   again.close();
 });

@@ -25,6 +25,7 @@ import { CUSTOMER, DeskExecutionContext } from "./tool-answer-known-values.fixtu
   name: "model-memory",
   description: "One note of the thread, written by a model",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 1,
   turnsBetweenCompactions: 1,
   compaction: {
@@ -43,6 +44,7 @@ const given: CompactionInput[] = [];
   name: "code-memory",
   description: "One note of the thread, written by code",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 1,
   turnsBetweenCompactions: 1,
 })

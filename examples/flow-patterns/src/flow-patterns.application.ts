@@ -56,7 +56,7 @@ import { FlowPatternsDatabaseStorage } from "./storages/flow-patterns.database-s
  * workflow by its start. The child `VendorCheckWorkflow` is not listed: a child workflow belongs to the application
  * of its parent, and `app.execute(VendorCheckWorkflowStart, …)` runs it alone.
  *
- * Its rows go to `FlowPatternsDatabaseStorage` (#1321): SQLite (#265) in the file `AGBOSS_SQLITE_PATH` names
+ * Its rows go to `FlowPatternsDatabaseStorage` (#1321): SQLite (#265) in the file `SQLITE_PATH` names
  * — the ledger of its tenant and application budgets, the records, the pauses, the checkpoints, the
  * leases and the tree keys —, so two pauses wait at once and survive a restart, and another instance on
  * the file continues them (#261: an in-memory ledger or pause store is an assembly warning, an error

@@ -26,7 +26,7 @@ export function day2RefactorShard() {
   return {
     configFile: "vitest.mutation-day2-refactor.config.ts",
     mutate: [
-      "src/refactor/{canonical-json,confirm,edits,inside,ledger,moves,names,safe-fs,specifiers,symbol-refs,transaction,unwire,verify-virtual,virtual-workspace}.ts",
+      "src/refactor/{canonical-json,confirm,edits,inside,ledger,moves,names,own-files,rename-scripts,safe-fs,specifiers,symbol-refs,transaction,unwire,verify-virtual,virtual-workspace}.ts",
       "src/targets/workflow-scope.ts",
       "src/openapi-sync/{files,keep,provenance,removed,sync}.ts",
     ],

@@ -1,7 +1,13 @@
 import type { PauseActor } from "../../channels/pause-contexts.js";
 import { DEFAULT_TENANT_ID } from "../../flow/context/tenant-context.js";
 import { pauseKeyOf } from "../../infrastructure/pause-key.js";
-import { Timeout, type Milliseconds } from "../../units/index.js";
+import {
+  Timeout,
+  workDays,
+  workMin,
+  type Milliseconds,
+  type WorkingDuration,
+} from "../../units/index.js";
 import { pauseDryRun } from "./dry-run.js";
 import { overrideOf, type AssigneeOverride } from "./pause-override.js";
 import {
@@ -81,11 +87,38 @@ async function answer(context: RouteContext): Promise<Change> {
   return ofPause(pauseId, tenant, () => context.app.resume(request, options), { override });
 }
 
-/** A deadline in the body: milliseconds, or `"none"` for no deadline. */
+/**
+ * A duration in the body: a whole number of milliseconds, or working time of the pause's calendar as its JSON
+ * says it, `{ "unit": "ms" | "days", "amount": <above 0> }`.
+ */
+function durationField(
+  body: Readonly<Record<string, unknown>>,
+  name: string,
+): Milliseconds | WorkingDuration | undefined {
+  const value = body[name];
+  if (typeof value !== "object" || value === null)
+    return numberField(body, name) as Milliseconds | undefined;
+  const { unit, amount } = value as { readonly unit?: unknown; readonly amount?: unknown };
+  const isWorking =
+    Object.keys(value).sort().join() === "amount,unit" &&
+    (unit === "ms" || unit === "days") &&
+    typeof amount === "number" &&
+    Number.isFinite(amount) &&
+    amount > 0;
+  if (!isWorking)
+    throw invalidBody(
+      `${name} is a whole number of milliseconds, or { "unit": "ms" | "days", "amount": a number above 0 }`,
+    );
+  // milliseconds are taken as sent: dividing them into minutes and back would round
+  return unit === "days" ? workDays(amount) : Object.freeze({ ...workMin(1), amount });
+}
+
+/** A deadline in the body: a duration, or `"none"` for no deadline. */
 const deadlineOf = (
   body: Readonly<Record<string, unknown>>,
   name: string,
-): number | Timeout | undefined => (body[name] === "none" ? Timeout.None : numberField(body, name));
+): Milliseconds | WorkingDuration | Timeout | undefined =>
+  body[name] === "none" ? Timeout.None : durationField(body, name);
 
 /** An assignee as a reassignment names it: a person's text, or a declared group. */
 type NamedAssignee = string | { readonly group: string };
@@ -127,7 +160,7 @@ async function reassign(context: RouteContext): Promise<Change> {
   const about = groupsOf(assignees);
   const asked = given({
     assignees,
-    timeout: numberField(body, "timeout") as Milliseconds | undefined,
+    timeout: durationField(body, "timeout"),
     target: textField(body, "target"),
     channel: textField(body, "channel"),
     reason: textField(body, "reason"),
@@ -155,7 +188,7 @@ async function timeout(context: RouteContext): Promise<Change> {
   if (isCleared === (body.timeout !== undefined))
     throw invalidBody("name a timeout, or clear: true, one of them");
   const asked = {
-    timeout: (deadlineOf(body, "timeout") ?? Timeout.None) as Milliseconds | Timeout,
+    timeout: deadlineOf(body, "timeout") ?? Timeout.None,
     ...given({ reason: textField(body, "reason") }),
   };
   const isDryRun = flagField(body, "dryRun") === true;

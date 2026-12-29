@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { migrateTurnDatabase, openTurnDatabase, placeholders, toTurn } from "./schema.js";
+import {
+  migrateTurnDatabase,
+  openTurnDatabase,
+  IS_OPEN_ROOT,
+  placeholders,
+  toOpenRoot,
+  toTurn,
+} from "./schema.js";
 import { buildMethods } from "./builds.js";
 import { pauseAnswerWrites } from "./pause-answer-writes.js";
 import { appendOnceWrites, endingWrites, turnWrites } from "./writes.js";
@@ -48,6 +55,20 @@ function turnReads(rows: Rows): Pick<TurnStore, "lastTurns" | "byIds"> {
       ),
   };
 }
+
+/** The roots of a thread that are not over (#1609), on their own index: ended records and every text stay unread. */
+const openRootReads = (db: DatabaseSync): Pick<TurnStore, "findOpenRootsByThread"> => ({
+  findOpenRootsByThread: (tenantId, threadId) =>
+    Promise.resolve(
+      db
+        .prepare(
+          `SELECT id, run_id, thread_id, tenant_id, bundle, status, config_version FROM terns
+           WHERE tenant_id = ? AND thread_id = ? AND ${IS_OPEN_ROOT} ORDER BY rowid`,
+        )
+        .all(tenantId, threadId)
+        .map(toOpenRoot),
+    ),
+});
 
 /**
  * Recovery's look-up (#265 S30): a page of the Turns with one status, oldest first; and a run's
@@ -141,6 +162,7 @@ function turnStoreOn(
     ...endingWrites(db, now, log),
     ...pauseAnswerWrites(db),
     ...turnReads(rows),
+    ...openRootReads(db),
     ...statusReads(rows),
     ...memoryMethods(db, now, refuseErased),
     ...buildMethods(db, now, queuedSnapshots, { refuseErased, fence: options.fence }),

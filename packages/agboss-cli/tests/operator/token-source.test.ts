@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 
@@ -216,6 +217,17 @@ describe("remoteTokenOf", () => {
     expect(
       await remoteTokenOf(ctxOf({ "token-stdin": true }, { stdin: Readable.from([exact]) })),
     ).toBe(exact);
+  });
+
+  it("copies each --token-stdin chunk, so a stdin that reuses its buffer loses nothing", async () => {
+    const chunks = async function* () {
+      const buffer = Buffer.from("aaaa");
+      yield buffer;
+      buffer.fill("b");
+      yield buffer;
+    };
+    const stdin = asFixture<Readable>(chunks());
+    expect(await remoteTokenOf(ctxOf({ "token-stdin": true }, { stdin }))).toBe("aaaabbbb");
   });
 
   it("refuses an oversized --token-stdin in one chunk or multiple chunks without truncating", async () => {

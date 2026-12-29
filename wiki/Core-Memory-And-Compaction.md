@@ -6,14 +6,15 @@ A thread's turns are its finished executions (`start <name>: <input>` / `finish 
 What a workflow, an agent or a model router remembers of its thread is a `@Memory` class, named by
 `memory` on `@Workflow`, `@Agent` or `@Router` (the lowest level that sets one wins; a workflow
 without `memory` is stateless). `ttl` says how long an idle thread is kept (a duration, or
-`Ttl.Forever`), `uncompactedTurns` how many recent turns a reader sees in full (default 5,
+`Ttl.Forever`), `keptHistory` how much of it (a size, a number of turns or both, or `KeptHistory.Unlimited`; required,
+[Memory Management](Memory-Management)), `uncompactedTurns` how many recent turns a reader sees in full (default 5,
 `TurnLimit.All` = every turn), and what is older is summarised by its `compaction`, or by a
 `compact(input)` method of its class; neither → the window only. `NoMemory` on an agent or a router
 sees no earlier turn:
 
 <!-- snippet-context
-import { CompactionStrategy, Memory, NoMemory, Ttl, TurnLimit, inline } from "@agboss/core";
-import { days } from "@agboss/core/units";
+import { CompactionStrategy, KeptHistory, Memory, NoMemory, Ttl, TurnLimit, inline } from "@agboss/core";
+import { days, megabytes } from "@agboss/core/units";
 -->
 
 ```ts
@@ -22,6 +23,7 @@ import { days } from "@agboss/core/units";
   name: "conversation-memory",
   description: "Remembers the conversation for 30 days, summarising old turns",
   ttl: days(30),
+  keptHistory: { maxSize: megabytes(8), maxTurns: 1000 },
   uncompactedTurns: 6,
   turnsBetweenCompactions: 5,
   compaction: {
@@ -39,6 +41,7 @@ export class ConversationMemory {}
   name: "code-context-memory",
   description: "Keeps one summary of the code touched so far",
   ttl: Ttl.Forever,
+  keptHistory: { maxSize: megabytes(8), maxTurns: 1000 },
   turnsBetweenCompactions: 3,
   compaction: {
     strategy: CompactionStrategy.SingleSummary,
@@ -53,6 +56,7 @@ export class CodeContextMemory {}
   name: "recent-memory",
   description: "Only the window of recent turns",
   ttl: days(1),
+  keptHistory: KeptHistory.Unlimited,
   uncompactedTurns: TurnLimit.All,
 })
 export class RecentMemory {}

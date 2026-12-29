@@ -1,18 +1,16 @@
 import { failedUndoThrown } from "./cancel-bound.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { InterruptKind } from "./interrupt-requests.js";
-import type { Turn } from "../turns/index.js";
+import type { OpenRoot, Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { endHeld, writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { boundOf, type CancelCommand } from "./cancel-paused.js";
 import type { ThreadKey } from "./live-runs.js";
 import { treeOf } from "./tree-ends.js";
+import { liveRootsOf } from "./thread-roots.js";
 import type { TreeState } from "./tree-move-types.js";
 
 /** Cancelling a thread whose execution runs on another instance (#360), split from `cancel-requests.ts`. */
-
-/** How many of a thread's last records are looked at for its root's record. */
-const RECORDS = 20;
 
 /** A record's tree as its events name it. */
 const stateOf = (deps: AppDeps, record: Turn, runId: string): TreeState => ({
@@ -82,13 +80,8 @@ export async function remoteInterrupt(
   command: CancelCommand = {},
 ): Promise<InterruptSettlement> {
   const { deps, clock } = parts;
-  const records = await deps.turns.lastTurns(thread.tenantId, thread.threadId, RECORDS);
   // a root parked by an operator's `app.pause` (#1341c) rests `paused` with no paused run: ended here too
-  const running = records.filter(
-    (record) =>
-      (record.status === "running" || record.status === "paused") &&
-      record.workflow === deps.config.name,
-  );
+  const running = await liveRootsOf(deps, thread);
   const request = {
     requestedAt: clock.now().toISOString(),
     ownerId: command.ownerId ?? null,
@@ -114,21 +107,20 @@ export async function remoteInterrupt(
 async function askedRoots(
   parts: CancelParts,
   thread: ThreadKey,
-  running: readonly Turn[],
+  running: readonly OpenRoot[],
   ask: {
     readonly request: Parameters<typeof writeCancelRequest>[2];
     readonly command: CancelCommand;
   },
-): Promise<readonly Turn[]> {
+): Promise<readonly OpenRoot[]> {
   const { heldBy } = ask.command;
   if (heldBy === undefined) {
     for (const { runId } of running)
-      if (runId !== null)
-        await writeCancelRequest(
-          parts,
-          { tenantId: thread.tenantId, rootExecutionId: runId },
-          ask.request,
-        );
+      await writeCancelRequest(
+        parts,
+        { tenantId: thread.tenantId, rootExecutionId: runId },
+        ask.request,
+      );
     return running;
   }
   const held = running.filter((record) => record.runId === heldBy.rootExecutionId);

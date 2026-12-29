@@ -21,7 +21,7 @@ import type { RuntimeLaunch } from "./runtime-launch.js";
 import type { RuntimeGraph, RuntimeNode } from "../graph-model.js";
 import { readInput } from "../scope.js";
 import { handledErrorFrame } from "../handled-error-frame.js";
-import { countedServiceSpend } from "../limits.js";
+import { budgetServicesOf, countedServiceSpend } from "../limits.js";
 import type { ScheduledBranch } from "./branch-schedule.js";
 
 /**
@@ -237,6 +237,7 @@ export function branchFrameOf(run: BranchFrameRun, view: ExecutionStateType): Br
     },
     input: () => readInput(deps.graph, node, view).fields,
     executionSignal: ownSignal,
+    ...budgetServicesOf(deps.limits),
   };
   return {
     config,

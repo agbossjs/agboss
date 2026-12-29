@@ -1,6 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { serviceUsageOf } from "../components/spend-recorder.js";
+import type { UsageRecord } from "../finops/usage.js";
 import { isFiniteNumber } from "../graph/count-limit.js";
-import type { OutboundCallCost } from "../infrastructure/outbound-call-record.js";
+import type {
+  OutboundCallClaim,
+  OutboundCallCost,
+  OutboundCallRecord,
+} from "../infrastructure/outbound-call-record.js";
 import { ttlProblemOf } from "../storage/ttl-problem.js";
 import { Ttl, usd, type Usd } from "../units/index.js";
 import { refused } from "./outbound-call-defaults.js";
@@ -73,13 +79,16 @@ export function priceRunFieldsOf<TRequest, TResult>(
 
 /**
  * Builds and books a call's declared price reservation (#1843). A call with `costPerCall > 0` reserves that amount
- * against the execution's budget counters while pending, books it ONCE under a deterministic `ledgerId` when executed,
+ * against the execution's budget counters while pending, books it ONCE under the `ledgerId` its record keeps when executed,
  * and releases the reservation when not executed (or uncharged).
  */
 
-/** The deterministic ledger id for a call's declared price. */
-export const defaultPriceLedgerId = (idempotencyKey: string): string =>
-  `outbound:${idempotencyKey}:price`;
+/**
+ * The ledger id of a call's declared price: minted once, for its record, and read from there by whoever books it. The key
+ * alone does not name a payment: a business key is sent again once its record's `ttl` is over.
+ */
+const mintedPriceLedgerId = (idempotencyKey: string): string =>
+  `outbound:${idempotencyKey}:${randomUUID()}:price`;
 
 /** The cost metadata to record with a new outbound call intent; `undefined` when unpriced or $0. */
 export function callCostOf<TRequest, TResult>(
@@ -90,18 +99,41 @@ export function callCostOf<TRequest, TResult>(
   if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const counters = run.frame.services.countersNow?.(run.parts.clock.now()) ?? [];
   const ledgerId =
-    run.options.priceLedgerId?.(run.idempotencyKey) ?? defaultPriceLedgerId(run.idempotencyKey);
+    run.options.priceLedgerId?.(run.idempotencyKey) ?? mintedPriceLedgerId(run.idempotencyKey);
   const service = run.options.priceService ?? `outbound:${run.options.target}`;
   return { usd: usd(amount), ledgerId, service, counters };
 }
 
-/** Reserves `cost` locally before `saveIfAbsent`; returns a release callback if it reserved. */
+/**
+ * Reserves `cost` locally before the attempt is recorded or claimed; what it returns undoes it, for an attempt that was not:
+ * the reservation of whoever made it instead stays.
+ */
 export function reserveCallCost<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   cost: OutboundCallCost | undefined,
-): void {
-  if (cost === undefined) return;
-  run.frame.services.reserveBudget?.(run.idempotencyKey, cost.usd, cost.counters);
+): () => void {
+  const undo =
+    cost === undefined
+      ? undefined
+      : run.frame.services.reserveBudget?.(run.idempotencyKey, cost.usd, cost.counters);
+  return undo ?? (() => undefined);
+}
+
+/**
+ * The price of the next attempt of `found` (#1843): what the call costs now, in the counters of the execution that makes it.
+ * While an earlier attempt may have arrived a price it had stays when the call declares none any more; else `null` takes it away.
+ * The record is one payment whichever attempt made it: its ledger id stays.
+ */
+export function nextCostOf<TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+  found: OutboundCallRecord,
+  isEarlierUnknown: boolean,
+): Pick<OutboundCallClaim, "cost"> {
+  const { cost: before } = found;
+  const now = callCostOf(run);
+  if (now !== undefined) return { cost: { ...now, ledgerId: before?.ledgerId ?? now.ledgerId } };
+  if (before === undefined) return {};
+  return { cost: isEarlierUnknown ? before : null };
 }
 
 /** Releases the local/cached reservation for `run` (after booking, failure, or aborted save). */
@@ -111,7 +143,8 @@ export function releaseCallCost<TRequest, TResult>(run: CallRun<TRequest, TResul
 
 /**
  * Books a completed call's declared price once via the frame's `reportUsage`, unless uncharged.
- * Releases the local/cached reservation right after tallying so `spent + reserved` never counts twice.
+ * Releases the local/cached reservation right before, in the same tick: a report checks the budgets at once, and a price
+ * both reserved and spent would stop the branches beside this one.
  */
 export function bookCallCost<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
@@ -120,13 +153,31 @@ export function bookCallCost<TRequest, TResult>(
   madeAt: Date,
 ): void {
   if (cost === undefined) return;
-  if (run.options.isUncharged?.(result) === true) {
-    releaseCallCost(run);
+  releaseCallCost(run);
+  if (run.options.isUncharged?.(result) === true) return;
+  run.frame.services.reportUsage?.(priceUsageOf(cost, madeAt));
+}
+
+const priceUsageOf = (cost: OutboundCallCost, madeAt: Date): UsageRecord => ({
+  ...serviceUsageOf({ service: cost.service, cost: usd(cost.usd) }),
+  ledgerKey: { id: cost.ledgerId, madeAt },
+});
+
+/**
+ * `bookCallCost` of a call found completed (#1843): whoever made it has booked it, or died just before. It is put in the
+ * ledger first, to the counters it was reserved in, and reported as spend that is there: never beside a counter that holds it.
+ * `bookOnce` gives the reservation back as it counts the price: no moment has neither, and none has both.
+ */
+export async function bookReplayedCost<TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+  cost: OutboundCallCost | undefined,
+  result: unknown,
+  madeAt: Date,
+): Promise<void> {
+  const { bookOnce, reportUsage } = run.frame.services;
+  if (cost === undefined || bookOnce === undefined || run.options.isUncharged?.(result) === true) {
+    bookCallCost(run, cost, result, madeAt);
     return;
   }
-  run.frame.services.reportUsage?.({
-    ...serviceUsageOf({ service: cost.service, cost: usd(cost.usd) }),
-    ledgerKey: { id: cost.ledgerId, madeAt },
-  });
-  releaseCallCost(run);
+  reportUsage?.(await bookOnce(priceUsageOf(cost, madeAt), cost.counters, run.idempotencyKey));
 }

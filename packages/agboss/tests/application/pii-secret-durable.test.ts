@@ -309,6 +309,6 @@ describe("#1401: [pii.secret-required] for a durable database", () => {
         policies: [MaskOnlyPiiPolicy],
       }),
     );
-    expect(text).toContain('piiSecret: secret("AGBOSS_PII_SECRET")');
+    expect(text).toContain('piiSecret: secret("PII_SECRET")');
   });
 });

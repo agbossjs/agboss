@@ -12,6 +12,7 @@ import type { CancelThreadParts } from "./cancel-thread.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
 import { pausedQueued, type QueuedPause } from "./pause-queued.js";
 import { requestChecksOf } from "./request-checks.js";
+import { liveRootsOf } from "./thread-roots.js";
 import {
   InterruptMode,
   PauseRequestState,
@@ -99,16 +100,14 @@ async function storedRootsMarked(
   mark: Mark,
   queued: QueuedPause,
 ): Promise<PauseRequestState> {
-  const records = await parts.deps.turns.lastTurns(thread.tenantId, thread.threadId, 20);
-  const own = records.filter((record) => record.workflow === parts.deps.config.name);
   let state = queued.state;
-  for (const record of own) {
-    if (record.runId === null || queued.executionIds.has(record.runId)) continue;
+  for (const record of await liveRootsOf(parts.deps, thread)) {
+    if (queued.executionIds.has(record.runId)) continue;
     const tree = { tenantId: thread.tenantId, rootExecutionId: record.runId };
     if (record.status === "running") {
       await mark(tree, ThreadStatus.Pausing);
       state = PauseRequestState.Pausing;
-    } else if (record.status === "paused") {
+    } else {
       // a business pause open (a pause of the tree pending or answered) or a tree parked by an
       // earlier pause — never read from the paused run, which a park after a resume leaves stale
       const isBusiness = await isAtBusinessPause(parts.deps, {

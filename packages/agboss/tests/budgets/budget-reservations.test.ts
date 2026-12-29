@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BudgetPeriod, BudgetScope } from "../../src/budgets/budget.js";
 import {
-  ReservationHold,
   reservationCounterKey,
   reservedByCounterOf,
   reservedUsdFor,
@@ -9,6 +8,7 @@ import {
   type OutboundReservationStore,
   type ReservedCall,
 } from "../../src/budgets/budget-reservations.js";
+import { ReservationHold } from "../../src/budgets/reservation-hold.js";
 import {
   BudgetMeter,
   counterOf,
@@ -416,33 +416,137 @@ describe("ReservationHold", () => {
     };
     const records = [budgetRecord(BudgetScope.Tenant, "t-1", 10)];
 
+    const room = () => undefined;
     await hold.load(store, records, "t-1", NOW);
-    expect(hold.hasActive("k-never")).toBe(false);
-    expect(hold.hasActive("k-stored")).toBe(true);
     expect(hold.forCounter(tenantKey)).toBe(3);
 
-    hold.holdLocal("k-local", 2, [tenantCounter]);
-    expect(hold.hasActive("k-local")).toBe(true);
+    hold.reserve("k-local", 2, [tenantCounter], room);
     expect(hold.forCounter(tenantKey)).toBe(5);
 
     hold.release("k-stored");
-    expect(hold.hasActive("k-stored")).toBe(false);
     expect(hold.forCounter(tenantKey)).toBe(2);
 
     hold.release("k-local");
-    expect(hold.hasActive("k-local")).toBe(false);
     expect(hold.forCounter(tenantKey)).toBe(0);
 
     // Re-holding a released stored key replaces the dropped stored entry with the new local value
-    hold.holdLocal("k-stored", 1.25, [tenantCounter]);
-    expect(hold.hasActive("k-stored")).toBe(true);
+    hold.reserve("k-stored", 1.25, [tenantCounter], room);
     expect(hold.forCounter(tenantKey)).toBe(1.25);
 
     // Reloading drops released local entries while restoring stored ones
     await hold.load(store, records, "t-1", NOW);
-    expect(hold.hasActive("k-local")).toBe(false);
-    expect(hold.hasActive("k-stored")).toBe(true);
     expect(hold.forCounter(tenantKey)).toBe(3);
+  });
+
+  /** A hold that read one pending row: "k-1" at `usd` dollars, in `counters`. */
+  const loadedWith = async (usd: number, counters: readonly CostCounter[] = [tenantCounter]) => {
+    const hold = new ReservationHold();
+    const read = vi.fn(() => Promise.resolve({ items: [callRecord("k-1", usd, counters)] }));
+    const store: OutboundReservationStore = { ...emptyStore(), findAllByTenantIdAndStatus: read };
+    const load = () => hold.load(store, [budgetRecord(BudgetScope.Tenant, "t-1", 10)], "t-1", NOW);
+    await load();
+    return { hold, load, read };
+  };
+
+  it("#1843: another attempt at a higher price is checked without the old one, and takes its place", async () => {
+    const { hold } = await loadedWith(3);
+    const seen: number[] = [];
+
+    hold.reserve("k-1", 5, [tenantCounter], ({ usd }) => {
+      seen.push(usd, hold.forCounter(tenantKey));
+      return undefined;
+    });
+
+    expect(seen).toEqual([5, 0]);
+    expect(hold.forCounter(tenantKey)).toBe(5);
+  });
+
+  it("#1843: no room: the error is thrown and the old reservation is as it was", async () => {
+    const { hold } = await loadedWith(3);
+    const breach = new Error("no room");
+
+    expect(() => hold.reserve("k-1", 5, [tenantCounter], () => breach)).toThrow(breach);
+
+    expect(hold.forCounter(tenantKey)).toBe(3);
+  });
+
+  it("#1843: as much reserved already, in the same counters: not asked again; a new period's counter is", async () => {
+    const { hold } = await loadedWith(3);
+    const room = vi.fn(() => undefined);
+    const tomorrow = counter("tenant-daily", BudgetScope.Tenant, "t-1", "2026-10-21");
+
+    hold.reserve("k-1", 3, [tenantCounter], room)();
+    expect(room).not.toHaveBeenCalled();
+    expect(hold.forCounter(tenantKey)).toBe(3);
+
+    hold.reserve("k-1", 3, [tomorrow], room);
+    expect(room).toHaveBeenCalledExactlyOnceWith({ usd: 3, tokens: 0 });
+    expect(hold.forCounter(counterKeyOf(tomorrow))).toBe(3);
+    expect(hold.forCounter(tenantKey)).toBe(0);
+  });
+
+  it("#1843: undone, what was reserved before is back: the stored row, or this pass's own", async () => {
+    const { hold } = await loadedWith(3);
+    const room = () => undefined;
+
+    hold.reserve("k-1", 5, [tenantCounter], room)();
+    expect(hold.forCounter(tenantKey)).toBe(3);
+
+    hold.reserve("k-2", 1, [tenantCounter], room);
+    hold.reserve("k-2", 4, [tenantCounter], room)();
+    expect(hold.forCounter(tenantKey)).toBe(4);
+
+    hold.reserve("k-3", 2, [tenantCounter], room)();
+    expect(hold.forCounter(tenantKey)).toBe(4);
+  });
+
+  it("#1843: reserved by its row alone, the pass holds it too: a row gone from the next read is still reserved here", async () => {
+    const { hold, load, read } = await loadedWith(3);
+    const room = vi.fn(() => undefined);
+    const undo = hold.reserve("k-1", 3, [tenantCounter], room);
+    expect(room).not.toHaveBeenCalled();
+    expect(hold.forCounter(tenantKey)).toBe(3);
+
+    read.mockResolvedValue({ items: [] });
+    await load();
+    expect(hold.forCounter(tenantKey)).toBe(3);
+
+    undo();
+    expect(hold.forCounter(tenantKey)).toBe(0);
+  });
+
+  it("#1843: released while the rows are read: the row read before is not reserved again", async () => {
+    const { hold, load, read } = await loadedWith(3);
+    let answer = (): void => undefined;
+    read.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve({ items: [callRecord("k-1", 3), callRecord("k-2", 1)] });
+          };
+        }),
+    );
+    const loading = load();
+    hold.release("k-1");
+    answer();
+    await loading;
+    expect(hold.forCounter(tenantKey)).toBe(1);
+
+    read.mockResolvedValue({ items: [callRecord("k-1", 3)] });
+    await load();
+    expect(hold.forCounter(tenantKey)).toBe(3);
+  });
+
+  it("#1843: undone after a newer read: the row that read found stays", async () => {
+    const { hold, load, read } = await loadedWith(3);
+    const undo = hold.reserve("k-1", 5, [tenantCounter], () => undefined);
+    read.mockResolvedValue({ items: [callRecord("k-1", 4)] });
+    await load();
+    expect(hold.forCounter(tenantKey)).toBe(5);
+
+    undo();
+
+    expect(hold.forCounter(tenantKey)).toBe(4);
   });
 });
 
@@ -502,6 +606,16 @@ describe("BudgetMeter reservations and countersNow", () => {
     const empty = makeMeter([]);
     empty.meter.reserve("k-empty", 100, c);
     expect(empty.meter.remaining()).toBe(Infinity);
+  });
+
+  it("#1843: reserve gives back what undoes it", () => {
+    const { meter } = makeMeter([budgetRecord(BudgetScope.Tenant, "t-1", 10)]);
+
+    const undo = meter.reserve("k-1", 6, meter.countersNow(NOW));
+    expect(meter.remaining()).toBe(4);
+    undo();
+
+    expect(meter.remaining()).toBe(10);
   });
 
   it("adds stored reservations to ledger spend when checking remaining", async () => {

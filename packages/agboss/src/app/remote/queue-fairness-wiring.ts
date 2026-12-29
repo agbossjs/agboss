@@ -230,25 +230,6 @@ export class QueueFairnessWiring {
   }
 }
 
-/**
- * Whether a child waits that a worker may claim now (#1614, #1616): it goes before any root. With a cap the store says so.
- */
-export async function childrenWait(
-  childQueue: CappedQueue,
-  fairness: QueueFairnessWiring | undefined,
-): Promise<boolean> {
-  try {
-    if ((await childQueue.countByStatus()).queued === 0) return false;
-    if (fairness?.hasCaps === true && childQueue.hasQueuedUnderCap !== undefined) {
-      const asked = await fairness.askedFor("child");
-      if (asked !== undefined) return await childQueue.hasQueuedUnderCap(asked);
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** The wiring of an instance on its stores and its clock. */
 export function fairnessWiringOf(
   settings: QueueFairness,

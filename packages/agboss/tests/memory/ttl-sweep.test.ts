@@ -25,10 +25,21 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 
-@Memory({ name: "hour-memory", description: "An hour", ttl: hours(1), uncompactedTurns: 2 })
+@Memory({
+  name: "hour-memory",
+  description: "An hour",
+  ttl: hours(1),
+  uncompactedTurns: 2,
+  keptHistory: { maxTurns: 1000 },
+})
 class HourMemory {}
 
-@Memory({ name: "forever-memory", description: "For ever", ttl: Ttl.Forever })
+@Memory({
+  name: "forever-memory",
+  description: "For ever",
+  ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
+})
 class ForeverMemory {}
 
 const workflowOf = (name: string, memory?: Class, runTtl?: Milliseconds | Ttl) => {

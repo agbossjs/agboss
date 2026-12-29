@@ -116,11 +116,34 @@ tests, an in-memory pair).
 Without it **the call may have run**: a 401, a 403, a 429, a 5xx, a gateway's page, a reset connection,
 an error that comes in an event stream, an `isError` result, any error over stdio, and every JSON-RPC
 error under the request's own `id`. `-32602` is no exception: servers on the official SDKs answer it
-after the tool ran, for a result that fails its output schema. The framework never makes a failed call
-again: the step fails with the error, the steps before it are undone, and
+after the tool ran, for a result that fails its output schema. The framework makes no failed call
+again (but for a dropped session, below): the step fails with the error, the steps before it are undone, and
 `.onError(McpError.Unavailable, …)` takes it. A model whose tool made the call reads that it may have
-run and must not be made again before its effect is checked. An answer that does not fit the declared output is
+run and must not be made again before its effect is checked. One call is made again: a server that dropped
+its session (a restart, an idle timeout) answers 404 to a request that carries the session's id; the next call
+opens a new session and checks the contract again (#1609), and the call that met the 404 is repeated there, once,
+only when it names its `callId` and is signed for an AGBoss application (`target.application`). An answer that does not fit the declared output is
 `McpError.Contract`, and its message says that the call has run (#1763).
+
+Connecting to a server is bounded (#1609): every page of its `tools/list` is read, at most 1000 pages and
+10,000 tools — a server that lists more is `McpError.Contract` —, and the handshake with the whole list takes at most two
+minutes, else `McpError.Unavailable`. It holds at start and for a new session alike; closing the application ends it at once.
+
+One session serves the callers of the application. It is opened in the async context the application started in, a later one too, so
+`getHeaders()` that reads whom the host serves now gives a handshake nobody's identity (#1609). A server that binds a session to the
+identity that opened it — an AGBoss listener does — answers a call that carries another one 404: that call fails, and the
+session stays open for the others. Before a session is given up the server is asked with a `ping` under the opener's identity, and only a
+404 to that ends it; a session given up is ended with an HTTP `DELETE`. So give such a server one identity in `getHeaders()`, and pass
+whom a call is for in its arguments.
+
+The tenant that `@Mesh` signs for a peer with `propagateTenant` is an identity too, when the peer's own `@Mesh` trusts it. Then the
+application keeps one session per tenant over HTTP (#1609). It learns it from the peer: a call goes in the application's session, and one
+answered 404 there while the `ping` of its opener is answered did not run, and is made in a session of its tenant; once that worked,
+later calls go to their tenant's session at once. A peer that does not trust the tenant keeps the one session.
+That lasts while the client runs: after you change `propagateTenant` on the peer, restart its clients. A tenant's session is
+opened by the tenant's first call, with a contract check of its own, and used by that tenant's calls alone. One
+with no call for five minutes is ended with a `DELETE`. At most 100 are kept per server and application instance: a further tenant ends
+the one idle longest, or waits, within its call's own timeout, while all of them are at work.
 
 The check of the arguments refuses only what the schema surely forbids; whenever that is not sure, the call goes out. It reads the dialects 2020-12 (a
 schema that names none), draft-07 and draft-06. No expression of a server runs here, for it could hold up the
@@ -178,5 +201,6 @@ an expired envelope or other arguments are refused before anything runs — an e
 step's idempotency key) is deduplicated in the application's `MeshRequestRepository` by `(tenant,
 owner, peer, callId)` (#398 PR 2b; an A2A v1.0 task by its `messageId`, #808): a repeat gets the kept result without
 running again, one while the first still runs an error result with `_meta["agboss.dev/error"]`
-`{ code: "mesh.request-in-progress" }`; a call that threw is forgotten. Untrusted calls are never
+`{ code: "mesh.request-in-progress" }`; a call that threw, or was refused before any step ran (a budget, a stopping
+instance, #1609), is forgotten, so it may be made again; one that failed once a step ran is kept, for it may have had effects. Untrusted calls are never
 deduplicated.

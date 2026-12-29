@@ -10,7 +10,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { childrenWait, fairnessWiringOf } from "../../src/app/remote/queue-fairness-wiring.js";
+import { childrenWait } from "../../src/app/remote/children-wait.js";
+import { fairnessWiringOf } from "../../src/app/remote/queue-fairness-wiring.js";
 import { EXECUTION_LEASE } from "../../src/app/lease-fence.js";
 import { clusterDemandOf } from "../../src/application/cluster-demand.js";
 import { CLUSTER_LEASE_EXPIRY } from "../../src/infrastructure/cluster-lease-types.js";
@@ -255,14 +256,14 @@ describe("#786 split queues: regressions", () => {
       },
     );
     // Empty child queue skips opposite-backend query completely.
-    await expect(childrenWait(stores.childQueue, fairness)).resolves.toBe(false);
+    await expect(childrenWait({ childQueue: stores.childQueue, fairness })).resolves.toBe(false);
     expect(rootSpy).not.toHaveBeenCalled();
 
     // Non-empty child queue catches opposite-backend error and returns false.
     await stores.childQueue.saveIfAbsent(
       queuedChild("c-err", { tenantId: "t1", rootExecutionId: "r-err", queuedAt: clock.now() }),
     );
-    await expect(childrenWait(stores.childQueue, fairness)).resolves.toBe(false);
+    await expect(childrenWait({ childQueue: stores.childQueue, fairness })).resolves.toBe(false);
     expect(rootSpy).toHaveBeenCalledTimes(1);
 
     rootSpy.mockClear();

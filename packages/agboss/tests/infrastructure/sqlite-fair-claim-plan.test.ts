@@ -2,7 +2,11 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
-import { fairRowOf, hasRowUnderCap } from "../../src/infrastructure/sqlite/sqlite-fair-claim.js";
+import {
+  fairRowOf,
+  hasClaimableRow,
+  hasRowUnderCap,
+} from "../../src/infrastructure/sqlite/sqlite-fair-claim.js";
 import {
   claimedRootOf,
   shadowRowOf,
@@ -60,6 +64,8 @@ describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
         const fairness = { strategy, maxConcurrentPerTenant: 2, excludeTenantIds: ["x"] };
         fairRowOf(database, { table, eligible: { sql: "", params: [] } }, fairness, 0);
         hasRowUnderCap(database, table, fairness, 0);
+        if (table === "child_execution_queue")
+          hasClaimableRow(database, { sql: "", params: [] }, fairness, 0);
         waitingSharesOf(
           database,
           table === "root_execution_queue" ? ROOT_LEVEL : { queue: "child", depth: 2 },

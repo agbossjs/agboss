@@ -327,11 +327,11 @@ describe("#811 AC4: a broken store fails the A2A scenario that targets it", () =
 
   // #901: the late resume reads the tree's failed record at its take, so the stale pause it took
   // runs nothing (no second undo); what the store did is still seen — both moved the one pause, and
-  // the refusal it gave says the pause was not cancelled (#939's check of its reason, s18b).
+  // the late follow-up, its answer recorded by that store, was accepted (#1609) where 18b wants it refused.
   // The released-twice rule bites on a hand-built run (tests/testing/faults/a2a-invariants.test.ts)
   it("a pause store that resolves a withdrawn pause and keeps the run: 18b fails — both the cancel and the late resume took the pause", async () => {
     await expect(runFaultScenario(s18bCancelFirst, stalePauses)).rejects.toThrow(
-      /^s18b-a2a-cancel-vs-resume: the refusal was to be a2a\.pause-closed, cancelled: .*; the cancel was to withdraw the pause first: a's resolve \[true\], b's cancel \[true\]$/u,
+      /^s18b-a2a-cancel-vs-resume: the resume after the cancel was to be -32004: .*; the refusal was to be a2a\.pause-closed, cancelled: .*; the cancel was to withdraw the pause first: a's resolve \[true\], b's cancel \[true\]$/u,
     );
   }, 120_000);
 
@@ -339,9 +339,9 @@ describe("#811 AC4: a broken store fails the A2A scenario that targets it", () =
   // says running) — 18d's late resume takes the answer the cancel ended, as the core did before.
   // #909: its charge is now refused by the cancel's mark (nothing committed past the cancel, no
   // invariant), but the blind read keeps the task WORKING: the scenario's own checks bite
-  it("a record store that reads a failed root as running: 18d's late resume is not refused -32004 and the task never reads CANCELED", async () => {
+  it("a record store that reads a failed root as running: 18d's task never reads CANCELED", async () => {
     await expect(runFaultScenario(s18dDrainTookAnswer, endBlind)).rejects.toThrow(
-      /^s18d-a2a-drain-took-answer-cancel: the resume of the ended tree was to be -32004 a2a\.pause-closed, answered: /u,
+      /^s18d-a2a-drain-took-answer-cancel: the task ended .*TASK_STATE_WORKING/u,
     );
   }, 120_000);
 });

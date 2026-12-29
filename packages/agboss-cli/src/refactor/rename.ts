@@ -15,6 +15,7 @@ import {
   renameInIntents,
   staleApprovalsOf,
 } from "./rename-data.js";
+import { renameInScripts } from "./rename-scripts.js";
 import { specifierEdits } from "./specifiers.js";
 import { findAliasedImports, findTargetReferences, type SymbolReference } from "./symbol-refs.js";
 import { renameEdits } from "./ts-rename.js";
@@ -78,7 +79,7 @@ function moveFiles(
   target: ComponentTarget,
   newName: string,
   refFiles: ReadonlySet<string>,
-): void {
+): ReadonlyMap<string, string> {
   const oldStem = stemOf(target.name, target.decorator);
   const kind = suffixOf(target.decorator).slice(1);
   const candidates = moveCandidates(found.files, target.file, oldStem, kind, refFiles);
@@ -98,6 +99,7 @@ function moveFiles(
     if (next !== path) workspace.move(path, next, fixed);
     else if (fixed !== text) workspace.write(path, fixed);
   }
+  return moves;
 }
 
 /** What a rename made, for its report. */
@@ -128,19 +130,22 @@ function plan(
   const refFiles = new Set(refs.map((r) => r.file));
   const aliased = findAliasedImports(found.project, target);
   renameCode(workspace, target, newName, refs);
-  moveFiles(found, workspace, target, newName, refFiles);
+  const moves = moveFiles(found, workspace, target, newName, refFiles);
   const sharesName = found.targets.some(
     (one) => one.file !== target.file && one.name === target.name,
   );
   if ((only !== undefined || sharesName) && target.decorator !== "Workflow") {
+    const scripts = renameInScripts(workspace, moves, target.name, newName, false);
+    const byHand = [...ambiguousDataOf(workspace, target.name), ...aliased, ...scripts];
     return {
       target,
       workspace,
       cassettes: { renamed: [], stale: [] },
       signed: [],
-      checkByHand: [...new Set([...ambiguousDataOf(workspace, target.name), ...aliased])].sort(),
+      checkByHand: [...new Set(byHand)].sort(),
     };
   }
+  renameInScripts(workspace, moves, target.name, newName, true);
   const cassettes = renameInCassettes(workspace, target.name, newName);
   const intents = renameInIntents(workspace, target.name, newName);
   const moved =

@@ -16,6 +16,7 @@ import { steerReported } from "./steer-report.js";
 import { assertSteeredLive } from "./steer-end.js";
 import { sealedInstructionOf } from "./steer-seal.js";
 import type { SteerOptions, SteerOutput } from "./steer-types.js";
+import { liveRootsOf } from "./thread-roots.js";
 import type { WorkflowApp } from "./workflow-app.js";
 
 /** What `app.steer` needs from its workflow's app (loaded on the first steer). */
@@ -30,15 +31,8 @@ async function liveRootOf(
   thread: { readonly tenantId: string; readonly threadId: string },
 ) {
   const { deps } = parts;
-  const records = await deps.turns.lastTurns(thread.tenantId, thread.threadId, 20);
-  const live = records.filter(
-    (record) =>
-      record.workflow === deps.config.name &&
-      record.runId !== null &&
-      (record.status === "running" || record.status === "paused"),
-  );
-  const record = live.at(-1);
-  if (record?.runId == null)
+  const record = (await liveRootsOf(deps, thread)).at(-1);
+  if (record === undefined)
     throw new ExecutionError.AlreadyTerminal({
       message: `thread "${thread.threadId}" has no live execution: it takes no directive`,
     });

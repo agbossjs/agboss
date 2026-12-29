@@ -121,7 +121,7 @@
           "role": "database",
           "name": "desk-database-storage",
           "backend": "sqlite",
-          "describes": "sqlite (AGBOSS_SQLITE_PATH)"
+          "describes": "sqlite (SQLITE_PATH)"
         }
       ],
       "modelProviders": [

@@ -1,7 +1,5 @@
 import type { Message } from "@a2a-js/sdk";
-import { DurableExecutionStatus } from "../../app/execution-control.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
-import { isIngressApp } from "../a2a-caller.js";
 import type { ResumeRequest } from "../../app/types.js";
 import {
   isTerminalA2ATaskState,
@@ -9,13 +7,8 @@ import {
   type A2AMessageRecord,
   type A2ATaskRecord,
 } from "../../infrastructure/a2a-task.repository.js";
-import {
-  isKeptReply,
-  PAUSE_CLOSED,
-  refusalOf,
-  settledOutcome,
-  type KeptReply,
-} from "./a2a-follow-up-outcome.js";
+import { isKeptReply, PAUSE_CLOSED, refusalOf, type KeptReply } from "./a2a-follow-up-outcome.js";
+import { answerablePausesOf, resumed } from "./a2a-follow-up-resume.js";
 import {
   answerOfMessage,
   checkedCallerKey,
@@ -36,23 +29,13 @@ import { invalidParams, taskNotFound } from "./a2a-wire-errors.js";
  * A follow-up message — one naming its `taskId` — answers one of the task's pauses (#808, design
  * §4.1.4): the caller's task (another's is "not found"), its message deduplicated like a new one, its
  * pause the one it names or the only one waiting — one of this task's pending pauses, else `-32602`
- * (never a pause of another task) —, then `app.resume` as the caller (an ingress instance: `app.enqueueResume`, a worker continues it), detached from the request. The
+ * (never a pause of another task) —, then `app.resume` as the caller (an ingress instance: `app.enqueueResume`, a worker continues it), detached from the request, which is answered once the pause
+ * took the answer (#1609): the rest of the run goes on by itself. The
  * pause's atomic `Pending → Resolved` decides a race with a cancel or another answer: the one that
  * loses is `-32004` and changes nothing. A reply
  * its interpreter cannot read is `-32602`, the pause still pending. A resend of the message replays
  * its outcome.
  */
-
-/** The pauses of the task a caller may answer now, from its records. */
-async function answerablePausesOf(
-  parts: A2AServerParts,
-  task: A2ATaskRecord,
-): Promise<readonly string[]> {
-  const tree = { tenantId: task.tenantId, rootExecutionId: task.taskId, threadId: task.contextId };
-  const state = await parts.control.executionStateOf(tree);
-  if (state.status !== DurableExecutionStatus.Paused) return [];
-  return state.pending.flatMap(({ pauseId }) => (pauseId === undefined ? [] : [pauseId]));
-}
 
 /** The pause the answer is for: the one it names, else the only one waiting. */
 function pauseOf(answer: FollowUpAnswer, pending: readonly string[]): string | KeptReply {
@@ -70,35 +53,14 @@ function pauseOf(answer: FollowUpAnswer, pending: readonly string[]): string | K
 }
 
 /**
- * Runs the resume here, detached from the request, and its outcome once it settles: refused when it
- * threw before its pause took the answer (a cancel or another answer won the pause's atomic
- * transition: `NotPausedError`), else accepted — whatever the run did after is its task's status.
- * Only the resume itself knows whether its answer was the one taken, so the outcome waits for it:
- * a follow-up is answered at its execution's next rest.
+ * The task once its answer was taken: while it still shows the pause that was answered (`answered`: the version the answer
+ * found), read from its records now (#1609) — on an ingress instance no event of this process moves it.
  */
-async function resumed(
+const movedOn = (
   parts: A2AServerParts,
-  caller: A2ARequestCaller,
   task: A2ATaskRecord,
-  request: ResumeRequest,
-): Promise<KeptReply> {
-  const key = taskKeyOf(task);
-  let failure: { readonly error: unknown } | undefined;
-  await parts.runs.start(key, async (onStream) => {
-    try {
-      const asCaller = { tenantId: caller.tenantId, ownerId: caller.ownerId };
-      // an ingress instance (#1614) records the answer and leaves the continuing to a worker: no lease, no step here
-      if (isIngressApp(parts.app)) return await parts.app.enqueueResume(request, asCaller);
-      // the previous turn's last span is linked to (#1611)
-      return await parts.app.resume(request, { ...asCaller, onStream, isNextTurn: true });
-    } catch (error) {
-      failure = { error };
-      throw error;
-    }
-  });
-  const isStillPending = (await answerablePausesOf(parts, task)).includes(request.pauseId);
-  return settledOutcome(parts, key, failure, isStillPending);
-}
+  answered: number,
+): Promise<A2ATaskRecord> => repairedOf(parts, task, task.version <= answered);
 
 /** A follow-up's answer, and the version its task had when the answer was taken. */
 export interface FollowedUp {
@@ -108,9 +70,14 @@ export interface FollowedUp {
 }
 
 /** A kept outcome as replayed: its refusal thrown, its acceptance answered. */
-function replayOf(task: A2ATaskRecord, reply: KeptReply): FollowedUp {
+async function replayOf(
+  parts: A2AServerParts,
+  task: A2ATaskRecord,
+  reply: KeptReply,
+): Promise<FollowedUp> {
   if ("refused" in reply) throw refusalOf(reply);
-  return { task, answered: reply.answered ?? task.version };
+  const answered = reply.answered ?? task.version;
+  return { task: await movedOn(parts, task, answered), answered };
 }
 
 /**
@@ -127,7 +94,7 @@ async function replayed(
 ): Promise<FollowedUp | undefined> {
   if (kept.taskId !== task.taskId || kept.requestHash !== requestHash)
     throw invalidParams("a2a.message-id-reused", "messageId reused with different content");
-  if (isKeptReply(kept.reply)) return replayOf(task, kept.reply);
+  if (isKeptReply(kept.reply)) return replayOf(parts, task, kept.reply);
   if (kept.reply !== undefined)
     parts.log.warn(
       "a2a.follow-up-reply-unread",
@@ -142,7 +109,7 @@ async function replayed(
   // #811: the task as it is after the wait, never as read before it — the run awaited moved it
   const read = await parts.tasks.findById(taskKeyOf(task));
   if (read === undefined) throw taskNotFound();
-  return replayOf(await repairedOf(parts, read), again.reply);
+  return replayOf(parts, read, again.reply);
 }
 
 /** The caller's task a follow-up names, checked against its context. */
@@ -204,7 +171,10 @@ export async function followedUpTask(
   if ("refused" in outcome && !isLostReplay) throw refusalOf(outcome);
   const read = await parts.tasks.findById(taskKeyOf(task));
   if (read === undefined) throw taskNotFound();
-  const after = await repairedOf(parts, read);
+  // a lost replay answered nothing: its task is only read
+  const after = isLostReplay
+    ? await repairedOf(parts, read)
+    : await movedOn(parts, read, task.version);
   return { task: after, answered: task.version };
 }
 

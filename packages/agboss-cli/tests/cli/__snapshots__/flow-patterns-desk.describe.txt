@@ -3,7 +3,7 @@ workflows
   desk-workflow 1.0.0
     start desk-workflow-start (DeskQuestionDto)
 storage
-  database: desk-database-storage → sqlite (AGBOSS_SQLITE_PATH)
+  database: desk-database-storage → sqlite (SQLITE_PATH)
 implementations
   Clock → SystemClock (built-in default: none listed)
   IdGenerator → RandomIdGenerator (built-in default: none listed)

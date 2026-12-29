@@ -180,6 +180,9 @@ describe("#1614 AC3: A2A task intake on an Ingress instance", () => {
       });
 
       expect(followUp.body.error).toBeUndefined();
+      // #1609: the answered pause is asked for no more, though no worker moved the tree yet
+      expect(taskOf(followUp).status.state).toBe("TASK_STATE_WORKING");
+      expect(await stateOf(url, accepted.id)).toBe("TASK_STATE_WORKING");
       await clock.advance(seconds(31));
       await untilState(url, accepted.id, "TASK_STATE_COMPLETED");
       expect(seen.confirmed).toEqual(["7"]);

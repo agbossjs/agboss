@@ -43,6 +43,7 @@ export function a2aServerShard() {
       "src/a2a/server/a2a-refused-start.ts",
       "src/a2a/server/a2a-follow-up.ts",
       "src/a2a/server/a2a-follow-up-outcome.ts",
+      "src/a2a/server/a2a-follow-up-resume.ts",
       "src/a2a/server/a2a-cancel-task.ts",
       "src/a2a/server/a2a-task-wait.ts",
       "src/a2a/server/a2a-stream.ts",

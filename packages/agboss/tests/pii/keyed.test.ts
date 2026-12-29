@@ -99,7 +99,7 @@ describe("#120: a missing application key", () => {
       expect.objectContaining({
         code: "pii.secret-required",
         message:
-          'unkeyed-application: policy employee-token-pii-policy, policy app-key-pii-policy, field KeyedExecutionContext.userId make tokens with the application\'s PII secret — name it in @DatabaseStorage({ …, piiSecret: secret("AGBOSS_PII_SECRET") }), or give each policy its own secret',
+          'unkeyed-application: policy employee-token-pii-policy, policy app-key-pii-policy, field KeyedExecutionContext.userId make tokens with the application\'s PII secret — name it in @DatabaseStorage({ …, piiSecret: secret("PII_SECRET") }), or give each policy its own secret',
       }),
     ]);
   });

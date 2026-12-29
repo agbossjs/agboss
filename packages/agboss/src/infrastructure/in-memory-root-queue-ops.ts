@@ -3,8 +3,11 @@ import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { boundToSourceInMemory } from "./in-memory-erasure-source.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import {
+  isCodecBlocked,
   mayClaimRoot,
   skippedForCodecs,
+  skippedRows,
+  type RefusedRoot,
   type RootClaimCodecs,
   type RootClaimEligibility,
 } from "./root-claim.js";
@@ -148,15 +151,20 @@ export function withdrawnRootIn(
 
 /**
  * The `Queued` roots a claim may take: not erased, within what the claiming build may start (`eligibility`), and — with `codecs`
- * (#1689) — neither unread by the claimer nor behind an unread root of their thread.
+ * (#1689) and `refused` (#1609) — neither unread nor refused by the claimer, nor behind such a root of their thread.
  */
 export function claimableIn(
   database: InMemoryDatabase,
   eligibility?: RootClaimEligibility,
   codecs?: RootClaimCodecs,
+  refused: readonly RefusedRoot[] = [],
 ): QueuedRootExecution[] {
   const rows = [...database.rootQueue.values()];
-  const { unread, waiting } = skippedForCodecs(rows, codecs);
+  const keys = new Set(refused.map((root) => treeKeyOf(root.tenantId, root.executionId)));
+  const { unread, waiting } = skippedRows(
+    rows,
+    (row) => isCodecBlocked(row, codecs) || keys.has(treeKeyOf(row.tenantId, row.executionId)),
+  );
   return rows.filter(
     (root) =>
       root.status === ExecutionRecordStatus.Queued &&

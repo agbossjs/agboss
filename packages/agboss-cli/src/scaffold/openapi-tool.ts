@@ -18,6 +18,9 @@ const dtoImports = (names: readonly string[]): string =>
         .map((name) => importLine([name], `../dto/${dtoFileStem(name)}.dto.js`))
         .join("\n")}`;
 
+/** The `timeout` every generated tool gets: one a person wrote over it is theirs, and `--sync` keeps it. */
+export const TOOL_TIMEOUT = "seconds(30)";
+
 /** What `agboss describe` prints for a bare call. */
 const bareReason = (op: OperationModel): string =>
   `${op.method} ${op.path} may repeat after a takeover: key it, or add OutboundRecovery.permanentLookup`;
@@ -178,7 +181,7 @@ export function toolSource(op: OperationModel, api: ApiNames): string {
       entry(2, "name", JSON.stringify(`${op.names.kebab}-tool`)),
       entry(2, "description", text(op.summary)),
       ...effectEntries(op, effect),
-      entry(2, "timeout", "seconds(30)"),
+      entry(2, "timeout", TOOL_TIMEOUT),
       entry(2, "input", input),
       entry(2, "output", output),
       listEntry("deps", deps),

@@ -217,7 +217,7 @@ async function instanceOf(
             ? { threadId: `thread-of-${root}`, workflow: "desk-workflow" }
             : records[root],
         ),
-      lastTurns: () => Promise.resolve([]),
+      findOpenRootsByThread: () => Promise.resolve([]),
     },
     clock,
   });
@@ -700,7 +700,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
             },
             records: {
               findByTenantIdAndRunId: () => Promise.resolve(undefined),
-              lastTurns: () => Promise.resolve([]),
+              findOpenRootsByThread: () => Promise.resolve([]),
             },
             clock,
           },

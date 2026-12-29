@@ -1,6 +1,6 @@
 /**
- * #1661 AC3: `pruneThreadTurns` removes the ended Turns older than the newest `keepLatest` of a thread, and only those:
- * never a `running`, `paused` or `queued` one, never a Turn a compaction has not summarised yet, never another thread's.
+ * #1661 AC3: `pruneThreadTurns` removes the ended Turns past a thread's limits, and only those: never a `running`, `paused` or
+ * `queued` one, a Turn no compaction has summarised yet last, never another thread's.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -45,19 +45,22 @@ const tasksOf = async (
 ): Promise<string[]> => (await store.lastTurns("default", thread, 100)).map(({ task }) => task);
 
 describe("#1661 AC3: pruneThreadTurns", () => {
-  it("AC3: removes the ended Turns older than the newest keepLatest, and tells how many", async () => {
+  it("AC3: removes the ended Turns older than the newest maxTurns, and tells how many", async () => {
     const { store, thread } = await threadOf(Array.from({ length: 6 }, () => "answered" as const));
 
-    const removed = await store.pruneThreadTurns("default", thread, 4);
+    const { removed } = await store.pruneThreadTurns("default", thread, [{ maxTurns: 4 }]);
 
     expect(removed).toBe(2);
     expect(await tasksOf(store, thread)).toEqual(["t3", "t4", "t5", "t6"]);
   });
 
-  it("AC3: removes nothing from a thread of keepLatest turns or fewer", async () => {
+  it("AC3: removes nothing from a thread of maxTurns turns or fewer", async () => {
     const { store, thread } = await threadOf(["answered", "answered"]);
 
-    expect(await store.pruneThreadTurns("default", thread, 2)).toBe(0);
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 2 }])).toEqual({
+      removed: 0,
+      unsummarised: 0,
+    });
     expect(await tasksOf(store, thread)).toEqual(["t1", "t2"]);
   });
 
@@ -74,7 +77,7 @@ describe("#1661 AC3: pruneThreadTurns", () => {
       "answered",
     ]);
 
-    const removed = await store.pruneThreadTurns("default", thread, 2);
+    const { removed } = await store.pruneThreadTurns("default", thread, [{ maxTurns: 2 }]);
 
     // C1: the two answered Turns fill the window; the runs that are no Turn keep their own newest two (t6, t7)
     expect(removed).toBe(3);
@@ -87,12 +90,12 @@ describe("#1661 AC3: pruneThreadTurns", () => {
       true,
     );
 
-    await store.pruneThreadTurns("default", thread, 1);
+    await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }]);
 
     expect(await tasksOf(store, elsewhere)).toEqual(["other"]);
   });
 
-  it("AC3: never a Turn the named compaction has not summarised yet", async () => {
+  it("AC3: the Turns the named compaction has not summarised stay; when it was skipped they go, and are told", async () => {
     const { store, thread, turns } = await threadOf(
       Array.from({ length: 8 }, () => "answered" as const),
     );
@@ -110,25 +113,58 @@ describe("#1661 AC3: pruneThreadTurns", () => {
       text: "so far",
       costUsd: usd(0),
     });
+    const queue = [{ memory: "queue-memory", summaries: 1 }];
+    const skipped = [{ memory: "queue-memory", summaries: 1, isSkipped: true }];
 
-    const removed = await store.pruneThreadTurns("default", thread, 2, ["queue-memory"]);
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 6 }], queue)).toEqual({
+      removed: 2,
+      unsummarised: 0,
+    });
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 5 }], queue)).toEqual({
+      removed: 0,
+      unsummarised: 0,
+    });
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 5 }], skipped)).toEqual({
+      removed: 1,
+      unsummarised: 1,
+    });
 
-    expect(removed).toBe(2);
-    expect(await tasksOf(store, thread)).toEqual(["t3", "t4", "t5", "t6", "t7", "t8"]);
+    expect(await tasksOf(store, thread)).toEqual(["t4", "t5", "t6", "t7", "t8"]);
   });
 
-  it("AC3: a compaction that summarised nothing keeps every Turn", async () => {
-    const { store, thread } = await threadOf(Array.from({ length: 5 }, () => "answered" as const));
+  it("AC3: with several compactions a Turn one of them has yet to read is unsummarised; a failed run never is", async () => {
+    const { store, thread, turns } = await threadOf(["answered", "failed", "answered", "answered"]);
+    const [first] = turns;
+    if (first === undefined) throw new Error("turns");
+    await store.addSummary({
+      ...{ tenantId: "default", threadId: thread, workflow: "b", memory: "a-memory" },
+      ...{ fromTurnId: first.id, toTurnId: first.id, turns: 1, text: "so far", costUsd: usd(0) },
+    });
 
-    expect(await store.pruneThreadTurns("default", thread, 1, ["queue-memory"])).toBe(0);
-    expect(await tasksOf(store, thread)).toHaveLength(5);
+    const pruned = (isASkipped: boolean, isBSkipped: boolean) =>
+      store.pruneThreadTurns(
+        "default",
+        thread,
+        [{ maxTurns: 1 }],
+        [
+          { memory: "a-memory", summaries: 1, isSkipped: isASkipped },
+          { memory: "b-memory", summaries: 1, isSkipped: isBSkipped },
+        ],
+      );
+
+    // b has summarised nothing: only the failed run goes. Without b, what a covers; then the rest
+    expect(await pruned(true, false)).toEqual({ removed: 1, unsummarised: 0 });
+    expect(await pruned(false, true)).toEqual({ removed: 1, unsummarised: 1 });
+    expect(await pruned(true, true)).toEqual({ removed: 1, unsummarised: 1 });
   });
 
-  it.each([0, -1, 1.5, Number.NaN])("AC3: keepLatest %s is refused", async (keepLatest) => {
+  it.each([0, -1, 1.5, Number.NaN])("AC3: maxTurns %s is refused", async (maxTurns) => {
     const { store, thread } = await threadOf(["answered"]);
 
-    await expect(store.pruneThreadTurns("default", thread, keepLatest)).rejects.toThrow(
-      new RangeError("keepLatest is a whole number from 1"),
+    await expect(store.pruneThreadTurns("default", thread, [{ maxTurns }])).rejects.toThrow(
+      new RangeError(
+        "limits are one or more of { maxSize: bytes above 0, maxTurns: a whole number from 1 }",
+      ),
     );
   });
 });
@@ -152,7 +188,13 @@ describe("#1661 AC3: a run something else still reads its outcome from is pinned
     ]);
     const asked: string[] = [];
 
-    const removed = await store.pruneThreadTurns("default", thread, 2, [], isIn(["run-t2"], asked));
+    const { removed } = await store.pruneThreadTurns(
+      "default",
+      thread,
+      [{ maxTurns: 2 }],
+      [],
+      isIn(["run-t2"], asked),
+    );
 
     expect(removed).toBe(2);
     expect(await tasksOf(store, thread)).toEqual(["t2", "t4", "t5"]);
@@ -163,10 +205,16 @@ describe("#1661 AC3: a run something else still reads its outcome from is pinned
     const { store, thread } = await threadOf(["answered", "answered", "answered", "answered"]);
     const pinned = ["run-t1"];
 
-    await store.pruneThreadTurns("default", thread, 1, [], isIn(pinned));
+    await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }], [], isIn(pinned));
     expect(await tasksOf(store, thread)).toEqual(["t1", "t4"]);
     pinned.length = 0;
-    const removed = await store.pruneThreadTurns("default", thread, 1, [], isIn(pinned));
+    const { removed } = await store.pruneThreadTurns(
+      "default",
+      thread,
+      [{ maxTurns: 1 }],
+      [],
+      isIn(pinned),
+    );
 
     expect(removed).toBe(1);
     expect(await tasksOf(store, thread)).toEqual(["t4"]);
@@ -179,8 +227,16 @@ describe("#1661 AC3: a run something else still reads its outcome from is pinned
     await store.append(turn(thread, "t2"));
     const asked: string[] = [];
 
-    expect(await store.pruneThreadTurns("default", thread, 2, [], isIn([], asked))).toBe(0);
-    const removed = await store.pruneThreadTurns("default", thread, 1, [], isIn([], asked));
+    expect(
+      await store.pruneThreadTurns("default", thread, [{ maxTurns: 2 }], [], isIn([], asked)),
+    ).toEqual({ removed: 0, unsummarised: 0 });
+    const { removed } = await store.pruneThreadTurns(
+      "default",
+      thread,
+      [{ maxTurns: 1 }],
+      [],
+      isIn([], asked),
+    );
 
     expect(removed).toBe(1);
     expect(asked).toEqual([]);
@@ -194,7 +250,13 @@ describe("#1661 AC3: a run something else still reads its outcome from is pinned
       await store.append(turn(thread, `t${String(index)}`));
     const pinned = ["run-t3", "run-t500", "run-t501", "run-t1000", "run-t1100"];
 
-    const removed = await store.pruneThreadTurns("default", thread, 2, [], isIn(pinned));
+    const { removed } = await store.pruneThreadTurns(
+      "default",
+      thread,
+      [{ maxTurns: 2 }],
+      [],
+      isIn(pinned),
+    );
 
     expect(removed).toBe(1_101 - pinned.length);
     expect((await tasksOf(store, thread)).toSorted()).toEqual(
@@ -239,7 +301,10 @@ describe("#1689: the pause answers of a pruned Turn's run", () => {
     }
     answered(store, "run-t1", "s1", "acme");
 
-    expect(await store.pruneThreadTurns("default", thread, 1)).toBe(2);
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }])).toEqual({
+      removed: 2,
+      unsummarised: 0,
+    });
 
     expect(answersOf(store)).toEqual(["acme/run-t1/s1", "default/run-t3/s1", "default/run-t3/s2"]);
   });
@@ -248,8 +313,12 @@ describe("#1689: the pause answers of a pruned Turn's run", () => {
     const { store, thread } = await threadOf(["running", "answered", "answered", "answered"]);
     for (const run of ["run-t1", "run-t2", "run-t3", "run-t4"]) answered(store, run);
 
-    const removed = await store.pruneThreadTurns("default", thread, 1, [], (tree) =>
-      Promise.resolve(tree.rootExecutionId === "run-t2"),
+    const { removed } = await store.pruneThreadTurns(
+      "default",
+      thread,
+      [{ maxTurns: 1 }],
+      [],
+      (tree) => Promise.resolve(tree.rootExecutionId === "run-t2"),
     );
 
     expect(removed).toBe(1);
@@ -271,7 +340,10 @@ describe("#1689: the pause answers of a pruned Turn's run", () => {
     await store.append({ ...turn(other, "t1-again"), runId: "run-t1" });
     for (const run of ["run-t1", "run-t3"]) answered(store, run);
 
-    expect(await store.pruneThreadTurns("default", thread, 1)).toBe(2);
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }])).toEqual({
+      removed: 2,
+      unsummarised: 0,
+    });
 
     expect(answersOf(store)).toEqual(["default/run-t1/s1", "default/run-t3/s1"]);
   });
@@ -282,7 +354,9 @@ describe("#1689: the pause answers of a pruned Turn's run", () => {
       db.exec("DROP TABLE pause_answers");
     });
 
-    await expect(store.pruneThreadTurns("default", thread, 1)).rejects.toThrow(/pause_answers/);
+    await expect(store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }])).rejects.toThrow(
+      /pause_answers/,
+    );
 
     expect(await tasksOf(store, thread)).toEqual(["t1", "t2"]);
     // no transaction was left open: the store still answers
@@ -330,7 +404,7 @@ describe("#1689: the status history of a pruned thread", () => {
     const before = await seqsOf(store, thread);
     expect(before).toHaveLength(100);
 
-    await store.pruneThreadTurns("default", thread, 3);
+    await store.pruneThreadTurns("default", thread, [{ maxTurns: 3 }]);
 
     // the kept Turns are runs 48 to 50: their rows start at seq 95 (run 48's `running`), the one before it is seq 94
     const kept = await seqsOf(store, thread);
@@ -346,14 +420,14 @@ describe("#1689: the status history of a pruned thread", () => {
   it("is cut further as fewer Turns are kept, with no constant: one Turn kept, its two rows and the one before", async () => {
     const { store, thread } = await ticking(50);
 
-    await store.pruneThreadTurns("default", thread, 1);
+    await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }]);
 
     expect(await seqsOf(store, thread)).toEqual([98, 99, 100]);
   });
 
   it("goes on from its last row: the next change is the next seq, from the status the last row ended in", async () => {
     const { store, thread, tick } = await ticking(50);
-    await store.pruneThreadTurns("default", thread, 1);
+    await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }]);
     tick();
 
     await store.append(turn(thread, "next", "running"));
@@ -383,7 +457,10 @@ describe("#1689: the status history of a pruned thread", () => {
     }
     const before = await seqsOf(store, thread);
 
-    expect(await store.pruneThreadTurns("default", thread, 1)).toBe(4);
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }])).toEqual({
+      removed: 4,
+      unsummarised: 0,
+    });
 
     // the paused Turn is the oldest Turn kept and it started first: no row is older than it, none goes
     expect(await tasksOf(store, thread)).toEqual(["stuck", "r5"]);
@@ -393,11 +470,17 @@ describe("#1689: the status history of a pruned thread", () => {
   it("is not touched when nothing is older than the oldest kept Turn, and a thread with no Turns or no history is no matter", async () => {
     const { store, thread, elsewhere } = await ticking(3);
 
-    expect(await store.pruneThreadTurns("default", thread, 10)).toBe(0);
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 10 }])).toEqual({
+      removed: 0,
+      unsummarised: 0,
+    });
     expect(await seqsOf(store, thread)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(await seqsOf(store, elsewhere)).toHaveLength(1);
     const empty = await store.createThread({ workflow: "b", tenantId: "default" });
-    expect(await store.pruneThreadTurns("default", empty, 1)).toBe(0);
+    expect(await store.pruneThreadTurns("default", empty, [{ maxTurns: 1 }])).toEqual({
+      removed: 0,
+      unsummarised: 0,
+    });
     expect(await seqsOf(store, empty)).toEqual([]);
   });
 
@@ -406,7 +489,7 @@ describe("#1689: the status history of a pruned thread", () => {
     await store.append({ ...turn(elsewhere, "more", "answered") });
     const before = await seqsOf(store, elsewhere);
 
-    await store.pruneThreadTurns("default", thread, 1);
+    await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }]);
 
     expect(before.length).toBeGreaterThan(1);
     expect(await seqsOf(store, elsewhere)).toEqual(before);
@@ -423,7 +506,10 @@ describe("#1689: removing a Turn and its answers is one step", () => {
       db.prepare("UPDATE terns SET status = 'running' WHERE run_id = 'run-t1'").run();
     });
 
-    expect(await store.pruneThreadTurns("default", thread, 1)).toBe(1);
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 1 }])).toEqual({
+      removed: 1,
+      unsummarised: 0,
+    });
 
     expect(answersOf(store)).toEqual(["default/run-t1/s1"]);
     expect(await tasksOf(store, thread)).toEqual(["t1", "t3"]);
@@ -451,7 +537,9 @@ describe("#1689: removing a Turn and its answers is one step", () => {
     });
 
     await expect(
-      pruneMethods(failing, memoryStatusLog(new Map())).pruneThreadTurns("default", thread, 1),
+      pruneMethods(failing, memoryStatusLog(new Map())).pruneThreadTurns("default", thread, [
+        { maxTurns: 1 },
+      ]),
     ).rejects.toThrow("the database ended the transaction");
 
     expect(await tasksOf(store, thread)).toEqual(["t1", "t2"]);

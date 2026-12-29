@@ -75,9 +75,9 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   claimNextQueued(
     ...args: Parameters<RootExecutionQueueRepository["claimNextQueued"]>
   ): Promise<QueuedRootExecution | undefined> {
-    const [eligibility, codecs, fairness] = args;
+    const [eligibility, codecs, fairness, refused] = args;
     const { instanceId } = this.applicationContext;
-    const claim = { instanceId, eligibility, codecs, fairness };
+    const claim = { instanceId, eligibility, codecs, fairness, refused };
     return stepOf(() => claims.claimedRootIn(this.database, { ...claim, now: this.clock.now() }));
   }
   override codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked> {

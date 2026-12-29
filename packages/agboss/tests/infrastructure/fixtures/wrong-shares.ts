@@ -12,6 +12,7 @@ import { activeRowsIn } from "../../../src/infrastructure/in-memory-tenant-queue
 import { levelKeyOf, levelOfRow } from "../../../src/infrastructure/in-memory-queue-levels.js";
 import type { QueuedChildExecution } from "../../../src/infrastructure/queued-child-execution.js";
 import type {
+  RefusedRoot,
   RootClaimCodecs,
   RootClaimEligibility,
 } from "../../../src/infrastructure/root-claim.js";
@@ -91,8 +92,9 @@ function claiming(around: Around): WrongPair {
         eligibility?: RootClaimEligibility,
         codecs?: RootClaimCodecs,
         fairness?: QueueClaimFairness,
+        refused?: readonly RefusedRoot[],
       ): Promise<QueuedRootExecution | undefined> {
-        const run = () => super.claimNextQueued(eligibility, codecs, fairness);
+        const run = () => super.claimNextQueued(eligibility, codecs, fairness, refused);
         if (fairness === undefined) return run();
         return around({ rows: this.rows, queue: "root", fairness, now: this.time.now() }, run);
       }

@@ -1,6 +1,13 @@
 import { basename, dirname } from "node:path/posix";
+import type { DecisionsProvider } from "./application-graph.js";
 import { ScaffoldUsageError } from "./errors.js";
-import { agentRoute, endpointFiles, MAIN_ROUTER, routerFile } from "./flow-files.js";
+import {
+  agentRoute,
+  endpointFiles,
+  MAIN_ROUTER,
+  routerFile,
+  type ProviderImport,
+} from "./flow-files.js";
 import { fullNameOf, namesOf, type FullName, type Names } from "./names.js";
 import { mcpFiles, ragFiles } from "./parts.js";
 import { agentFiles, render, toolFiles, vars, type ToolApi, type WorkflowSpec } from "./plan.js";
@@ -21,10 +28,10 @@ export interface WorkflowPlacement {
   /** `agboss create` (#239): the project's `ApiService` module, which its tools inject. */
   readonly service?: string;
   /**
-   * `agboss create`: the module of the project's `DecisionsModelProvider`, which its main router
-   * names as its `modelProvider` (a project that lists none leaves a router's model to its cascade).
+   * The project's decision-model provider, which its main router names as its `modelProvider`
+   * (a project that lists none leaves a router's model to its cascade).
    */
-  readonly decisionsProvider?: string;
+  readonly decisionsProvider?: DecisionsProvider | undefined;
 }
 
 interface PlannedAgent {
@@ -135,6 +142,20 @@ const toolApiOf = (srcDir: string, tool: Names, at: WorkflowPlacement): ToolApi 
   };
 };
 
+/** The main router's import of the decision-model provider, where the project has one. */
+const decisionsImportOf = (
+  srcDir: string,
+  router: Names,
+  { decisionsProvider }: WorkflowPlacement,
+): ProviderImport | undefined =>
+  decisionsProvider && {
+    className: decisionsProvider.className,
+    from: importPath(
+      `${srcDir}/routers/${router.kebab}/${router.kebab}.router.ts`,
+      decisionsProvider.path,
+    ),
+  };
+
 const srcDirFrom = (at: WorkflowPlacement): string =>
   at.srcDir ?? (basename(dirname(at.dir)) === "workflows" ? dirname(dirname(at.dir)) : at.dir);
 
@@ -177,12 +198,7 @@ export function planWorkflow(spec: WorkflowSpec, at: WorkflowPlacement): FileToW
     MAIN_ROUTER,
     agents.map((a) => agentRoute(a.names, a.spec.description)),
     `${workflow.kebab}-main`,
-    at.decisionsProvider === undefined
-      ? undefined
-      : importPath(
-          `${srcDir}/routers/${routerNames.kebab}/${routerNames.kebab}.router.ts`,
-          at.decisionsProvider,
-        ),
+    decisionsImportOf(srcDir, routerNames, at),
   );
   const module = render("workflow/workflow.ts.tmpl", {
     ...vars(workflow),

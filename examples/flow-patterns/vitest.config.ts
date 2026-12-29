@@ -9,7 +9,7 @@ export default defineConfig({
     // `testWith` keeps its rows in memory whatever an application lists. FlowPatternsApplication asks for the listed
     // storage (`storage: "listed"`), since its `PaymentLedgerRepository` writes on that storage's connection: the path is a
     // variable (`src/storages/`), and the tests' value is `:memory:`; the keys (idempotency, PII) are `testWith`'s own
-    env: { AGBOSS_SQLITE_PATH: ":memory:" },
+    env: { SQLITE_PATH: ":memory:" },
     // a test that asserts nothing proves nothing (#180)
     expect: { requireAssertions: true },
     // a module graph per file (#717): with one per worker (`isolate: false`, #440) a coverage run

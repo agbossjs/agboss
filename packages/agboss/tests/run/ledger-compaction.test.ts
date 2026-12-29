@@ -92,7 +92,7 @@ const setup = (
     summaryCount: vi.fn(() => Promise.resolve(1)),
     addSummary: vi.fn(() => {
       calls.push("add");
-      return Promise.resolve();
+      return Promise.resolve({});
     }),
     turnNumber: vi.fn((_t: string, _th: string, id: string) =>
       Promise.resolve(Number(id.slice(1))),
@@ -218,6 +218,7 @@ describe("#1366: the compactions due before an execution", () => {
       memory: "notes",
       fromTurnId: "t1",
       toTurnId: "t2",
+      firstNewTurnId: "t1",
       turns: 2,
       text: "the summary",
       costUsd: usd(0.25),
@@ -243,7 +244,7 @@ describe("#1366: the compactions due before an execution", () => {
 
     const out = await compactDue(deps, { compactions: [compaction()] } as never, run);
 
-    expect(out).toEqual({ usage: [], compacted: [] });
+    expect(out).toEqual({ usage: [], compacted: [], skipped: [] });
     expect(invoke).not.toHaveBeenCalled();
   });
 
@@ -253,7 +254,7 @@ describe("#1366: the compactions due before an execution", () => {
 
     const out = await compactDue(deps, { compactions: [compaction()] } as never, run);
 
-    expect(out).toEqual({ usage: [], compacted: [] });
+    expect(out).toEqual({ usage: [], compacted: [], skipped: ["notes"] });
   });
 
   it("a model that wrote nothing is a StepError.Memory: nothing is stored", async () => {
@@ -282,6 +283,7 @@ describe("#1366: the compactions due before an execution", () => {
     expect(invoke).toHaveBeenCalledOnce();
     expect(out.usage.map((u) => u.costUsd)).toEqual([1]);
     expect(out.compacted).toHaveLength(1);
+    expect(out.skipped).toEqual(["notes", "notes"]);
   });
 
   it("budgetLeftTokens reflects token budgets: a compaction with no tokens left is skipped, the spend of the one before counted (#1318a)", async () => {
@@ -296,6 +298,7 @@ describe("#1366: the compactions due before an execution", () => {
     expect(invoke).toHaveBeenCalledOnce();
     expect(out.usage.map((u) => u.inputTokens + u.outputTokens)).toEqual([100]);
     expect(out.compacted).toHaveLength(1);
+    expect(out.skipped).toEqual(["notes", "notes"]);
   });
 
   it("tokens left above what the first compaction used leave the next one to run; none limited (undefined) never stops", async () => {
@@ -318,7 +321,7 @@ describe("#1366: the compactions due before an execution", () => {
     const out = await compactDue(deps, { compactions: [compaction()] } as never, run);
 
     expect(invoke).not.toHaveBeenCalled();
-    expect(out).toEqual({ usage: [], compacted: [] });
+    expect(out).toEqual({ usage: [], compacted: [], skipped: ["notes"] });
   });
 
   it("a budget already spent compacts nothing", async () => {
@@ -327,7 +330,7 @@ describe("#1366: the compactions due before an execution", () => {
     const out = await compactDue(deps, { compactions: [compaction()] } as never, run);
 
     expect(invoke).not.toHaveBeenCalled();
-    expect(out).toEqual({ usage: [], compacted: [] });
+    expect(out).toEqual({ usage: [], compacted: [], skipped: ["notes"] });
   });
 
   it("every compaction of the plan runs in order, and what each spent and did is the outcome's", async () => {
@@ -356,7 +359,7 @@ describe("#1366: the compactions due before an execution", () => {
     const out = await compactDue(deps, { compactions: [custom] } as never, run);
 
     expect(compactWithHandler).toHaveBeenCalledOnce();
-    expect(out).toEqual({ usage: [record(0.5)], compacted: [done] });
+    expect(out).toEqual({ usage: [record(0.5)], compacted: [done], skipped: [] });
     expect(turns.addSummary).not.toHaveBeenCalled();
   });
 
@@ -369,7 +372,7 @@ describe("#1366: the compactions due before an execution", () => {
       run,
     );
 
-    expect(out).toEqual({ usage: [], compacted: [] });
+    expect(out).toEqual({ usage: [], compacted: [], skipped: [] });
     expect(invoke).not.toHaveBeenCalled();
   });
 
@@ -418,7 +421,7 @@ describe("#1366: which turns are due, and what the compaction's model reads", ()
 
     const out = await compactDue(deps, plan, run);
 
-    expect(out).toEqual({ usage: [], compacted: [] });
+    expect(out).toEqual({ usage: [], compacted: [], skipped: [] });
     expect(filter).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
     expect(turns.addSummary).not.toHaveBeenCalled();

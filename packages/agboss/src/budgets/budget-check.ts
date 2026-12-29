@@ -68,13 +68,13 @@ export interface BudgetCheck {
   readonly countersNow?: (now?: Date) => readonly CostCounter[];
   /**
    * Checks room for `costUsd` and reserves it locally in this pass under `idempotencyKey` until stored or released (#1843).
-   * Throws `LimitError.Budget` when no room remains.
+   * Throws `LimitError.Budget` when no room remains. What it returns undoes it.
    */
   readonly reserve?: (
     idempotencyKey: string,
     costUsd: number,
     counters: readonly CostCounter[],
-  ) => void;
+  ) => () => void;
   /** Drops a local or cached reservation for `idempotencyKey` once settled or aborted before storage (#1843). */
   readonly releaseReservation?: (idempotencyKey: string) => void;
 }
@@ -258,6 +258,11 @@ export class LedgerIds {
     const id = `${this.#prefix}:${String(this.#next++)}`;
     this.#counted.add(id);
     return id;
+  }
+
+  /** Whether the entry `ledgerId` is counted in this pass. */
+  has(ledgerId: string): boolean {
+    return this.#counted.has(ledgerId);
   }
 
   /** Counts the ids of `records`. */

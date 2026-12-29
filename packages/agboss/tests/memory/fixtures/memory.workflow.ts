@@ -115,6 +115,7 @@ export class MemoryDeskApplication {}
   name: "desk-memory",
   description: "Summarises the desk's old turns",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 1,
   turnsBetweenCompactions: 2,
   compaction: {

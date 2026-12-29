@@ -45,13 +45,23 @@ describe("#1303 types", () => {
   });
 
   it("a code compaction: a compact method, sync or async, with deps", () => {
-    @Memory({ name: "sync-memory", description: "d", ttl: days(1) })
+    @Memory({
+      name: "sync-memory",
+      description: "d",
+      ttl: days(1),
+      keptHistory: { maxTurns: 1000 },
+    })
     class SyncMemory {
       compact(input: CompactionInput): readonly string[] {
         return input.previousSummaries;
       }
     }
-    @Memory({ name: "async-memory", description: "d", ttl: Ttl.Forever })
+    @Memory({
+      name: "async-memory",
+      description: "d",
+      ttl: Ttl.Forever,
+      keptHistory: { maxTurns: 1000 },
+    })
     class AsyncMemory {
       compact(): Promise<readonly string[]> {
         return Promise.resolve(["x"]);

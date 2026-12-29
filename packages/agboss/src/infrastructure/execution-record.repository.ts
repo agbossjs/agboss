@@ -17,7 +17,8 @@ import {
   type BuildStore,
   pauseAnswerEntryOf,
   type NewSummary,
-  type NewThread,
+  type PrunedTurns,
+  type OpenRoot,
   type RecordEnd,
   type Summary,
   type ThreadStatusTransition,
@@ -84,8 +85,8 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
     return Promise.resolve();
   }
 
-  createThread(thread: NewThread): Promise<string> {
-    return this.store.createThread(thread);
+  createThread(...args: Parameters<TurnStore["createThread"]>): Promise<string> {
+    return this.store.createThread(...args);
   }
   hasThread(workflow: string, tenantId: string, threadId: string): Promise<boolean> {
     return this.store.hasThread(workflow, tenantId, threadId);
@@ -120,11 +121,13 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   }
   completeUnderLease(...end: EndArgs): Promise<RecordEnd> {
     const [turnId, outcome, context, lease] = end;
-    const { isLeaseLost } = this.guard;
-    return this.store.completeUnderLease(turnId, outcome, context, lease, isLeaseLost);
+    return this.store.completeUnderLease(turnId, outcome, context, lease, this.guard.isLeaseLost);
   }
   lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]> {
     return this.store.lastTurns(tenantId, threadId, limit);
+  }
+  findOpenRootsByThread(tenantId: string, threadId: string): Promise<readonly OpenRoot[]> {
+    return this.store.findOpenRootsByThread(tenantId, threadId);
   }
   byIds(ids: readonly string[]): Promise<Turn[]> {
     return this.store.byIds(ids);
@@ -138,7 +141,7 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
     return this.store.deleteIdleThreads(cutoffs, isEnded);
   }
-  pruneThreadTurns(...args: Parameters<TurnStore["pruneThreadTurns"]>): Promise<number> {
+  pruneThreadTurns(...args: Parameters<TurnStore["pruneThreadTurns"]>): Promise<PrunedTurns> {
     return this.store.pruneThreadTurns(...args);
   }
   get builds(): BuildStore {
@@ -153,7 +156,7 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number> {
     return this.store.turnNumber(tenantId, threadId, turnId);
   }
-  addSummary(summary: NewSummary): Promise<Summary> {
+  addSummary(summary: NewSummary): Promise<Summary | undefined> {
     return this.store.addSummary(summary);
   }
   latestSummaries(...args: Parameters<TurnStore["latestSummaries"]>): Promise<Summary[]> {

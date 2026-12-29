@@ -55,7 +55,8 @@ async function fromStdin(context: CommandContext): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of stdin as AsyncIterable<Buffer | string>) {
-    const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    // a copy also of a Buffer: the stream may write into its own again before the chunks are joined
+    const bytes = Buffer.from(chunk);
     const keep = bytes.subarray(0, MAX_TOKEN_BYTES + 1 - size);
     chunks.push(keep);
     size += keep.length;

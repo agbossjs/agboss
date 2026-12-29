@@ -189,7 +189,7 @@ export interface ConfigSpec {
    */
   readonly budgets?: Readonly<Record<string, BudgetOverlay>>;
   /**
-   * What each `@Memory` keeps, by its `name`: `ttl`, `uncompactedTurns` (its window) and
+   * What each `@Memory` keeps, by its `name`: `ttl`, `uncompactedTurns` (its window), `keptHistory` (whole) and
    * `turnsBetweenCompactions`. Every workflow and agent that reads the memory sees the same values: its
    * thread's keep time, its readers' windows, its compaction pace.
    */

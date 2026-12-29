@@ -28,6 +28,8 @@ import {
   claimedIsolatedIn,
   endedChildIn,
   hasChildUnderCap,
+  hasClaimableChildIn,
+  type InMemoryChildClaim,
   listedIsolatedIn,
   openChildrenPageIn,
   requeuedChildIn,
@@ -44,6 +46,8 @@ import type {
   ChildDemandCounts,
   DemandQuery,
 } from "./wake-demand.js";
+
+type ClaimArgs = Parameters<ChildExecutionQueueRepository["hasClaimable"]>;
 
 /**
  * The built-in default: the queue in this instance's memory — every operation is one synchronous
@@ -70,6 +74,11 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     return new InMemoryChildExecutionQueueRepository(this.clock, context, this.database);
   }
 
+  #claimOf(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): InMemoryChildClaim {
+    const { instanceId } = this.applicationContext;
+    return { instanceId, eligibility, fairness, now: this.clock.now() };
+  }
+
   ping(): Promise<void> {
     return Promise.resolve();
   }
@@ -89,9 +98,11 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     eligibility?: ChildClaimEligibility,
     fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
-    const { instanceId } = this.applicationContext;
-    const claim = { instanceId, eligibility, fairness, now: this.clock.now() };
-    return stepOf(() => claimedChildIn(this.database, claim));
+    return stepOf(() => claimedChildIn(this.database, this.#claimOf(eligibility, fairness)));
+  }
+
+  hasClaimable(...args: ClaimArgs): Promise<boolean> {
+    return stepOf(() => hasClaimableChildIn(this.database, this.#claimOf(...args)));
   }
 
   findQueuedIsolatedWorkerChildren(
@@ -109,8 +120,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     eligibility?: ChildClaimEligibility,
     fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
-    const { instanceId } = this.applicationContext;
-    const claim = { instanceId, eligibility, fairness, now: this.clock.now() };
+    const claim = this.#claimOf(eligibility, fairness);
     return stepOf(() => claimedIsolatedIn(this.database, treeKeyOf(tenantId, executionId), claim));
   }
 

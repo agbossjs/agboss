@@ -4,7 +4,6 @@ import type { AIMessage } from "../langchain-adapter/messages.js";
 import { observedCompaction } from "./compaction-events.js";
 import { isMemoryError, memoryError } from "../memory/memory-error.js";
 import { CUSTOM_COMPACTION, CompactionStrategy } from "../memory/memory.decorator.js";
-import { TurnLimit } from "../config/types.js";
 import type { CompactionInUse, ModelCompactionInUse, MemoryPlan } from "../memory/plan.js";
 import { totalCost, totalTokens, type UsageRecord } from "../finops/usage.js";
 import type { ModelBinding } from "../llm/registry.js";
@@ -14,11 +13,12 @@ import { SHORTER_SUMMARY_REQUEST } from "../prompts/compaction.js";
 import type { Summary, Turn } from "../turns/index.js";
 import { maskedTextOf, storedCompaction, summaryAnswer } from "./compaction-parts.js";
 import type { MemoryBeforeRun } from "./compact-before-run.js";
+import { turnsDue } from "./compaction-due.js";
 import { summaryInputTextOf } from "./compaction-input.js";
 
 export { summaryInputTextOf, type SummaryInputParts } from "./compaction-input.js";
 import { compactWithHandler } from "./custom-compaction.js";
-import { isTurn, turnsText } from "./turns.js";
+import { turnsText } from "./turns.js";
 import type { AgentExecutionDeps } from "./types.js";
 
 /**
@@ -26,7 +26,7 @@ import type { AgentExecutionDeps } from "./types.js";
  * compaction that writes summaries reaches it. Lazily, before a new execution's first read of its
  * thread (S132), each such compaction summarises the records of the thread older than its window
  * (the smallest `uncompactedTurns` among its readers) once `turnsBetweenCompactions` of them have
- * gathered — so a finished turn's answer is always kept and a thread that ends pays for none. Its model reads the turns through
+ * gathered (`compaction-due.ts`) — so a finished turn's answer is always kept and a thread that ends pays for none. Its model reads the turns through
  * the application's and the workflow's PII policies (S84 i: masked like any model input); the
  * summary is revealed before it is stored, so the store and the readers hold real values and each
  * reader's own policies mask it at its boundary. A summary cut at `summaryMaxTokens` is asked once
@@ -64,20 +64,8 @@ export interface CompactionRun extends Pick<
 export interface CompactionOutcome {
   readonly usage: readonly UsageRecord[];
   readonly compacted: readonly Compacted[];
-}
-
-/**
- * The turns due: those older than the window, once `turnsBetweenCompactions` have gathered —
- * counted in turns (a failed or paused record is none, S8), as a reader's window is.
- */
-function dueOf(
-  compaction: Pick<CompactionInUse, "window" | "turnsBetweenCompactions">,
-  records: readonly Turn[],
-): readonly Turn[] {
-  if (compaction.window === TurnLimit.All) return [];
-  const uncovered = records.filter(isTurn);
-  const due = uncovered.slice(0, Math.max(0, uncovered.length - compaction.window));
-  return due.length < compaction.turnsBetweenCompactions ? [] : due;
+  /** The memories whose compaction could not run: no budget left, or no model for it. */
+  readonly skipped: readonly string[];
 }
 
 // Stryker disable next-line ArrayDeclaration: equivalent: what is no turn is dropped when the turns are read (`toTurns`), so a text in the place of none reads as none
@@ -170,7 +158,7 @@ export async function compactWithModel<TName extends string>(
   due: readonly Turn[],
 ): Promise<CompactedOne> {
   const binding = deps.registry.compactions.get(compaction.name);
-  if (binding === undefined) return { usage: [] };
+  if (binding === undefined) return { usage: [], isSkipped: true };
   const input = await inputOf(deps, compaction, run, due);
   const masked = await maskedTextOf(deps, input.text, run, run.tokens);
   const summary = await summaryOf(binding, compaction, masked.text, run);
@@ -204,6 +192,8 @@ export async function compactWithModel<TName extends string>(
 export interface CompactedOne {
   readonly usage: readonly UsageRecord[];
   readonly compacted?: Compacted;
+  /** It could not run: it has no model. */
+  readonly isSkipped?: true;
 }
 
 /** Whether the tokens left (`undefined`: no token budget) are used up after `spent` more. */
@@ -213,11 +203,11 @@ const isTokensLeftUsed = (left: number | undefined, spent: number): boolean =>
 /** One compaction before the execution: nothing when nothing is due. */
 async function compactOne<TName extends string>(
   deps: AgentExecutionDeps<TName>,
+  plan: MemoryPlan,
   compaction: CompactionInUse,
   run: CompactionRun,
 ): Promise<CompactedOne> {
-  const { tenantId, threadId } = run;
-  const due = dueOf(compaction, await deps.turns.uncovered(tenantId, threadId, compaction.name));
+  const due = await turnsDue(deps, plan, compaction, run);
   if (due.length === 0) return { usage: [] };
   return observedCompaction(deps, run, { memory: compaction.name, turns: due.length }, async () =>
     compaction.strategy === CUSTOM_COMPACTION
@@ -237,12 +227,19 @@ export async function compactDue<TName extends string>(
 ): Promise<CompactionOutcome> {
   const usage: UsageRecord[] = [];
   const compacted: Compacted[] = [];
+  const skipped: string[] = [];
+  const isBudgetUsed = (): boolean =>
+    isBudgetLeftUsed(budgetLeftAfter(run.budgetLeftUsd, totalCost(usage))) ||
+    isTokensLeftUsed(run.budgetLeftTokens, totalTokens(usage));
   for (const compaction of plan.compactions) {
-    if (isBudgetLeftUsed(budgetLeftAfter(run.budgetLeftUsd, totalCost(usage)))) break;
-    if (isTokensLeftUsed(run.budgetLeftTokens, totalTokens(usage))) break;
-    const one = await compactOne(deps, compaction, run);
+    if (isBudgetUsed()) {
+      skipped.push(compaction.name);
+      continue;
+    }
+    const one = await compactOne(deps, plan, compaction, run);
     usage.push(...one.usage);
     if (one.compacted !== undefined) compacted.push(one.compacted);
+    if (one.isSkipped === true) skipped.push(compaction.name);
   }
-  return { usage, compacted };
+  return { usage, compacted, skipped };
 }

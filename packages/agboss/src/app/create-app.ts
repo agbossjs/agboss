@@ -29,7 +29,7 @@ import { takeoverNotesIn } from "./takeover-reading.js";
 import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
 import { gatedMovesOf } from "./gated-moves.js";
 import { contextValuesOf, contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
-import { admitRequest, executionEventAt, type ExecutionRequest } from "./run-events.js";
+import { admitRequest, begunRun, executionEventAt, type ExecutionRequest } from "./run-events.js";
 import { checkedStart, textStartOf } from "./starts.js";
 import type { ExecutionOptions } from "./types.js";
 import type { WorkflowApp } from "./workflow-app.js";
@@ -202,7 +202,7 @@ function builtOver(
     const park: NonNullable<Parameters<typeof moves.first>[4]> = (m) =>
       parkInitialRun(begun, m, { ...opts, ownerId, configurable }, budgets);
     // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
-    return (await moves.first(tree, call, pass, undefined, park)) as never;
+    return (await begunRun(() => moves.first(tree, call, pass, undefined, park))) as never;
   };
   const app: WorkflowApp = {
     name: deps.config.name,

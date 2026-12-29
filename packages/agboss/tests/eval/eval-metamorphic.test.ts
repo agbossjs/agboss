@@ -64,6 +64,25 @@ class RewordedEvalSuite {}
 })
 class StoppingRewordedEvalSuite {}
 
+/** Which runs were cleaned up: the variant's number, `undefined` for the case's own run. */
+const cleaned: (number | undefined)[] = [];
+
+@EvalSuite({
+  name: "unclean-variant-eval-suite",
+  description: "A cleanup that breaks after the variant",
+  start: DeskWorkflowStart,
+  cases: [
+    evalCase({
+      ...refundCase,
+      afterAttempt: ({ variant }) => {
+        cleaned.push(variant);
+        if (variant !== undefined) throw new Error("the order is still refunded");
+      },
+    }),
+  ],
+})
+class UncleanVariantEvalSuite {}
+
 let environment: TestEnvironment | undefined;
 
 async function evalApp(): Promise<{ env: TestEnvironment; built: BuiltApplication }> {
@@ -119,6 +138,26 @@ describe("#396 PR 7: agboss eval run --metamorphic", () => {
       check: "metamorphic",
       status: CheckStatus.Failed,
       reason: "variant 1 calls get-order-tool, not get-order-tool, refund-tool (custom)",
+    });
+  });
+
+  it("#1661: an afterAttempt that throws after a variant fails the check, though the variant held", async () => {
+    cleaned.length = 0;
+    const { env, built } = await evalApp();
+    env
+      .mockModel(DeskAgent)
+      .thenReturn(lookUp, refund, answer("Refunded."), lookUp, refund, answer("Money back."));
+
+    const report = await runSuiteOn(built, UncleanVariantEvalSuite, { runs: 1, metamorphic: true });
+
+    const [run] = report.cases[0]?.runResults ?? [];
+    expect(cleaned).toEqual([1, undefined]);
+    expect(run?.passed).toBe(false);
+    expect(run?.checks[1]).toMatchObject({
+      check: "metamorphic",
+      status: CheckStatus.Failed,
+      reason: "variant 1: eval.attempt-hook-failed: afterAttempt threw Error",
+      metrics: { variants: 1, executedVariants: 1, skippedVariants: 0 },
     });
   });
 

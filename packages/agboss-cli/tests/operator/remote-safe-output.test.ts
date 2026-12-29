@@ -61,10 +61,22 @@ describe("#1626: text of the control plane does nothing on the terminal", () => 
     ["holds lift", ["holds", "lift", "--dry-run"], CHANGED(FAKING)],
     ["holds cancel", ["holds", "cancel", "--dry-run"], CHANGED(FAKING)],
     ["steer", ["steer", "t1", "go on"], { executionId: FAKING, steerId: FAKING, unpaused: true }],
-    ["erase tenant", ["erase", "tenant", "--dry-run"], REPORT(FAKING, "dry-run")],
-    ["erase running", ["erase", "tenant", "--yes"], REPORT(FAKING, "running")],
-    ["erase blocked", ["erase", "tenant", "--yes"], REPORT(FAKING, "blocked-by-undo")],
-    ["erase residue", ["erase", "tenant", "--yes"], REPORT(FAKING, "completed-with-residue")],
+    [
+      "erase tenant",
+      ["erase", "tenant", "--tenant", "acme", "--dry-run"],
+      REPORT(FAKING, "dry-run"),
+    ],
+    ["erase running", ["erase", "tenant", "--tenant", "acme", "--yes"], REPORT(FAKING, "running")],
+    [
+      "erase blocked",
+      ["erase", "tenant", "--tenant", "acme", "--yes"],
+      REPORT(FAKING, "blocked-by-undo"),
+    ],
+    [
+      "erase residue",
+      ["erase", "tenant", "--tenant", "acme", "--yes"],
+      REPORT(FAKING, "completed-with-residue"),
+    ],
     ["erase status", ["erase", "status", "j1"], REPORT(FAKING, FAKING)],
     ["erase cancel", ["erase", "cancel", "j1", "--yes"], REPORT(FAKING, FAKING)],
     [
@@ -134,7 +146,7 @@ describe("#1626: a command to run next reads back as the words the control plane
 
   it.each(["running", "completed-with-residue"])("erase %s: the job to ask for", async (status) => {
     answers(REPORT(NASTY, status));
-    const { exit, body } = await plane.run(["erase", "tenant", "--yes"]);
+    const { exit, body } = await plane.run(["erase", "tenant", "--tenant", "acme", "--yes"]);
 
     expect(exit).toBe(4);
     expect(wordsOf(body.error?.nextCommand ?? "")).toEqual([

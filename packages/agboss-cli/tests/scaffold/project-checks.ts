@@ -80,7 +80,7 @@ export const startedOf = (project: string): Promise<Ran> =>
       ].join("\n"),
     ],
     project,
-    { OPENROUTER_API_KEY: "test-key", AGBOSS_PII_SECRET: "test-pii-secret" },
+    { OPENROUTER_API_KEY: "test-key", PII_SECRET: "test-pii-secret" },
   );
 
 /** Every source file of the project (not its dependencies). */

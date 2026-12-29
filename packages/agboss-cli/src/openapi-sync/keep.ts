@@ -1,13 +1,24 @@
 import ts from "typescript";
 import { applyEdits, type Edit } from "../refactor/edits.js";
+import { withoutUnusedImport } from "../refactor/unwire.js";
+import { TOOL_TIMEOUT } from "../scaffold/openapi-tool.js";
 
 /**
- * The options a person added to a generated tool (#1625, `--sync`): `@Tool({ ... })` properties the generator never
- * writes — an `approval`, a `maxResultSize`, `preferInstead`, `parameterPrompts` — kept when the tool is generated
- * again for a changed operation, with the imports of the names they use.
+ * The options a person put on a generated tool (#1625, `--sync`): the `@Tool({ ... })` properties the generator never
+ * writes — an `approval`, a `maxResultSize`, `preferInstead`, `parameterPrompts`, the tool's interceptors — and the
+ * `timeout` it does write, kept when the tool is generated again for a changed operation, with the imports of the
+ * names they use.
  */
 
-const KEPT: readonly string[] = ["approval", "maxResultSize", "preferInstead", "parameterPrompts"];
+const KEPT: readonly string[] = [
+  "approval",
+  "maxResultSize",
+  "preferInstead",
+  "parameterPrompts",
+  "timeout",
+  "toolInterceptors",
+  "excludeToolInterceptors",
+];
 
 /** A name a kept property uses, and the module it was imported from. */
 export interface KeptImport {
@@ -87,6 +98,7 @@ export function keptToolOptions(file: string, text: string): readonly KeptOption
     const key = KEPT.find((name) => name === keyOf(property));
     if (key === undefined) return [];
     const written = property.getText(source);
+    if (written === `timeout: ${TOOL_TIMEOUT}`) return [];
     return [
       { key, property: written, imports: imports.filter((one) => mentions(written, one.name)) },
     ];
@@ -127,7 +139,10 @@ function importEdits(
   });
 }
 
-/** `generated` (the file at `file`) with the kept properties put back into its `@Tool` options, and their imports in. */
+/**
+ * `generated` (the file at `file`) with the kept properties put back into its `@Tool` options — in the place of the
+ * generated one where the generator writes it too — their imports in, and the imports only a replaced one used out.
+ */
 export function withToolOptions(
   file: string,
   generated: string,
@@ -136,17 +151,29 @@ export function withToolOptions(
   const source = parse(file, generated);
   const options = toolOptions(source);
   if (options === undefined) return generated;
-  const fresh = kept.filter(
-    (one) => !options.properties.some((property) => keyOf(property) === one.key),
-  );
+  const fresh: KeptOption[] = [];
+  const replaced: { readonly written: string; readonly edit: Edit }[] = [];
+  for (const one of kept) {
+    const own = options.properties.find((property) => keyOf(property) === one.key);
+    if (own === undefined) fresh.push(one);
+    else if (own.getText(source) !== one.property)
+      replaced.push({
+        written: own.getText(source),
+        edit: { file, start: own.getStart(source), end: own.getEnd(), text: one.property },
+      });
+  }
   const at = options.getEnd() - 1;
+  const changed = fresh.length + replaced.length > 0;
   const edits: Edit[] = [
+    ...replaced.map((one) => one.edit),
     { file, start: at, end: at, text: fresh.map((one) => `  ${one.property},\n`).join("") },
     ...importEdits(
       file,
       source,
-      fresh.flatMap((one) => one.imports),
+      kept.flatMap((one) => (changed ? one.imports : [])),
     ),
   ];
-  return applyEdits(generated, edits);
+  return namedImports(source)
+    .filter((one) => replaced.some((two) => mentions(two.written, one.name)))
+    .reduce((text, one) => withoutUnusedImport(file, text, one.name), applyEdits(generated, edits));
 }

@@ -7,6 +7,7 @@ import type { OutboundHttpRequest } from "../../src/mesh/outbound-http.js";
 import { withAnswerWatch } from "../../src/mesh/remote-answer-watch.js";
 import { callFailureOf, MAY_HAVE_RUN } from "../../src/tools/mcp/call-failure.js";
 import { inCall, mcpFetchOf } from "../../src/tools/mcp/live-fetch.js";
+import { McpSessionLost } from "../../src/tools/mcp/session-lost.js";
 import { rotating, TestStore } from "../environments/support/rotating.js";
 
 const URL0 = "https://mcp.example/mcp";
@@ -467,5 +468,75 @@ describe("#1619: whether a call that was sent again may have run", () => {
     expect(seenRequests[1]).toEqual({ url: URL0, method: "GET", body });
     expect(calls).toBe(2);
     await s.manager.close();
+  });
+});
+
+describe("#1609: a 404 to a request of a session", () => {
+  const callOf = (meta: Record<string, string>) =>
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "pay", _meta: meta },
+    });
+  const LISTING = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const inSession = { "Mcp-Session-Id": "s-1" };
+
+  /** What a request ends with, inside a call to an AGBoss application, when the server answers `status`. */
+  const endOf = async (
+    init: RequestInit,
+    status = 404,
+    answer = new Response("gone", { status }),
+  ) => {
+    const { manager, send } = await server();
+    vi.stubGlobal("fetch", () => Promise.resolve(answer));
+    const end = await withAnswerWatch(
+      true,
+      () => send(URL0, { method: "POST", ...init }),
+      (error) => error,
+    ).catch((error: unknown) => error);
+    await manager.close();
+    return end;
+  };
+
+  it("loses the session, with the server's words, and says whether the call may be made again", async () => {
+    const named = await endOf({ body: callOf({ callId: "c-1" }), headers: inSession });
+    const unnamed = await endOf({ body: callOf({}), headers: inSession });
+
+    expect(named).toBeInstanceOf(McpSessionLost);
+    expect(named).toMatchObject({
+      name: "McpSessionLost",
+      message: "the MCP server knows no such session of this caller: gone",
+      mayRepeat: true,
+    });
+    expect(unnamed).toMatchObject({ name: "McpSessionLost", mayRepeat: false });
+  });
+
+  it("whose body cannot be read loses it all the same", async () => {
+    const broken = new ReadableStream({
+      start: (controller) => {
+        controller.error(new Error("reset"));
+      },
+    });
+    const end = await endOf(
+      { body: callOf({}), headers: inSession },
+      404,
+      new Response(broken, { status: 404 }),
+    );
+
+    expect(end).toMatchObject({
+      name: "McpSessionLost",
+      message: "the MCP server knows no such session of this caller: ",
+    });
+  });
+
+  it("is the answer as it is with no session, for a request that is no call, and for another status", async () => {
+    const ends = [
+      await endOf({ body: callOf({}) }),
+      await endOf({ body: LISTING, headers: inSession }),
+      await endOf({ body: callOf({}), headers: inSession }, 400),
+    ];
+
+    expect(ends.map((end) => (end as Response).status)).toEqual([404, 404, 400]);
   });
 });

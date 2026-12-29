@@ -5,6 +5,7 @@ export {
   type QueuedOfVariant,
   type QueuedRootExecution,
   type QueuedRootsOfThread,
+  type RefusedRoot,
   type RootClaimEligibility,
   type RootClaimEntry,
   type RootExecutionQueueCounts,

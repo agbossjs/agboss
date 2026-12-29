@@ -20,7 +20,7 @@ function instancesRoot(): string {
 }
 
 /**
- * A SQLite file of its own (`AGBOSS_SQLITE_PATH`, what the application's storage reads in place
+ * A SQLite file of its own (`SQLITE_PATH`, what the application's storage reads in place
  * of `:memory:`) for each test of the calling `describe`, for `testWith(App, { instances: 2 })`
  * (#550): the instances of one test share it, no other test sees it. A test's ids start again at
  * `thread-1` / `execution-1` (`SequentialIdGenerator`), so a file shared with another test would hold
@@ -35,14 +35,14 @@ export function instancesFilePerTest(): void {
   let count = 0;
   const nextFile = (): void => {
     count += 1;
-    process.env.AGBOSS_SQLITE_PATH = join(folder, `test-${String(count)}.sqlite`);
+    process.env.SQLITE_PATH = join(folder, `test-${String(count)}.sqlite`);
   };
   // the test's application is built by an automatic fixture, before a nested `beforeEach` runs:
   // the first test's file is named before the tests, each next one after the test before it
   beforeAll(nextFile);
   afterEach(nextFile);
   afterAll(() => {
-    process.env.AGBOSS_SQLITE_PATH = ":memory:";
+    process.env.SQLITE_PATH = ":memory:";
     rmSync(folder, { recursive: true, force: true });
   });
 }

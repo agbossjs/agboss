@@ -8,18 +8,20 @@ import { describe, expect, it } from "vitest";
 import {
   Agent,
   Application,
+  KeptHistory,
   Memory,
   Ttl,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
   inline,
+  type KeptHistorySetting,
 } from "../../../src/index.js";
 import type { Class } from "../../../src/components/injection.js";
 import { applicationOf } from "../../../src/application/assemble.js";
 import { assemblyWarningsOf } from "../../../src/application/start-log.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
-import { days, hours, type Milliseconds } from "../../../src/units/index.js";
+import { days, hours, megabytes, type Milliseconds } from "../../../src/units/index.js";
 import { TurnLimit } from "../../../src/config/types.js";
 import {
   effectiveRunTtlOf,
@@ -39,14 +41,16 @@ let count = 0;
 /** A memory of its own `ttl`, and the rest of what a test sets on it. */
 const memoryOf = (options: {
   readonly ttl: Milliseconds | Ttl.Forever;
-  readonly maxKeptTurns?: number | Ttl.Forever;
+  readonly keptHistory?: KeptHistorySetting;
   readonly uncompactedTurns?: number;
+  readonly turnsBetweenCompactions?: number;
 }): Class => {
   count += 1;
   @Memory({
     name: `run-ttl-${String(count)}-memory`,
     description: "A memory",
     uncompactedTurns: 2,
+    keptHistory: { maxTurns: 50 },
     ...options,
   })
   class RunTtlMemory {}
@@ -252,42 +256,70 @@ describe("#1661 AC2: [retention.unbounded-storage]", () => {
   });
 
   it("AC2: a memory that keeps its threads for ever AND every turn warns; bounding the turns does not", async () => {
-    const unbounded = memoryOf({ ttl: Ttl.Forever, maxKeptTurns: Ttl.Forever });
-    const bounded = memoryOf({ ttl: Ttl.Forever, maxKeptTurns: 50 });
-    const byDefault = memoryOf({ ttl: Ttl.Forever });
+    const unbounded = memoryOf({ ttl: Ttl.Forever, keptHistory: KeptHistory.Unlimited });
+    const bounded = memoryOf({ ttl: Ttl.Forever, keptHistory: { maxTurns: 50 } });
+    const bySize = memoryOf({ ttl: Ttl.Forever, keptHistory: { maxSize: megabytes(8) } });
 
     const warned = await warningsOf(applicationWith([workflowOf({ memory: unbounded })]));
     const quiet = await warningsOf(
-      applicationWith([workflowOf({ memory: bounded }), workflowOf({ memory: byDefault })]),
+      applicationWith([workflowOf({ memory: bounded }), workflowOf({ memory: bySize })]),
     );
 
     expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain("maxKeptTurns: Ttl.Forever");
+    expect(warned[0]).toContain("keptHistory: KeptHistory.Unlimited");
     expect(quiet).toEqual([]);
   });
 });
 
-describe("#1661 AC2: @Memory({ maxKeptTurns })", () => {
-  it.each([
-    ["0", 0],
-    ["a fraction", 2.5],
-    ["a negative number", -3],
-    ["below the window it must hold", 1],
-  ])("AC2: %s is memory.invalid-setting", async (_kind, maxKeptTurns) => {
-    const workflow = workflowOf({ memory: memoryOf({ ttl: hours(1), maxKeptTurns }) });
+describe("#1661: @Memory({ keptHistory })", () => {
+  const refusedOf = async (memory: Class) => refusalOf(applicationWith([workflowOf({ memory })]));
+  const limited = (keptHistory: unknown, rest: object = {}) =>
+    memoryOf({ ttl: hours(1), ...rest, keptHistory: keptHistory as KeptHistorySetting });
 
-    const codes = (await refusalOf(applicationWith([workflow]))).map(({ code }) => code);
+  it("left out it is memory.kept-history-required, and the message shows both fixes", async () => {
+    const [refused, ...others] = await refusedOf(limited(undefined));
+
+    expect(others).toEqual([]);
+    expect(refused?.code).toBe("memory.kept-history-required");
+    expect(refused?.message).toContain("keptHistory: { maxSize: megabytes(8), maxTurns: 1000 }");
+    expect(refused?.message).toContain("KeptHistory.Unlimited");
+  });
+
+  it.each([
+    ["no turn", { maxTurns: 0 }],
+    ["a fraction of a turn", { maxTurns: 2.5 }],
+    ["fewer turns than the window", { maxTurns: 1 }],
+    ["no size", { maxSize: 0 }],
+    ["a size that is no number", { maxSize: "8 MB" }],
+    ["an endless size", { maxSize: Number.POSITIVE_INFINITY }],
+    ["a good size beside a bad number", { maxSize: megabytes(1), maxTurns: -1 }],
+    ["neither", {}],
+    ["an option it does not have", { maxTurns: 10, maxTurn: 10 }],
+    ["a number", 50],
+    ["null", null],
+    ["Ttl.Forever", Ttl.Forever],
+  ])("%s is memory.invalid-setting", async (_kind, keptHistory) => {
+    const codes = (await refusedOf(limited(keptHistory))).map(({ code }) => code);
 
     expect(codes).toEqual(["memory.invalid-setting"]);
   });
 
-  it("AC2: a whole number holding the window, and Ttl.Forever, pass", async () => {
-    for (const maxKeptTurns of [2, 3, 100, Ttl.Forever] satisfies (number | Ttl.Forever)[])
-      expect(
-        await refusalOf(
-          applicationWith([workflowOf({ memory: memoryOf({ ttl: hours(1), maxKeptTurns }) })]),
-        ),
-      ).toEqual([]);
+  it("a size, a number that holds the window, both and KeptHistory.Unlimited pass", async () => {
+    const good: readonly KeptHistorySetting[] = [
+      { maxTurns: 2 },
+      { maxSize: megabytes(8) },
+      { maxSize: megabytes(8), maxTurns: 1000 },
+      KeptHistory.Unlimited,
+    ];
+    for (const keptHistory of good) expect(await refusedOf(limited(keptHistory))).toEqual([]);
+  });
+
+  it("the window left out is its default of 5; one of every turn asks for no number", async () => {
+    const byDefault = { uncompactedTurns: undefined };
+    expect(await refusedOf(limited({ maxTurns: 4 }, byDefault))).toHaveLength(1);
+    expect(await refusedOf(limited({ maxTurns: 5 }, byDefault))).toEqual([]);
+    const all = { uncompactedTurns: TurnLimit.All };
+    expect(await refusedOf(limited({ maxTurns: 1 }, all))).toEqual([]);
   });
 });
 
@@ -297,6 +329,7 @@ const assembled = (
   spec: WorkflowSpec,
   memories?: {
     readonly memories: readonly object[];
+    readonly keeping?: readonly object[];
     readonly threadTtl?: Ttl.Forever | Milliseconds;
   },
 ): AssembledWorkflow =>
@@ -309,12 +342,12 @@ const assembled = (
 const memoryEntry = (
   type: Class,
   ttl: Ttl.Forever | Milliseconds,
-  maxKeptTurns?: number | Ttl.Forever,
+  keptHistory: KeptHistorySetting,
 ) => ({
   name: "a-memory",
   type,
   ttl,
-  ...(maxKeptTurns === undefined ? {} : { maxKeptTurns }),
+  keptHistory,
 });
 
 describe("#1661 AC2: the rules on a workflow as assembled", () => {
@@ -374,16 +407,13 @@ describe("#1661 AC2: the rules on a workflow as assembled", () => {
     expect(unboundedStorageWarnings([bare], { runTtl: days(1) })).toEqual([]);
   });
 
-  it("AC2: only a memory that keeps its threads for ever, is known and keeps every turn is unbounded", () => {
-    const everyTurn = memoryOf({ ttl: Ttl.Forever, maxKeptTurns: Ttl.Forever });
-    const allInWindow = memoryOf({ ttl: Ttl.Forever, uncompactedTurns: TurnLimit.All as never });
-    const unknown = Object;
+  it("AC2: only a memory that keeps its threads for ever and every turn is unbounded", () => {
+    const memory = memoryOf({ ttl: Ttl.Forever });
     const warn = (...entries: readonly ReturnType<typeof memoryEntry>[]) =>
-      unboundedStorageWarnings([assembled("w", {}, { memories: entries })], {}).length;
+      unboundedStorageWarnings([assembled("w", {}, { memories: [], keeping: entries })], {}).length;
 
-    expect(warn(memoryEntry(everyTurn, hours(1), Ttl.Forever))).toBe(0); // a finite ttl is bounded
-    expect(warn(memoryEntry(unknown, Ttl.Forever, Ttl.Forever))).toBe(0); // no @Memory behind it: nothing to say
-    expect(warn(memoryEntry(allInWindow, Ttl.Forever, 50))).toBe(1); // a window of every turn
-    expect(warn(memoryEntry(everyTurn, Ttl.Forever, Ttl.Forever))).toBe(1);
+    expect(warn(memoryEntry(memory, hours(1), KeptHistory.Unlimited))).toBe(0); // a finite ttl is bounded
+    expect(warn(memoryEntry(memory, Ttl.Forever, { maxTurns: 50 }))).toBe(0);
+    expect(warn(memoryEntry(memory, Ttl.Forever, KeptHistory.Unlimited))).toBe(1);
   });
 });

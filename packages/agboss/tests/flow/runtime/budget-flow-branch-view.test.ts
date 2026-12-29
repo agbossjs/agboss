@@ -20,7 +20,10 @@ import { readInput } from "../../../src/flow/runtime/scope.js";
 import { stepFrameAt } from "../../../src/flow/runtime/step-frame.js";
 
 vi.mock("../../../src/flow/runtime/step-frame.js", () => ({ stepFrameAt: vi.fn() }));
-vi.mock("../../../src/flow/runtime/limits.js", () => ({ countedServiceSpend: vi.fn() }));
+vi.mock("../../../src/flow/runtime/limits.js", async (original) => ({
+  ...(await original<typeof import("../../../src/flow/runtime/limits.js")>()),
+  countedServiceSpend: vi.fn(),
+}));
 vi.mock("../../../src/flow/runtime/scope.js", () => ({
   readInput: vi.fn(() => ({ fields: { read: true } })),
 }));
@@ -311,6 +314,28 @@ describe("branch-signal and branchFrameOf interrupt/tally services", () => {
     expect(
       (fromRunSig.configurable as { run: { executionSignal: AbortSignal } }).run.executionSignal,
     ).toBe(runSig.signal);
+  });
+
+  it("#1843: a branch's code asks the execution's budgets, as a step of the path does", () => {
+    const { run, plain, limits } = setup();
+    const undo = vi.fn();
+    const budgets = {
+      reserve: vi.fn(() => undo),
+      releaseReservation: vi.fn(),
+      countersNow: vi.fn(() => []),
+      remaining: vi.fn(() => 3),
+      exhausted: new AbortController().signal,
+    };
+    Object.assign(plain, { deps: { ...plain.deps, limits: { ...limits, budgets } } });
+
+    const { services } = branchFrameOf(run, view).frame;
+
+    expect(services?.reserveBudget?.("k-1", 2, [])).toBe(undo);
+    expect(budgets.reserve).toHaveBeenCalledWith("k-1", 2, []);
+    services?.releaseBudgetReservation?.("k-1");
+    expect(budgets.releaseReservation).toHaveBeenCalledWith("k-1");
+    expect(services?.countersNow?.()).toEqual([]);
+    expect(services?.remainingBudget?.()).toBe(3);
   });
 
   it("wires executionSignal, interrupt bound sleep/now/timeout/observer, and late-aware tally on branchFrameOf", async () => {

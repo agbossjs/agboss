@@ -42,15 +42,15 @@ describe("C1: the window counts the Turns memory reads", () => {
   it("a burst of failed runs after the real turns leaves the real turns", async () => {
     const { store, thread, tasks } = await threadWith([A, A, F, F, F, F]);
 
-    await store.pruneThreadTurns("default", thread, 4);
+    await store.pruneThreadTurns("default", thread, [{ maxTurns: 4 }]);
 
     expect(await tasks()).toEqual(["t1", "t2", "t3", "t4", "t5", "t6"]);
   });
 
-  it("the failed rows are bounded too: only the newest keepLatest of them stay once the turns are older", async () => {
+  it("the failed rows are bounded too: only the newest maxTurns of them stay once the turns are older", async () => {
     const { store, thread, tasks } = await threadWith([A, A, F, F, F, F, F, F]);
 
-    const removed = await store.pruneThreadTurns("default", thread, 2);
+    const { removed } = await store.pruneThreadTurns("default", thread, [{ maxTurns: 2 }]);
 
     expect(removed).toBe(4);
     expect(await tasks()).toEqual(["t1", "t2", "t7", "t8"]);
@@ -59,7 +59,7 @@ describe("C1: the window counts the Turns memory reads", () => {
   it("answered turns beyond the window go, the failed ones older than the cut with them", async () => {
     const { store, thread, tasks } = await threadWith([A, F, A, A, A, F]);
 
-    const removed = await store.pruneThreadTurns("default", thread, 2);
+    const { removed } = await store.pruneThreadTurns("default", thread, [{ maxTurns: 2 }]);
 
     expect(removed).toBe(3);
     expect(await tasks()).toEqual(["t4", "t5", "t6"]);
@@ -68,7 +68,7 @@ describe("C1: the window counts the Turns memory reads", () => {
   it("an answered record with no reply is no turn: it does not count", async () => {
     const { store, thread, tasks } = await threadWith([A, A, ["answered", ""], ["answered", ""]]);
 
-    await store.pruneThreadTurns("default", thread, 2);
+    await store.pruneThreadTurns("default", thread, [{ maxTurns: 2 }]);
 
     expect(await tasks()).toEqual(["t1", "t2", "t3", "t4"]);
   });

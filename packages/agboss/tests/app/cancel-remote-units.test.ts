@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { InterruptSettlement, remoteInterrupt } from "../../src/app/cancel-remote.js";
 import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-requests.js";
+import { openAmong } from "./support/open-roots.js";
 
 const THREAD = { tenantId: "acme", threadId: "thread-1" };
 
@@ -32,7 +33,7 @@ function partsOf(records: readonly unknown[], now: readonly unknown[] = records)
     deleteAllInTree: vi.fn((_tree: unknown) => Promise.resolve()),
   };
   const turns = {
-    lastTurns: vi.fn(() => Promise.resolve(records)),
+    findOpenRootsByThread: vi.fn(() => Promise.resolve(openAmong(records))),
     byIds: vi.fn(() => Promise.resolve(now)),
   };
   const parts = {
@@ -52,7 +53,7 @@ describe("#1356: a cancel or stop of a thread that runs elsewhere", () => {
       turn({ status: "failed" }),
     ]);
     expect(await remoteInterrupt(made.parts, THREAD)).toBe(InterruptSettlement.None);
-    expect(made.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 20);
+    expect(made.turns.findOpenRootsByThread).toHaveBeenCalledWith("acme", "thread-1");
     expect(made.turns.byIds).not.toHaveBeenCalled();
     expect(made.leases.requestCancel).not.toHaveBeenCalled();
     expect(made.trees.saveIfAbsentInTree).not.toHaveBeenCalled();
@@ -76,7 +77,7 @@ describe("#1356: a cancel or stop of a thread that runs elsewhere", () => {
       CANCEL_REQUEST_KEY,
       { requestedAt: "2026-11-20T10:00:00.000Z", ownerId: "op", reason: "why" },
     );
-    expect(made.turns.byIds).toHaveBeenCalledWith(["t1", "t2", "t3"]);
+    expect(made.turns.byIds).toHaveBeenCalledWith(["t1", "t3"]);
   });
 
   it("a stop writes the stop's mark and key with its mode", async () => {
@@ -107,11 +108,13 @@ describe("#1356: a cancel or stop of a thread that runs elsewhere", () => {
     });
   });
 
-  it("a root with no run id settles None, and one that ended meanwhile too", async () => {
+  it("a record with no run id is no root to ask, and one that reads so afterwards settles None", async () => {
     const noRun = partsOf([turn({ runId: null })]);
     expect(await remoteInterrupt(noRun.parts, THREAD)).toBe(InterruptSettlement.None);
     expect(noRun.leases.requestCancel).not.toHaveBeenCalled();
-    expect(noRun.turns.byIds).toHaveBeenCalledWith(["turn-1"]);
+    expect(noRun.turns.byIds).not.toHaveBeenCalled();
+    const after = partsOf([turn({})], [turn({ runId: null })]);
+    expect(await remoteInterrupt(after.parts, THREAD)).toBe(InterruptSettlement.None);
   });
 
   it.each([

@@ -10,7 +10,7 @@ import type { AssembledApplication } from "./assemble.js";
 import { claimsOf } from "./instance-claims.js";
 import type { InstanceExperiments } from "./instance-experiments.js";
 import type { IsolatedParts } from "./instance-surface.js";
-import { isolatedSupervisorOf } from "./isolated-supervisor-of.js";
+import { isolatedSupervisorOf, runsIsolatedChildren } from "./isolated-supervisor-of.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
@@ -169,7 +169,10 @@ export function workersOf(
   return {
     workers: allOf(
       childWorkersOf(workflows, parts, signal, fairness),
-      rootWorkersOf(workflows, parts, signal, fairness),
+      rootWorkersOf(workflows, parts, signal, fairness, {
+        runsChildren: launchesAnywhere(workflows),
+        runsIsolated: runsIsolatedChildren(assembled, parts),
+      }),
       schedulesOf(assembled, workflows, parts, signal),
     ),
     supervisor: isolatedSupervisorOf(assembled, parts, fairness),

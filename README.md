@@ -149,7 +149,7 @@ npm install
 Then, in the new project:
 
 ```bash
-# put your OPENROUTER_API_KEY in .env: agboss create wrote the file, with a random AGBOSS_PII_SECRET
+# put your OPENROUTER_API_KEY in .env: agboss create wrote the file, with a random PII_SECRET
 npx agboss chat
 # every name is the full one, as in `name` (#268): the CLI never adds a suffix for you
 npx agboss g tool refund-tool --workflow my-app-workflow --agent my-app-assistant-agent
@@ -463,7 +463,7 @@ import { hours } from "@agboss/core/units";
 ```ts
 // storages/job-scout.database-storage.ts — the file is read from the environment when the application starts
 const databaseEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH", { default: ".agboss/job-scout.sqlite" }),
+  path: env("SQLITE_PATH", { default: ".agboss/job-scout.sqlite" }),
 });
 
 @DatabaseStorage({
@@ -2656,8 +2656,8 @@ without `memory` is stateless). `ttl` says how long an idle thread is kept (a du
 sees no earlier turn:
 
 <!-- snippet-context
-import { CompactionStrategy, Memory, NoMemory, Ttl, TurnLimit, inline } from "@agboss/core";
-import { days } from "@agboss/core/units";
+import { CompactionStrategy, KeptHistory, Memory, NoMemory, Ttl, TurnLimit, inline } from "@agboss/core";
+import { days, megabytes } from "@agboss/core/units";
 -->
 
 ```ts
@@ -2666,6 +2666,7 @@ import { days } from "@agboss/core/units";
   name: "conversation-memory",
   description: "Remembers the conversation for 30 days, summarising old turns",
   ttl: days(30),
+  keptHistory: { maxSize: megabytes(8), maxTurns: 1000 },
   uncompactedTurns: 6,
   turnsBetweenCompactions: 5,
   compaction: {
@@ -2683,6 +2684,7 @@ export class ConversationMemory {}
   name: "code-context-memory",
   description: "Keeps one summary of the code touched so far",
   ttl: Ttl.Forever,
+  keptHistory: { maxSize: megabytes(8), maxTurns: 1000 },
   turnsBetweenCompactions: 3,
   compaction: {
     strategy: CompactionStrategy.SingleSummary,
@@ -2697,6 +2699,7 @@ export class CodeContextMemory {}
   name: "recent-memory",
   description: "Only the window of recent turns",
   ttl: days(1),
+  keptHistory: KeptHistory.Unlimited,
   uncompactedTurns: TurnLimit.All,
 })
 export class RecentMemory {}

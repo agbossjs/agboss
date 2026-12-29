@@ -33,6 +33,7 @@ import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-lo
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { isFencedHolder } from "../../src/app/fenced-holder.js";
 import { pausedErrorOf } from "../../src/app/paused-tree.js";
+import { openAmong } from "./support/open-roots.js";
 
 const ended = vi.hoisted(() => ({ end: vi.fn() }));
 const origins = vi.hoisted(() => ({ read: vi.fn((state: object) => ({ ...state })) }));
@@ -111,7 +112,7 @@ function partsOf(
   };
   const turns = {
     findByTenantIdAndRunId: vi.fn(() => Promise.resolve(options.record)),
-    lastTurns: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
+    findOpenRootsByThread: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
     byIds: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
   };
   const clock = { now: () => new Date("2026-11-20T10:00:00.000Z") };
@@ -422,17 +423,19 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
   it("writes a request for each running root of this application that has an id, as made now, by its owner", async () => {
     const { parts, turns, leases, trees } = partsOf();
-    turns.lastTurns.mockResolvedValue([
-      turn({ id: "t1", runId: "root-1" }),
-      turn({ id: "t2", runId: "root-2", status: "failed" }),
-      turn({ id: "t3", runId: "root-3", workflow: "bundle-b" }),
-      turn({ id: "t4", runId: null }),
-    ]);
+    turns.findOpenRootsByThread.mockResolvedValue(
+      openAmong([
+        turn({ id: "t1", runId: "root-1" }),
+        turn({ id: "t2", runId: "root-2", status: "failed" }),
+        turn({ id: "t3", runId: "root-3", workflow: "bundle-b" }),
+        turn({ id: "t4", runId: null }),
+      ]),
+    );
     turns.byIds.mockResolvedValue([turn({ id: "t1" })]);
 
     expect(await remoteCancel(parts, thread, { ownerId: "owner-1" })).toBe(true);
 
-    expect(turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 20);
+    expect(turns.findOpenRootsByThread).toHaveBeenCalledWith("acme", "thread-1");
     expect(leases.requestCancel.mock.calls).toEqual([
       [
         { tenantId: "acme", rootExecutionId: "root-1" },
@@ -444,12 +447,12 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
       CANCEL_REQUEST_KEY,
       { requestedAt: "2026-11-20T10:00:00.000Z", ownerId: "owner-1" },
     );
-    expect(turns.byIds).toHaveBeenCalledWith(["t1", "t4"]);
+    expect(turns.byIds).toHaveBeenCalledWith(["t1"]);
   });
 
   it("an owner that is none is written as null; with no running root nothing is written or read", async () => {
     const { parts, turns, trees } = partsOf();
-    turns.lastTurns.mockResolvedValue([turn({})]);
+    turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({})]));
     turns.byIds.mockResolvedValue([]);
 
     expect(await remoteCancel(parts, thread, {})).toBe(false);
@@ -459,7 +462,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     });
 
     const quiet = partsOf();
-    quiet.turns.lastTurns.mockResolvedValue([turn({ status: "finished" })]);
+    quiet.turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({ status: "finished" })]));
     expect(await remoteCancel(quiet.parts, thread, {})).toBe(false);
     expect(quiet.turns.byIds).not.toHaveBeenCalled();
     expect(quiet.trees.saveIfAbsentInTree).not.toHaveBeenCalled();
@@ -467,7 +470,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
   it("a root still running after the request counts as cancelled: its holder stops within a renewal", async () => {
     const { parts, turns, leases } = partsOf();
-    turns.lastTurns.mockResolvedValue([turn({})]);
+    turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({})]));
     turns.byIds.mockResolvedValue([turn({})]);
 
     expect(await remoteCancel(parts, thread, {})).toBe(true);
@@ -476,7 +479,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
   it("a root that rests meanwhile is ended here, waiting for its lease, as its record's version", async () => {
     const { parts, turns, leases, lease } = partsOf();
-    turns.lastTurns.mockResolvedValue([turn({})]);
+    turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({})]));
     turns.byIds.mockResolvedValue([turn({ status: "paused" })]);
     // an end as cancelled has the tree's cancelled output
     ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true, output: {} });
@@ -503,7 +506,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
   it("a record with no config version is read as the application's", async () => {
     const { parts, turns } = partsOf();
-    turns.lastTurns.mockResolvedValue([turn({})]);
+    turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({})]));
     turns.byIds.mockResolvedValue([turn({ status: "paused", configVersion: undefined })]);
     ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true });
 
@@ -514,13 +517,13 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
   it("a root that rests but whose lease is not free is not cancelled here; an undo that failed rejects", async () => {
     const busy = partsOf({ holds: true });
-    busy.turns.lastTurns.mockResolvedValue([turn({})]);
+    busy.turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({})]));
     busy.turns.byIds.mockResolvedValue([turn({ status: "paused" })]);
     busy.leases.hold.mockResolvedValue(undefined as never);
     expect(await remoteCancel(busy.parts, thread, {})).toBe(false);
 
     const failing = partsOf();
-    failing.turns.lastTurns.mockResolvedValue([turn({})]);
+    failing.turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({})]));
     failing.turns.byIds.mockResolvedValue([turn({ status: "paused" })]);
     const failure = new ExecutionError.CompensationFailed({ failures: [] });
     ended.end.mockResolvedValueOnce({ error: failure, isEnded: true });
@@ -529,7 +532,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
   it("a root that ended between the request and now is not cancelled; its keys go with the request", async () => {
     const { parts, turns, trees } = partsOf();
-    turns.lastTurns.mockResolvedValue([turn({})]);
+    turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({})]));
     turns.byIds.mockResolvedValue([turn({ status: "finished" })]);
 
     expect(await remoteCancel(parts, thread, {})).toBe(false);
@@ -541,7 +544,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
   it("a root with no id (its record not written yet) is not found", async () => {
     const { parts, turns, trees } = partsOf();
-    turns.lastTurns.mockResolvedValue([turn({ runId: null })]);
+    turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({ runId: null })]));
     turns.byIds.mockResolvedValue([turn({ runId: null })]);
 
     expect(await remoteCancel(parts, thread, {})).toBe(false);
@@ -610,10 +613,9 @@ describe("#1552: a cancel request bound to a hold", () => {
 
   it("from another instance asks only the held root, bound to its epoch, and reads only it again", async () => {
     const { parts, turns, leases } = partsOf();
-    turns.lastTurns.mockResolvedValue([
-      turn({ id: "t1", runId: "root-1" }),
-      turn({ id: "t2", runId: "root-2" }),
-    ]);
+    turns.findOpenRootsByThread.mockResolvedValue(
+      openAmong([turn({ id: "t1", runId: "root-1" }), turn({ id: "t2", runId: "root-2" })]),
+    );
     turns.byIds.mockResolvedValue([turn({ id: "t2", runId: "root-2" })]);
 
     expect(await remoteCancel(parts, thread, { ownerId: "ops", reason: "stuck", heldBy })).toBe(
@@ -628,7 +630,7 @@ describe("#1552: a cancel request bound to a hold", () => {
 
   it("from another instance, a refused bound mark asks nothing more: not cancelled, nothing read again", async () => {
     const { parts, turns, leases, trees } = partsOf();
-    turns.lastTurns.mockResolvedValue([turn({ id: "t2", runId: "root-2" })]);
+    turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({ id: "t2", runId: "root-2" })]));
     leases.requestCancel.mockResolvedValue(false);
 
     expect(await remoteCancel(parts, thread, { ownerId: "ops", heldBy })).toBe(false);
@@ -638,7 +640,7 @@ describe("#1552: a cancel request bound to a hold", () => {
 
   it("from another instance, a held root that does not run asks nothing", async () => {
     const { parts, turns, leases } = partsOf();
-    turns.lastTurns.mockResolvedValue([turn({ id: "t1", runId: "root-1" })]);
+    turns.findOpenRootsByThread.mockResolvedValue(openAmong([turn({ id: "t1", runId: "root-1" })]));
 
     expect(await remoteCancel(parts, thread, { ownerId: "ops", heldBy })).toBe(false);
     expect(leases.requestCancel).not.toHaveBeenCalled();

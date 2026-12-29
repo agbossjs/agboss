@@ -14,6 +14,7 @@ import { executionRecordOwnedAppendCases } from "./execution-record-owned-append
 import { executionRecordBuildStampCases } from "./execution-record-build-stamps.cases.js";
 import { executionRecordIdleSweepCases } from "./execution-record-idle-sweep.cases.js";
 import { executionRecordIdleStarvationCases } from "./execution-record-idle-starvation.cases.js";
+import { executionRecordOpenRootCases } from "./execution-record-open-roots.cases.js";
 import { executionRecordOrderCases } from "./execution-record-order.cases.js";
 import { executionRecordFinishCases } from "./execution-record-finish.cases.js";
 import { executionRecordStatusHistoryCases } from "./execution-record-status-history.cases.js";
@@ -205,6 +206,7 @@ export function executionRecordContract(target: ContractTarget<ExecutionRecordRe
       executionRecordBuildStampCases(),
       executionRecordIdleStarvationCases(),
       executionRecordOrderCases(),
+      executionRecordOpenRootCases(),
       executionRecordStatusHistoryCases(),
       executionRecordFinishCases(),
       executionRecordAppendOnceCases(),

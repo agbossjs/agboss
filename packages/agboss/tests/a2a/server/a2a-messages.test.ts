@@ -5,7 +5,7 @@
  * same `taskId` resumes it (a `data` decision, a text reply), a pause not pending on the task is
  * `-32602`, a channel-only pause is `WORKING` "awaiting <channel> out of band".
  */
-import { beforeEach, describe, expect } from "vitest";
+import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { A2A_SKILLS_EXTENSION } from "../../../src/a2a/index.js";
 import { A2ATaskRepository } from "../../../src/infrastructure/a2a-task.repository.js";
 import { callTool, replyWith, testWith } from "../../../src/testing/index.js";
@@ -23,7 +23,17 @@ import {
 import { BearerAuthenticator, resetAsked } from "../fixtures/bearer-authenticator.js";
 import { DeskA2AExpose, ServedPausesApplication } from "../fixtures/served-pauses.application.js";
 import { requestHashOf } from "../../../src/a2a/server/a2a-message-input.js";
-import { data, errorInfoOf, errorOf, rpc, text, userMessage, type RpcAnswer } from "./rpc.js";
+import {
+  data,
+  errorInfoOf,
+  errorOf,
+  eventually,
+  rpc,
+  sseEvents,
+  text,
+  userMessage,
+  type RpcAnswer,
+} from "./rpc.js";
 import { dataMessage } from "./sdk-client.js";
 
 const test = testWith(ServedPausesApplication, { storage: "listed" });
@@ -34,6 +44,10 @@ const AUDIT = { [A2A_SKILLS_EXTENSION]: { skill: "audit-workflow-start" } };
 beforeEach(() => {
   resetPauses();
   resetAsked();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 interface WireTask {
@@ -398,5 +412,80 @@ describe("#808 (review): a follow-up resend whose first outcome was lost", () =>
       status: { state: "TASK_STATE_COMPLETED" },
     });
     expect(seen.confirmed).toEqual(["7"]);
+  });
+});
+
+/** The approved tool's work, held until `release()`: the run a follow-up continues, far from its next rest. */
+function heldTool() {
+  const hold = { isReached: false, release: (): void => undefined };
+  const gate = new Promise<void>((resolve) => {
+    hold.release = resolve;
+  });
+  vi.spyOn(ConfirmOrderTool.prototype, "execute").mockImplementation(async (input) => {
+    hold.isReached = true;
+    await gate;
+    return input;
+  });
+  return hold;
+}
+
+describe("#1609: a follow-up is answered once its pause took the answer, the run goes on by itself", () => {
+  const ANSWER = [data({ decision: { approved: true } })];
+
+  test("returnImmediately: WORKING while the run is at work; a resend too; the run then completes the task", async ({
+    a2aServer,
+    mockModel,
+  }) => {
+    mockModel(DeskClerkAgent).thenReturn(
+      callTool(ConfirmOrderTool, { orderId: "7" }),
+      replyWith("Confirmed."),
+    );
+    const { url } = await a2aServer(listener);
+    const first = { message: userMessage("m-1", [text("confirm 7")], { metadata: DESK }) };
+    const paused = taskOf(await rpc(url, "SendMessage", first));
+    const tool = heldTool();
+    const followUp = {
+      message: userMessage("m-2", ANSWER, { taskId: paused.id }),
+      configuration: { returnImmediately: true },
+    };
+
+    const answered = taskOf(await rpc(url, "SendMessage", followUp));
+    const again = taskOf(await rpc(url, "SendMessage", followUp));
+    await eventually(() => Promise.resolve(tool.isReached), "the run went on");
+
+    expect([answered.status.state, again.status.state]).toEqual([
+      "TASK_STATE_WORKING",
+      "TASK_STATE_WORKING",
+    ]);
+    tool.release();
+    await eventually(
+      async () =>
+        taskOf(await rpc(url, "GetTask", { id: paused.id })).status.state ===
+        "TASK_STATE_COMPLETED",
+      "the task completes",
+    );
+  });
+
+  test("its stream starts at once, before the run rests", async ({ a2aServer, mockModel }) => {
+    mockModel(DeskClerkAgent).thenReturn(
+      callTool(ConfirmOrderTool, { orderId: "7" }),
+      replyWith("Confirmed."),
+    );
+    const { url } = await a2aServer(listener);
+    const first = { message: userMessage("m-1", [text("confirm 7")], { metadata: DESK }) };
+    const paused = taskOf(await rpc(url, "SendMessage", first));
+    const tool = heldTool();
+
+    const { events } = await sseEvents(
+      url,
+      "SendStreamingMessage",
+      { message: userMessage("m-2", ANSWER, { taskId: paused.id }) },
+      { count: 1 },
+    );
+
+    expect(events[0]).toMatchObject({
+      result: { task: { id: paused.id, status: { state: "TASK_STATE_WORKING" } } },
+    });
+    tool.release();
   });
 });

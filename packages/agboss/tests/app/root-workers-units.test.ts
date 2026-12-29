@@ -12,8 +12,10 @@ import { RootHoldBack } from "../../src/app/remote/root-hold-back.js";
 import { RootQueueWatch } from "../../src/app/remote/root-queue-watch.js";
 import { requeuedStuckRoots, rootGivenBack } from "../../src/app/remote/root-stuck.js";
 import { rootWorkersOf } from "../../src/application/root-worker-start.js";
+import { leaseReleases } from "../../src/app/lease-releases.js";
 import { stoppedTimersOf } from "../../src/application/stopped-timers.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import { treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { ms, seconds } from "../../src/units/index.js";
@@ -87,6 +89,7 @@ function rig(
     completeByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(true)),
     requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
     completeIfClaimed: vi.fn(() => Promise.resolve(true)),
+    findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(rowOf("r-1"))),
     findRunningByStatus: vi.fn(() => Promise.resolve({ items: [] as QueuedRootExecution[] })),
     findParked: vi.fn(() => Promise.resolve({ items: [] as QueuedRootExecution[] })),
     ...(over.watchRejects === true
@@ -103,6 +106,7 @@ function rig(
   };
   const childQueue = {
     countByStatus: vi.fn(over.children ?? (() => Promise.resolve({ queued: 0 }))),
+    hasClaimable: vi.fn(() => Promise.resolve(true)),
   };
   const ended: QueuedRootEnd = { kind: "ended", status: ExecutionRecordStatus.Answered };
   const runner = vi.fn(over.runner ?? (() => Promise.resolve(ended)));
@@ -187,7 +191,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     await vi.waitFor(() => {
       expect(claimed(filtered)).toBeGreaterThan(0);
     });
-    expect(filtered.queue.claimNextQueued).toHaveBeenCalledWith(filter, undefined, undefined);
+    expect(filtered.queue.claimNextQueued).toHaveBeenCalledWith(filter, undefined, undefined, []);
     await filtered.workers.stop();
     live = undefined;
 
@@ -195,7 +199,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     await vi.waitFor(() => {
       expect(claimed(plain)).toBeGreaterThan(0);
     });
-    expect(plain.queue.claimNextQueued).toHaveBeenCalledWith(undefined, undefined, undefined);
+    expect(plain.queue.claimNextQueued).toHaveBeenCalledWith(undefined, undefined, undefined, []);
   });
 
   it("AC3: with one free slot it claims one root at a time, and the next as soon as the first has ended", async () => {
@@ -415,41 +419,41 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     ]);
   });
 
-  it("AC3: a root of a workflow this instance does not have goes back to the queue, told once, with its ids", async () => {
-    const row = rowOf("r-1", { workflow: "other" });
-    const made = started(rig({ claims: [row, row, row] }));
+  const REFUSED = [
+    {
+      name: "of a workflow this instance does not have",
+      row: rowOf("r-1", { workflow: "other", threadId: "t-1" }),
+      told: "other is not a workflow of this application",
+    },
+    {
+      name: "whose payload does not open here",
+      row: rowOf("r-1", { threadId: "t-1" }),
+      told: "its payload cannot be opened by this instance",
+    },
+  ];
 
-    await vi.waitFor(() => {
-      expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(1);
-    });
-    expect(made.queue.requeueIfClaimed).toHaveBeenCalledWith("default", "r-1", T0);
-    expect(made.warnings).toEqual([
-      [
-        "root-queue.refused",
-        "other is not a workflow of this application",
-        { executionId: "r-1", tenantId: "default" },
-      ],
-    ]);
-    // claimed again after the backoff, it is put back again and not told again
-    await made.clock.advance(seconds(1));
-    await vi.waitFor(() => {
-      expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(2);
-    });
-    expect(made.warnings).toHaveLength(1);
-  });
-
-  it.each([["unreadable", "the payload of root r-1 cannot be opened by this instance"]] as const)(
-    "AC3: a root that is %s here goes back, told once with its id",
-    async (kind, told) => {
+  it.each(REFUSED)(
+    "#1609: a root $name goes back at once, told once, and the next claims skip it",
+    async ({ row, told }) => {
       const made = started(
-        rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind }) }),
+        rig({ claims: [row, row], runner: () => Promise.resolve({ kind: "unreadable" }) }),
       );
-
       await vi.waitFor(() => {
-        expect(made.queue.requeueIfClaimed).toHaveBeenCalledWith("default", "r-1", T0);
+        expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(2);
       });
-      expect(made.warnings.map(([code, text]) => [code, text])).toEqual([
-        ["root-queue.refused", told],
+      await flush();
+
+      expect(made.queue.requeueIfClaimed).toHaveBeenLastCalledWith("default", "r-1", T0);
+      expect(made.queue.completeByTenantIdAndExecutionId).not.toHaveBeenCalled();
+      expect(made.queue.claimNextQueued).toHaveBeenLastCalledWith(undefined, undefined, undefined, [
+        { tenantId: "default", executionId: "r-1" },
+      ]);
+      expect(made.warnings).toEqual([
+        [
+          "root-queue.refused",
+          `${told}: root r-1 is left to an instance that can run it, and tried again here less and less often; cancel it if there is none`,
+          { executionId: "r-1", tenantId: "default" },
+        ],
       ]);
     },
   );
@@ -558,36 +562,44 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     });
   });
 
-  it("AC3: a root whose tree's lease is another's goes back without a word, and a look asked meanwhile waits a second", async () => {
-    let wake: () => void = () => undefined;
+  it("AC3: a root whose tree's lease is another's goes back without a word; claims skip it for a second, then a look finds it", async () => {
     const made = started(
-      rig({
-        claims: [rowOf("r-1")],
-        runner: async () => {
-          await later();
-          return { kind: "locked" };
-        },
-        watch: (onQueued) => {
-          wake = onQueued;
-        },
-      }),
+      rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind: "locked" }) }),
     );
+    const skipped = () => made.queue.claimNextQueued.mock.lastCall as unknown[];
 
     await vi.waitFor(() => {
       expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(1);
     });
+    await flush();
     expect(made.warnings).toEqual([]);
+    expect(skipped()[3]).toEqual([{ tenantId: "default", executionId: "r-1" }]);
     const asked = claimed(made);
-    made.claims.push(rowOf("r-2"));
-    wake();
     await made.clock.advance(ms(seconds(1) - 1));
     await flush();
     expect(claimed(made)).toBe(asked);
     await made.clock.advance(ms(1));
+    await flush();
 
+    expect(claimed(made)).toBe(asked + 1);
+    expect(skipped()[3]).toEqual([]);
+  });
+
+  it("AC3: a lease released in this process ends the skip of its root at once", async () => {
+    const made = started(
+      rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind: "locked" }) }),
+    );
     await vi.waitFor(() => {
-      expect(made.runner).toHaveBeenCalledTimes(2);
+      expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(1);
     });
+    await flush();
+    const asked = claimed(made);
+
+    leaseReleases.notify(treeKeyOf("default", "r-1"));
+    await flush();
+
+    expect(claimed(made)).toBe(asked + 1);
+    expect(leaseReleases.watched).toBe(0);
   });
 
   it("AC3: a root left to the recovery is neither ended nor put back", async () => {

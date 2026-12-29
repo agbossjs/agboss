@@ -11,7 +11,7 @@ import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructu
 import { InMemoryExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import type { ExecutionTree } from "../../../src/index.js";
-import type { Turn, TurnOutcome } from "../../../src/turns/index.js";
+import type { OpenRoot, Turn, TurnOutcome } from "../../../src/turns/index.js";
 import type { Milliseconds } from "../../../src/units/index.js";
 import { MapExecutionLeaseRepository } from "./map-lease-store.js";
 
@@ -76,6 +76,16 @@ export class WindowSearchingRecordRepository extends InMemoryExecutionRecordRepo
     if (found === undefined) return undefined;
     const window = await this.lastTurns(tenantId, found.threadId, LAST_RECORDS);
     return window.find((record) => record.runId === runId);
+  }
+
+  /** #1609: the same window for the roots a thread's controls end: a root with more later records runs on. */
+  override async findOpenRootsByThread(
+    tenantId: string,
+    threadId: string,
+  ): Promise<readonly OpenRoot[]> {
+    const window = await this.lastTurns(tenantId, threadId, LAST_RECORDS);
+    const open = await super.findOpenRootsByThread(tenantId, threadId);
+    return open.filter(({ id }) => window.some((record) => record.id === id));
   }
 }
 

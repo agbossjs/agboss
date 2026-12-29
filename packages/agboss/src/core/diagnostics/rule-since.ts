@@ -111,6 +111,7 @@ export const SINCE_TEXT = `
   ask.channel-ignored hold-policy.action-on-unrecognised hold-policy.invalid-assignees
   limits.max-answer-takes-invalid
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
+  memory.kept-history-required
   limits.max-concurrent-per-tenant-invalid limits.max-takeovers-invalid application.fair-queue-required
   retention.unbounded-storage
   reflection.unbounded-ttl reflection.invalid-reservoir reflection.invalid-window reflection.invalid-duration

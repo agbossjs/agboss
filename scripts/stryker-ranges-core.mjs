@@ -96,6 +96,7 @@ export function moneyShard() {
     mutate: [
       "src/budgets/execution-budgets.ts",
       "src/budgets/budget-ledger-queue.ts",
+      "src/budgets/reservation-hold.ts",
       "src/budgets/budget-meter-factory.ts",
       "src/budgets/budget-check.ts",
       "src/budgets/budget-reservations.ts",

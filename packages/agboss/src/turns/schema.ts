@@ -7,7 +7,11 @@ import { z } from "zod";
 import { idsOfColumns, parsedStoredJson, readStoredRow } from "../core/stored-json.js";
 import { BUILD_TABLES } from "./builds.js";
 import { ACTOR_TABLES_SCHEMA, TURN_ACTOR_TRIGGERS } from "../core/actors/sqlite-actors.js";
+import type { OpenRoot } from "./open-roots.js";
 import { TURN_STATUSES, type Turn } from "./types.js";
+
+/** A record of a root that is not over: the condition of their partial index, which a read must name word for word. */
+export const IS_OPEN_ROOT = `run_id IS NOT NULL AND status IN ('queued', 'running', 'paused')`;
 
 /**
  * The Turn tables of the 0.1.1 baseline (#1321c): the sixteen migrations of 0.1.0 squashed into the
@@ -59,6 +63,8 @@ const MIGRATIONS: readonly string[] = [
   // #1665: which of the workers are canaries, and the profiles each cannot run; a row written before it is a primary's that says of none
   `ALTER TABLE agboss_build_instances ADD COLUMN is_canary INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE agboss_build_instances ADD COLUMN unavailable_profiles TEXT NOT NULL DEFAULT '[]';`,
+  // #1609: the roots of a thread that are not over, found by its controls without the ended ones beside them
+  `CREATE INDEX IF NOT EXISTS terns_open_roots_idx ON terns(tenant_id, thread_id) WHERE ${IS_OPEN_ROOT};`,
 ];
 
 const TurnRow = z.object({
@@ -81,6 +87,15 @@ const TurnRow = z.object({
   config_version: z.string().nullable(),
   config_hash: z.string().nullable(),
 });
+
+/** The columns of a root that is not over: none of them holds a text of the run. */
+const OpenRootRow = TurnRow.pick({
+  id: true,
+  thread_id: true,
+  tenant_id: true,
+  bundle: true,
+  config_version: true,
+}).extend({ run_id: z.string(), status: z.enum(["queued", "running", "paused"]) });
 
 const Route = z.array(z.string());
 const Steps = z.array(z.object({ agent: z.string(), content: z.string() }));
@@ -126,6 +141,25 @@ export function toTurn(row: unknown): Turn {
     replayOf: r.replay_of,
     configVersion: r.config_version,
     configHash: r.config_hash,
+  };
+}
+
+/** A row of `OpenRootRow`'s columns → a root that is not over. */
+export function toOpenRoot(row: unknown): OpenRoot {
+  const r = readStoredRow({
+    what: "open root",
+    row,
+    schema: OpenRootRow,
+    ids: (columns) => idsOfColumns(columns, { turnId: "id", runId: "run_id" }),
+  });
+  return {
+    id: r.id,
+    runId: r.run_id,
+    threadId: r.thread_id,
+    tenantId: r.tenant_id,
+    workflow: r.bundle,
+    status: r.status,
+    configVersion: r.config_version,
   };
 }
 

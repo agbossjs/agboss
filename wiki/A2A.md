@@ -188,7 +188,8 @@ protocolVersion: "1.0" }`.
 - **Pauses**: a pause the caller answers is `TASK_STATE_INPUT_REQUIRED`, its pauses (`pauseId`,
   `kind`, `ask`) in the status message's `data` part; a follow-up `SendMessage` with the same `taskId`
   answers it — one `data` part `{ pauseId?, decision }` (`pauseId` optional with one pause) or a text
-  reply (read by the role's reply interpreter; not understood: `-32602`, the pause still pending). A
+  reply (read by the role's reply interpreter; not understood: `-32602`, the pause still pending). Once the pause took the
+  answer the task is `WORKING` and the run goes on by itself (#1609): `returnImmediately` is answered then, a stream starts then. A cancel that ends the tree after that is read from the task (`CANCELED`), no longer as a refusal of the follow-up. A
   pause of another task is `-32602`; one a cancel or another answer took first — or whose tree ended — `-32004`, always with the code
   `a2a.pause-closed`, the `reason` (`answered`, `expired`, `cancelled`, `withdrawn`, `tree-ended`, `reassigned`) and when it
   closed in its error metadata, and a fixed text per reason, never an error's own message. A pause only

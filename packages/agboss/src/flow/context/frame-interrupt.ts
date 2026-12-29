@@ -187,6 +187,7 @@ const INHERITED_REPORT_KEYS = [
   "countersNow",
   "reserveBudget",
   "releaseBudgetReservation",
+  "bookOnce",
 ] as const;
 
 /** A tool call's services, told of an `onInterrupted` cleanup failing as its step is, and bound as it is (#1341b). */

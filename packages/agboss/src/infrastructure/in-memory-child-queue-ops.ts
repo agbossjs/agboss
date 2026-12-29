@@ -98,6 +98,17 @@ export function claimedChildIn(
   return claimed;
 }
 
+/** `ChildExecutionQueueRepository.hasClaimable`. */
+export function hasClaimableChildIn(
+  database: InMemoryDatabase,
+  { instanceId, eligibility, fairness, now }: InMemoryChildClaim,
+): boolean {
+  const queued = generalClaimable(database.childQueue.values(), instanceId, eligibility);
+  return fairness === undefined
+    ? queued.length > 0
+    : anyUnderCap(database, queued, { fairness, now });
+}
+
 /** The end of a child `end.instanceId` claimed, at `end.at`: `false` when it is not its claim any more. */
 export function endedChildIn(
   database: InMemoryDatabase,

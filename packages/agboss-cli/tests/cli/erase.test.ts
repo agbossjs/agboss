@@ -138,7 +138,9 @@ describe("#1471: agboss erase", () => {
       ok: false,
       error: { code: "usage.confirmation-required" },
     });
-    expect((await agboss(["erase", "tenant", ...BASE], CWD, ENV)).code).toBe(2);
+    expect((await agboss(["erase", "tenant", ...BASE, "--tenant", "default"], CWD, ENV)).code).toBe(
+      2,
+    );
   });
 
   it("a --confirm naming another selector, or an owner with no --owner, is a usage error", async () => {
@@ -150,6 +152,16 @@ describe("#1471: agboss erase", () => {
     expect(wrong.code).toBe(2);
     expect((await agboss(["erase", "owner", ...BASE, "--dry-run"], CWD, ENV)).code).toBe(2);
   });
+
+  it.each([["--yes"], ["--dry-run"]])(
+    "#1609: erase tenant %s without --tenant erases nothing: the tenant is never assumed",
+    async (flag) => {
+      const call = await agboss(["erase", "tenant", ...BASE, flag, "--json"], CWD, ENV);
+
+      expect(call.code).toBe(2);
+      expect(envelope(call)).toMatchObject({ error: { code: "usage.missing-argument" } });
+    },
+  );
 
   it("--dry-run reports what the selector reaches and changes nothing", async () => {
     await seeded();
@@ -179,7 +191,11 @@ describe("#1471: agboss erase", () => {
       await agboss(["erase", "owner", ...BASE, "--owner", "nobody", "--yes", "--json"], CWD, ENV),
     );
     expect(none.result as Report).toMatchObject({ status: "completed", trees: { total: 0 } });
-    const all = await agboss(["erase", "tenant", ...BASE, "--yes", "--json"], CWD, ENV);
+    const all = await agboss(
+      ["erase", "tenant", ...BASE, "--tenant", "default", "--yes", "--json"],
+      CWD,
+      ENV,
+    );
     expect(envelope(all).result as Report).toMatchObject({ status: "completed" });
     expect(await left()).toEqual([]);
   });

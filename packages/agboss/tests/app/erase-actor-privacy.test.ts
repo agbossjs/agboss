@@ -187,7 +187,14 @@ describe("#1471 H1: the log of the file is clean before an erasure completes (SQ
     expect(debtsOf(sqlite).done).toBeGreaterThan(0);
     expect(database?.prepare(places).all()).toEqual(before);
     expect(await unread()).toEqual(["t5", "t6", "t7"]);
-    expect(await records.pruneThreadTurns("acme", thread, 1, ["m"])).toBe(4);
+    expect(
+      await records.pruneThreadTurns(
+        "acme",
+        thread,
+        [{ maxTurns: 3 }],
+        [{ memory: "m", summaries: 1 }],
+      ),
+    ).toEqual({ removed: 4, unsummarised: 0 });
     expect(await unread()).toEqual(["t5", "t6", "t7"]);
   });
 

@@ -3,8 +3,7 @@ import { violation, type RuleViolation } from "../graph/rule-error.js";
 import { shownLimit } from "../graph/count-limit.js";
 import { Ttl, type Milliseconds } from "../units/index.js";
 import type { AssembledWorkflow } from "../workflow.js";
-import { TurnLimit } from "../config/types.js";
-import { memoryMetaOf, windowOf } from "../memory/memory.decorator.js";
+import { KeptHistory } from "../memory/memory.decorator.js";
 import type { AssemblyWarning } from "./start-log.js";
 
 /**
@@ -92,12 +91,12 @@ export function runTtlViolations(
 }
 
 const WARNING_HINT =
-  "set a finite duration (hours(24), days(7)) or Ttl.None, or bound the turns with @Memory({ maxKeptTurns })";
+  "set a finite duration (hours(24), days(7)) or Ttl.None, or bound the thread with @Memory({ keptHistory: { maxSize: megabytes(8) } })";
 
 /**
  * `[retention.unbounded-storage]`: a workflow whose run rows grow for ever — `runTtl: Ttl.Forever` with no
  * `@Memory` (every run leaves a record that nothing removes), or a memory with `ttl: Ttl.Forever` whose turns are never
- * pruned either (`maxKeptTurns: Ttl.Forever`, or a reader that sees every turn). A warning, an error under
+ * pruned either (`keptHistory: KeptHistory.Unlimited`). A warning, an error under
  * `language: { warnings: error }`.
  */
 export function unboundedStorageWarnings(
@@ -106,7 +105,7 @@ export function unboundedStorageWarnings(
 ): readonly AssemblyWarning[] {
   return workflows.flatMap((workflow): AssemblyWarning[] => {
     const { name } = workflow.config;
-    const memories = workflow.memories?.memories ?? [];
+    const memories = workflow.memories?.keeping ?? [];
     if (memories.length === 0)
       return effectiveRunTtlOf(workflow, defaults) === Ttl.Forever
         ? [
@@ -116,17 +115,12 @@ export function unboundedStorageWarnings(
             },
           ]
         : [];
-    const unbounded = memories.filter((memory) => {
-      const meta = memoryMetaOf(memory.type);
-      return (
-        memory.ttl === Ttl.Forever &&
-        meta !== undefined &&
-        (memory.maxKeptTurns === Ttl.Forever || windowOf(meta) === TurnLimit.All)
-      );
-    });
+    const unbounded = memories.filter(
+      (memory) => memory.ttl === Ttl.Forever && memory.keptHistory === KeptHistory.Unlimited,
+    );
     return unbounded.map((memory) => ({
       code: "retention.unbounded-storage",
-      message: `${name}: ${memory.name} has ttl: Ttl.Forever and keeps every turn (maxKeptTurns: Ttl.Forever or a window of TurnLimit.All): its threads grow for ever — ${WARNING_HINT}`,
+      message: `${name}: ${memory.name} has ttl: Ttl.Forever and keeps every turn (keptHistory: KeptHistory.Unlimited): its threads grow for ever — ${WARNING_HINT}`,
     }));
   });
 }

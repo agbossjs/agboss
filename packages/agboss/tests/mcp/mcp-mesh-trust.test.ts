@@ -196,6 +196,44 @@ describe("#398 PR 2b: a trusted MCP call is deduplicated by _meta.callId", () =>
     expect(book.scriptOf("agent:billing-desk-agent").requests).toHaveLength(1);
   });
 
+  it("#1609: a call refused before any step ran is forgotten: its repeat, funded now, runs", async () => {
+    const [ordersKeys, billingKeys] = [meshKeyPair(), meshKeyPair()];
+    const book = new ScriptBook();
+    const { client } = await billing(book, ordersKeys, billingKeys);
+    book.scriptOf("agent:billing-desk-agent").thenReturn(replyWith("paid"));
+    const callWith = (envelope: string) => ({
+      name: "billing-workflow-start",
+      arguments: args,
+      _meta: { "agboss.dev/mesh": envelope, callId: "c-refused" },
+    });
+
+    const refused = await client.callTool(callWith(signed(ordersKeys)));
+    const funds = await client.callTool(callWith(funded(ordersKeys)));
+
+    expect(refused.isError).toBe(true);
+    expect(funds.isError).toBeFalsy();
+    expect(book.scriptOf("agent:billing-desk-agent").requests).toHaveLength(1);
+  });
+
+  it("#1609: a call that failed once a step ran is replayed as failed: it may have had effects", async () => {
+    const [ordersKeys, billingKeys] = [meshKeyPair(), meshKeyPair()];
+    const book = new ScriptBook();
+    const { client } = await billing(book, ordersKeys, billingKeys);
+    // nothing is scripted: the agent's model call fails, inside its step
+    const call = {
+      name: "billing-workflow-start",
+      arguments: args,
+      _meta: { "agboss.dev/mesh": funded(ordersKeys), callId: "c-failed" },
+    };
+
+    const failed = await client.callTool(call);
+    book.scriptOf("agent:billing-desk-agent").thenReturn(replyWith("paid"));
+    const again = await client.callTool(call);
+
+    expect(failed.isError).toBe(true);
+    expect(again).toEqual(failed);
+  });
+
   it("another call id, or an untrusted call, runs again", async () => {
     const [ordersKeys, billingKeys] = [meshKeyPair(), meshKeyPair()];
     const book = new ScriptBook();

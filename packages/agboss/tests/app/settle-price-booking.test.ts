@@ -12,6 +12,7 @@ import {
   isUnchargedStoredCall,
 } from "../../src/app/settle-price-booking.js";
 import { BudgetScope } from "../../src/budgets/budget.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import type { CostCounter } from "../../src/infrastructure/cost-ledger.repository.js";
 import type { ExecutionTree } from "../../src/infrastructure/execution-tree.repository.js";
@@ -34,15 +35,18 @@ const TREE: ExecutionTree = { tenantId: "default", rootExecutionId: "root-1" };
 
 const makeLog = () => {
   const errors: { code: string; message: string; subject: unknown }[] = [];
+  const warnings: typeof errors = [];
   const log: FrameworkLog = {
     debug: () => undefined,
     info: () => undefined,
-    warn: () => undefined,
+    warn: (code, message, subject) => {
+      warnings.push({ code, message, subject });
+    },
     error: (code, message, subject) => {
       errors.push({ code, message, subject });
     },
   };
-  return { log, errors };
+  return { log, errors, warnings };
 };
 
 const BASE_COST = {
@@ -98,6 +102,39 @@ describe("isUnchargedStoredCall", () => {
 });
 
 describe("bookCallPriceOnce", () => {
+  it("an entry older than the ledger keeps is final: a warning, false, and the tree's other calls are booked", async () => {
+    const { log, errors, warnings } = makeLog();
+    const expired = new StoreError.LedgerEntryExpired({
+      ledgerIds: [BASE_COST.ledgerId],
+      prunedBefore: new Date("2026-12-27T00:00:00.000Z"),
+    });
+    const saveAll = vi.fn().mockRejectedValue(expired);
+
+    expect(await bookCallPriceOnce({ costLedger: { saveAll }, log }, pricedCall())).toBe(false);
+
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([
+      {
+        code: "cost-ledger.booking-expired",
+        message:
+          'outbound call "charge" (transfer on bank, key k-1) ended before the entries the ledger keeps: its declared price is not booked again — if it never was, the budgets do not show it',
+        subject: { executionId: "exec-1", tenantId: "default" },
+      },
+    ]);
+
+    saveAll.mockReset().mockRejectedValueOnce(expired).mockResolvedValue(undefined);
+    const later = pricedCall({ cost: { ...BASE_COST, ledgerId: "outbound:k-2:price" } });
+    const outboundCalls = {
+      findAllByTenantIdAndRootExecutionId: () => Promise.resolve([pricedCall(), later]),
+    };
+    await bookCompletedTreePrices({ costLedger: { saveAll }, outboundCalls, log }, TREE);
+    expect(saveAll).toHaveBeenCalledTimes(2);
+    expect(saveAll).toHaveBeenLastCalledWith(
+      [COUNTER],
+      [expect.objectContaining({ ledgerId: "outbound:k-2:price" })],
+    );
+  });
+
   it("returns false without a ledger, cost, finite positive usd, counters, timestamp, or when uncharged", async () => {
     const { log } = makeLog();
     const saveAll = vi.fn().mockResolvedValue(undefined);

@@ -72,7 +72,7 @@ export const MEMORY_KEYS = optionKeys<MemoryOptions>()([
   "ttl",
   "uncompactedTurns",
   "turnsBetweenCompactions",
-  "maxKeptTurns",
+  "keptHistory",
   "compaction",
   "deps",
 ]);

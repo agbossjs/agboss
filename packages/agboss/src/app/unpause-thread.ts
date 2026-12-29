@@ -6,14 +6,13 @@ import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { namedTenantId } from "../flow/context/tenant-context.js";
-import type { Turn } from "../turns/index.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
 import type { UnpauseExecutionOptions, UnpauseOutput } from "./interrupt-types.js";
 import { unpausedQueued } from "./pause-queued.js";
 import type { TreeMoves } from "./tree-moves.js";
 import { reportedResultOf } from "./result.js";
-import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
+import { isLiveRoot, ownOpenRootsOf } from "./thread-roots.js";
 import { requeuedUnbegun } from "./unpause-unbegun.js";
 
 /**
@@ -51,13 +50,16 @@ export async function unpauseThread(
   const command = { ownerId: caller.audit, reason };
   // the roots that did not begin first (#1890): a tree that moves below may take long
   const queued = await unpausedQueued(parts, accessOf(thread, caller), command);
-  const { own, record } = await begunRootOf(parts, thread, queued.executionIds);
-  if (record?.runId == null) {
+  const open = await ownOpenRootsOf(deps, thread);
+  // the newest of a root that began and is not over
+  const record = open
+    .filter(isLiveRoot)
+    .filter(({ runId }) => !queued.executionIds.has(runId))
+    .at(-1);
+  if (record === undefined) {
     if (queued.output !== undefined) return queued.output;
-    if (
-      own.length > 0 &&
-      !own.some((record) => record.runId !== null && OPEN.includes(record.status))
-    )
+    // one that waits in the queue has not ended, and is not paused either
+    if (open.length === 0 && (await hasRecord(deps, thread)))
       throw new ExecutionError.AlreadyTerminal({
         message: `thread "${threadId}" has ended: it cannot be unpaused`,
       });
@@ -80,28 +82,13 @@ export async function unpauseThread(
   );
 }
 
-/** The records of a root that is not over: one that waits in the queue has not ended, and is not paused either. */
-const OPEN: readonly string[] = [
-  ExecutionRecordStatus.Queued,
-  ExecutionRecordStatus.Running,
-  ExecutionRecordStatus.Paused,
-];
-
-/** The caller's workflow's records of the thread, and the newest of a root that began and is not over (none of `queued`). */
-async function begunRootOf(
-  { deps }: Pick<CancelThreadParts, "deps">,
-  thread: { readonly tenantId: string; readonly threadId: string },
-  queued: ReadonlySet<string>,
-): Promise<{ readonly own: readonly Turn[]; readonly record: Turn | undefined }> {
-  const records = await deps.turns.lastTurns(thread.tenantId, thread.threadId, 20);
-  const own = records.filter((record) => record.workflow === deps.config.name);
-  const alive = own.filter(
-    (record) =>
-      record.runId !== null &&
-      !queued.has(record.runId) &&
-      (record.status === "running" || record.status === "paused"),
-  );
-  return { own, record: alive.at(-1) };
+/** Whether the workflow has a record on the thread, by its newest: a thread is of one workflow. */
+async function hasRecord(
+  { turns, config }: CancelThreadParts["deps"],
+  { tenantId, threadId }: { readonly tenantId: string; readonly threadId: string },
+): Promise<boolean> {
+  const [newest] = await turns.lastTurns(tenantId, threadId, 1);
+  return newest?.workflow === config.name;
 }
 
 /**

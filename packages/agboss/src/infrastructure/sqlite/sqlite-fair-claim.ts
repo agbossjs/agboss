@@ -157,6 +157,27 @@ export function orderedRowOf(
   return chosen === undefined ? undefined : Number(chosen.id);
 }
 
+/** Whether a queued child that is `eligible` has a tenant with room under `fairness`: one seek of each tenant and depth that waits. */
+export function hasClaimableRow(
+  database: DatabaseSync,
+  eligible: FairQueue["eligible"],
+  fairness: QueueClaimFairness,
+  now: number,
+): boolean {
+  const isCounted = fairness.maxConcurrentPerTenant !== undefined;
+  const tables = tablesOf("child_execution_queue", fairness, { isCounted, now });
+  const filter = tenantFilterSql(fairness, "w");
+  return (
+    database
+      .prepare(
+        `${tables.sql} SELECT 1 FROM waiting w LEFT JOIN active a ON a.tenant_id = w.tenant_id
+         WHERE EXISTS (SELECT 1 FROM ${CHILDREN} AND f.depth = w.depth AND f.tenant_id = w.tenant_id${eligible.sql})${filter.sql}
+         LIMIT 1`,
+      )
+      .get(...tables.params, ...eligible.params, ...filter.params) !== undefined
+  );
+}
+
 /** Whether a queued row's tenant has room under `fairness`. */
 export function hasRowUnderCap(
   database: DatabaseSync,

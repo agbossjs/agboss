@@ -28,11 +28,6 @@ export class LookPacing {
     private readonly stopped: AbortSignal,
   ) {}
 
-  /** Whether a refused take's backoff is running: a claim loop takes no further row now (#1614: it would claim the row it just put back). */
-  get isHeldOff(): boolean {
-    return this.#holdOff !== undefined;
-  }
-
   /** Whether the workers are being stopped, as of now: asked again after every wait. */
   isStopped(): boolean {
     return this.stopped.aborted;
@@ -48,16 +43,6 @@ export class LookPacing {
         watch.close();
         this.#holdOff = undefined;
       });
-  }
-
-  /**
-   * This worker cannot run the row it claimed: no look before the whole backoff has passed. No released lease ends it (#1895): the
-   * other workers of the process that cannot run it either release one at each try, and would wake each other without end.
-   */
-  unfit(): void {
-    this.#holdOff ??= this.clock.sleep(REFUSED_BACKOFF, this.stopped).finally(() => {
-      this.#holdOff = undefined;
-    });
   }
 
   /**

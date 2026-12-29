@@ -79,9 +79,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   claimNextQueued(
     ...args: Parameters<RootExecutionQueueRepository["claimNextQueued"]>
   ): Promise<QueuedRootExecution | undefined> {
-    const [eligibility, codecs, fairness] = args;
+    const [eligibility, codecs, fairness, refused] = args;
     const { instanceId } = this.applicationContext;
-    const claim = { eligibility, codecs, fairness, at: this.#now(), instanceId };
+    const claim = { eligibility, codecs, fairness, refused, at: this.#now(), instanceId };
     return Promise.resolve(
       this.connection.transaction(() => qClaim.claimedRootOf(this.connection.database, claim)),
     );

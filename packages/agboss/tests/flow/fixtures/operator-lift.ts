@@ -37,7 +37,7 @@ export async function heldAndLifted(
     trees: stores.trees,
     records: {
       findByTenantIdAndRunId: () => Promise.resolve(undefined),
-      lastTurns: () => Promise.resolve([]),
+      findOpenRootsByThread: () => Promise.resolve([]),
     },
     clock: stores.clock,
   };

@@ -211,6 +211,7 @@ export function everyKindWorkflows(
     name: "desk-memory",
     description: "Summarises",
     ttl: Ttl.Forever,
+    keptHistory: { maxTurns: 1000 },
     uncompactedTurns: 1,
     turnsBetweenCompactions: 2,
     compaction: {

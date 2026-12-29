@@ -114,6 +114,45 @@ describe("admittedUnder", () => {
     ).toEqual({ token: 7, isSpared: false });
   });
 
+  it("#1843: a ledger that fails to book the tree's prices: the death owed, the lease given back, whoever admits", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const release = vi.fn(() => Promise.resolve());
+    const down = new Error("ledger down");
+    const admit = vi.fn();
+    const deps = {
+      takeoverLimit: { max: 3 },
+      budgets: { ledger: { saveAll: () => Promise.reject(down) } },
+      compensation: {
+        outboundCalls: {
+          findAllByTenantIdAndRootExecutionId: () =>
+            Promise.resolve([
+              {
+                status: "completed",
+                endedAt: "2026-12-25T10:00:00.000Z",
+                cost: { usd: 1, ledgerId: "l-1", service: "outbound:bank", counters: [{}] },
+              },
+            ]),
+        },
+      },
+      log: { error: vi.fn() },
+    };
+    const lease = { taken: { previousToken: 7 }, release };
+
+    for (const admitting of [undefined, admit])
+      await expect(
+        admittedUnder({ deps, trees } as never, lease as never, found, admitting),
+      ).rejects.toBe(down);
+
+    expect(admit).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(2);
+    expect(
+      await trees.findByIdInTree(
+        { tenantId: "acme", rootExecutionId: "root-1" },
+        "@agboss/takeover-owed/root-1/0/0",
+      ),
+    ).toEqual({ token: 7, isSpared: false });
+  });
+
   it("does not write an owed death when no previous token was taken over", async () => {
     const saveIfAbsentInTree = vi.fn(() => Promise.resolve(true));
     const release = vi.fn(() => Promise.resolve());

@@ -14,7 +14,7 @@ import { pendingOutboundCallOf } from "../../src/infrastructure/fenced-effect-ke
 import { stepIdentityOf } from "../../src/infrastructure/step-rows.js";
 import { treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import type { EffectKey } from "../../src/infrastructure/fenced-effect.repository.js";
-import { endedOf, isInState, withoutEnd } from "../../src/infrastructure/outbound-call-changes.js";
+import { claimedOf, endedOf } from "../../src/infrastructure/outbound-call-changes.js";
 import {
   OutboundCallStatus,
   type OutboundCallClaim,
@@ -80,9 +80,7 @@ const naive =
 
       override markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim) {
         return this.#written(key, (found) =>
-          isInState(found, expected)
-            ? { ...withoutEnd(found), status: OutboundCallStatus.Pending, ...claim }
-            : undefined,
+          claimedOf(found, expected, claim, seam.storeClock.now()),
         );
       }
 

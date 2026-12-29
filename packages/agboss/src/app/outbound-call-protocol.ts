@@ -8,6 +8,7 @@ import {
 import type { EffectKey, OutboundCallKey } from "../infrastructure/fenced-effect.repository.js";
 import {
   OutboundCallStatus,
+  type OutboundCallClaim,
   type OutboundCallRecord,
 } from "../infrastructure/outbound-call.repository.js";
 import { NotSentTrust } from "./outbound-call-contract.js";
@@ -33,7 +34,7 @@ import { outcomeAfter, outcomeKnown } from "./outbound-call-unknown.js";
 import { assertStepNotHeld } from "../flow/context/step-hold.js";
 import { stepIdentityOf } from "../infrastructure/step-rows.js";
 import { sendNow } from "./outbound-call-attempt.js";
-import { callCostOf, releaseCallCost, reserveCallCost } from "./outbound-call-cost.js";
+import { callCostOf, nextCostOf, reserveCallCost } from "./outbound-call-cost.js";
 
 export type { OutboundCallParts } from "./outbound-call-parts.js";
 
@@ -55,6 +56,25 @@ export type { OutboundCallParts } from "./outbound-call-parts.js";
 const MAX_READS = 3;
 
 /**
+ * `found` claimed for its next attempt, the price of that attempt reserved before (#1843) and kept reserved only when the
+ * claim is this call's: what the record had reserved ended with a failure, or was another price.
+ */
+async function claimedAt<TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+  found: OutboundCallRecord,
+  claim: OutboundCallClaim,
+): Promise<boolean> {
+  const undoReservation = reserveCallCost(run, claim.cost ?? undefined);
+  let isClaimed = false;
+  try {
+    isClaimed = await run.parts.repository.markPending(run.key, stateOf(found), claim);
+    return isClaimed;
+  } finally {
+    if (!isClaimed) undoReservation();
+  }
+}
+
+/**
  * `found` moved to its next attempt — only while it is as read (a compare-and-set) — then sent;
  * `undefined` when another call moved it first: nothing sent.
  */
@@ -70,20 +90,25 @@ async function movedAndSent<TRequest, TResult>(
   const maker =
     isEarlierUnknown && makerOf(run, found) !== executionId ? undefined : run.key.origin;
   const { ttl, timeout } = run.options;
-  const claim = {
+  const claim: OutboundCallClaim = {
     ...{ attempt: found.attempt + 1, attemptOwner: mintedOwner(maker) },
     // its own deadlines: the attempt before may have been made with others
     ...{ timeout, ttl: ttl === Ttl.Forever ? null : ttl },
     // and its own request (#1910), unless the one before may have arrived: a lookup asks about that one
     ...(isEarlierUnknown ? {} : { request }),
+    ...nextCostOf(run, found, isEarlierUnknown),
   };
   const { attempt, attemptOwner } = claim;
   return owning(run, attemptOwner, async () => {
-    if (!(await run.parts.repository.markPending(run.key, stateOf(found), claim))) return undefined;
+    if (!(await claimedAt(run, found, claim))) return undefined;
     if (isNotSent)
       told(run, OutboundCallEventOutcome.NotSent, [OutboundCallStatus.Pending, attempt]);
     madeBy(run, { by: maker === undefined ? undefined : executionId, attemptOwner, step: maker });
-    return sendNow(run, { attempt, owner: attemptOwner, isEarlierUnknown }, found.cost);
+    return sendNow(
+      run,
+      { attempt, owner: attemptOwner, isEarlierUnknown },
+      claim.cost ?? undefined,
+    );
   });
 }
 
@@ -96,7 +121,7 @@ async function recordedAndSent<TRequest, TResult>(
   const owner = mintedOwner(run.key.origin);
   const cost = callCostOf(run);
   // check room and hold reservation locally before saveIfAbsent so concurrent calls in one pass cannot both pass (#1843)
-  reserveCallCost(run, cost);
+  const undoReservation = reserveCallCost(run, cost);
   const notSaved = { value: true };
   try {
     return await owning(run, owner, async () => {
@@ -124,7 +149,7 @@ async function recordedAndSent<TRequest, TResult>(
       return sendNow(run, { attempt: 1, owner, isEarlierUnknown: false }, cost);
     });
   } finally {
-    if (notSaved.value) releaseCallCost(run);
+    if (notSaved.value) undoReservation();
   }
 }
 

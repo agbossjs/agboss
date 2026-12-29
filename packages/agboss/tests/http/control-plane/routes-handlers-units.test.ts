@@ -33,6 +33,7 @@ import type { ControlPlanePrincipal } from "../../../src/http/control-plane/type
 import { markKeepsNoRecords } from "../../../src/infrastructure/execution-history-export.js";
 import { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { ExperimentRepository } from "../../../src/infrastructure/experiment.repository.js";
+import { workDays, workHours, workMin } from "../../../src/units/index.js";
 import { VirtualClock } from "../../../src/testing/index.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 
@@ -210,6 +211,47 @@ describe("hold, pause, schedule, and thread routes", () => {
     );
     await rPlan.run();
     expect(rPlan.target).not.toHaveProperty("assigneeGroups");
+  });
+
+  it("#1609: takes working time for a deadline, validated, and nothing that merely resembles it", async () => {
+    const reassign = changeOfRoute(PAUSE_ROUTES, "/pauses/:pauseId/reassign");
+    const timeout = changeOfRoute(PAUSE_ROUTES, "/pauses/:pauseId/timeout");
+    const reassignPause = vi.fn(() => Promise.resolve({ ok: true }));
+    const setPauseTimeout = vi.fn(() => Promise.resolve({ ok: true }));
+    const app = asFixture<AnyTenantApp>({ reassignPause, setPauseTimeout });
+    const planned = (route: typeof timeout, sent: unknown) =>
+      route.plan(
+        ctx({ app, params: { pauseId: "p-1" }, body: { tenantId: "acme", timeout: sent } }),
+      );
+
+    for (const duration of [workDays(2), workMin(30), workHours(8)]) {
+      const wire: unknown = JSON.parse(JSON.stringify(duration));
+      for (const [route, made] of [
+        [timeout, setPauseTimeout],
+        [reassign, reassignPause],
+      ] as const) {
+        await (await planned(route, wire)).run();
+        expect(made).toHaveBeenLastCalledWith(
+          expect.objectContaining({ timeout: duration }),
+          expect.anything(),
+        );
+      }
+    }
+
+    for (const sent of [
+      { unit: "weeks", amount: 1 },
+      { unit: "days", amount: 0 },
+      { unit: "ms", amount: "5" },
+      { unit: "ms" },
+      { unit: "ms", amount: 5, extra: true },
+      [],
+      null,
+      "2wd",
+    ])
+      for (const route of [timeout, reassign])
+        await expect(planned(route, sent)).rejects.toMatchObject({
+          code: "control.body-invalid",
+        });
   });
 
   it("checks schedule key validation and dryRun flag", async () => {

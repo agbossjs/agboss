@@ -14,8 +14,8 @@ import { sqliteFaultTarget } from "./sqlite-target.js";
  * #980 — scenario 18's `pausedTask` hands back a task whose first pass has let go of its lease. A
  * caller reads `INPUT_REQUIRED` while that pass still holds the lease (its rest is announced before
  * its release, #901): a follow-up sent then is taken by the first pass's drain, not by its own
- * resume, so a cancel that stops the drained pass ends the follow-up with `-32004` (18d's end), not
- * the acceptance 18 expects. Under load the window was wide enough to hit once in CI. The first
+ * resume, so a cancel that stops the drained pass ends the tree at 18d's end, not at the charge
+ * 18 expects. Under load the window was wide enough to hit once in CI. The first
  * pass's release is held here: `pausedTask` must not return while it is.
  */
 const resting: RunnableFaultScenario = {

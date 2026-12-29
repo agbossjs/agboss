@@ -1,4 +1,5 @@
 import { serviceUsageOf } from "../components/spend-recorder.js";
+import { StoreError } from "../core/error-families/store-errors.js";
 import { errorRecordOf } from "../core/error-record.js";
 import type { CostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
@@ -42,7 +43,11 @@ function madeAtOf(call: OutboundCallRecord, fallback?: string): Date | undefined
   return Number.isNaN(parsed.getTime()) ? undefined : parsed;
 }
 
-/** Books a completed/executed call's declared price once under its deterministic ledger id (#1843). */
+/**
+ * Books a completed/executed call's declared price once under its deterministic ledger id (#1843); whether it is in the
+ * ledger now. A call that ended before what the ledger still keeps is refused there for good, booked before or not: said
+ * as a warning and `false`, for asking again could only fail again and keep the tree from ever going on.
+ */
 export async function bookCallPriceOnce(
   surface: SettlePriceSurface,
   call: OutboundCallRecord,
@@ -65,12 +70,15 @@ export async function bookCallPriceOnce(
     ]);
     return true;
   } catch (error) {
+    const subject = { executionId: call.executionId, tenantId: call.tenantId };
+    if (error instanceof StoreError.LedgerEntryExpired) {
+      const old = `outbound call "${call.name}" (${call.operation} on ${call.target}, key ${call.idempotencyKey}) ended before the entries the ledger keeps: its declared price is not booked again — if it never was, the budgets do not show it`;
+      surface.log.warn("cost-ledger.booking-expired", old, subject);
+      return false;
+    }
     const { code } = errorRecordOf(error);
     const text = `outbound call "${call.name}" (${call.operation} on ${call.target}, key ${call.idempotencyKey}) was executed, but its declared price could not be booked (${code})`;
-    surface.log.error("cost-ledger.booking-failed", text, {
-      executionId: call.executionId,
-      tenantId: call.tenantId,
-    });
+    surface.log.error("cost-ledger.booking-failed", text, subject);
     throw error;
   }
 }

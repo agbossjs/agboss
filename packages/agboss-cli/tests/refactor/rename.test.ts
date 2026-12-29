@@ -80,6 +80,31 @@ const rename = async (...argv: string[]) => {
 };
 
 describe("AC2: agboss rename", () => {
+  it("#1609: the scripts of package.json that name the component follow it", async () => {
+    const pkg = JSON.parse(readFileSync(join(desk, "package.json"), "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    pkg.scripts["eval:billing-agent"] =
+      "vitest run tests/agents/billing/billing.agent.test.ts && agboss inspect billing-agent";
+    pkg.scripts.other = "agboss inspect billing-agent-two";
+    writeFiles(desk, { "package.json": `${JSON.stringify(pkg, null, 2)}\n` });
+
+    const { run } = await rename("billing-agent", "invoice-agent", "--yes");
+
+    expect(run.code, run.stdout).toBe(0);
+    const next = JSON.parse(readFileSync(join(desk, "package.json"), "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    expect(next.scripts["eval:invoice-agent"]).toBe(
+      "vitest run tests/agents/billing/invoice.agent.test.ts && agboss inspect invoice-agent",
+    );
+    expect(next.scripts["eval:billing-agent"]).toBeUndefined();
+    expect(next.scripts.other).toBe("agboss inspect billing-agent-two");
+    expect(Object.keys(next.scripts)).toEqual(
+      Object.keys(pkg.scripts).map((key) => key.replace("billing-agent", "invoice-agent")),
+    );
+  }, 240_000);
+
   it("AC2: --dry-run lists what would change and touches nothing", async () => {
     const before = treeOf(desk);
 

@@ -12,6 +12,7 @@ import {
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import type { QueuedChildExecution } from "../../../src/infrastructure/queued-child-execution.js";
 import type {
+  RefusedRoot,
   RootClaimCodecs,
   RootClaimEligibility,
 } from "../../../src/infrastructure/root-claim.js";
@@ -100,8 +101,9 @@ const rootsWith = (changed: Changed): WrongPair["Roots"] =>
       eligibility?: RootClaimEligibility,
       codecs?: RootClaimCodecs,
       fairness?: QueueClaimFairness,
+      refused?: readonly RefusedRoot[],
     ): Promise<QueuedRootExecution | undefined> {
-      const run = () => super.claimNextQueued(eligibility, codecs, fairness);
+      const run = () => super.claimNextQueued(eligibility, codecs, fairness, refused);
       return changed.claim?.(this.rows, run) ?? run();
     }
 

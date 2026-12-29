@@ -156,9 +156,13 @@ export { RecordEnd } from "../turns/index.js";
 export type {
   ExpectedThread,
   FinishingLease,
+  KeptHistoryLimit,
+  KeptSummaries,
   NewSummary,
   NewTurn,
+  OpenRoot,
   PinnedRun,
+  PrunedTurns,
   Summary,
   Turn,
   TurnOutcome,

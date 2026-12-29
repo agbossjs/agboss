@@ -8,6 +8,7 @@ import { answered, type AnsweredRequest } from "../../models/secret-refusals.js"
 import type { OutboundHttpRequest } from "../../mesh/outbound-http.js";
 import { isCallToAGBoss, judgedAnswer, preparedApart } from "../../mesh/remote-answer-watch.js";
 import { mergedHeaders } from "./resolve.js";
+import { McpSessionLost } from "./session-lost.js";
 import { signedFetch } from "./signed-fetch.js";
 
 /**
@@ -84,6 +85,11 @@ function declaredNow(server: { readonly headers: Readonly<Record<string, string>
   }
 }
 
+const HTTP_NOT_FOUND = 404;
+
+/** The header a request names its session by. */
+const SESSION_HEADER = "mcp-session-id";
+
 /** What an HTTP server's transport sends with; `dynamic` is its class's `getHeaders()`, over the declared headers. */
 export const mcpFetchOf =
   (
@@ -91,7 +97,7 @@ export const mcpFetchOf =
     dynamic: () => Promise<Record<string, string>>,
     meshHeader: MeshHeader | undefined,
   ): typeof fetch =>
-  (input, init) => {
+  async (input, init) => {
     const signals = [calls.getStore(), init?.signal].filter((one) => one instanceof AbortSignal);
     const headersNow = async (refused: AnsweredRequest | undefined) => {
       const fresh = await dynamic();
@@ -110,7 +116,7 @@ export const mcpFetchOf =
         // Stryker disable next-line OptionalChaining: equivalent: mayRepeatMcp only calls isSigned when toolCallsIn(init?.body) is non-empty, so init is defined
         body: init?.body,
       }) !== undefined;
-    return renewedOnce(
+    const response = await renewedOnce(
       async (refused) => {
         const { headers, sent } = await preparedApart(() => headersNow(refused));
         const prepare = () => Promise.resolve();
@@ -129,4 +135,9 @@ export const mcpFetchOf =
         mayRepeat: () => mayRepeatMcp(init?.body, isSigned),
       },
     );
+    // #1609: a 404 to a request of a session: the server dropped it (MCP, Streamable HTTP), or it is another caller's
+    if (!isCall || response.status !== HTTP_NOT_FOUND) return response;
+    if (!new Headers(init?.headers).has(SESSION_HEADER)) return response;
+    const answer = await response.text().catch(() => "");
+    throw new McpSessionLost(answer, mayRepeatMcp(init?.body, isSigned));
   };

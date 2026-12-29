@@ -79,7 +79,7 @@ const secretRequiredError = (
     violations: [
       violation(
         "pii.secret-required",
-        `${application}: ${tokenizing.join(", ")} make tokens with the application's PII secret — name it in @DatabaseStorage({ …, piiSecret: secret("AGBOSS_PII_SECRET") }), or give each policy its own secret`,
+        `${application}: ${tokenizing.join(", ")} make tokens with the application's PII secret — name it in @DatabaseStorage({ …, piiSecret: secret("PII_SECRET") }), or give each policy its own secret`,
         [application],
       ),
     ],

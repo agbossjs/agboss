@@ -28,7 +28,10 @@ It governs **interactive** work with a person. It never blocks a headless run: `
   whole.
 - **G2 — Retention.** Never pick `Ttl.Forever` or `Ttl.None` silently. A `@Workflow` needs
   `historyTtl` and may set `runTtl`; `@Application({ retention })` takes `runTtl` and
-  `fullPayloadGraceWindow`; a `@Memory` takes `ttl` and `maxKeptTurns`. Offer concrete periods that
+  `fullPayloadGraceWindow`; a `@Memory` needs `ttl` and `keptHistory`
+  (without it the application does not start). Nobody has an opinion on `keptHistory`? Write
+  `{ maxSize: megabytes(8), maxTurns: 1000 }`: a thread stays under about 10 MB. Say that you did, and that it is one line to
+  change at any time; `KeptHistory.Unlimited` only when the person asks for it. Offer concrete periods that
   fit the domain: a short `runTtl` and a week of `historyTtl` for a high-frequency feed, ninety days
   for an audited customer flow.
 - **G3 — Personal data against domain data.** Ask which fields hold personal data (`@PiiPolicy`, the
@@ -119,6 +122,18 @@ Options:
 1. One hour of run data, seven days of history (Recommended) — 👍 small store, a week to investigate · 👎 older trades cannot be replayed
 2. Ninety days of both — 👍 fits an audit · 👎 the store is about ninety times larger
 3. Keep forever — 👍 nothing is ever lost · 👎 grows without limit and keeps personal data past any promise
+```
+
+```question
+Situation: your assistant remembers each conversation, and one that stays active for months keeps growing.
+Why it matters: without a limit one busy conversation takes more and more of the store and slows every reply in it.
+Words: a turn is one question with its answer; `keptHistory` is how much of a conversation is kept, as megabytes, as turns or both.
+Sets off: I will write it on the `@Memory`; the oldest turns past it are removed for good, summarised first when the memory summarises. It is one line, and you can change it at any time.
+Question: how much of one conversation should be kept?
+Options:
+1. Eight megabytes or a thousand turns, whichever comes first (Recommended) — 👍 a conversation stays under about 10 MB · 👎 the oldest messages of a very long one are gone
+2. The last two hundred turns — 👍 small and easy to explain · 👎 a customer cannot point to something older
+3. Everything — 👍 nothing is lost · 👎 grows without limit
 ```
 
 ```question

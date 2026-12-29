@@ -40,7 +40,7 @@ export function idempotencyKeyViolations(
   return [
     violation(
       "application.idempotency-key-required",
-      `${use.component.name} ${reaches} can write under a business key, whose fingerprint is keyed by the application's idempotency key — ${database === undefined ? "declare a @DatabaseStorage and name" : "name"} the secret in @DatabaseStorage({ …, idempotencySecret: secret("AGBOSS_IDEMPOTENCY_SECRET") })`,
+      `${use.component.name} ${reaches} can write under a business key, whose fingerprint is keyed by the application's idempotency key — ${database === undefined ? "declare a @DatabaseStorage and name" : "name"} the secret in @DatabaseStorage({ …, idempotencySecret: secret("IDEMPOTENCY_SECRET") })`,
       [options.name],
     ),
   ];

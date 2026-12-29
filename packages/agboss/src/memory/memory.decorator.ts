@@ -6,11 +6,12 @@ import { callerFile } from "../components/call-site.js";
 import type { Class, ResolvedAll, Token } from "../components/injection.js";
 import { componentOf, recordComponent } from "../components/metadata.js";
 import type { TurnLimit } from "../config/types.js";
+import type { KeptHistoryLimit } from "../turns/index.js";
 import { Ttl, type Milliseconds } from "../units/index.js";
 
 /**
  * Memory (#1303): what a workflow or an agent remembers of its thread — how long the thread is kept
- * (`ttl`), how many recent turns a reader sees in full (`uncompactedTurns`) and how the turns older
+ * (`ttl`) and how much of it (`keptHistory`), how many recent turns a reader sees in full (`uncompactedTurns`) and how the turns older
  * than that are summarised (`compaction`, or the class's own `compact(input)`). A `@Memory` class is
  * named by `memory: X` on `@Workflow`, `@Agent` and `@Router`; the lowest level that sets one wins.
  * A workflow without `memory` is stateless; `NoMemory` on an agent or a router opts it out of its
@@ -31,6 +32,14 @@ export const DEFAULT_UNCOMPACTED_TURNS = 5;
 
 /** How many recent turns a reader sees in full: a whole number from 0, or `TurnLimit.All`. */
 export type UncompactedTurns = number | TurnLimit;
+
+/** A history without a limit, said out loud: `keptHistory: KeptHistory.Unlimited`. */
+export enum KeptHistory {
+  Unlimited = "unlimited",
+}
+
+/** How much of a thread a memory keeps: at most a size, a number of turns, or both (the one reached first), or `KeptHistory.Unlimited`. */
+export type KeptHistorySetting = KeptHistoryLimit | KeptHistory.Unlimited;
 
 /** The token limit of one summary: the call's `max_tokens`, a whole number from 1. */
 export type SummaryMaxTokens = number;
@@ -81,12 +90,13 @@ export interface MemoryBaseOptions {
   /** How many turns older than the window gather before they are summarised (from 1; default 1). */
   readonly turnsBetweenCompactions?: number;
   /**
-   * The most finished `Turn` rows an active thread keeps (#1661): a whole number from 1, or `Ttl.Forever`. A turn
-   * past it that no compaction still has to read is deleted when a compaction commits and by the retention
-   * sweep, while the thread never goes idle (a symbol's thread that ticks every minute). Left out: twice the
-   * window `uncompactedTurns × 2`; a memory whose window is `TurnLimit.All` keeps every turn (`Ttl.Forever`).
+   * How much of a thread's history is kept while the thread stays active (#1661), required — the framework picks none:
+   * `{ maxSize: megabytes(8) }`, `{ maxTurns: 500 }`, both (the one reached first applies), or `KeptHistory.Unlimited`.
+   * The size is what is stored after compaction: the summaries readers see and the turns still kept. The oldest turns past
+   * the limit are removed where the thread's next run begins, summarised first when the memory compacts (one not summarised
+   * yet stays until then); the newest one always stays. Left out it is `[memory.kept-history-required]`.
    */
-  readonly maxKeptTurns?: number | Ttl.Forever;
+  readonly keptHistory: KeptHistorySetting;
 }
 
 /** The options of a `@Memory` that summarises with the framework's model. */
@@ -134,7 +144,7 @@ export interface MemoryMeta {
   readonly ttl: Milliseconds | Ttl.Forever;
   readonly uncompactedTurns?: UncompactedTurns;
   readonly turnsBetweenCompactions?: number;
-  readonly maxKeptTurns?: number | Ttl.Forever;
+  readonly keptHistory: KeptHistorySetting;
   readonly compaction?: MemoryCompaction;
   readonly deps: readonly Token[];
   readonly source?: string;
@@ -175,6 +185,7 @@ export function Memory(options: MemoryOptions): <C extends Class>(value: C) => C
   description: "Remembers no earlier turn of the thread",
   ttl: Ttl.Forever,
   uncompactedTurns: 0,
+  keptHistory: { maxTurns: 1 },
 })
 export class NoMemory {}
 
@@ -184,11 +195,12 @@ export const memoryMetaOf = (cls: Class): MemoryMeta | undefined => {
   return component?.kind === "memory" ? component.meta : undefined;
 };
 
-/** What a profile changes of one `@Memory` (`memories: { "<name>": { … } }`): its keep time and its window. */
+/** What a profile changes of one `@Memory` (`memories: { "<name>": { … } }`): its keep time, its window and its limit. */
 export interface MemoryOverlay {
   readonly ttl?: Milliseconds | Ttl.Forever;
   readonly uncompactedTurns?: UncompactedTurns;
   readonly turnsBetweenCompactions?: number;
+  readonly keptHistory?: KeptHistorySetting;
 }
 
 /** The overlays of the selected profiles by memory `name`, later profiles already folded in. */

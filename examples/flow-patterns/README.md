@@ -107,7 +107,7 @@ shows multi-worker lease takeover, zombie-worker fencing and saga compensation.
 A real run uses the `dev` profile: models
 through OpenRouter (`OPENROUTER_API_KEY`), and every store — budgets, records, pauses, checkpoints, leases — in SQLite at
 `.agboss/flow-patterns.sqlite` (git-ignored; `FlowPatternsDatabaseStorage` in `src/storages/`, its path
-`AGBOSS_SQLITE_PATH`), so a paused run waits across processes.
+`SQLITE_PATH`), so a paused run waits across processes.
 
 ## Real runs
 
@@ -122,7 +122,7 @@ lists them, and `agboss check` reads none):
 
 ```bash
 OPENROUTER_API_KEY=sk-or-...
-AGBOSS_IDEMPOTENCY_SECRET=any-long-random-text # the business-key fingerprints of the credit desk's charge: required by `dev`
+IDEMPOTENCY_SECRET=any-long-random-text # the business-key fingerprints of the credit desk's charge: required by `dev`
 PII_PSEUDONYM_KEY=any-long-random-text # the application's PII key: required by `dev`
 # OPENROUTER_BASE_URL=...             # optional: a proxy or a local OpenAI-compatible server
 ```
@@ -131,7 +131,7 @@ Then, in every terminal you run from:
 
 ```bash
 cd examples/flow-patterns
-set -a && . ../../.env && set +a      # OPENROUTER_API_KEY, AGBOSS_IDEMPOTENCY_SECRET, PII_PSEUDONYM_KEY
+set -a && . ../../.env && set +a      # OPENROUTER_API_KEY, IDEMPOTENCY_SECRET, PII_PSEUDONYM_KEY
 ```
 
 A run is traced only when its application is given a `tracerProvider` (`LangfuseTracer` from

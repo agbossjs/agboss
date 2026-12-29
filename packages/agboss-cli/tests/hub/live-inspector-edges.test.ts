@@ -30,6 +30,8 @@ const TREE = { tenantId: "acme", rootExecutionId: "e1", threadId: "thread-1" };
 let opened: OpenedExecutionStream;
 const passed: Record<string, unknown>[] = [];
 const served: unknown[] = [];
+/** While on, a served stream writes its head and a part, then fails. */
+const failing = vi.hoisted(() => ({ isOn: false }));
 
 vi.mock("@agboss/core/internal", async (original) => {
   const module = await original<typeof import("@agboss/core/internal")>();
@@ -37,6 +39,11 @@ vi.mock("@agboss/core/internal", async (original) => {
     ...module,
     serveExecutionSse: (...args: Parameters<typeof module.serveExecutionSse>) => {
       served.push(args[5]);
+      if (failing.isOn) {
+        args[4].writeHead(200);
+        args[4].write("part");
+        return Promise.reject(new Error("the store's own words"));
+      }
       return module.serveExecutionSse(...args);
     },
   };
@@ -329,6 +336,49 @@ describe("what it serves (#1613)", () => {
     expect(passed[0]).toMatchObject({ tenantId: "acme", view: "operator" });
     expect(served).toStrictEqual([{ view: "operator", tenantId: "acme" }, { view: "operator" }]);
     expect(passed.some((options) => !("tenantId" in options))).toBe(true);
+  });
+
+  it("#1609: a stream that fails for a reason nobody named is a 500 with no cause; the inspector goes on", async () => {
+    const broken = await startInspector(
+      {
+        ...opened,
+        watchExecution: () => {
+          throw new Error("the store's own words");
+        },
+      },
+      { port: 0 },
+    );
+    started.push(broken);
+    const headers = { authorization: `Bearer ${broken.token}` };
+
+    const failed = await get(broken, "/api/executions/e1/stream", { headers });
+
+    expect(failed.status).toBe(500);
+    expect(await failed.text()).toBe("the request could not be answered");
+    expect((await get(broken, "/", { headers })).status).toBe(200);
+  });
+
+  it("#1609: a stream that fails once it began is closed", async () => {
+    const inspector = await started1();
+    failing.isOn = true;
+    try {
+      const cut = await get(inspector, "/api/executions/e1/stream", {
+        headers: { authorization: `Bearer ${inspector.token}` },
+      });
+      await expect(cut.text()).rejects.toThrow();
+    } finally {
+      failing.isOn = false;
+    }
+  });
+
+  it("#1609: an id or an address that cannot be read is a 400, not the end of the process", async () => {
+    const inspector = await started1();
+    const headers = { authorization: `Bearer ${inspector.token}` };
+
+    expect((await get(inspector, "/api/executions/%zz/stream", { headers })).status).toBe(400);
+    const own = `127.0.0.1:${String(inspector.port)}`;
+    expect((await withHost(inspector, own, "//")).status).toBe(400);
+    expect((await get(inspector, "/", { headers })).status).toBe(200);
   });
 
   it("it says where it is, with the token in the URL", async () => {

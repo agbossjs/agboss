@@ -125,7 +125,7 @@ let nextDirectId = 0;
 
 function directTargetLabel(target: SecretBindingTarget): string {
   if (typeof target === "string") return target;
-  if (typeof target === "object" && "secretId" in target) {
+  if ("secretId" in target) {
     const id =
       typeof target.secretId === "string" ? target.secretId : `$${target.secretId.variable}`;
     return target.jsonKey === undefined ? id : `${id}#${target.jsonKey}`;
@@ -140,7 +140,9 @@ function assertDirectBinding(source: unknown, target: unknown): void {
     throw invalidValueError(
       'secret.from: fromProcess holds no secret — use secret("VARIABLE") for a process variable',
     );
-  if (target === "" || target === undefined || target === null)
+  const isTarget =
+    typeof target === "string" ? target !== "" : typeof target === "object" && target !== null;
+  if (!isTarget)
     throw invalidValueError("secret.from: target must be a secret id, EnvRef, or selector");
 }
 

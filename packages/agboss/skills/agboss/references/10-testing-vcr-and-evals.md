@@ -1502,12 +1502,14 @@ survives compaction is an eval case.
 
 <!-- snippet-context
 import { CompactionStrategy, Memory, Ttl, inline } from "@agboss/core";
+import { megabytes } from "@agboss/core/units";
 import { replyWith, testUnit } from "@agboss/core/testing";
 import { expect, it } from "vitest";
 @Memory({
   name: "conversation-memory",
   description: "Summarises old turns",
   ttl: Ttl.Forever,
+  keptHistory: { maxSize: megabytes(8), maxTurns: 1000 },
   turnsBetweenCompactions: 5,
   compaction: {
     strategy: CompactionStrategy.SummaryQueue,

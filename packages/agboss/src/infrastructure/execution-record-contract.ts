@@ -6,6 +6,7 @@ import type {
   NewSummary,
   NewTurn,
   NewThread,
+  OpenRoot,
   StatusContext,
   Summary,
   ThreadStatusTransition,
@@ -13,7 +14,14 @@ import type {
   TurnOutcome,
 } from "../turns/index.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
-import type { ExpectedThread, FinishingLease, PinnedRun } from "../turns/index.js";
+import type {
+  ExpectedThread,
+  FinishingLease,
+  KeptHistoryLimit,
+  KeptSummaries,
+  PinnedRun,
+  PrunedTurns,
+} from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { StoreDescriptor } from "./execution-lease-contract.js";
@@ -166,6 +174,14 @@ export abstract class ExecutionRecordRepository {
   abstract forgetStatusHistory(tenantId: string, threadId: string): Promise<void>;
   /** The last `limit` records of a thread, oldest first, those of the same instant in the order they were appended. */
   abstract lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]>;
+  /**
+   * The roots of a thread that are not over (#1609): its records that name a run (`runId`) and are `queued`, `running` or `paused`,
+   * of any workflow, oldest first, those of the same instant in the order they were appended — all of them, however many ended
+   * records the thread has. `app.cancel`, `app.stop` and `app.pause` find what to end or freeze by it, so it selects by status
+   * in one read, on an index of the open records, and reads and answers the fields of `OpenRoot` alone: never the task, the answer, the
+   * route or the steps, so a record that is not readable never refuses it.
+   */
+  abstract findOpenRootsByThread(tenantId: string, threadId: string): Promise<readonly OpenRoot[]>;
   abstract byIds(ids: readonly string[]): Promise<Turn[]>;
   /**
    * A page of the records with `query.status`, oldest first, those of the same instant in the order they
@@ -204,18 +220,22 @@ export abstract class ExecutionRecordRepository {
     isEnded: EndedTree,
   ): Promise<number>;
   /**
-   * The sliding window of an active thread (#1661): removes the ended records (`answered`, `failed`, `cancelled`,
-   * `stopped`, `guarded`) older than the newest `keepLatest` of the thread — whether or not it ever goes idle —,
-   * never a `running`, `paused` or `queued` one, and never one a compaction in `compactions` (memory names) has not
-   * summarised yet. How many went.
+   * Brings a thread within its limits (#1661, `@Memory({ keptHistory })`), whether or not it ever goes idle. First the
+   * summaries no reader sees go: for each of `compactions` all but its newest `summaries`, and every one of a memory that is none of them. Then the records past every one of
+   * `limits` go, oldest first, with the pause answers of their runs: read the thread's records newest first as `SizedTurn`s
+   * (`isReadableTurn`, `storedTurnBytes` — a column of your own written with the record saves reading the texts) and remove what
+   * `turnsPastLimits` names, given `storedSummaryBytes` of the summaries left; each only while it is still ended, and none
+   * whose run `isPinned` answers `true` for. The status history is cut to what the records kept reach back to. A readable
+   * record that one of `compactions` has not summarised yet stays past the limits, unless that one `isSkipped`: `unsummarised` counts
+   * those that went.
    */
   abstract pruneThreadTurns(
     tenantId: string,
     threadId: string,
-    keepLatest: number,
-    compactions?: readonly string[],
+    limits: readonly KeptHistoryLimit[],
+    compactions?: readonly KeptSummaries[],
     isPinned?: PinnedRun,
-  ): Promise<number>;
+  ): Promise<PrunedTurns>;
   /**
    * The build store (#1465, ADR-0043): a build saves its resume snapshot once under its hash and takes a monotonic rank
    * per `buildId`; each root execution names the build that started it and the one that took it last; liveness rows
@@ -224,21 +244,23 @@ export abstract class ExecutionRecordRepository {
   abstract readonly builds: BuildStore;
   /** Records of the thread after the compaction's last summary, oldest first (#120 PR 3). */
   abstract uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]>;
-  /** Up to `limit` records right before `turnId`, oldest first. */
+  /** Up to `limit` records right before `turnId`, oldest first; none when that record is gone (pruned by a run beside this one). */
   abstract before(
     tenantId: string,
     threadId: string,
     turnId: string,
     limit: number,
   ): Promise<Turn[]>;
-  /** 1-based position of a record in its thread. */
+  /** 1-based position of a record among those the thread still holds: a pruned one no longer counts, and is itself at 0. */
   abstract turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number>;
   /**
    * A summary of a thread: it carries the thread's `tenantId` and `threadId`. With a `rootExecutionId` it throws
    * `ExecutionError.Erased` and writes nothing once that tree has `erased_at` (#1471), checked first in the insert's own
-   * transaction as `createThread` says; the id is not stored.
+   * transaction as `createThread` says; the id is not stored. In the same transaction, serialised with another `addSummary` of
+   * the thread and memory: `undefined`, nothing written, when `toTurnId` or `firstNewTurnId` names a record that is gone or that
+   * a summary of the same memory already covers.
    */
-  abstract addSummary(summary: NewSummary): Promise<Summary>;
+  abstract addSummary(summary: NewSummary): Promise<Summary | undefined>;
   /** The compaction's latest `limit` summaries of the thread, oldest first. */
   abstract latestSummaries(
     tenantId: string,

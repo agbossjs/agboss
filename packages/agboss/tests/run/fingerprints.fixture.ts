@@ -68,6 +68,7 @@ function routerWindowOf(turns: number): Class {
     name: "router-window-memory",
     description: "The router's own window",
     ttl: Ttl.Forever,
+    keptHistory: { maxTurns: 1000 },
     uncompactedTurns: turns,
   })
   class RouterWindowMemory {}
@@ -79,6 +80,7 @@ function memoryOf(variant: DeskVariant): Class {
     name: "queue-memory",
     description: "Summarises the desk's old turns",
     ttl: Ttl.Forever,
+    keptHistory: { maxTurns: 1000 },
     uncompactedTurns: 3,
     turnsBetweenCompactions: 2,
     compaction: {

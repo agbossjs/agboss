@@ -38,7 +38,7 @@ function surfaceOf(wrap?: (pauses: InMemoryPausedExecutionRepository) => HoldSur
   const pauses = new InMemoryPausedExecutionRepository();
   const records = {
     findByTenantIdAndRunId: () => Promise.resolve({ threadId: "thread-1" } as never),
-    lastTurns: () => Promise.resolve([{ runId: "run-1" } as never]),
+    findOpenRootsByThread: () => Promise.resolve([{ runId: "run-1" } as never]),
   };
   const surface: HoldSurface = {
     leases,

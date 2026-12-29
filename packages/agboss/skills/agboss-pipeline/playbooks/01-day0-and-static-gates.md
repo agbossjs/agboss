@@ -35,8 +35,9 @@ request leaves unanswered:
 - **G1 cadence and payload** — ticks, feeds, batches or arrays over 4 KB: `Compression.zstd()`,
   `Compression.gzip()`, `Compression.brotli()`, `Compression.deflate()`, your own `PayloadCompressor`
   or none, and `{ observability: "summary" }` on a large array field.
-- **G2 retention** — an explicit `runTtl`, `historyTtl`, `@Memory({ ttl, maxKeptTurns })`; never
-  `Ttl.Forever` or `Ttl.None` by default.
+- **G2 retention** — an explicit `runTtl`, `historyTtl`, `@Memory({ ttl, keptHistory })`; never
+  `Ttl.Forever`, `Ttl.None` or `KeptHistory.Unlimited` by default. With no wish for `keptHistory` write
+  `{ maxSize: megabytes(8), maxTurns: 1000 }` (a thread under about 10 MB) and say so: it is one line to change.
 - **G3 personal data against domain data** — `@PiiPolicy` for people, never for prices or volumes a
   later node reads.
 - **G4 bounds** — `@Budget` per execution, tenant and day, `loopPolicy`, `holdPolicy` and who is told.

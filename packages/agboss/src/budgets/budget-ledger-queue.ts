@@ -1,7 +1,10 @@
+import { LedgerState } from "../finops/ledger-mark.js";
 import { unrecordedOf } from "../finops/record-stream.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { Clock } from "../infrastructure/clock.js";
+import { StoreError } from "../core/error-families/store-errors.js";
 import type {
+  CostCounter,
   CostLedgerRepository,
   LedgerEntry,
 } from "../infrastructure/cost-ledger.repository.js";
@@ -14,6 +17,20 @@ import {
 } from "./budget-check.js";
 import { NO_SPEND, plus, spendOf, type Spend } from "./budget-spend.js";
 
+/** `record` marked as in the ledger under the id of `entry`. */
+export const writtenAs = (
+  record: UsageRecord,
+  { ledgerId, madeAt }: Pick<LedgerEntry, "ledgerId" | "madeAt">,
+): UsageRecord => ({ ...record, ledger: { state: LedgerState.Written, ledgerId, madeAt } });
+
+/** Spend to put in the ledger once, whoever made it: its entry, the counters it goes to, and what to do once it is counted. */
+interface OwedEntry {
+  readonly entry: LedgerEntry;
+  readonly kept: UsageRecord;
+  readonly counters: readonly CostCounter[];
+  readonly onCounted: () => void;
+}
+
 /**
  * Serializes a `BudgetMeter`'s counter reads and ledger writes so they never overlap (#338, #727, #770, #1379).
  */
@@ -21,6 +38,7 @@ export class BudgetLedgerQueue {
   recorded: Spend = NO_SPEND;
   tallied: LedgerEntry[] = [];
   unwritten: LedgerEntry[] = [];
+  readonly #owed = new Map<string, OwedEntry>();
   #turns: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -46,13 +64,71 @@ export class BudgetLedgerQueue {
     return ledgerEntryOf(record, this.ids.mint(), this.clock.now());
   }
 
+  /** `entryOf` of spend this pass counts as it is made: its own id counts too (#1843), so the same spend booked again is known. */
+  countedEntryOf(record: UsageRecord): LedgerEntry {
+    const entry = this.entryOf(record);
+    this.ids.count([writtenAs(record, entry)]);
+    return entry;
+  }
+
+  /**
+   * Leaves spend that may be in the ledger already to the next `flush` (#1843), unless this pass counts it by now:
+   * uncounted until then, for the counter read before may hold it. The record as in the ledger.
+   */
+  owe(record: UsageRecord, counters: readonly CostCounter[], onCounted: () => void): UsageRecord {
+    const entry = this.entryOf(record);
+    const kept = writtenAs(record, entry);
+    if (this.ids.has(entry.ledgerId)) onCounted();
+    else this.#owed.set(entry.ledgerId, { entry, kept, counters, onCounted });
+    return kept;
+  }
+
+  /** Whether spend waits for a `flush`. */
+  get isOwing(): boolean {
+    return this.#owed.size > 0;
+  }
+
+  /**
+   * Writes what is owed, each to its own counters, and counts it with the counters read after. One refused as older than the
+   * ledger's retention was booked, or can be no more: final. Any other failure leaves all of it owed: the ledger adds an id once.
+   */
+  async #writeOwed(
+    readCounters: () => Promise<ReadonlyMap<string, Spend>>,
+    onApplied: (values: ReadonlyMap<string, Spend>, recorded: Spend) => void,
+  ): Promise<void> {
+    const owed = [...this.#owed.values()];
+    if (owed.length === 0) return;
+    for (const { counters, entry } of owed)
+      await this.ledger.saveAll(counters, [entry]).catch((error: unknown) => {
+        if (!(error instanceof StoreError.LedgerEntryExpired)) throw error;
+      });
+    const values = await readCounters();
+    const records = owed.map(({ kept }) => kept);
+    this.recorded = plus(this.recorded, spendOf(records));
+    this.ids.count(records);
+    for (const { entry, onCounted } of owed) {
+      this.#owed.delete(entry.ledgerId);
+      onCounted();
+    }
+    onApplied(values, this.recorded);
+  }
+
   commit(records: readonly LedgerEntry[]): Spend {
     this.recorded = plus(this.recorded, spendOf(records));
     this.tallied = [...unrecordedOf(this.tallied, records)];
     return this.recorded;
   }
 
-  async writeUnwritten(
+  /** Writes what a failed write left, and what is owed. */
+  async flush(
+    readCounters: () => Promise<ReadonlyMap<string, Spend>>,
+    onApplied: (values: ReadonlyMap<string, Spend>, recorded: Spend) => void,
+  ): Promise<void> {
+    await this.#writeUnwritten(readCounters, onApplied);
+    await this.#writeOwed(readCounters, onApplied);
+  }
+
+  async #writeUnwritten(
     readCounters: () => Promise<ReadonlyMap<string, Spend>>,
     onApplied: (values: ReadonlyMap<string, Spend>, recorded: Spend) => void,
   ): Promise<void> {

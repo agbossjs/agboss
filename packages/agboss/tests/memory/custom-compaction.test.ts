@@ -204,6 +204,7 @@ describe("#1303: [memory.conflicting-compaction] — a compaction in the decorat
       name: "both-ways-memory",
       description: "Both ways",
       ttl: Ttl.Forever,
+      keptHistory: { maxTurns: 1000 },
       compaction: { strategy: CompactionStrategy.SingleSummary },
     })
     class BothWaysMemory {
@@ -218,7 +219,12 @@ describe("#1303: [memory.conflicting-compaction] — a compaction in the decorat
   });
 
   it("a memory with neither is the window only: no rule is broken", () => {
-    @Memory({ name: "plain-memory", description: "The window only", ttl: Ttl.Forever })
+    @Memory({
+      name: "plain-memory",
+      description: "The window only",
+      ttl: Ttl.Forever,
+      keptHistory: { maxTurns: 1000 },
+    })
     class PlainMemory {}
 
     expect(memoryViolations([PlainMemory])).toEqual([]);
@@ -229,6 +235,7 @@ describe("#1303: [memory.conflicting-compaction] — a compaction in the decorat
       name: "busy-code-memory",
       description: "A code compaction with a bad count",
       ttl: Ttl.Forever,
+      keptHistory: { maxTurns: 1000 },
       turnsBetweenCompactions: 0,
     })
     class BusyCodeMemory {

@@ -357,7 +357,7 @@ const DATA = {
 };
 
 export const ERASE: Readonly<Record<string, Reach>> = {
-  "erase tenant": erasure([], DATA),
+  "erase tenant": erasure(["--tenant", "acme"], DATA),
   "erase owner": erasure(["--owner", "u-1"], { owner: text("u-1", "ownerId"), ...DATA }),
   "erase thread": erasure(["--thread", "t-1"], { thread: text("t-1", "threadId"), ...DATA }),
   "erase actor": erasure(["--actor", "emp-7"], {

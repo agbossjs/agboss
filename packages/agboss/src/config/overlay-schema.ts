@@ -1,11 +1,7 @@
 import { z } from "zod";
 import { isVariableReference } from "../environments/define-env.js";
-import {
-  AgentsConfigSchema,
-  AgentSettingsSchema,
-  CompactionSettingsSchema,
-  UncompactedTurnsSchema,
-} from "./types.js";
+import { AgentsConfigSchema, AgentSettingsSchema, CompactionSettingsSchema } from "./types.js";
+import { MemoryOverlaySchema, keptFor } from "./memory-overlay-schema.js";
 import { Ttl } from "../units/index.js";
 import { ChildPlacement } from "../flow/child-placement.js";
 import { QueueBalancingStrategy } from "../models/policies/rate-limit-policy.js";
@@ -63,20 +59,6 @@ export const BudgetOverlaySchema = z
   })
   .refine((one) => one.maxSpend !== undefined || one.maxTokens !== undefined, {
     error: "give maxSpend and/or maxTokens",
-  });
-
-/** How long something is kept: milliseconds above 0, or `Ttl.Forever` (`"forever"`). */
-const keptFor = z.union([z.number().positive(), z.literal(Ttl.Forever)]);
-
-/** What a profile changes of one `@Memory`, by its name: its keep time, its window and its compaction pace. */
-export const MemoryOverlaySchema = z
-  .strictObject({
-    ttl: keptFor.optional(),
-    uncompactedTurns: UncompactedTurnsSchema.optional(),
-    turnsBetweenCompactions: z.number().int().positive().optional(),
-  })
-  .refine((one) => Object.keys(one).length > 0, {
-    error: "give ttl, uncompactedTurns and/or turnsBetweenCompactions",
   });
 
 /** A deadline or a reminder: a plain duration in milliseconds, or working time (`.config.ts`), at least one second. */

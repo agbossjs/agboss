@@ -32,6 +32,8 @@ export class SkipsTold {
 export interface SkippedRoots {
   readonly count: number;
   readonly unreadSince: readonly number[];
+  /** How many more wait behind a refused root of their thread (#1609), counted up to `enough`: read only before a warning. */
+  readonly behind?: (enough: number) => Promise<number>;
 }
 
 export const NONE_SKIPPED: SkippedRoots = { count: 0, unreadSince: [] };
@@ -123,18 +125,24 @@ export class BlockedRoots {
     if (now < this.#lookAt) return;
     this.#lookAt = now + BLOCKED_LOOK;
     const { queued, oldestQueuedAt } = await this.parts.queue.countByStatus();
-    const blocked = queued - skipped.count;
-    const oldest =
-      blocked > 0 ? this.#oldestOf(oldestQueuedAt?.getTime(), skipped, now) : undefined;
+    const others = queued - skipped.count;
+    const oldest = others > 0 ? this.#oldestOf(oldestQueuedAt?.getTime(), skipped, now) : undefined;
     if (oldest === undefined) this.#hiddenSince = undefined;
     const isSame = oldest !== undefined && oldest === this.#oldest;
     this.#oldest = oldest;
     if (!isSame || now - oldest < BLOCKED_AFTER) return;
     this.#lookAt = now + BLOCKED_AGAIN;
+    await this.#tell(others, now - oldest, skipped);
+  }
+
+  /** Tells of the `others`, less those that wait behind a refused root of their thread. */
+  async #tell(others: number, waitedMs: number, { behind }: SkippedRoots): Promise<void> {
+    const blocked = others - ((await behind?.(others)) ?? 0);
+    if (blocked <= 0) return;
     this.parts.log.warn(
       "root-queue.build-blocked",
       `${String(blocked)} queued roots wait that this build may not start: a newer build queued them, or the build that did left no snapshot this one can continue from — start an instance of the build that queued them, or cancel them`,
-      { attributes: { blocked, waitedMs: now - oldest } },
+      { attributes: { blocked, waitedMs } },
     );
   }
 

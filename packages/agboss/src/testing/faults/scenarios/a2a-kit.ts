@@ -148,7 +148,7 @@ export const approval = (messageId: string, taskId: string): A2ASendParams => ({
 });
 
 /** How often a wait reads the task again (real time): a read is what repairs it. */
-const READ_EVERY = seconds(0.25);
+export const READ_EVERY = seconds(0.25);
 
 /**
  * Reads the task on `pod` until `holds` accepts what it says — its read repair runs on each read,

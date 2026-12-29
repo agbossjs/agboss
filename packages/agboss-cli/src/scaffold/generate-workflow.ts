@@ -1,5 +1,5 @@
 import { dirname } from "node:path/posix";
-import { applicationGraph } from "./application-graph.js";
+import { applicationGraph, decisionsProviderOf } from "./application-graph.js";
 import { ScaffoldConflictError } from "./errors.js";
 import { defaultAgentOf } from "./flags.js";
 import type { GenerateOptions } from "./generate.js";
@@ -35,7 +35,6 @@ export function planNewWorkflow(root: string, name: string, o: GenerateOptions):
     mcp: { kind: "none" },
   } as const;
   const listedIn = { className: application.className, path: application.module.path };
-  const module = `${dir}/${workflow.kebab}.workflow.ts`;
   const className = `${workflow.pascal}Workflow`;
   const isReflection = o.template === "reflection";
   const workflowWired = wire(
@@ -44,7 +43,7 @@ export function planNewWorkflow(root: string, name: string, o: GenerateOptions):
     "workflows",
     className,
     className,
-    importPath(application.module.path, module),
+    importPath(application.module.path, `${dir}/${workflow.kebab}.workflow.ts`),
   );
   const scheduleClass = `${workflow.pascal}Schedule`;
   const scheduleModule = `${dir}/${workflow.kebab}.schedule.ts`;
@@ -58,10 +57,11 @@ export function planNewWorkflow(root: string, name: string, o: GenerateOptions):
         importPath(application.module.path, scheduleModule),
       )
     : workflowWired;
+  const decisionsProvider = decisionsProviderOf(root, application);
   return {
     create: isReflection
       ? planReflectionWorkflow(workflow.full, { dir, srcDir, application: listedIn })
-      : planWorkflow(spec, { dir, srcDir, routerName, application: listedIn }),
+      : planWorkflow(spec, { dir, srcDir, routerName, application: listedIn, decisionsProvider }),
     modify: [appWired, withScripts(root, workflowScripts(workflow, `:${workflow.kebab}`))],
   };
 }

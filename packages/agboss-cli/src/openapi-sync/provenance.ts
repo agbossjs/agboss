@@ -16,9 +16,13 @@ export interface Provenance {
   readonly specSha256: string;
   /** The `--operations` the client was limited to, as given; absent for every operation. */
   readonly only?: string;
-  /** The `--timeout` and `--auth` the client was made with, when they were not the defaults: a sync keeps them. */
+  /**
+   * The `--timeout`, `--auth` and `--idempotency-header` the client was made with, when they were not the
+   * defaults: a sync keeps them.
+   */
   readonly timeout?: string;
   readonly auth?: string;
+  readonly idempotencyHeader?: string;
   readonly operations: readonly { readonly name: string; readonly sha256: string }[];
 }
 
@@ -95,7 +99,11 @@ export function provenanceFor(
   document: unknown,
   operations: readonly OperationModel[],
   only: string | undefined,
-  made: { readonly timeout?: string | undefined; readonly auth?: string | undefined } = {},
+  made: {
+    readonly timeout?: string | undefined;
+    readonly auth?: string | undefined;
+    readonly idempotencyHeader?: string | undefined;
+  } = {},
 ): Provenance {
   // what is undefined is left out of the line by JSON; `auto` is what no `--auth` says
   return {
@@ -105,6 +113,7 @@ export function provenanceFor(
     only,
     timeout: made.timeout,
     auth: made.auth === "auto" ? undefined : made.auth,
+    idempotencyHeader: made.idempotencyHeader,
     operations: operations.map((op) => ({
       name: toolNameOf(op.names.kebab),
       sha256: operationDigest(op),

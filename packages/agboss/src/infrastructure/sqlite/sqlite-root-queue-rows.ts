@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
-import type { RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
+import type { RootClaimEligibility } from "../root-claim.js";
 
 /** The rows of `root_execution_queue`, as `SqliteRootExecutionQueueRepository` reads them (#1614). */
 
@@ -184,37 +184,5 @@ export function eligibleRootSql(eligibility: RootClaimEligibility | undefined): 
       eligibility.buildSequence,
       entriesJson(eligibility),
     ],
-  };
-}
-
-/** The condition of a row (`alias`) whose payload codec the claimer cannot read and that was queued within the wait (#1689), and its parameters. */
-export function unreadOnlySql(
-  codecs: RootClaimCodecs,
-  alias: string,
-): { readonly sql: string; readonly params: readonly (string | number)[] } {
-  return {
-    sql: `(${alias}.payload_codec IS NOT NULL AND ${alias}.queued_at >= ?
-      AND NOT EXISTS (SELECT 1 FROM json_each(?) AS known WHERE known.value = ${alias}.payload_codec))`,
-    params: [codecs.giveUpBefore.getTime(), JSON.stringify(codecs.known)],
-  };
-}
-
-/**
- * The condition and its parameters of the rows a claim with `codecs` passes over (#1689): an unread `Queued` row (`alias`), and
- * every later `Queued` row of its thread (after it by `queued_at`, then `execution_id`), which waits behind it.
- */
-export function unreadRootSql(
-  codecs: RootClaimCodecs,
-  alias: string,
-): { readonly sql: string; readonly params: readonly (string | number)[] } {
-  const own = unreadOnlySql(codecs, alias);
-  const head = unreadOnlySql(codecs, "head");
-  return {
-    sql: `(${own.sql} OR EXISTS (SELECT 1 FROM root_execution_queue head
-      WHERE head.tenant_id = ${alias}.tenant_id AND head.thread_id = ${alias}.thread_id AND head.status = 'queued'
-        AND head.erased = 0 AND ${head.sql}
-        AND (head.queued_at < ${alias}.queued_at
-          OR (head.queued_at = ${alias}.queued_at AND head.execution_id < ${alias}.execution_id))))`,
-    params: [...own.params, ...head.params],
   };
 }

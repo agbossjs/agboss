@@ -60,6 +60,12 @@ export interface RouterFileSpec {
   readonly maxVisits: number;
 }
 
+/** The provider a generated router's decision model is reached through: its class and its import. */
+export interface ProviderImport {
+  readonly className: string;
+  readonly from: string;
+}
+
 /**
  * A router file (`<folder>/<name>/<name>.router.ts`) with its routes and their imports; its `name` is
  * `<id>-router` (`id` defaults to the router's own kebab name).
@@ -70,12 +76,12 @@ export function routerFile(
   spec: RouterFileSpec,
   routes: readonly RouteSpec[],
   id: string = router.kebab,
-  decisionsFrom?: string,
+  decisions?: ProviderImport,
 ): FileToWrite {
   const imports = [
-    ...(decisionsFrom === undefined
+    ...(decisions === undefined
       ? []
-      : [`import { DecisionsModelProvider } from "${decisionsFrom}";`]),
+      : [`import { ${decisions.className} } from "${decisions.from}";`]),
     ...routes.map((r) => `import { ${r.target} } from "${r.from}";`),
   ].join("\n");
   return {
@@ -87,8 +93,7 @@ export function routerFile(
       prompt: quoted(spec.prompt),
       maxVisits: String(spec.maxVisits),
       imports,
-      modelProvider:
-        decisionsFrom === undefined ? "" : "  modelProvider: DecisionsModelProvider,\n",
+      modelProvider: decisions === undefined ? "" : `  modelProvider: ${decisions.className},\n`,
       routes: routes.map((r) => `    ${routeLine(r.target, r.text)},`).join("\n"),
     }),
   };

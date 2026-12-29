@@ -424,6 +424,11 @@ describe("#1619: secret-store-bindings and secret-runtime", () => {
     expect(() => secret.from(provider("s"), asFixture<string>(null))).toThrow(
       "secret.from: target must be a secret id, EnvRef, or selector",
     );
+    // from untyped code
+    for (const target of [42, true, 1n, Symbol("id"), () => "id"] as object[])
+      expect(() => secret.from(provider("s"), asFixture<string>(target))).toThrow(
+        "secret.from: target must be a secret id, EnvRef, or selector",
+      );
     const idRef = env("SECRET_TARGET_ID");
     const r1 = secret.from(provider("s"), idRef);
     const r2 = secret.from(provider("s"), { secretId: idRef, jsonKey: "pw" });

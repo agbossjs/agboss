@@ -66,11 +66,15 @@ function callKeyWith(
 function trackingServices(base: object) {
   const reportedUsage: unknown[] = [];
   const released: string[] = [];
-  const reserved: unknown[] = [];
+  const undone: string[] = [];
+  const reserved: { id: string; amount: number }[] = [];
   const services = Object.assign({}, base, {
     countersNow: () => COST.counters,
     reserveBudget: (id: string, amount: number) => {
       reserved.push({ id, amount });
+      return () => {
+        undone.push(id);
+      };
     },
     releaseBudgetReservation: (id: string) => {
       released.push(id);
@@ -79,7 +83,7 @@ function trackingServices(base: object) {
       reportedUsage.push(entry);
     },
   });
-  return { services, reportedUsage, released, reserved };
+  return { services, reportedUsage, released, undone, reserved };
 }
 
 async function makeCallRun(
@@ -101,7 +105,9 @@ async function makeCallRun(
   const key = callKeyWith(baseKey, overrides) as typeof baseKey;
   const realFrame = await frame.inFrame(key, () => Promise.resolve(currentFrame()));
   if (realFrame === undefined) throw new Error("expected frame");
-  const { services, reportedUsage, released, reserved } = trackingServices(realFrame.services);
+  const { services, reportedUsage, released, undone, reserved } = trackingServices(
+    realFrame.services,
+  );
   const hold: { error?: Error; unknown?: Map<string, UnknownCall> } = {};
   const underWay = new Map<string, () => unknown>();
   const unknownOutbound = new Map<string, string>();
@@ -144,7 +150,19 @@ async function makeCallRun(
     },
     answer: { isAnswered: false },
   });
-  return { frame, key, framed, parts, run, reportedUsage, released, reserved, hold, underWay };
+  return {
+    frame,
+    key,
+    framed,
+    parts,
+    run,
+    reportedUsage,
+    released,
+    undone,
+    reserved,
+    hold,
+    underWay,
+  };
 }
 
 describe("outbound-call-ambiguity edges", () => {
@@ -352,7 +370,9 @@ describe("outbound-call-protocol edges", () => {
         sendOutboundCall(failedSave.parts, failedSave.key, failedSave.run.options),
       ),
     ).rejects.toThrow("db down");
-    expect(failedSave.released).toHaveLength(1);
+    expect(failedSave.undone).toEqual(failedSave.reserved.map(({ id }) => id));
+    expect(failedSave.undone).toHaveLength(1);
+    expect(failedSave.released).toEqual([]);
 
     // saveIfAbsent returns false for non-compensation -> throws InFlight immediately
     const collided = await makeCallRun({ isCompensation: false });
@@ -374,6 +394,7 @@ describe("outbound-call-protocol edges", () => {
       ),
     ).rejects.toThrow("may have been carried out");
     expect(unknownSend.released).toEqual([]);
+    expect(unknownSend.undone).toEqual([]);
   });
 
   it("returns undefined on saveIfAbsent collision for compensations and retries past MAX_READS instead of throwing InFlight", async () => {

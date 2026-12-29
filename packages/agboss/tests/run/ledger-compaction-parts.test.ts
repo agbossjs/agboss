@@ -61,7 +61,7 @@ describe("#1366: a text through the policies", () => {
 describe("#1366: one compaction stored", () => {
   const turn = (id: string) => ({ id }) as never;
   const depsOf = () => {
-    const addSummary = vi.fn(() => Promise.resolve());
+    const addSummary = vi.fn<() => Promise<object | undefined>>(() => Promise.resolve({}));
     const turnNumber = vi.fn((_t: string, _th: string, id: string) =>
       Promise.resolve(id === "a" ? 1 : 7),
     );
@@ -95,6 +95,7 @@ describe("#1366: one compaction stored", () => {
       memory: "notes",
       fromTurnId: "a",
       toTurnId: "c",
+      firstNewTurnId: "a",
       turns: 3,
       text: "summary",
       costUsd: usd(0.5),
@@ -119,7 +120,10 @@ describe("#1366: one compaction stored", () => {
     });
 
     expect(addSummary).toHaveBeenCalledWith(
-      expect.objectContaining({ fromTurnId: "z", toTurnId: "c", turns: 8 }),
+      expect.objectContaining({
+        ...{ fromTurnId: "z", toTurnId: "c", turns: 8 },
+        firstNewTurnId: "a",
+      }),
     );
   });
 
@@ -129,6 +133,14 @@ describe("#1366: one compaction stored", () => {
     const out = await storedCompaction(deps, run, { ...write, isQueue: false });
 
     expect(out).toEqual({ memory: "notes", fromTurn: 1, toTurn: 7, summaries: 2 });
+  });
+
+  it("#1661: a summary the store refuses, its turns covered or gone by another run, is no compaction", async () => {
+    const { deps, addSummary, turnNumber } = depsOf();
+    addSummary.mockResolvedValue(undefined);
+
+    expect(await storedCompaction(deps, run, write)).toBeUndefined();
+    expect(turnNumber).not.toHaveBeenCalled();
   });
 
   it("nothing due stores nothing", async () => {

@@ -23,6 +23,7 @@ import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execu
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { applicationOn } from "../infrastructure/contracts/store-kinds.js";
+import { openAmong } from "./support/open-roots.js";
 
 const T0 = new Date("2026-01-05T09:00:00.000Z").getTime();
 const clock = { at: T0, now: () => new Date(clock.at) };
@@ -30,7 +31,9 @@ const tree = (root: string, tenantId = "default") => ({ tenantId, rootExecutionI
 
 interface Records {
   readonly threadOf: (root: string) => string | undefined;
-  readonly turnsOf: (thread: string) => readonly { readonly runId: string | null }[];
+  readonly turnsOf: (
+    thread: string,
+  ) => readonly { readonly runId: string | null; readonly status: string }[];
 }
 
 function surfaceOf(records: Records) {
@@ -48,7 +51,8 @@ function surfaceOf(records: Records) {
         const threadId = records.threadOf(root);
         return Promise.resolve(threadId === undefined ? undefined : ({ threadId } as never));
       },
-      lastTurns: (_tenant, thread) => Promise.resolve(records.turnsOf(thread) as never),
+      findOpenRootsByThread: (_tenant, thread) =>
+        Promise.resolve(openAmong(records.turnsOf(thread)) as never),
     },
     clock,
   };
@@ -120,11 +124,11 @@ describe("#1458: what a held execution shows and how the list selects", () => {
     const { surface, leases } = surfaceOf({
       threadOf: (root) => `thread-of-${root}`,
       turnsOf: (thread) => [
-        { runId: "run-a" },
-        { runId: null },
-        { runId: "run-a" },
-        { runId: "run-c" },
-        { runId: thread === "t" ? "run-zz" : null },
+        { runId: "run-a", status: "running" },
+        { runId: null, status: "paused" },
+        { runId: "run-a", status: "paused" },
+        { runId: "run-c", status: "paused" },
+        { runId: thread === "t" ? "run-zz" : null, status: "paused" },
       ],
     });
     await leases.raiseFrameworkHold(tree("run-a"), {
@@ -566,7 +570,13 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     clock.at = T0;
     const { surface, leases, calls } = spied({
       threadOf: (root) => `thread-of-${root}`,
-      turnsOf: () => [{ runId: "run-a" }, { runId: null }, { runId: "run-c" }],
+      turnsOf: () => [
+        { runId: "run-a", status: "paused" },
+        { runId: null, status: "paused" },
+        { runId: "run-c", status: "running" },
+        { runId: "run-d", status: "queued" },
+        { runId: "run-e", status: "answered" },
+      ],
     });
     await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
 
@@ -576,7 +586,7 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
 
     calls.pauseOf.length = 0;
     await listHeldIn(surface, { threadId: "t" });
-    expect(calls.pauseOf).toStrictEqual([[tree("run-a")], [tree("run-c")]]);
+    expect(calls.pauseOf).toStrictEqual([[tree("run-a")], [tree("run-c")], [tree("run-d")]]);
     expect(calls.list).toEqual([]);
 
     await listHeldIn(surface, {});

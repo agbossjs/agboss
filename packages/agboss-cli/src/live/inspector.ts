@@ -110,13 +110,13 @@ async function listed(
   }
 }
 
-/** The answer to one request. */
-function answer(
+/** The answer to one request; what it throws is answered by `failed`. */
+async function answer(
   opened: OpenedExecutionStream,
   settings: { readonly port: number; readonly token: string; readonly list?: ExecutionLister },
   request: IncomingMessage,
   response: ServerResponse,
-): void {
+): Promise<void> {
   const url = admitted(request, settings.port, settings.token);
   if (Array.isArray(url)) {
     refuse(response, ...url);
@@ -127,7 +127,7 @@ function answer(
     return;
   }
   if (url.pathname === "/api/executions") {
-    void listed(settings.list, url, response);
+    await listed(settings.list, url, response);
     return;
   }
   const found = streamPattern().exec(url.pathname);
@@ -144,10 +144,16 @@ function answer(
   }
   const tenantId = url.searchParams.get("tenantId") ?? undefined;
   // the operator's view: this is the developer's own machine, behind the token
-  void serveExecutionSse(opened, opened.clock, executionId, request, response, {
+  await serveExecutionSse(opened, opened.clock, executionId, request, response, {
     view: "operator",
     ...(tenantId === undefined ? {} : { tenantId }),
   });
+}
+
+/** A request that failed for a reason nobody named (#1609): `500` with no cause, or its answer cut when it had begun. */
+function failed(response: ServerResponse): void {
+  if (response.headersSent) response.destroy();
+  else refuse(response, 500, "the request could not be answered");
 }
 
 /** The server of `opened`'s streams on `port` (0: a free one). */
@@ -161,7 +167,9 @@ export async function startInspector(
     token: randomBytes(32).toString("hex"),
   };
   const server: Server = createServer((request, response) => {
-    answer(opened, settings, request, response);
+    answer(opened, settings, request, response).catch(() => {
+      failed(response);
+    });
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

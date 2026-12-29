@@ -49,8 +49,8 @@ of a networked store is `npx agboss db migrate` (stop the old version first; liv
 
 ### Ask before you set a storage policy
 
-`compression`, `runTtl`, `historyTtl`, `fullPayloadGraceWindow` and a memory's `ttl` / `maxKeptTurns`
-have no safe default: ask the person (`00-quiz-protocol.md`, gates G1 and G2) unless they or the code
+`compression`, `runTtl`, `historyTtl`, `fullPayloadGraceWindow` and a memory's `ttl` / `keptHistory`
+have no silent default: ask the person (`00-quiz-protocol.md`, gates G1 and G2) unless they or the code
 already said. Ask `compression` when a run keeps ticks, feeds or arrays over 4 KB: `Compression.zstd()`,
 `Compression.gzip()`, `Compression.brotli()`, `Compression.deflate()` or your own `PayloadCompressor` on
 `@DatabaseStorage({ compression })` (it changes only data stored afterwards; already stored data stays
@@ -60,7 +60,7 @@ a summary; the data on the path stays whole). Ask the retention as concrete peri
 
 ## The worked example: a durable application
 
-The storage: SQLite in the file `AGBOSS_SQLITE_PATH` names (a persistent volume), the keys from the
+The storage: SQLite in the file `SQLITE_PATH` names (a persistent volume), the keys from the
 process. A test opens no file: `testWith` runs on fresh stores in memory and has keys of its own.
 
 ```ts file=src/claims/storages/claims.database-storage.ts
@@ -68,8 +68,8 @@ import { DatabaseStorage, SqliteDriver, defineEnv, env, secret } from "@agboss/c
 import { hours } from "@agboss/core/units";
 
 const databaseEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH", { default: "/data/claims.sqlite" }), // a persistent volume
-  idempotencySecret: secret("AGBOSS_IDEMPOTENCY_SECRET"),
+  path: env("SQLITE_PATH", { default: "/data/claims.sqlite" }), // a persistent volume
+  idempotencySecret: secret("IDEMPOTENCY_SECRET"),
 });
 
 @DatabaseStorage({
@@ -500,7 +500,7 @@ spec:
         - name: claims
           image: registry.example.com/claims:1.1.0
           env:
-            - name: AGBOSS_SQLITE_PATH
+            - name: SQLITE_PATH
               value: /data/claims.sqlite
             - name: OPENROUTER_API_KEY
               valueFrom: { secretKeyRef: { name: claims, key: openrouter-api-key } }

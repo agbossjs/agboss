@@ -1,7 +1,7 @@
+import { MemoryOverlaySchema } from "./memory-overlay-schema.js";
 import { z } from "zod";
 import type { AssembledApplication } from "../application/assemble.js";
 import {
-  MemoryOverlaySchema,
   ModelProviderOverlaySchema,
   ScalarOverlaySchema,
   WorkflowOverlaySchema,

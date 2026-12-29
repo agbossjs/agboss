@@ -11,9 +11,9 @@ export const componentStateRules = {
   rules: { "agboss/no-component-state": "error" },
 };
 
-/** `agboss/no-direct-time` (#262): framework sources, the real Clock implementation excepted. */
+/** `agboss/no-direct-time` (#262): framework sources and examples, the real Clock implementation excepted. */
 export const directTimeRules = {
-  files: ["packages/agboss/src/**/*.ts"],
+  files: ["packages/agboss/src/**/*.ts", "examples/*/src/**/*.ts"],
   ignores: ["packages/agboss/src/infrastructure/clock.ts"],
   plugins: { agboss: agbossPlugin },
   rules: { "agboss/no-direct-time": "error" },
