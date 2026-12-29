@@ -4,6 +4,9 @@
  * a `usage` object, Gemini's (#1518) with a `usageMetadata`. Only the tail of the body is kept.
  */
 
+/** The header Bedrock tells an `InvokeModel` answer's input tokens in: an embedding's body may tell none. */
+const INPUT_TOKENS_HEADER = "x-amzn-bedrock-input-token-count";
+
 /** How much of a body's end is kept to read its usage from. */
 const KEPT = 16_384;
 
@@ -62,17 +65,44 @@ export function vertexEmbeddingTokensIn(text: string): number {
   );
 }
 
+/** What a Converse body bills (#1618): the uncached input, the cache reads and writes, and the output. */
+const CONVERSE_FIELDS = [
+  "inputTokens",
+  "cacheReadInputTokens",
+  "cacheWriteInputTokens",
+  "outputTokens",
+] as const;
+
+/** Each `usage` object of a body, with the lists in it (`cacheDetails`). */
+const USAGE_OBJECTS = /"usage"\s*:\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g;
+/** The cache writes by lifetime: already in `cacheWriteInputTokens`, and each holds an `inputTokens` of its own. */
+const CACHE_DETAILS = /"cacheDetails"\s*:\s*\[[^\]]*\]/;
+
 /**
- * The tokens a body's usage reports: `total_tokens`, else an Anthropic body's input, cache and output (read from
+ * The tokens of a Converse body or of a `ConverseStream`'s `metadata` frame; `undefined` for any other body. The
+ * parts are summed, cached tokens in, as for Anthropic: AWS does not say whether `totalTokens` holds them.
+ */
+function converseTokensIn(text: string): number | undefined {
+  const usage = [...text.matchAll(USAGE_OBJECTS)]
+    .map((match) => String(match[1]).replace(CACHE_DETAILS, ""))
+    .findLast((fields) => lastNumber(fields, "inputTokens") !== undefined);
+  if (usage === undefined) return undefined;
+  return CONVERSE_FIELDS.reduce((sum, field) => sum + (lastNumber(usage, field) ?? 0), 0);
+}
+
+/**
+ * The tokens a body's usage reports: a Converse body's input, cache and output (#1618), else `total_tokens`, else an Anthropic body's input, cache and output (read from
  * its tail, its input from its head); else prompt + completion (an OpenAI-compatible embeddings body: its prompt
  * tokens); a Gemini body's `totalTokenCount`, else its prompt, candidates and thinking; a Vertex AI embeddings body's
- * `token_count`s (#1519); 0 when none.
+ * `token_count`s (#1519); a Titan embedding's `inputTextTokenCount` (#1618); 0 when none.
  */
 export function tokensIn(
   text: string,
   // Stryker disable next-line StringLiteral: no head is a head with no usage field, so `tokensIn` reads the same
   head = "",
 ): number {
+  const converse = converseTokensIn(text);
+  if (converse !== undefined) return converse;
   const total = lastNumber(text, "total_tokens");
   if (total !== undefined) return total;
   const anthropic = anthropicTokensIn(text, head);
@@ -80,7 +110,16 @@ export function tokensIn(
   const openAi =
     (lastNumber(text, "prompt_tokens") ?? 0) + (lastNumber(text, "completion_tokens") ?? 0);
   // a body has the usage of one dialect only: the others add nothing
-  return openAi + geminiTokensIn(text) + vertexEmbeddingTokensIn(text);
+  const titan = lastNumber(text, "inputTextTokenCount") ?? 0;
+  return openAi + geminiTokensIn(text) + vertexEmbeddingTokensIn(text) + titan;
+}
+
+/** The tokens an answer reports: its body's, else those of Bedrock's header (a long vector pushes the count out of the kept tail). */
+function tokensOf(headers: Headers, tail: string, head: string): number {
+  const told = tokensIn(tail, head);
+  if (told > 0) return told;
+  const count = Number(headers.get(INPUT_TOKENS_HEADER));
+  return Number.isSafeInteger(count) && count > 0 ? count : 0;
 }
 
 /**
@@ -108,7 +147,7 @@ export function releasedAtBodyEnd(
         const { done, value } = await reader.read();
         if (done) {
           controller.close();
-          await release(tokensIn(tail + decoder.decode(), head));
+          await release(tokensOf(response.headers, tail + decoder.decode(), head));
           return;
         }
         const text = decoder.decode(value, { stream: true });

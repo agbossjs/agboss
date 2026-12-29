@@ -8,7 +8,9 @@ or a router removes an inherited one with `excludePiiPolicies` — for its own m
 logs, traces, observer events and `result.record` stay masked by the application's and the
 workflow's lists. Masking happens only at the model boundary: what a model reads is masked, what
 it gives back is revealed before any DTO is validated, so the scope, the checkpoint, every tool,
-action and finish see real values. `tokenize()` is the reversible one — a tool gets the
+action and finish see real values. A model's signed or encrypted thinking goes back to that model as it came
+(#1609) — its provider refuses a changed one —, so its tokens stay tokens in the checkpoint; traces and logs mask it
+like any text. `tokenize()` is the reversible one — a tool gets the
 address the model only saw as `<email:7f3a91c2d4e5b608>` (an HMAC of the value with the policy's `secret`, else the storage's `piiSecret`; the
 token map is kept in the execution's checkpoint). A `block` rule fails the execution
 with `PiiError.Refused` (`kind`, `refusal`) when the value comes in or is in an answer, and rejects

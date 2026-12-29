@@ -320,7 +320,7 @@ describe("#1618 AC1: cache checkpoints", () => {
 
     await expect(
       chatOn(connection, {
-        promptCaching: PromptCaching.on({ retention: CacheRetention.OneHour }),
+        promptCaching: PromptCaching.on({ retention: CacheRetention.OneDay }),
       }).invoke(history),
     ).rejects.toBeInstanceOf(ConfigError.PromptCaching);
   });

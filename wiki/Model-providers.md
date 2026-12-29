@@ -159,8 +159,9 @@ provider's connection, so every call keeps the provider's `timeout`, `retryPolic
   `maxTokens`, #1462); `Reasoning.on({ effort })` sends `thinking: { type: "adaptive" }` with `output_config.effort`
   (`xhigh` is the API's `max`) and `max_tokens = maxTokens`. The API takes no `temperature` beside thinking, so none
   is sent. The `thinking` and `redacted_thinking` blocks of an answer stay in the message — signature intact, and in
-  the sealed checkpoint under `piiSecret` — and go back with the tool results of the same turn. A `fallback` of
-  another dialect is sent the conversation without them; a tool turn another provider began is continued without
+  the sealed checkpoint under `piiSecret` — and go back with the tool results of the same turn. With a `fallback`, each
+  block names the dialect that wrote it, and only a model of that dialect is sent it: neither Bedrock nor Anthropic
+  gets a block the other signed; a tool turn another provider began is continued without
   thinking, never with a block the API would refuse.
 - **Files.** An image part (JPEG, PNG, GIF, WebP) is an `image` block, a PDF a `document` block; any other part is
   `model.unsupported-input`, never sent.
@@ -388,8 +389,8 @@ error's body is read up to 1 MiB. The role needs
   the provider's to say, its refusal a `BedrockError` of status 400. A model of a new generation is never refused at
   `agboss check` for a list that has not heard of it. An application inference profile or a custom model — an
   ARN — is served when `knownModels` lists it, with the baseline of a text model; an unlisted one is
-  `[model.unknown-model]`. What the wire has no word for is refused where the request is made: an hour of caching
-  (Bedrock keeps five minutes).
+  `[model.unknown-model]`. What the wire has no word for is refused where the request is made: a day of caching
+  (`CacheRetention.OneDay`; `cachePoint.ttl` is `5m` or `1h`).
 - **No credentials at all.** With `auth` left out, no cloud workload's credential variables
   (`AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_CONTAINER_CREDENTIALS_*`, `IDENTITY_ENDPOINT`, `AZURE_FEDERATED_TOKEN_FILE`,
   `GCE_METADATA_HOST`, `KUBERNETES_SERVICE_HOST`) and an instance metadata service that never answered in the process
@@ -398,7 +399,8 @@ error's body is read up to 1 MiB. The role needs
   `AwsAuth.iam()`, any of those variables, or a metadata service that answered once keeps its silence an outage.
 - **Prompt caching.** At most four `cachePoint` blocks, the API's ceiling: after the last tool, the last
   system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
-  text or a `reasoningContent`.
+  text or a `reasoningContent`. `CacheRetention.OneHour` adds `ttl: "1h"` to each; a model that keeps five minutes
+  only is Bedrock's to refuse (a `BedrockError` of status 400).
 - **Temperature and reasoning.** They follow the use's settings, never a model's name. A `temperature` is sent only
   when one is set, and never beside reasoning. `Reasoning.on({ budget: { tokens } })` is
   `additionalModelRequestFields.thinking: { type: "enabled", budget_tokens }` with `inferenceConfig.maxTokens =
@@ -406,12 +408,16 @@ error's body is read up to 1 MiB. The role needs
   (`xhigh` is `xhigh`), within `maxTokens`; with both set, both are sent. Whether a model takes one is Bedrock's to say:
   its refusal is a `BedrockError` of status 400. The
   `reasoningContent` of an answer (its text and signature, or a redacted block) stays in the message and goes back
-  with the tool results of the same turn; a tool turn another provider began is continued without thinking.
+  with the tool results of the same turn, under a `fallback` too; a tool turn another provider began is
+  continued without thinking.
 - **Files and guardrails.** An image (JPEG, PNG, GIF, WebP), a document (PDF, CSV, DOC, XLS, HTML, TXT, MD) or a
-  video is a Converse block; any other part is `model.unsupported-input`. `guardrail: { guardrailIdentifier,
+  video is a Converse block; any other part is `model.unsupported-input`. Converse refuses two documents of one name,
+  so a repeated name gets a number in the order the documents come (`report`, `report (2)`): what a conversation already
+  sent keeps its names, and its cached prefix. `guardrail: { guardrailIdentifier,
   guardrailVersion }` is sent as `guardrailConfig`; an intervention is the `content_filter` finish reason.
 - **Usage and cost.** `inputTokens = inputTokens + cacheReadInputTokens + cacheWriteInputTokens`, so the ledger and
-  the budgets price the cache reads and writes exactly. Converse names no model in its answer: the snapshot guard
+  the budgets price the cache reads and writes exactly — the writes kept for an hour (`cacheDetails`) by
+  `cacheWrite1hPerMillion`. Converse names no model in its answer: the snapshot guard
   reads the model that was asked for.
 - **Streams.** `ConverseStream` is `application/vnd.amazon.eventstream`: binary frames, each checked
   (CRC32 of the prelude and of the message, a 16 MiB cap) however the bytes are split. The stream is complete at
@@ -898,7 +904,8 @@ no limit**, as before #266.
   stream fails as a `ModelFailure.Timeout` (text is already out, so it is not retried), the provider's
   connection is closed and the breaker counts a failure. A transport provider's `stream()` is bound the same way.
 - **`perMinute`**: calls are counted when they start; tokens from the real usage after each call
-  (`usage.total_tokens`), and a call starts only while the window's tokens are below the limit — calls
+  (`usage.total_tokens`; for Anthropic and Bedrock the input, the cache reads and writes and the output), and a
+  call starts only while the window's tokens are below the limit — calls
   already in flight may overshoot a little, like budgets.
 - **Fairness (`balancing`, `QueueBalancingStrategy`)** — how a free slot is shared between the
   tenants waiting for one (every call has a `tenantId`, `"default"` in a single-tenant application):
@@ -949,7 +956,8 @@ maxOpenDuration, jitter, halfOpenProbes? })`: each open in a row lasts twice as 
 - **`fallback`** (on `@ModelProvider`, not in the policy): `fallback: BackupProvider`, or
   `{ provider: BackupProvider, models: { "primary/model": "backup/model" } }`. It answers when the
   breaker is open (or half-open with every probe taken) and when a call failed after its retries —
-  a timeout, a 429, a 5xx, a broken connection, a refused key (401, 403), an unknown model or
+  a timeout, a 429, a 5xx, a broken connection, a refused key (401, 403; on AWS an `UnrecognizedClientException`,
+  `InvalidSignatureException` or `ExpiredTokenException`, never an `AccessDeniedException`), an unknown model or
   endpoint (404), a used-up quota (402). Never on a caller's cancel, on an input the model cannot
   take, or on a request the provider refused as wrong (400, 422). It chains: the fallback may name its
   own (`A → B → C`); the hops are tried in order and the last one's error is the call's when none
@@ -1007,6 +1015,8 @@ AsyncIterable<string>, result: Promise<ModelProviderStreamResult> }`, where `res
 - **A fallback model** streams like the primary. A primary that dies with its breaker open is
   answered by the fallback from the start inside the same stream: before any text transparently,
   after text with a `StreamEventKind.Discarded` event (`StreamDiscardReason.StreamBroken`) first.
+  The chain is tried in order as a plain call's is: a hop that is down, or whose stream is cut, is followed by the
+  next one the same way, and what each spent is recorded under it.
 - `agboss run` prints the answer from the result when nothing streamed.
 
 ## Fail fast: settings must fit their models

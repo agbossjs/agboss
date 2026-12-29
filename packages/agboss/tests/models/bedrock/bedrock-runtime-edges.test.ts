@@ -98,6 +98,7 @@ describe("#1618 AC1: the chat model tells what it is and what it spent", () => {
 
     expect(partialSpendOf(failure)).toEqual({
       usage: { inputTokens: 17, outputTokens: 6, cacheReadTokens: 3, cacheWriteTokens: 2 },
+      cacheWrite1hTokens: 0,
     });
   });
 

@@ -13,7 +13,7 @@ import { anthropicSignalsOf } from "../../../src/models/calls/event-stream.js";
 import { statusOfErrorType } from "../../../src/models/model-failure.js";
 import { eventsOf } from "../../../src/models/anthropic/anthropic-sse.js";
 import { MessageAssembly } from "../../../src/models/anthropic/anthropic-stream.js";
-import { ANTHROPIC_DIALECT, messagesForDialect } from "../../../src/models/fallback.js";
+import { messagesForDialect } from "../../../src/models/fallback.js";
 import { withBreakpoints } from "../../../src/models/anthropic/anthropic-cache-plan.js";
 import { messagesBodyOf, type WireInput } from "../../../src/models/anthropic/anthropic-wire.js";
 import { AnthropicDriver } from "../../../src/models/model-drivers.js";
@@ -564,9 +564,8 @@ describe("#1517: the chat model, call by call", () => {
     expect(sent[0]?.body).toMatchObject({ model: MODEL, max_tokens: 10 });
   });
 
-  it("the driver's dialect is the one the conversation is stripped for", () => {
-    expect(AnthropicDriver({ apiKey: secret("K") }).dialect).toBe(ANTHROPIC_DIALECT);
-    expect(ANTHROPIC_DIALECT).toBe("anthropic");
+  it("the driver's dialect is the one its thinking blocks are kept for", () => {
+    expect(AnthropicDriver({ apiKey: secret("K") }).dialect).toBe("anthropic");
   });
 });
 

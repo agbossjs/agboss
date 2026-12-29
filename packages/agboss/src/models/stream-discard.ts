@@ -7,10 +7,11 @@ import type { CallbackManagerForLLMRun } from "../langchain-adapter/runnables.js
  */
 export const STREAM_DISCARD_EVENT = "agboss/stream-discard";
 
-/** Tells the call's stream handler the text so far is void; `reason` says why (for traces). */
+/** Tells the call's stream handler the text so far is void; `failure`, what ended the stream, is why (for traces). */
 export async function discardStreamedText(
   runManager: CallbackManagerForLLMRun | undefined,
-  reason: string,
+  failure: unknown,
 ): Promise<void> {
+  const reason = failure instanceof Error ? failure.message : "the provider's stream failed";
   await runManager?.handleCustomEvent(STREAM_DISCARD_EVENT, { reason });
 }

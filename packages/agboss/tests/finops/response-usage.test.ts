@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { releasedAtBodyEnd, tokensIn } from "../../src/models/calls/response-usage.js";
+import { START, END, eventStream, textFrames } from "../models/bedrock/bedrock.fixture.js";
 
 describe("#1356: the tokens a body reports", () => {
   it("is the total, the last one when the body names several", () => {
@@ -169,5 +170,77 @@ describe("#1356: the usage released at the end of the body", () => {
     expect(release).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith(0);
     expect(cancelled).toHaveBeenCalledWith("no longer needed");
+  });
+});
+
+describe("#1609: the tokens of Bedrock's answers", () => {
+  const usage = {
+    // the writes by lifetime repeat the name `inputTokens`: they are in `cacheWriteInputTokens` already
+    inputTokens: 10,
+    outputTokens: 5,
+    totalTokens: 15,
+    cacheReadInputTokens: 1000,
+    cacheWriteInputTokens: 300,
+    cacheDetails: [
+      { ttl: "1h", inputTokens: 200 },
+      { ttl: "5m", inputTokens: 100 },
+    ],
+  };
+  const released = async (response: Response): Promise<number[]> => {
+    const told: number[] = [];
+    const held = releasedAtBodyEnd(response, async (tokens) => {
+      told.push(tokens);
+      await Promise.resolve();
+    });
+    await held.arrayBuffer();
+    return told;
+  };
+
+  it("a Converse body counts its input, its cache reads and writes and its output", () => {
+    expect(tokensIn(JSON.stringify({ usage, metrics: { latencyMs: 1 } }))).toBe(1315);
+    expect(tokensIn(JSON.stringify({ usage: { inputTokens: 10, outputTokens: 5 } }))).toBe(15);
+  });
+
+  it("the usage is read from the answer's own object, not from a tool's arguments or a guardrail's", () => {
+    const body = {
+      output: { toolUse: { input: { inputTokens: 7, cacheReadInputTokens: 9, total_tokens: 4 } } },
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      trace: { guardrail: { usage: { topicPolicyUnits: 1 } } },
+    };
+
+    expect(tokensIn(JSON.stringify(body))).toBe(15);
+  });
+
+  it("a ConverseStream counts the usage of its metadata frame, however its bytes are split", async () => {
+    const frames = () => [START(), ...textFrames("a"), ...END("end_turn", usage)];
+
+    expect(await released(eventStream(frames()))).toEqual([1315]);
+    expect(await released(eventStream(frames(), 7))).toEqual([1315]);
+  });
+
+  it("a Titan embedding counts its input", () => {
+    expect(tokensIn(JSON.stringify({ embedding: [0.1], inputTextTokenCount: 7 }))).toBe(7);
+  });
+
+  it("a count that a long vector pushed out of the kept tail, or that no body tells, is read from the header", async () => {
+    const headers = { "x-amzn-bedrock-input-token-count": "7" };
+    const long = {
+      embedding: [0.1],
+      inputTextTokenCount: 7,
+      embeddingsByType: { float: Array.from({ length: 4096 }, () => 0.12345678) },
+    };
+
+    expect(await released(Response.json({ embeddings: [] }, { headers }))).toEqual([7]);
+    expect(
+      await released(new Response(`${" ".repeat(8192)}${JSON.stringify(long)}`, { headers })),
+    ).toEqual([7]);
+    // what the body tells comes first, and a header that is no count is none
+    expect(await released(Response.json({ inputTextTokenCount: 3 }, { headers }))).toEqual([3]);
+    for (const count of ["-1", "x", "1.5"])
+      expect(
+        await released(
+          Response.json({}, { headers: { "x-amzn-bedrock-input-token-count": count } }),
+        ),
+      ).toEqual([0]);
   });
 });

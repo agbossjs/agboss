@@ -10,20 +10,14 @@ import {
 } from "./calls/event-stream-guard.js";
 import { runModelCall, type ResilienceOptions } from "./calls/attempt-runner.js";
 import type { Attempt, AttemptCarrier, AttemptRun, ProviderFetch } from "./calls/model-call.js";
-import { bodyTextOf, refusalOfResponse } from "./calls/input-refusal.js";
-import {
-  attemptRequestOf,
-  mostBytesOf,
-  renewedOnStatusOf,
-  untilAborted,
-} from "./calls/per-attempt.js";
+import { refusalMeaningOf, refusalOfResponse } from "./calls/input-refusal.js";
+import { attemptRequestOf, mostBytesOf, untilAborted } from "./calls/per-attempt.js";
 import { requestSpendOf } from "./transport/answered-chat.js";
 import { billedAnswer, isPage } from "./transport/billed-answer.js";
 import { releasedAtBodyEnd } from "./calls/response-usage.js";
 import {
   failureOfError,
   failureOfStatus,
-  refusalOfStatus,
   retryAfterOf,
   type ModelFailure,
 } from "./model-failure.js";
@@ -33,6 +27,7 @@ export {
   ANSWER_BYTES_AT_MOST,
   HEADERS_PER_ATTEMPT,
   RENEWED_ON_STATUS,
+  RENEWED_ON_TYPE,
   type PerAttemptRequestInit,
 } from "./calls/per-attempt.js";
 export type { ResilienceOptions } from "./calls/attempt-runner.js";
@@ -169,27 +164,6 @@ async function refusedBy(
   return { kind: "rejected", error: refused };
 }
 
-const HTTP_FORBIDDEN = 403;
-
-/**
- * The attempt, told what an error status that is no retried failure means to the breaker: the status its caller
- * renews its credential on is the request's own refusal (nothing told), until the renewed request's answer.
- */
-async function withRefusal(
-  attempt: Answered,
-  status: number,
-  init: RequestInit | undefined,
-): Promise<Answered> {
-  // Stryker disable next-line StringLiteral: equivalent: the breaker is told only of "provider" (a failure) or of no refusal (a success); any other value tells it nothing, as "request" does
-  if (status === renewedOnStatusOf(init)) return { ...attempt, refusal: "request" };
-  const mostBytes = mostBytesOf(init);
-  const body =
-    status >= HTTP_FORBIDDEN
-      ? await bodyTextOf(attempt.answer.clone(), mostBytes).catch(() => undefined)
-      : undefined;
-  return { ...attempt, refusal: refusalOfStatus(status, body) };
-}
-
 /**
  * One HTTP request as the attempts' carrier: its status says the failure, its headers `Retry-After`;
  * a streamed answer (#1005) is read up to its first content — an `{error}` there fails the attempt
@@ -222,7 +196,8 @@ function httpCarrier(
             outcomeOf(response, failure, init?.signal, clock, breaker, limits, signal, mostBytes),
         );
         // a failure's body is not read here: it may never end, and the call is retried or ends as it is
-        return failure === undefined ? await withRefusal(attempt, sent.status, init) : attempt;
+        if (failure !== undefined) return attempt;
+        return { ...attempt, refusal: await refusalMeaningOf(attempt.answer, sent.status, init) };
       } catch (error) {
         if (init?.signal?.aborted === true) throw error;
         return { kind: "threw", error, failure: failureOfError(error) };

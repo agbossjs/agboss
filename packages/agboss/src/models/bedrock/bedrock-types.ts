@@ -12,8 +12,10 @@ export interface WireMessage {
   readonly content: readonly WireBlock[];
 }
 
-/** The marker of a prompt-cache checkpoint. */
-export const CACHE_POINT: WireBlock = Object.freeze({ cachePoint: { type: "default" } });
+/** The marker of a prompt-cache checkpoint, kept for `ttl` (none: the API's five minutes). */
+export const cachePointOf = (ttl?: "1h"): WireBlock => ({
+  cachePoint: { type: "default", ...(ttl === undefined ? {} : { ttl }) },
+});
 
 /** The request body of `converse` and `converse-stream`. */
 export interface ConverseBody {

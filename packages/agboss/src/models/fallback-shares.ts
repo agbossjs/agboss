@@ -16,15 +16,19 @@ export function sharesOf(error: unknown, server?: FallbackServer): readonly Earl
   return billedSpendsOf(error).map((reported) => ({ server, reported, chars: 0 }));
 }
 
-/** What a provider that failed while it streamed was billed: `sharesOf`, else the text that came, counted. */
+/**
+ * What a provider that failed while it streamed was billed, each attempt a share of `server` (none: the call's own
+ * provider): `sharesOf`, else the text that came, counted.
+ */
 export function streamedSharesOf(
   error: unknown,
   told: { readonly text: boolean; readonly chars: number },
+  server?: FallbackServer,
 ): readonly EarlierShare[] {
   const reported = partialSpendOf(error);
-  const earlier = retriedOf(error).map((spend) => ({ reported: spend, chars: 0 }));
+  const earlier = retriedOf(error).map((spend) => ({ server, reported: spend, chars: 0 }));
   return told.text || reported !== undefined
-    ? [...earlier, { reported, chars: told.chars }]
+    ? [...earlier, { server, reported, chars: told.chars }]
     : earlier;
 }
 

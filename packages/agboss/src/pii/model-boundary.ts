@@ -1,5 +1,6 @@
 import { StepLocal } from "../core/step-local.js";
-import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
+import { AIMessage, type BaseMessage, type ContentBlock } from "../langchain-adapter/messages.js";
+import { isSealedThinking } from "../models/content.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { keepingSpend } from "../finops/report-to-frame.js";
 import type { PiiFinding } from "./masking.js";
@@ -15,7 +16,8 @@ import { revealedText, type PiiTokenMap } from "./tokens.js";
  * model: every message of the request (instructions, memory, the input message, the moves and the
  * tool results) through the effective policies of that agent or router. Out of the model: the
  * move's text and every tool-call and answer-tool argument revealed right after parsing, before any
- * DTO validation — the scope, the checkpoint and every step's code carry real values.
+ * DTO validation — the scope, the checkpoint and every step's code carry real values. Signed or encrypted thinking
+ * is left as the model wrote it both ways: its provider checks it when it goes back.
  */
 
 /**
@@ -67,7 +69,7 @@ class MaskingPass {
 }
 
 const maskedMessage = (message: BaseMessage, pass: MaskingPass): Promise<BaseMessage> =>
-  maskedMessageOf(message, (text, isIncoming) => pass.text(text, isIncoming));
+  maskedMessageOf(message, (text, isIncoming) => pass.text(text, isIncoming), true);
 
 /**
  * The request through the policies; `known` = the execution's `piiTokens` so far, `declared` = the names of its tools' arguments, which
@@ -103,7 +105,7 @@ export interface RevealedMove {
   readonly unknownTokens: readonly string[];
 }
 
-/** The model's move with every known token revealed — its text and each call's arguments. */
+/** The model's move with every known token revealed — its text and each call's arguments; sealed thinking as it came. */
 export function revealFromModel(move: AIMessage, tokens: PiiTokenMap): RevealedMove {
   const unknownTokens: string[] = [];
   const reveal = (text: string): string => {
@@ -118,7 +120,9 @@ export function revealFromModel(move: AIMessage, tokens: PiiTokenMap): RevealedM
   const content =
     typeof move.content === "string"
       ? reveal(move.content)
-      : (mappedStrings(move.content, reveal) as MessageContent);
+      : move.content.map((block) =>
+          isSealedThinking(block) ? block : (mappedStrings(block, reveal) as ContentBlock),
+        );
   const invalid = (move.invalid_tool_calls ?? []).map((call) =>
     call.args === undefined ? call : { ...call, args: reveal(call.args) },
   );

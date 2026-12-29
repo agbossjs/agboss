@@ -1,6 +1,10 @@
 import { bytesWithin } from "../../cloud/bounded-body.js";
+import { exceptionTypeOf } from "../../cloud/aws-exception-status.js";
 import { ModelCallError } from "../circuit-breaker.js";
 import type { ModelInputKind } from "../content.js";
+import { refusalOfStatus } from "../model-failure.js";
+import { parsedJson } from "./event-stream.js";
+import { isRenewedOnType, mostBytesOf, renewedOnStatusOf } from "./per-attempt.js";
 
 /**
  * A provider's 4xx that says the model cannot take an input (#899 §2): OpenRouter answers `404`
@@ -104,4 +108,25 @@ export async function refusalOfResponse(
     mediaType,
     message: `${model} cannot take a ${kind} part (${mediaType}): the provider refused it`,
   });
+}
+
+const HTTP_FORBIDDEN = 403;
+
+/**
+ * What an answer of an error status that is no retried failure means to the breaker (`refusalOfStatus`). One whose
+ * status, or AWS exception type, its caller renews its credential on is the request's own refusal (nothing told),
+ * until the renewed request's answer.
+ */
+export async function refusalMeaningOf(
+  response: Response,
+  status: number,
+  init: RequestInit | undefined,
+): Promise<"provider" | "request" | undefined> {
+  // Stryker disable next-line StringLiteral: equivalent: the breaker is told only of "provider" (a failure) or of no refusal (a success); any other value tells it nothing, as "request" does
+  if (status === renewedOnStatusOf(init)) return "request";
+  if (status < HTTP_FORBIDDEN) return refusalOfStatus(status);
+  // a body that breaks off says nothing: the headers are read all the same
+  const body = await bodyTextOf(response.clone(), mostBytesOf(init)).catch(() => "");
+  const type = exceptionTypeOf(response.headers, parsedJson(body));
+  return isRenewedOnType(init, type) ? "request" : refusalOfStatus(status, body, type);
 }

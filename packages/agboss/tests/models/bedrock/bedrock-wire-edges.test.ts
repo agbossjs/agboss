@@ -29,7 +29,7 @@ import {
   thinkingFieldsOf,
 } from "../../../src/models/bedrock/bedrock-thinking.js";
 import {
-  CACHE_POINT,
+  cachePointOf,
   isRecord,
   type ConverseBody,
   type WireMessage,
@@ -50,6 +50,7 @@ const KEYS_AUTH = AwsAuth.credentials({
   secretAccessKey: secret("AWS_SECRET_ACCESS_KEY"),
 });
 
+const CACHE_POINT = cachePointOf();
 const POINT = { cachePoint: { type: "default" } };
 const bodyOf = (fields: Partial<ConverseBody>): ConverseBody => ({
   messages: [],
@@ -66,12 +67,11 @@ const marked = (text: string): WireMessage => ({
 
 describe("#1618 AC1: where a cache checkpoint goes", () => {
   it("a retention Converse cannot keep is refused naming it", () => {
-    expect(() =>
-      withCachePoints(bodyOf({}), PromptCaching.on({ retention: CacheRetention.OneHour })),
-    ).toThrow(ConfigError.PromptCaching);
-    expect(() =>
-      withCachePoints(bodyOf({}), PromptCaching.on({ retention: CacheRetention.OneDay })),
-    ).toThrow("Bedrock caches for 5m, not 24h");
+    const day = () =>
+      withCachePoints(bodyOf({}), PromptCaching.on({ retention: CacheRetention.OneDay }));
+
+    expect(day).toThrow(ConfigError.PromptCaching);
+    expect(day).toThrow("Bedrock caches for 5m or 1h, not 24h");
   });
 
   it("a checkpoint follows the last block that can carry one: not an empty text, not another checkpoint, not reasoning", () => {
@@ -395,6 +395,7 @@ describe("#1618 AC1: usage, records and the answer's shape", () => {
         outputTokens: 5,
         cacheReadTokens: 3,
         cacheWriteTokens: 2,
+        cacheWrite1hTokens: 0,
       }),
     ).toEqual({
       input_tokens: 10,

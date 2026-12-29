@@ -61,10 +61,24 @@ export const renewedOnStatusOf = (init: RequestInit | undefined): number | undef
     ? (init as { readonly [RENEWED_ON_STATUS]: number })[RENEWED_ON_STATUS]
     : undefined;
 
+/**
+ * As `RENEWED_ON_STATUS`, for a caller whose expired credential shares its status with other refusals: whether an AWS
+ * exception type (Bedrock's 403s) is one it renews its keys on.
+ */
+export const RENEWED_ON_TYPE = Symbol("the exception types its caller renews its credential on");
+
+/** Whether the caller renews its credential on an answer of this exception type. */
+export const isRenewedOnType = (init: RequestInit | undefined, type: string | undefined): boolean =>
+  type !== undefined &&
+  init !== undefined &&
+  RENEWED_ON_TYPE in init &&
+  (init as { readonly [RENEWED_ON_TYPE]: (type: string) => boolean })[RENEWED_ON_TYPE](type);
+
 /** A `RequestInit` that makes its headers for each attempt (`HEADERS_PER_ATTEMPT`) and may bound its answer. */
 export interface PerAttemptRequestInit extends RequestInit {
   readonly [HEADERS_PER_ATTEMPT]: () => Promise<Headers>;
   readonly [ANSWER_BYTES_AT_MOST]?: number;
+  readonly [RENEWED_ON_TYPE]?: (type: string) => boolean;
 }
 
 export const isPerAttempt = (init: RequestInit | undefined): init is PerAttemptRequestInit =>

@@ -56,6 +56,10 @@ const PROVIDER_SIDE_CODES: ReadonlySet<string> = new Set([
   "account_deactivated",
   "access_terminated",
   "unsupported_country_region_territory",
+  // AWS's refusals of the keys a request was signed with; `AccessDeniedException` is a refusal of this request
+  "UnrecognizedClientException",
+  "InvalidSignatureException",
+  "ExpiredTokenException",
 ]);
 
 /** Whether an error's `code` / `type` (as the SDK carries them, or a JSON body's `error`) names the provider. */
@@ -81,13 +85,18 @@ export function isProviderSideBody(body: string): boolean {
 
 /**
  * What an error status that is no retried failure means: `provider` — the provider is at fault (a
- * refused key, a used-up quota; a 403 or 404 only when its `body` says so) —, `request` — the request
+ * refused key, a used-up quota; a 403 or 404 only when its `body` or its AWS exception `type` says so) —, `request` — the request
  * was wrong or refused (a moderation 403, a per-request 404) —, or `undefined` below 400.
  */
-export function refusalOfStatus(status: number, body?: string): "provider" | "request" | undefined {
+export function refusalOfStatus(
+  status: number,
+  body?: string,
+  type?: string,
+): "provider" | "request" | undefined {
   if (status < HTTP_BAD_REQUEST) return undefined;
   if (PROVIDER_REFUSALS.includes(status)) return "provider";
-  if (AMBIGUOUS_REFUSALS.includes(status) && body !== undefined && isProviderSideBody(body))
+  if (!AMBIGUOUS_REFUSALS.includes(status)) return "request";
+  if (isProviderSideCode(type) || (body !== undefined && isProviderSideBody(body)))
     return "provider";
   return "request";
 }

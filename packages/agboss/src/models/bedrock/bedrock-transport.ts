@@ -5,6 +5,7 @@ import { systemClock, type Clock } from "../../infrastructure/clock.js";
 import {
   ANSWER_BYTES_AT_MOST,
   HEADERS_PER_ATTEMPT,
+  RENEWED_ON_TYPE,
   type PerAttemptRequestInit,
 } from "../resilient-fetch.js";
 import { tokensSentOf } from "../secret-refusals.js";
@@ -73,17 +74,17 @@ export class BedrockTransport {
   }
 
   async #answered(request: ModelRequest): Promise<Sent> {
-    const first = await this.#send(request);
+    const first = await this.#send(request, true);
     if (first.response.ok) return first;
     const error = await errorOfResponse(first.response);
-    if (!isExpiredToken(error)) throw error;
+    if (!isExpiredToken(error.type)) throw error;
     this.#parts.source.rejected(first.accessKeyId);
-    const second = await this.#send(request);
+    const second = await this.#send(request, false);
     if (second.response.ok) return second;
     throw await errorOfResponse(second.response);
   }
 
-  async #send(request: ModelRequest): Promise<Sent> {
+  async #send(request: ModelRequest, renewable: boolean): Promise<Sent> {
     const base = new URL(this.#parts.baseUrl);
     // a dot segment would be resolved away: the request would reach another path than the model's
     if (request.model === "." || request.model === "..")
@@ -105,6 +106,8 @@ export class BedrockTransport {
       redirect: "error",
       // the provider's fetch reads an answer, or a refusal's text, no further than the driver will
       [ANSWER_BYTES_AT_MOST]: MOST_ANSWER_BYTES,
+      // expired keys are answered here, by new ones: the first refusal is not the provider's failure yet
+      ...(renewable ? { [RENEWED_ON_TYPE]: isExpiredToken } : {}),
       [HEADERS_PER_ATTEMPT]: async () => {
         const again = await this.#signed(request, base, path);
         ({ accessKeyId, secrets } = again);

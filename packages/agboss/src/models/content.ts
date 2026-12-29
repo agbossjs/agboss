@@ -68,6 +68,15 @@ export function blockOfPart(part: ModelBlobPart): ContentBlock {
   return { type: PART_BLOCK_TYPE, ...part };
 }
 
+/** Whether a block is a model's own reasoning, in the shape every driver gives it. */
+export const isThinking = (block: { readonly type: string }): boolean =>
+  block.type === "thinking" || block.type === "redacted_thinking";
+
+/** Whether a block is reasoning its provider checks when it comes back: signed, or encrypted whole. Any change breaks it. */
+export const isSealedThinking = (block: ContentBlock): boolean =>
+  block.type === "redacted_thinking" ||
+  (block.type === "thinking" && typeof block.signature === "string");
+
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 

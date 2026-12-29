@@ -23,6 +23,18 @@ const STATUS: ReadonlyMap<string, number> = new Map([
   ["serviceunavailable", 503],
 ]);
 
+/** The name of an exception as AWS writes it: `namespace#Name:http://…` and `Name` are one. */
+const nameOf = (type: string): string => String(String(type.split(":", 1)).split("#").at(-1));
+
+/** The exception type of an error answer: its `x-amzn-errortype`, else its JSON body's `__type`; none when it names none. */
+export function exceptionTypeOf(headers: Headers, body: unknown): string | undefined {
+  const header = headers.get("x-amzn-errortype");
+  if (header !== null && header !== "") return nameOf(header);
+  const type: unknown =
+    typeof body === "object" && body !== null ? Reflect.get(body, "__type") : undefined;
+  return typeof type === "string" ? nameOf(type) : undefined;
+}
+
 /** An exception type as a key of `STATUS`: `throttlingException` and `ThrottlingException:http://…` are one. */
 const keyOf = (type: string): string =>
   // the name before a colon: a split of one part is that text

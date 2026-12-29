@@ -1,6 +1,9 @@
 import type { CallbackManagerForLLMRun, Runnable } from "../langchain-adapter/runnables.js";
 import type { BaseLanguageModelInput } from "../langchain-adapter/models.js";
 import { AIMessage, AIMessageChunk, type BaseMessage } from "../langchain-adapter/messages.js";
+import { errorChainOf } from "../core/error-causes.js";
+import { ModelCallError } from "./circuit-breaker.js";
+import { causesOf, hasCallerLeft, isFailoverError } from "./failover-error.js";
 import { markedFallbackMessage, presentFields } from "./fallback.js";
 import type { EarlierShare, FallbackServer } from "./transport/stream-partial.js";
 import { EventStreamError } from "./calls/event-stream-guard.js";
@@ -71,4 +74,19 @@ export function markedChunk(
       id: whole.id,
     }),
   });
+}
+
+/** Whether a call failed because the breaker opened (the error, or one of its causes). */
+export function isCircuitOpen(error: unknown): boolean {
+  for (const cause of errorChainOf(error, { limit: Number.POSITIVE_INFINITY })) {
+    if (cause instanceof ModelCallError && cause.code === "model.circuit-open") return true;
+  }
+  return false;
+}
+
+/** Whether a hop's streamed call failed for the provider's own reasons: as a plain call's, or its stream was cut. */
+export function isStreamFailover(error: unknown, signal: AbortSignal | undefined): boolean {
+  if (isFailoverError(error, signal)) return true;
+  if (hasCallerLeft(signal)) return false;
+  return [...causesOf(error)].some((cause) => cause instanceof EventStreamError);
 }
