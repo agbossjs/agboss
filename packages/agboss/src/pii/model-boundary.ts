@@ -7,7 +7,8 @@ import type { PiiFinding } from "./masking.js";
 import type { PiiPolicySet } from "./policy-set.js";
 import { DetectionMode } from "./runtime-policy.js";
 import { KeySurrogates } from "./key-surrogates.js";
-import { maskedMessageOf, messageWithKeys } from "./message-mask.js";
+import { maskedMessageOf, messageWithBlocks, messageWithKeys } from "./message-mask.js";
+import { retokenisedText } from "./retokenised-text.js";
 import { asRecord, mappedStrings } from "./strings.js";
 import { revealedText, type PiiTokenMap } from "./tokens.js";
 
@@ -17,7 +18,8 @@ import { revealedText, type PiiTokenMap } from "./tokens.js";
  * tool results) through the effective policies of that agent or router. Out of the model: the
  * move's text and every tool-call and answer-tool argument revealed right after parsing, before any
  * DTO validation — the scope, the checkpoint and every step's code carry real values. Signed or encrypted thinking
- * is left as the model wrote it both ways: its provider checks it when it goes back.
+ * stays as the model wrote it, tokens and all: its provider checks it when it goes back. 0.1.3 revealed the signed one too, so
+ * a value the execution knows goes back to its token there.
  */
 
 /**
@@ -71,6 +73,16 @@ class MaskingPass {
 const maskedMessage = (message: BaseMessage, pass: MaskingPass): Promise<BaseMessage> =>
   maskedMessageOf(message, (text, isIncoming) => pass.text(text, isIncoming), true);
 
+/** Signed thinking with the values 0.1.3 revealed in it as the tokens its model signed; encrypted thinking holds no text to change. */
+const sealedAsSigned = (message: BaseMessage, tokens: PiiTokenMap): BaseMessage =>
+  message instanceof AIMessage
+    ? messageWithBlocks(message, (block) =>
+        isSealedThinking(block) && typeof block.thinking === "string"
+          ? { ...block, thinking: retokenisedText(block.thinking, tokens) }
+          : block,
+      )
+    : message;
+
 /**
  * The request through the policies; `known` = the execution's `piiTokens` so far, `declared` = the names of its tools' arguments, which
  * the model is sent anyway. A key of an object in it that a policy finds a value in has a surrogate (`KeySurrogates`); the messages given stay as they are.
@@ -96,7 +108,10 @@ export async function maskForModel(
     },
   );
   const { tokens, cached, blocked, usage } = pass;
-  return { messages: masked, tokens, cache: cached, blocked, usage };
+  // after the whole request: a value may be found only behind the thinking that holds it
+  const all = { ...known, ...tokens };
+  const sent = masked.map((message) => sealedAsSigned(message, all));
+  return { messages: sent, tokens, cache: cached, blocked, usage };
 }
 
 /** A move with its tokens replaced by their values, and the tokens no map knows (an invalid answer). */
