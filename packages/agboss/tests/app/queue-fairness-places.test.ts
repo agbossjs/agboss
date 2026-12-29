@@ -170,20 +170,36 @@ describe("#1616 M5: a skip is counted only when a cap held every waiting row", (
 });
 
 describe("#1616 L3: a root put back does not take every turn", () => {
-  it("one slot, a tenant whose root is locked elsewhere: the other tenant's root is served at the next look", async () => {
-    const fair = made({ balancing: TenantRoundRobin }, 0, 1, {
-      endAtOnce: (id) => (id === "A-locked" ? { kind: "locked" } : undefined),
+  /** One slot; every root of tenant `a` is locked elsewhere. */
+  const lockedOfA = () =>
+    made({ balancing: TenantRoundRobin }, 0, 1, {
+      endAtOnce: (id) => (id.startsWith("A-") ? { kind: "locked" } : undefined),
     });
+
+  it("one slot, a tenant whose root is locked elsewhere: the other tenant's root is served at the next look, at once", async () => {
+    const fair = lockedOfA();
     const ingress = fair.queueOf("ingress");
-    await ingress.enqueue(queuedRoot("A-locked", { tenantId: "a", queuedAt: new Date(START) }));
+    await ingress.enqueue(queuedRoot("A-1", { tenantId: "a", queuedAt: new Date(START) }));
     await ingress.enqueue(queuedRoot("B-1", { tenantId: "b", queuedAt: new Date(START + 1) }));
+
     await startedWorker(fair);
-    expect(fair.started).toEqual(["A-locked"]);
 
-    await fair.clock.advance(seconds(1));
-    await flush();
+    // no time has passed: the locked root is skipped for its pause, and holds back nobody
+    expect(fair.started).toEqual(["A-1", "B-1"]);
+  });
 
-    expect(fair.started).toEqual(["A-locked", "B-1"]);
+  it("one slot, a tenant with several roots locked elsewhere: they do not all go before the other tenant's", async () => {
+    const fair = lockedOfA();
+    const ingress = fair.queueOf("ingress");
+    for (const [index, id] of ["A-1", "A-2", "A-3"].entries())
+      await ingress.enqueue(
+        queuedRoot(id, { tenantId: "a", threadId: id, queuedAt: new Date(START + index) }),
+      );
+    await ingress.enqueue(queuedRoot("B-1", { tenantId: "b", queuedAt: new Date(START + 9) }));
+
+    await startedWorker(fair);
+
+    expect(fair.started).toEqual(["A-1", "B-1"]);
   });
 
   it("nothing else waits: the root put back is claimed again", async () => {
