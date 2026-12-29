@@ -8,13 +8,17 @@ import { PauseStatus } from "./pause-record.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import { hours, type Milliseconds } from "../units/index.js";
 
-/** The statuses of a root record that ended (text: a record's status may be compared with them). */
+/**
+ * The statuses of a root record that ended (text: a record's status may be compared with them). A `written` one is a past turn
+ * that was never run: nothing of it can still move, and taken for live it would keep its thread for ever.
+ */
 const ENDED_STATUSES: readonly string[] = [
   ExecutionRecordStatus.Answered,
   ExecutionRecordStatus.Failed,
   ExecutionRecordStatus.Guarded,
   ExecutionRecordStatus.Stopped,
   ExecutionRecordStatus.Cancelled,
+  ExecutionRecordStatus.Written,
 ];
 
 /**
