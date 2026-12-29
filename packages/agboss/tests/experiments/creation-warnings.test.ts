@@ -122,13 +122,14 @@ describe("a split beside older ones of its workflow", () => {
   it("names the oldest one that covers its tenants: it gets no root until that one has ended", () => {
     const all = record("e-all", { tenantScope: "*" });
     const [own, other] = [record("e-own"), record("e-other", { tenantScope: "other" })];
-    const by = (id: string) => [
-      `experiment ${id} is older and takes every root of support this one asks for: it gets none until that one has ended`,
+    const by = (named: string) => [
+      `${named} takes every root of support this one asks for: it gets none until that one has ended`,
     ];
+    const everyTenants = by("an older experiment of every tenant");
 
-    expect(told("acme", [all, own])).toEqual(by("e-all"));
-    expect(told("acme", [own, all])).toEqual(by("e-own"));
-    expect(told("*", [other, all])).toEqual(by("e-all"));
+    expect(told("acme", [all, own])).toEqual(everyTenants);
+    expect(told("acme", [own, all])).toEqual(by("experiment e-own is older and"));
+    expect(told("*", [other, all])).toEqual(by("experiment e-all is older and"));
     expect(told("acme", [])).toEqual([]);
   });
 

@@ -31,10 +31,16 @@ function takenBy(
   older: readonly ExperimentRecord[],
 ): readonly string[] {
   const whole = older.find((one) => one.tenantScope === "*" || one.tenantScope === tenantScope);
-  if (whole !== undefined)
+  if (whole !== undefined) {
+    // an experiment of every tenant is not named to whoever asked for one tenant's: it may not be theirs to see
+    const named =
+      whole.tenantScope === tenantScope
+        ? `experiment ${whole.experimentId} is older and`
+        : "an older experiment of every tenant";
     return [
-      `experiment ${whole.experimentId} is older and takes every root of ${workflow} this one asks for: it gets none until that one has ended`,
+      `${named} takes every root of ${workflow} this one asks for: it gets none until that one has ended`,
     ];
+  }
   return older.map(
     ({ experimentId, tenantScope: tenant }) =>
       `experiment ${experimentId} is older and takes the roots of ${workflow} of tenant ${tenant}: this one gets none of them until that one has ended`,

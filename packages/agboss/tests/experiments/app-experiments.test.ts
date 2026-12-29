@@ -68,11 +68,18 @@ describe("#1665: app.experiments", () => {
     const third = await app.experiments.create(split());
     const elsewhere = await app.experiments.create(split({ mode: ExperimentMode.ShadowMirror }));
 
-    const taken = expect.stringContaining(
-      `experiment ${experiment.experimentId} is older and takes every root of variant-workflow`,
+    const rest = "takes every root of variant-workflow this one asks for";
+    const own = expect.stringContaining(
+      `experiment ${experiment.experimentId} is older and ${rest}`,
     ) as string;
-    for (const { warnings } of [second, third]) expect(warnings).toContainEqual(taken);
-    expect(elsewhere.warnings).not.toContainEqual(taken);
+    const unnamed = expect.stringContaining(
+      `an older experiment of every tenant ${rest}`,
+    ) as string;
+    // one tenant's asker is told that every tenant's split is in the way, not which one it is
+    expect(second.warnings).toContainEqual(unnamed);
+    expect(second.warnings.filter((one) => one.includes(experiment.experimentId))).toEqual([]);
+    expect(third.warnings).toContainEqual(own);
+    expect(elsewhere.warnings).not.toContainEqual(own);
   });
 
   test("create of every tenant's names the older split of one tenant", async ({ app, clock }) => {
