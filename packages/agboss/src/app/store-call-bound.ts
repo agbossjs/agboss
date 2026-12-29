@@ -1,6 +1,6 @@
 import { LIFECYCLE_HOOKS } from "../components/container/lifecycle-hooks.js";
 import type { Class } from "../components/injection.js";
-import { STORE_CONTRACTS } from "../infrastructure/contracts.js";
+import { STORE_CONTRACTS, UNTIMED_CONTRACTS } from "../infrastructure/contracts.js";
 import { isStoreWithoutVerdict } from "../infrastructure/store-call-timeout.js";
 import {
   errorOf,
@@ -114,6 +114,7 @@ function bounded<T>(parts: StoreCallParts, facts: CallFacts, pending: PromiseLik
         if (end()) void settleWith(parts, facts, error, reject);
       },
     );
+    if (UNTIMED_CONTRACTS.has(facts.call.contract)) return;
     // a clock that fails its sleep cannot time the call: the bound counts as reached
     const reached = async (): Promise<void> => {
       if (!end()) return;

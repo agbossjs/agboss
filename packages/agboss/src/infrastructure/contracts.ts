@@ -136,6 +136,12 @@ export const BOUNDED_CONTRACTS = new Set<Class>(
 );
 
 /**
+ * The bounded contracts whose calls have no time limit (#1609): none, but in a pod of the fault suite that a scenario freezes. Such a
+ * call waits for its answer whatever happens to its lease; what the store answers is judged like the answer of any bounded call.
+ */
+export const UNTIMED_CONTRACTS = new Set<Class>();
+
+/**
  * The contracts whose stores keep rows (#1470): every infrastructure contract but the time, the ids,
  * the log and the two file transformers. A store class extending one declares its `static dataMap`.
  */

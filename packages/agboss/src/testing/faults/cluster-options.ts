@@ -26,7 +26,8 @@ export interface FaultPodOptions {
   readonly shutdownTimeout?: Milliseconds;
   readonly maxConcurrentSteps?: number;
   /**
-   * The pod keeps the framework's store-call bound (#928; default: it does not). The scenarios
+   * The pod keeps the time limit of the framework's store calls (#928; default: it does not, and only that: a store's own
+   * timeout or lost connection hands the tree over on every pod, #1609). The scenarios
    * that freeze a pod (SIGSTOP) and release a call it held after the thaw model a store that
    * answers late; a bounded pod's overdue timers would give that call up first, and under load
    * that decides the run. The scenarios of the bound itself (22) run bounded.
