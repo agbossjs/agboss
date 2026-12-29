@@ -1483,5 +1483,32 @@
     "anchor": "if (missing.length === 0) return isNew;",
     "kind": "wall-clock",
     "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "queue-fairness",
+    "file": "src/infrastructure/sqlite/sqlite-waiting-tenants.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "queue === \"root\" ? ROOTS : `${CHILDREN} AND f.depth = ${String(depth)}`;",
+    "kind": "wall-clock",
+    "reason": "rowsAt always returns ROOTS even when counted() queries child_execution_queue, so the WITH RECURSIVE waiting CTE resolves root_execution_queue rowids against child_execution_queue; when a root rowid holds a lexicographically larger tenant_id than the child row at that rowid, f.tenant_id > w.tenant_id re-selects it forever in a synchronous C-level SQLite recursion that neither vitest's testTimeout nor Stryker's hit limit can interrupt (queue-fairness-bound.test.ts over 3 levels runs before sqlite-fair-front.test.ts, which kills it when run alone); CI rerun alone timed out at 1097.5 s and reproduced locally as ETIMEDOUT"
+  },
+  {
+    "shard": "flow-compensation",
+    "file": "src/flow/analyse/compensation-walk.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (seen.has(key)) continue; if (seen.size >= maxStates)",
+    "kind": "wall-clock",
+    "reason": "skipping the seen.has(key) guard causes walkCompensations to re-enqueue already-visited states forever on cyclic graphs (the first covering test, compensation-walk-repeated.test.ts 'a loop: one undo is not the undo of every run', is cyclic); because seen is a Set, seen.size stays bounded below maxStates (20,000) so the synchronous BFS loop never exits and no JS timer can interrupt it; CI rerun alone timed out at 826.4 s and reproduced locally as ETIMEDOUT"
+  },
+  {
+    "shard": "flow-compensation",
+    "file": "src/flow/analyse/compensation-walk.ts",
+    "mutator": "CallExpression",
+    "replacement": ";",
+    "anchor": "seen.add(key); const { state, outOfOrder } = undoing(arrived, undoables);",
+    "kind": "wall-clock",
+    "reason": "removing seen.add(key) leaves seen empty (seen.size stays 0 < maxStates), so walkCompensations re-enqueues every state forever on cyclic graphs (the first covering test, compensation-walk-repeated.test.ts 'a loop: one undo is not the undo of every run', is cyclic) in a synchronous BFS loop no JS timer can interrupt; CI rerun alone timed out at 819.2 s and reproduced locally as ETIMEDOUT"
   }
 ]
