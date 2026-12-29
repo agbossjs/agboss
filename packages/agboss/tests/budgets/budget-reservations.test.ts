@@ -500,6 +500,43 @@ describe("ReservationHold", () => {
     expect(hold.forCounter(tenantKey)).toBe(4);
   });
 
+  it("#1843: reserved by its row alone, the pass holds it too: a row gone from the next read is still reserved here", async () => {
+    const { hold, load, read } = await loadedWith(3);
+    const room = vi.fn(() => undefined);
+    const undo = hold.reserve("k-1", 3, [tenantCounter], room);
+    expect(room).not.toHaveBeenCalled();
+    expect(hold.forCounter(tenantKey)).toBe(3);
+
+    read.mockResolvedValue({ items: [] });
+    await load();
+    expect(hold.forCounter(tenantKey)).toBe(3);
+
+    undo();
+    expect(hold.forCounter(tenantKey)).toBe(0);
+  });
+
+  it("#1843: released while the rows are read: the row read before is not reserved again", async () => {
+    const { hold, load, read } = await loadedWith(3);
+    let answer = (): void => undefined;
+    read.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve({ items: [callRecord("k-1", 3), callRecord("k-2", 1)] });
+          };
+        }),
+    );
+    const loading = load();
+    hold.release("k-1");
+    answer();
+    await loading;
+    expect(hold.forCounter(tenantKey)).toBe(1);
+
+    read.mockResolvedValue({ items: [callRecord("k-1", 3)] });
+    await load();
+    expect(hold.forCounter(tenantKey)).toBe(3);
+  });
+
   it("#1843: undone after a newer read: the row that read found stays", async () => {
     const { hold, load, read } = await loadedWith(3);
     const undo = hold.reserve("k-1", 5, [tenantCounter], () => undefined);

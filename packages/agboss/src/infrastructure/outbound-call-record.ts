@@ -29,7 +29,7 @@ export interface OutboundCallStep {
 export interface OutboundCallCost {
   /** Declared price in USD (finite, > 0). */
   readonly usd: number;
-  /** Deterministic ledger entry id: booked at most once by `CostLedgerRepository.saveAll`. */
+  /** Its ledger entry's id, minted with the record and kept by every attempt: booked at most once by `CostLedgerRepository.saveAll`. */
   readonly ledgerId: string;
   /** Service name charged in the usage record (`outbound:<target>` or `a2a:<who>`). */
   readonly service: string;

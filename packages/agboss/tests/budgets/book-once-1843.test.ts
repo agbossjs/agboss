@@ -12,7 +12,10 @@ import { serviceUsageOf } from "../../src/components/spend-recorder.js";
 import type { UsageRecord } from "../../src/finops/usage.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { VirtualClock } from "../../src/testing/index.js";
-import { usd } from "../../src/units/index.js";
+import { days, usd } from "../../src/units/index.js";
+
+const KEY = "k-1";
+const LEDGER_ID = "outbound:k-1:price";
 
 const budget = {
   budget: { name: "tenant-daily" },
@@ -29,12 +32,12 @@ const setup = () => {
   const counters = [counterOf(budget, clock.now())];
   const price: UsageRecord = {
     ...serviceUsageOf({ service: "outbound:bank", cost: usd(0.6) }),
-    ledgerKey: { id: "outbound:k-1:price", madeAt: clock.now() },
+    ledgerKey: { id: LEDGER_ID, madeAt: clock.now() },
   };
   const spent = async () => (await ledger.findUsageByCounter(counters[0] as never)).spent;
   const marked = {
     ...price,
-    ledger: { state: LedgerState.Written, ledgerId: "outbound:k-1:price", madeAt: clock.now() },
+    ledger: { state: LedgerState.Written, ledgerId: LEDGER_ID, madeAt: clock.now() },
   };
   return { clock, ledger, meterOf, counters, price, spent, marked };
 };
@@ -49,7 +52,7 @@ describe("#1843: BudgetMeter.bookOnce", () => {
     await meter.refresh();
     const before = meter.remaining();
 
-    expect(await meter.bookOnce(price, counters)).toEqual(marked);
+    expect(await meter.bookOnce(price, counters, KEY)).toEqual(marked);
 
     expect(before).toBeCloseTo(0.4, 9);
     expect(meter.remaining()).toBeCloseTo(0.4, 9);
@@ -62,7 +65,7 @@ describe("#1843: BudgetMeter.bookOnce", () => {
     const meter = meterOf();
     await meter.refresh();
 
-    await meter.bookOnce(price, counters);
+    await meter.bookOnce(price, counters, KEY);
 
     expect(await spent()).toBe(0.6);
     expect(meter.remaining()).toBeCloseTo(0.4, 9);
@@ -76,8 +79,8 @@ describe("#1843: BudgetMeter.bookOnce", () => {
     await meter.settled();
     const saveAll = vi.spyOn(ledger, "saveAll");
 
-    expect(await meter.bookOnce(price, counters)).toEqual(marked);
-    expect(await meter.bookOnce(price, counters)).toEqual(marked);
+    expect(await meter.bookOnce(price, counters, KEY)).toEqual(marked);
+    expect(await meter.bookOnce(price, counters, KEY)).toEqual(marked);
 
     expect(saveAll).not.toHaveBeenCalled();
     expect(meter.remaining()).toBeCloseTo(0.4, 9);
@@ -88,7 +91,7 @@ describe("#1843: BudgetMeter.bookOnce", () => {
     const meter = meterOf();
     await meter.refresh();
 
-    await meter.bookOnce({ ...price, costUsd: usd(1.5) }, counters);
+    await meter.bookOnce({ ...price, costUsd: usd(1.5) }, counters, KEY);
 
     expect(meter.exhausted.aborted).toBe(true);
     expect(meter.exhausted.reason).toMatchObject({ code: "limit.budget" });
@@ -100,31 +103,115 @@ describe("#1843: BudgetMeter.bookOnce", () => {
     await meter.refresh();
     const saveAll = vi.spyOn(ledger, "saveAll").mockRejectedValue(
       new StoreError.LedgerEntryExpired({
-        ledgerIds: ["outbound:k-1:price"],
+        ledgerIds: [LEDGER_ID],
         prunedBefore: new Date(0),
       }),
     );
 
-    expect(await meter.bookOnce(price, counters)).toEqual(marked);
+    expect(await meter.bookOnce(price, counters, KEY)).toEqual(marked);
 
     await meter.settled();
     await meter.refresh();
     expect(saveAll).toHaveBeenCalledOnce();
   });
 
-  it("a write that fails is counted here and made again: once in the ledger, once in the pass", async () => {
+  it("a write that fails: owed, not counted, no budget exhausted by an entry the counter may hold; made again at the next read", async () => {
+    const { ledger, meterOf, counters, price, spent } = setup();
+    const maker = meterOf();
+    maker.tally([price]);
+    await maker.settled();
+    const meter = meterOf();
+    await meter.refresh();
+    vi.spyOn(ledger, "saveAll").mockRejectedValueOnce(new Error("ledger down"));
+
+    await meter.bookOnce(price, counters, KEY);
+    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+    expect(meter.exhausted.aborted).toBe(false);
+
+    await meter.settled();
+    await meter.refresh();
+    expect(await spent()).toBe(0.6);
+    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+    expect(meter.exhausted.aborted).toBe(false);
+  });
+
+  it("owed and never booked before: replayed again meanwhile, it is written once and counted once", async () => {
     const { ledger, meterOf, counters, price, spent } = setup();
     const meter = meterOf();
     await meter.refresh();
     vi.spyOn(ledger, "saveAll").mockRejectedValueOnce(new Error("ledger down"));
 
-    await meter.bookOnce(price, counters);
+    const kept = await meter.bookOnce(price, counters, KEY);
     expect(await spent()).toBe(0);
-    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+    await meter.bookOnce(price, counters, KEY);
+    await meter.record([kept]);
 
-    await meter.settled();
     expect(await spent()).toBe(0.6);
     expect(meter.remaining()).toBeCloseTo(0.4, 9);
+  });
+
+  it("an owed one taken in from elsewhere is counted once", async () => {
+    const { ledger, meterOf, counters, price } = setup();
+    const meter = meterOf();
+    await meter.refresh();
+    vi.spyOn(ledger, "saveAll").mockRejectedValueOnce(new Error("ledger down"));
+
+    const kept = await meter.bookOnce(price, counters, KEY);
+    await meter.takeRecordedElsewhere([kept]);
+
+    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+  });
+
+  it("made again a day later, it goes to the counters it was reserved in, never to today's", async () => {
+    const { clock, ledger, meterOf, counters, price, spent } = setup();
+    await clock.advance(days(1));
+    const meter = meterOf();
+    await meter.refresh();
+    vi.spyOn(ledger, "saveAll").mockRejectedValueOnce(new Error("ledger down"));
+
+    await meter.bookOnce(price, counters, KEY);
+    await meter.settled();
+
+    expect(await spent()).toBe(0.6);
+    expect((await ledger.findUsageByCounter(counterOf(budget, clock.now()))).spent).toBe(0);
+    expect(meter.remaining()).toBe(1);
+  });
+
+  it("made again when the ledger keeps its entry no more: final, the pass reads on", async () => {
+    const { ledger, meterOf, counters, price } = setup();
+    const meter = meterOf();
+    await meter.refresh();
+    const saveAll = vi
+      .spyOn(ledger, "saveAll")
+      .mockRejectedValueOnce(new Error("ledger down"))
+      .mockRejectedValue(
+        new StoreError.LedgerEntryExpired({ ledgerIds: [LEDGER_ID], prunedBefore: new Date(0) }),
+      );
+
+    await meter.bookOnce(price, counters, KEY);
+    await meter.refresh();
+    await meter.settled();
+    await meter.refresh();
+
+    expect(saveAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("the call's reservation is held until its price is counted, then gone", async () => {
+    const { ledger, meterOf, counters, price } = setup();
+    const meter = meterOf();
+    await meter.refresh();
+    meter.reserve(KEY, 0.6, counters);
+    vi.spyOn(ledger, "saveAll").mockRejectedValueOnce(new Error("ledger down"));
+
+    await meter.bookOnce(price, counters, KEY);
+    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+    await meter.settled();
+    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+
+    meter.reserve(KEY, 0.3, counters);
+    await meter.bookOnce(price, counters, KEY);
+    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+    expect(meter.exhausted.aborted).toBe(false);
   });
 
   it("a counter that cannot be read after the write: booked still, and counted by the visit's record", async () => {
@@ -133,7 +220,7 @@ describe("#1843: BudgetMeter.bookOnce", () => {
     await meter.refresh();
     vi.spyOn(ledger, "findUsageByCounter").mockRejectedValueOnce(new Error("ledger down"));
 
-    const kept = await meter.bookOnce(price, counters);
+    const kept = await meter.bookOnce(price, counters, KEY);
     expect(await spent()).toBe(0.6);
 
     await meter.record([kept]);
@@ -142,11 +229,11 @@ describe("#1843: BudgetMeter.bookOnce", () => {
 
   it("a price with no counters goes to the execution's own; with no budgets at all it stays unbooked", async () => {
     const { clock, ledger, meterOf, price, spent } = setup();
-    await meterOf().bookOnce(price, []);
+    await meterOf().bookOnce(price, [], KEY);
     expect(await spent()).toBe(0.6);
 
     const saveAll = vi.spyOn(ledger, "saveAll");
-    expect(await new BudgetMeter([], ledger, clock, 0).bookOnce(price, [])).toBe(price);
+    expect(await new BudgetMeter([], ledger, clock, 0).bookOnce(price, [], KEY)).toBe(price);
     expect(saveAll).not.toHaveBeenCalled();
   });
 

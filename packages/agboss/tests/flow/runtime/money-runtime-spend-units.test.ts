@@ -277,8 +277,8 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
     expect(reserve).toHaveBeenCalledWith("k-1", 2.5, []);
     services.releaseBudgetReservation?.("k-1");
     expect(releaseReservation).toHaveBeenCalledWith("k-1");
-    expect(await services.bookOnce?.(lost, [])).toBe(booked);
-    expect(bookOnce).toHaveBeenCalledWith(lost, []);
+    expect(await services.bookOnce?.(lost, [], "k-1")).toBe(booked);
+    expect(bookOnce).toHaveBeenCalledWith(lost, [], "k-1");
   });
 });
 

@@ -59,7 +59,7 @@ SQLite) it can close a live sender's lease early and lift the hold.
 - A call that declares `costPerCall` (`Idempotency.sendOnce` or `@A2AAgent`) stores that price on its pending intent,
   reserves it against the execution's budgets across restarts, takeovers, pauses, holds, cancels, and child executions
   (against the root's budget) — and across every tenant for `BudgetScope.Application` dollar budgets via
-  `findAllPendingByCounters` — books it once under a deterministic ledger id when executed or settled as `"executed"`,
+  `findAllPendingByCounters` — books it once, under the ledger id its record keeps, when executed or settled as `"executed"`,
   and releases the reservation when not executed. The branches of `inParallel` and `forEachItem` reserve as a step of
   the path does. A call sent again after a failure is checked and reserved again, at the price it declares now.
 - A call that ended before the entries the ledger keeps (`retention.costLedgerEntries`) is not booked again: the log

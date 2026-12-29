@@ -135,7 +135,8 @@ export const budgetServicesOf = (limits: ExecutionLimits): Partial<FrameServices
   releaseBudgetReservation: (idempotencyKey) => {
     limits.budgets.releaseReservation(idempotencyKey);
   },
-  bookOnce: (record, counters) => limits.budgets.bookOnce(record, counters),
+  bookOnce: (record, counters, idempotencyKey) =>
+    limits.budgets.bookOnce(record, counters, idempotencyKey),
 });
 
 /** The kinds whose visit is a step: agents, routers, actions and external tasks (#1278, D8). */

@@ -21,6 +21,7 @@ import {
   WorkflowStart,
   listOf,
   type BudgetHandler,
+  type IdempotencySendOptions,
 } from "../../src/index.js";
 import type { Class } from "../../src/components/injection.js";
 import { Text, WorkflowStartTextDto } from "../../src/dto/index.js";
@@ -32,8 +33,8 @@ import {
 } from "../../src/infrastructure/outbound-call.repository.js";
 import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { testWith, type TestApp } from "../../src/testing/index.js";
-import { days, hours, seconds, usd, type Usd } from "../../src/units/index.js";
+import { TestConcurrency, testWith, type TestApp } from "../../src/testing/index.js";
+import { days, hours, minutes, seconds, usd, type Usd } from "../../src/units/index.js";
 import { settle } from "./fixtures/fence-takeover.js";
 import { execute, onStart, toAction } from "../helpers/flow.js";
 import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
@@ -49,12 +50,20 @@ const bank = {
   answers: new Map<string, "ok" | "unknown" | "refused">(),
   orderPrice: 0.6,
   sent: [] as string[],
+  /** How long the bank keeps the order's record. */
+  ttl: Ttl.Forever as IdempotencySendOptions<unknown, unknown>["ttl"],
 };
+
+/** The branch that pays later, and what it waits for. */
+const later = { isStarted: false, isFirstBooked: false };
 
 beforeEach(() => {
   bank.answers.clear();
   bank.orderPrice = 0.6;
   bank.sent.length = 0;
+  bank.ttl = Ttl.Forever;
+  later.isStarted = false;
+  later.isFirstBooked = false;
   resetLogged();
 });
 
@@ -91,7 +100,7 @@ const pay = (idempotency: Idempotency, name: string, price: number, key?: string
     operation: "charge",
     request: { name },
     timeout: seconds(1),
-    ttl: Ttl.Forever,
+    ttl: bank.ttl,
     costPerCall: usd(price),
     onUnknown: "hold",
     isDefiniteFailure: () => bank.answers.get(name) === "refused",
@@ -131,6 +140,29 @@ const First = payingOf("first-sixty", "first", 0.6);
 const Second = payingOf("second-sixty", "second", 0.6);
 const Over = payingOf("over", "over", 5);
 const Ninety = payingOf("ninety", "ninety", 0.9);
+/** Pays $0.60 once its sibling runs. */
+@Action({ ...PAYING, name: "side-by-side-action" })
+class SideBySide {
+  constructor(private readonly idempotency: Idempotency) {}
+
+  async execute(): Promise<void> {
+    while (!later.isStarted) await settle();
+    await pay(this.idempotency, "side", 0.6);
+  }
+}
+
+/** Under way while its sibling pays, then pays what there is room for. */
+@Action({ ...PAYING, name: "later-action" })
+class Later {
+  constructor(private readonly idempotency: Idempotency) {}
+
+  async execute(): Promise<void> {
+    later.isStarted = true;
+    while (!later.isFirstBooked) await settle();
+    await pay(this.idempotency, "later", 0.1);
+  }
+}
+
 const Cheap = payingOf("cheap", "cheap", 0.1);
 const Held = payingOf("held", "held", 0.1);
 
@@ -239,6 +271,12 @@ function makeApp(name: string, isSqlite: boolean) {
     branches: workflowOf("branches", (s, f) =>
       onStart(s)
         .inParallel([toAction(First), toAction(Second)])
+        .join()
+        .toFinish(f),
+    ),
+    siblings: workflowOf("siblings", (s, f) =>
+      onStart(s)
+        .inParallel([toAction(SideBySide), toAction(Later)])
         .join()
         .toFinish(f),
     ),
@@ -414,6 +452,21 @@ for (const store of ["memory", "sqlite"] as const) {
       expect(await tenantSpent(app, clock.now())).toBeCloseTo(0.9, 9);
     });
 
+    test("paid again under its business key once the first record's ttl is over: two payments, both booked", async ({
+      app,
+      clock,
+    }) => {
+      await app.ready();
+      bank.ttl = hours(1);
+      bank.orderPrice = 0.2;
+      await execute(app, flows.order.start, input, { threadId: "t-1" });
+      for (let minute = 0; minute < 180; minute += 1) await clock.advance(minutes(1));
+      await execute(app, flows.order.start, input, { threadId: "t-2" });
+
+      expect(bank.sent).toEqual(["order", "order"]);
+      expect(await tenantSpent(app, clock.now())).toBe(0.4);
+    });
+
     test("held for longer than the ledger keeps entries, then settled: the tree goes on", async ({
       app,
       clock,
@@ -451,6 +504,33 @@ for (const store of ["memory", "sqlite"] as const) {
       expect(write.mock.calls.length).toBeGreaterThan(1);
       expect(await statusOf(app, executionId)).toBe("answered");
       expect(await tenantSpent(app, clock.now())).toBe(0.2);
+    });
+  });
+}
+
+for (const store of ["memory", "sqlite"] as const) {
+  const { application, flows } = makeApp(`price-real-${store}`, store === "sqlite");
+
+  describe(`#1843: branches that pay at the same time, on ${store}`, () => {
+    const test = testWith(application, { storage: "listed", concurrency: TestConcurrency.Real });
+
+    test("a branch's paid call is counted once: its sibling is not stopped", async ({
+      app,
+      clock,
+    }) => {
+      await app.ready();
+      const ledger = app.resolve(CostLedgerRepository);
+      const saveAll = ledger.saveAll.bind(ledger);
+      vi.spyOn(ledger, "saveAll").mockImplementation(async (...write) => {
+        later.isFirstBooked = true;
+        await saveAll(...write);
+      });
+
+      const { status } = await execute(app, flows.siblings.start, input, { threadId: "t" });
+
+      expect(status).toBe(ExecutionStatus.Finished);
+      expect(bank.sent).toEqual(["side", "later"]);
+      expect(await tenantSpent(app, clock.now())).toBeCloseTo(0.7, 9);
     });
   });
 }

@@ -28,6 +28,8 @@ const EMPTY_RELEASED: ReadonlySet<string> = new Set();
 export class ReservationHold {
   #stored = new Map<string, ReservedCall>();
   readonly #local = new Map<string, ReservedCall>();
+  /** The keys released since the last `load` began. */
+  #releasedMeanwhile = new Set<string>();
 
   async load(
     store: OutboundReservationStore | undefined,
@@ -35,12 +37,18 @@ export class ReservationHold {
     knownTenantId: string | undefined,
     now: Date,
   ): Promise<void> {
-    this.#stored = await storedReservationsOf(store, records, knownTenantId, now);
+    const released = new Set<string>();
+    this.#releasedMeanwhile = released;
+    const stored = await storedReservationsOf(store, records, knownTenantId, now);
+    // a call that ended as the rows were read is booked, or is not to be: its row is out of date
+    for (const id of released) stored.delete(id);
+    this.#stored = stored;
   }
 
   /**
    * Reserves a call's price in place of what is reserved under its key, once `breachOf` finds room for it; thrown is what
-   * it finds else, and nothing changed. A key that reserves as much already is left as it is. What it returns undoes it.
+   * it finds else, and nothing changed. A key that reserves as much already needs no room; the pass holds it itself from now on,
+   * for its row may be gone at the next read. What it returns undoes it.
    */
   reserve(
     idempotencyKey: string,
@@ -49,10 +57,14 @@ export class ReservationHold {
     breachOf: (extra: Spend) => Error | undefined,
   ): () => void {
     const wanted = reservedOf(costUsd, counters);
-    const isReserved = [this.#local, this.#stored].some((held) =>
-      covers(held.get(idempotencyKey), wanted),
-    );
-    if (!Number.isFinite(costUsd) || costUsd <= 0 || isReserved) return () => undefined;
+    const local = this.#local.get(idempotencyKey);
+    if (!Number.isFinite(costUsd) || costUsd <= 0 || covers(local, wanted)) return () => undefined;
+    if (covers(this.#stored.get(idempotencyKey), wanted)) {
+      this.#local.set(idempotencyKey, wanted);
+      return () => {
+        this.#restoreLocal(idempotencyKey, local);
+      };
+    }
     const putBack = this.#setAside(idempotencyKey);
     const breach = breachOf({ usd: costUsd, tokens: 0 });
     if (breach !== undefined) {
@@ -70,15 +82,21 @@ export class ReservationHold {
   #setAside(idempotencyKey: string): () => void {
     const [stored, local] = [this.#stored, this.#local.get(idempotencyKey)];
     const row = stored.get(idempotencyKey);
-    this.release(idempotencyKey);
+    this.#local.delete(idempotencyKey);
+    stored.delete(idempotencyKey);
     return () => {
-      this.#local.delete(idempotencyKey);
-      if (local !== undefined) this.#local.set(idempotencyKey, local);
+      this.#restoreLocal(idempotencyKey, local);
       if (row !== undefined) stored.set(idempotencyKey, row);
     };
   }
 
+  #restoreLocal(idempotencyKey: string, before: ReservedCall | undefined): void {
+    if (before === undefined) this.#local.delete(idempotencyKey);
+    else this.#local.set(idempotencyKey, before);
+  }
+
   release(idempotencyKey: string): void {
+    this.#releasedMeanwhile.add(idempotencyKey);
     this.#local.delete(idempotencyKey);
     this.#stored.delete(idempotencyKey);
   }

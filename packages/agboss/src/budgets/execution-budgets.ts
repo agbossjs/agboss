@@ -112,7 +112,7 @@ export class BudgetMeter implements BudgetCheck {
   }
 
   async #flushUnwritten(): Promise<void> {
-    await this.#io.writeUnwritten(() => this.#readCounters(), this.#keepRead);
+    await this.#io.flush(() => this.#readCounters(), this.#keepRead);
   }
 
   readonly #keepRead = (values: ReadonlyMap<string, Spend>, recorded: Spend): void => {
@@ -229,21 +229,19 @@ export class BudgetMeter implements BudgetCheck {
 
   /**
    * Books `record`, spend an earlier pass or another execution may have booked under its `ledgerKey` (#1843: a completed
-   * call replayed). The ledger adds it once, and it is counted from the read after that, never tallied: a tally beside a
-   * counter that holds it already would exhaust a budget with money spent once. One the ledger refuses as too old was
-   * booked, or can be no more: final. A write that failed is made again as a tally's is.
+   * call replayed), and lets the reservation of its call go as it is counted: from the read after the write, never tallied
+   * beside a counter that may hold it. A write that failed is made again at the next read, to the same `counters`.
    */
-  async bookOnce(record: UsageRecord, counters: readonly CostCounter[]): Promise<UsageRecord> {
+  async bookOnce(
+    record: UsageRecord,
+    counters: readonly CostCounter[],
+    idempotencyKey: string,
+  ): Promise<UsageRecord> {
     const to = counters.length > 0 ? counters : this.countersNow();
     if (to.length === 0) return record;
-    const entry = this.#io.entryOf(record);
-    const kept = writtenAs(record, entry);
-    await this.#io.inTurn(async () => {
-      if (this.#io.ids.has(entry.ledgerId)) return;
-      if (await this.#io.isBooked(to, entry, kept))
-        await this.#takeIn([kept]).catch(() => undefined);
-      this.#stopIfExhausted([]);
-    });
+    const kept = this.#io.owe(record, to, this.releaseReservation.bind(this, idempotencyKey));
+    await this.settled().catch(() => undefined);
+    if (!this.#io.isOwing) this.#stopIfExhausted([]);
     return kept;
   }
 
@@ -278,9 +276,11 @@ export class BudgetMeter implements BudgetCheck {
 
   takeRecordedElsewhere(records: readonly UsageRecord[]): Promise<void> {
     if (this.records.length === 0) return Promise.resolve();
-    return this.#io.inTurn(() =>
-      this.#takeIn(this.made.takenIn(this.#io.ids.uncounted(records, true))),
-    );
+    return this.#io.inTurn(async () => {
+      // what is owed is counted first: it may be among these (#1843)
+      await this.#flushUnwritten();
+      await this.#takeIn(this.made.takenIn(this.#io.ids.uncounted(records, true)));
+    });
   }
 
   record(records: readonly UsageRecord[]): Promise<void> {

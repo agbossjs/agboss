@@ -97,10 +97,12 @@ export interface FrameServices extends CallRecorders {
   readonly releaseBudgetReservation?: (idempotencyKey: string) => void;
   /**
    * Books spend that may be in the ledger already (#1843, a completed call replayed) under its `ledgerKey`, to `counters`:
-   * never counted a second time, not even until the ledger answers. The record to report, marked as in the ledger.
+   * never counted a second time, not even until the ledger answers. What is reserved under `idempotencyKey` is released as it
+   * is counted. The record to report, marked as in the ledger.
    */
   readonly bookOnce?: (
     record: UsageRecord,
     counters: readonly CostCounter[],
+    idempotencyKey: string,
   ) => Promise<UsageRecord>;
 }

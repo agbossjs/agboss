@@ -8,7 +8,8 @@ import {
   assertValidSendOptions,
   bookCallCost,
   callCostOf,
-  defaultPriceLedgerId,
+  bookReplayedCost,
+  nextCostOf,
   pricePolicyOf,
   priceRunFieldsOf,
   releaseCallCost,
@@ -17,7 +18,10 @@ import {
 } from "../../src/app/outbound-call-cost.js";
 import type { CallRun } from "../../src/app/outbound-call-parts.js";
 import type { CallAnswer } from "../../src/app/outbound-call-answer.js";
-import type { OutboundCallCost } from "../../src/infrastructure/outbound-call-record.js";
+import type {
+  OutboundCallCost,
+  OutboundCallRecord,
+} from "../../src/infrastructure/outbound-call-record.js";
 import { BudgetScope, OutboundRecovery, Reconciliation, Ttl } from "../../src/index.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
@@ -179,6 +183,13 @@ describe("#1843: callCostOf, reserveCallCost, releaseCallCost, bookCallCost", ()
     period: "2026-01-05",
   };
 
+  const COST: OutboundCallCost = {
+    usd: 0.5,
+    ledgerId: "outbound:wire-key-1:price",
+    service: "outbound:stripe",
+    counters: [sampleCounter],
+  };
+
   it("returns undefined for undefined, non-finite, zero, or negative prices", () => {
     for (const price of [undefined, Number.NaN as Usd, 0 as Usd, -1 as Usd]) {
       expect(callCostOf(makeRun({ costPerCall: price }))).toBeUndefined();
@@ -187,12 +198,15 @@ describe("#1843: callCostOf, reserveCallCost, releaseCallCost, bookCallCost", ()
 
   it("builds default service, ledgerId, and empty counters when hooks are absent or return undefined", () => {
     const run = makeRun({ costPerCall: usd(0.5) });
-    expect(callCostOf(run)).toEqual({
+    const cost = callCostOf(run);
+    expect(cost).toEqual({
       usd: 0.5,
-      ledgerId: defaultPriceLedgerId("wire-key-1"),
+      ledgerId: expect.stringMatching(/^outbound:wire-key-1:[0-9a-f-]{36}:price$/),
       service: "outbound:stripe",
       counters: [],
     });
+    // the next record under the key is another payment
+    expect(callCostOf(run)?.ledgerId).not.toBe(cost?.ledgerId);
 
     const runWithUndefinedCounters = makeRun({
       costPerCall: usd(0.5),
@@ -291,5 +305,54 @@ describe("#1843: callCostOf, reserveCallCost, releaseCallCost, bookCallCost", ()
       madeAt,
     );
     expect(releaseOnly).toHaveBeenCalledWith("wire-key-1");
+  });
+
+  it("bookCallCost gives the reservation back before it reports: never both at once", () => {
+    const order: string[] = [];
+    const run = makeRun({
+      services: {
+        reportUsage: () => order.push("reported"),
+        releaseBudgetReservation: () => order.push("released"),
+      },
+    });
+
+    bookCallCost(run, COST, {}, new Date(0));
+
+    expect(order).toEqual(["released", "reported"]);
+  });
+
+  it("bookReplayedCost leaves the reservation to bookOnce, and reports what it gives back", async () => {
+    const kept = { caller: "kept" };
+    const bookOnce = vi.fn(() => Promise.resolve(kept));
+    const reportUsage = vi.fn();
+    const releaseBudgetReservation = vi.fn();
+    const run = makeRun({
+      services: { bookOnce, reportUsage, releaseBudgetReservation } as never,
+    });
+
+    await bookReplayedCost(run, COST, {}, new Date(0));
+
+    expect(bookOnce).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ledgerKey: { id: COST.ledgerId, madeAt: new Date(0) } }),
+      COST.counters,
+      "wire-key-1",
+    );
+    expect(reportUsage).toHaveBeenCalledExactlyOnceWith(kept);
+    expect(releaseBudgetReservation).not.toHaveBeenCalled();
+  });
+
+  it("nextCostOf: the price now under the record's ledger id; none declared, the old one only while it may be owed", () => {
+    const priced = makeRun({ costPerCall: usd(0.75) });
+    const free = makeRun({});
+    const found = { cost: COST } as OutboundCallRecord;
+    const unpriced = {} as OutboundCallRecord;
+
+    expect(nextCostOf(priced, found, false)).toMatchObject({
+      cost: { usd: 0.75, ledgerId: COST.ledgerId },
+    });
+    expect(nextCostOf(priced, unpriced, false).cost?.ledgerId).toMatch(/^outbound:wire-key-1:/);
+    expect(nextCostOf(free, found, true)).toEqual({ cost: COST });
+    expect(nextCostOf(free, found, false)).toEqual({ cost: null });
+    expect(nextCostOf(free, unpriced, false)).toEqual({});
   });
 });
