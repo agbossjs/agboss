@@ -100,6 +100,13 @@ function deleteRowsOf(
 }
 
 /**
+ * A Turn that ran and began since the cutoff: it keeps its thread whatever `last_active_at` says (#1609). A store up to 0.1.3 let a
+ * past Turn that a shadow replay wrote move that time back.
+ */
+const RAN_SINCE = `SELECT 1 FROM terns z WHERE z.tenant_id = t.tenant_id AND z.thread_id = t.id
+  AND z.status <> 'written' AND z.created_at >= ?`;
+
+/**
  * Removes the thread in one write transaction — only if it is still idle past the cutoff and has no
  * Turn of a live status (read inside the transaction: a Turn written since is never lost).
  */
@@ -120,7 +127,7 @@ function removeThread(
     const stillIdle = db
       .prepare(
         `SELECT 1 FROM threads t WHERE t.tenant_id = ? AND t.id = ? AND t.bundle = ?
-         AND t.is_swept = 0 AND t.last_active_at < ?
+         AND t.is_swept = 0 AND t.last_active_at < ? AND NOT EXISTS (${RAN_SINCE})
          AND NOT EXISTS (SELECT 1 FROM terns x WHERE x.tenant_id = t.tenant_id AND x.thread_id = t.id
            AND x.status IN (${placeholders(LIVE_STATUSES.length)}))
          AND NOT EXISTS (SELECT 1 FROM terns y WHERE y.tenant_id = t.tenant_id AND y.thread_id = t.id
@@ -130,6 +137,7 @@ function removeThread(
         tenantId,
         threadId,
         workflow,
+        cutoff.toISOString(),
         cutoff.toISOString(),
         ...LIVE_STATUSES,
         ...(runs.length === 0 ? [""] : runs),

@@ -213,7 +213,8 @@ export abstract class ExecutionRecordRepository {
    * The sweep of `@Memory({ ttl })` (#1303): removes each workflow's threads last active before its
    * `cutoffs` entry, with their records, summaries, owners and pause answers — never a thread with a
    * `running`, `paused` or `queued` record, or of a run `isEnded` does not answer `true` for (asked
-   * once per run), decided again inside the removal. How many threads went (a bounded batch).
+   * once per run), nor one with a record created since the cutoff, unless it is `written`: decided again inside the removal. A
+   * thread's activity is its newest write: one with an older time never moves it back (#1609). How many threads went (a bounded batch).
    */
   abstract deleteIdleThreads(
     cutoffs: ReadonlyMap<string, Date>,

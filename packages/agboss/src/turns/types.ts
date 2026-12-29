@@ -304,7 +304,8 @@ export interface TurnStore extends MemoryStore, BuildStore, OpenRootStore {
    * Removes the idle threads of each workflow — last active before its cutoff — with their Turns,
    * summaries, owners and pause answers (#1303): the sweep of `@Memory({ ttl })`. A thread with a
    * Turn that is `running`, `paused` or `queued`, or of a run `isEnded` does not answer `true` for, is
-   * never removed (checked again inside the removal). The number of threads removed.
+   * never removed, nor one with a Turn that began since the cutoff, unless it is `written` (all checked inside the removal). A
+   * thread's activity never moves back: a write with an older time leaves it (#1609). The number of threads removed.
    */
   readonly deleteIdleThreads: (
     cutoffs: ReadonlyMap<string, Date>,

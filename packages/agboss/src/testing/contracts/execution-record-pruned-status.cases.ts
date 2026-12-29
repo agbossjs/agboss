@@ -3,7 +3,7 @@ import {
   ExecutionRecordStatus,
   type ExecutionRecordRepository,
 } from "../../infrastructure/execution-record.repository.js";
-import { bytes } from "../../units/index.js";
+import { bytes, usd } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { record, WORKFLOW } from "./execution-record-idle-sweep.cases.js";
 
@@ -37,11 +37,18 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
-    name: "limits that are none (no limit, a count below 1 or not whole) are a RangeError, and nothing goes",
+    name: "limits that are none (no limit, a count below 1 or not whole) are a RangeError, and nothing goes: no record, and no summary past those its memory reads",
     run: async ({ first }) => {
       const thread = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });
-      for (const run of ["t1", "t2", "t3"])
-        await first.append(record(thread, run, ExecutionRecordStatus.Answered));
+      for (const run of ["t1", "t2", "t3"]) {
+        const { id } = await first.append(record(thread, run, ExecutionRecordStatus.Answered));
+        await first.addSummary({
+          ...{ tenantId: "default", threadId: thread, workflow: WORKFLOW, memory: "desk-memory" },
+          ...{ fromTurnId: id, toTurnId: id, turns: 1, text: `up to ${run}`, costUsd: usd(0) },
+        });
+      }
+      // of three summaries the memory reads one: a prune that looked at them before its limits would remove two
+      const compactions = [{ memory: "desk-memory", summaries: 1 }];
 
       for (const limits of [
         [],
@@ -51,7 +58,10 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
         [{ maxSize: bytes(1), maxTurns: 0 }],
         [{ maxTurns: 1 }, { maxTurns: -1 }],
       ])
-        await expect(first.pruneThreadTurns("default", thread, limits)).rejects.toThrow(RangeError);
+        await expect(
+          first.pruneThreadTurns("default", thread, limits, compactions),
+        ).rejects.toThrow(RangeError);
+      expect(await first.summaryCount("default", thread, "desk-memory")).toBe(3);
       const left = await first.lastTurns("default", thread, 100);
       expect(left.map(({ runId }) => runId)).toEqual(["t1", "t2", "t3"]);
     },

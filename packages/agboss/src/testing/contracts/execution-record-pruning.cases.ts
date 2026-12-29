@@ -78,20 +78,16 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
-    name: "a running or paused record stays where it is, whatever its age",
+    name: "a running, paused or queued record stays where it is, whatever its age",
     run: async ({ first }) => {
-      const { thread } = await threadOf(first, [
-        ExecutionRecordStatus.Running,
-        ANSWERED,
-        ExecutionRecordStatus.Paused,
-        ANSWERED,
-        ANSWERED,
-      ]);
+      const { Running, Paused, Queued } = ExecutionRecordStatus;
+      const statuses = [Running, ANSWERED, Paused, ANSWERED, Queued, ANSWERED];
+      const { thread } = await threadOf(first, statuses);
 
       const { removed } = await first.pruneThreadTurns("default", thread, [{ maxTurns: 1 }]);
 
       expect(removed).toBe(2);
-      expect(await tasks(first, thread)).toEqual(["t1", "t3", "t5"]);
+      expect(await tasks(first, thread)).toEqual(["t1", "t3", "t5", "t6"]);
     },
   },
   {
