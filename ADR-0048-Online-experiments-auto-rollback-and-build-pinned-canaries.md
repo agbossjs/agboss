@@ -29,7 +29,8 @@ aborted canary's runs pollute the default reflection.
    for no arm: it had some of the variant.
 3. **Every change is a compare-and-set on the record's `version`.** An operator's reweight and a guardrail's rollback racing on
    two instances both land: the loser reads the winner's record and decides again; after a few losses `experiment.conflict`,
-   nothing written.
+   nothing written. What the monitor decides — a mark, a step, a promotion — holds for the weight it judged: when an operator gave the
+   variant another one during the look, the operator's stands and nothing is written.
 4. **Each variant is judged hour against hour, by a test that may be looked at as often as one likes.** The evidence against
    "the variant's rate is at most `limit` above control's" is an e-process: for each hour that is over and that both arms ran in, a
    product of likelihood ratios of the variant's and control's counts, whose expected value under that hypothesis is at most 1
@@ -41,8 +42,11 @@ aborted canary's runs pollute the default reflection.
    Tests that allow for Optional Stopping", arXiv:2106.02693 (Theorem 1): one looks between blocks, never inside one, so a
    comparison reads only hours that are over. The stakes put on later starts let it find a variant that breaks after days.
    The 5 % of an experiment is split over its variants (Bonferroni, the ended ones too) and over the tests of a variant: error
-   0.30, spin, guardrail blocks, stalled pauses, p95 and absolute failure 0.10 each, non-inferiority 0.20. A variant added later
-   has its own share of the count at that time on top.
+   0.30, spin, guardrail blocks, stalled pauses, p95 and absolute failure 0.10 each, non-inferiority 0.20. **The 5 % is of the
+   variants an experiment begins with.** One added later is tested at 5 % over the count at that time, on top of what the others were
+   tested at before: `n` variants that grow to `m` one at a time are wrong in at most `5 % · (1 + 1/(n+1) + … + 1/m)` of the
+   experiments, 13.6 % for one that grows to eight. Whoever wants 5 % names every variant at the start, with weight 0 if need be. Each new
+   weight of a variant is one more test of its non-inferiority, at that test's share.
 
    Measured, seeded, 336 hourly looks (14 days), runs an hour of control/variant:
 
@@ -65,7 +69,7 @@ aborted canary's runs pollute the default reflection.
    canary needs a wider `nonInferiorityMargin`. Runs of one sticky thread or owner are taken as independent; they are not quite,
    which makes the evidence surer than it should be where few subjects make most of the runs. An hour is read
    once nothing can change it any more. The rollups count a run in the hour it ends, so an open pause of an earlier hour changes
-   nothing there; a run a crashed instance did not count is counted ten minutes later or more, so an hour waits 15 minutes after its
+   nothing there but its stalled runs (item 5), which are compared later; a run a crashed instance did not count is counted ten minutes later or more, so an hour waits 15 minutes after its
    end. `maturityLag` (1 h, from the end of the hour; one below the 15 minutes changes nothing) holds back an hour while pauses are open at its end (all that opened up to it minus all that closed).
 5. **A guardrail rolls back its variant alone.** Executions the framework holds (ADR-0040; a person's pause is none) and spend are
    counted and act at once. A hold the variant caused (`restored-value-invalid`, `model-snapshot-mismatch`) counts against
@@ -73,7 +77,12 @@ aborted canary's runs pollute the default reflection.
    person: one the hold policy lifts by itself does not until its `maxAttempts` are spent, and `variant-unavailable` never does — a dead worker is no fault of the variant. A rate acts only on what is
    certain of it: worse than control; error over `maxErrorRateDelta`, or grossly over `grossErrorRateDelta`; spin, guardrail
    blocks, stalled pauses; the share of runs slower than `maxP95ExecutionLatencyFactor` times control's p95 — all on
-   `guardrailMinRuns` runs in hours control ran too. More than `maxFailedRunRate` of the runs failed needs no control. A
+   `guardrailMinRuns` runs in hours control ran too. **A stalled pause is compared within its cohort**: of the runs that asked a pause in
+   an hour, or ended in it and never asked one (`pauseCohortRuns`), how many had a pause of that hour that waited past its reminder or
+   `stalledPauseAfter` (`stalledPauseRuns`, a run once however many of its pauses wait). Both are counted in the hour of the asking, so a reweight between the asking and
+   the stall moves neither against the other, and a variant whose every run hangs has a cohort though none of its runs ends. An hour
+   is compared `stalledPauseAfter` (24 h) and the 15 minutes after its end; the 20 runs are of the cohort. A pause whose reminder comes later than
+   `stalledPauseAfter` is added to its hour when it stalls, on both sides alike. More than `maxFailedRunRate` of the runs failed needs no control. A
    build with no live worker past `targetBuildOfflineGrace` is `offline_build`; a profile roots wait for and no worker can run, as long,
    is `profile-unavailable`. **That nobody can needs proof, not a queue that stands still**: every live worker that could take the
    variant's roots (a primary one; of the pinned build when there is one) tried the profile, failed and says so with its beat
@@ -89,7 +98,9 @@ aborted canary's runs pollute the default reflection.
    recorded time, is unknown: `execution_p95` cannot see it, so nothing is promoted on it, whatever the objective
    (`latency-unknown`).
 6. **Promotion.** A variant is fit when it is non-inferior within the margin with enough runs, no dearer and no slower by the
-   objective, and has had its weight for `minObservationWindow`. `ManualGate` marks it `ready-to-promote` (a new weight takes the mark
+   objective, and has had its weight for `minObservationWindow`. All of that is read from the hours that began since it has this weight:
+   what it did at another weight promotes nothing, and still rolls it back. So every step and every reweight collects
+   `minRunsPerVariant` and the proof anew. A variant with weight 0 is never marked, stepped or promoted by the monitor, whatever its pinned threads show. `ManualGate` marks it `ready-to-promote` (a new weight takes the mark
    away, and so does the first look whose figures do not carry it any more: `gate` never answers by an old verdict); `AutoProgressive` moves it to the next of its `stepsBps` and promotes it after the last. The promoted variant has the
    whole ring **until the experiment is closed**: deploy it as the default, then close; a new split of the workflow is refused
    until then, and a winner nobody can run any more is aborted like any variant. Of a shadow mirror only the decision is recorded.
@@ -143,6 +154,8 @@ aborted canary's runs pollute the default reflection.
    mirrored work; the gauges are `agboss.cluster.shadows.queued` and `agboss.cluster.shadows.oldest_queued.age`. The children of a
    shadow never enter the child queue: a dry run stays on its instance, inside the one step slot its root claimed.
 14. **Only `app.enqueue` takes part.** A direct `app.execute` and the root of a `@Schedule` stay on control: they are in no arm and are not mirrored; whoever creates an experiment is told.
+   **A root is in one split**, the oldest that covers its tenant and has not ended. A younger one that overlaps it is accepted and gets none of the
+   shared roots until then; `create` warns of it and names the experiment that takes them.
 15. **An operator moves an experiment through one door.** `app.experiments` creates, lists, shows, reweights, steps, promotes, aborts,
    closes and gates; `agboss experiments` is the same on the command line, opened as an operator's read that registers no build and
    runs nothing. The input is closed: an unknown field or a rate outside 0 to 1 is `experiment.invalid`, for a misspelt guardrail
@@ -180,6 +193,8 @@ aborted canary's runs pollute the default reflection.
 
 ## Consequences
 
+- The stall guardrail speaks a day late: a promotion after the default 24 h window is made before most stalled pauses are known. Where people
+  answer pauses, give `minObservationWindow` a day more than `stalledPauseAfter`.
 - Two store contracts change for every store: the new `ExperimentRepository`, and the root queue's claim (`pinnedOnly`,
   `withoutProfiles`), releases, `queuedOfVariants` and the enqueue of a shadow.
 - A canary is not proof of safety: it complements the pre-deploy gates and never bypasses them.

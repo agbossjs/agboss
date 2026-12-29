@@ -450,7 +450,7 @@ Each automatic undo runs in a frame of its own: its step is the undo action's, i
 `executionContext.step.idempotencyKey` is the undone step's key + `:compensation`
 (`execution-1:book-flight-action:1:compensation` — a second run of the same undo carries the same
 key), `step.compensates` is the step it undoes, and its `executionContext.signal` is a clean-up
-signal — not the execution's: it aborts after `@Application({ compensationTimeout })` (default
+signal — not the execution's: it aborts after `@Application({ executionLimits: { compensationTimeout } })` (default
 `seconds(15)`, [App](App)), when the instance loses the tree's lease or stops. It takes no tree or
 instance slot and no budget refuses it; what its services cost (`SpendRecorder`) is the execution's
 spend under `action:<undo name>` ([FinOps](FinOps)). `onCompensationStart` / `onCompensationEnd`

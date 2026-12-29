@@ -1802,7 +1802,7 @@ stores.
   and fences: a transport package does not need it.
 - **A resolved `Secret` in a test.** `testSecret("ghp_x")` from `@agboss/core/testing` is a `Secret` whose `reveal()` gives the
   value, as `defineEnv` hands it to a component; a package that types a setting as `Secret` builds it by hand in a unit test
-  with it. In production a secret comes only from a process variable.
+  with it. In production a secret comes from a process variable or from a cloud store bound to it.
 - **A channel's types in a unit test.** `PauseInputOf<TTarget>` (and `PauseOutputOf`) are looked up in the types
   `agboss check` generates, and give `MissingGeneratedTypes` without them — on purpose: a target the generator has not seen has no
   type to trust. A package's own unit test, which has no generated file, types its channel's notice handlers through the

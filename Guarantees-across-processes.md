@@ -296,7 +296,7 @@ scenario by scenario: [Payment scenarios](Payment-scenarios)):
   held the awaited observers. It is still not the same as `send`'s: `send` calls the other system
   right after its check, while an undo action is your code and may await anything before it writes.
 - **An undo marked done never runs again** (#607). Every automatic undo is marked done in the
-  tree's store (`@agboss/compensated/<key>`, `saveIfAbsent`) right after it succeeded, before the
+  tree's store (`@agboss/compensated/<key>`, `saveIfAbsentInTree`) right after it succeeded, before the
   next undo starts and before what it closed is written anywhere else; whoever takes the tree over
   reads the entries through the marks first and skips what is marked. This holds for every path
   that undoes on its own: a failed join's (its launch run again from the last checkpoint finds the

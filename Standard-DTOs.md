@@ -32,12 +32,12 @@ On paths and in `input` / `output` a DTO is wrapped by what it means (`@agboss/c
 
 | DTO                        | Fields                                                     | Used for                                                          |
 | --------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `WorkflowStartTextDto`     | `text` (non-empty), `author?` (`sensitive: replaceWithToken()`)                  | the text a run starts with — input of a text `@WorkflowStart`     |
+| `WorkflowStartTextDto`     | `text` (non-empty), `author?` (`sensitive: PiiAction.mask()`)                  | the text a run starts with — input of a text `@WorkflowStart`     |
 | `WorkflowFinishTextDto`    | `text`                                                     | the text a run finishes with — output of a text `@WorkflowFinish` |
 | `WorkflowPauseQuestionDto` | `question`, `options?` (≤ 6)                               | what a workflow pause asks outside the run — a person or a system |
 | `WorkflowPauseAnswerDto`   | `replyWith`                                                   | the answer to that question                                       |
 | `ToolCallApprovalAskDto`   | `callId`, `tool`, `arguments` (any JSON object), `summary` | a tool call waiting for approval — one call per pause             |
-| `ToolCallApprovalDecisionDto` | `approved`, `by` (who or what decided), `feedback?`, `overrideArguments?` | the decision on that call — what `app.resume` takes ([Pause seam](Pause-seam)) |
+| `ToolCallApprovalDecisionDto` | `approved`, `reason?`, `overrideInput?` (only with `approved: true`); who answered is the resume's `actor` | the decision on that call — what `app.resume` takes ([Pause seam](Pause-seam)) |
 | `ReplyInterpreterNotUnderstoodDto` | `reason` | what a model reply interpreter answers for a reply that does not answer its pause (#648) — never a refusal ([Pauses](Pauses)) |
 | `WorkflowFinishFileDto`    | `file` (`FileDto`)                                         | the file a run finishes with — output of a file `@WorkflowFinish` |
 | `WorkflowFinishFilesDto`   | `files` (`FileDto[]`, at least one)                        | the files a run finishes with, one part per file, in order        |

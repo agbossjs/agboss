@@ -97,7 +97,7 @@ One component per file, the kind in the name; `agboss create` / `agboss generate
 | `arbiters/<name>/<name>.arbiter.ts`            | an `@Arbiter` — whether an answer counts for a quorum ([Parallel](Parallel#arbiters)) |
 | `agents/<name>-agent.options.ts`               | an options const two agents share (`satisfies Omit<AgentOptions, …>`)    |
 | `workflows/<w>/<name>.workflow-finish.ts`      | a `@WorkflowFinish` — where a run finishes                               |
-| `agents/<name>/<name>.agent.ts` + `<name>.prompt.md` | an `@Agent`; its prompt file in `promptUrls: ["./<name>.prompt.md"]`     |
+| `agents/<name>/<name>.agent.ts` + `<name>.prompt.md` | an `@Agent`; its prompt file in `prompt: "./<name>.prompt.md"`     |
 | `tools/<name>.tool.ts` + `tests/tools/<name>.tool.test.ts` | a `@Tool` and its test (`tests/` mirrors `src/`)             |
 | `dto/<name>.dto.ts`                            | one DTO class (plain data) — of a tool, a server, a path                 |
 | `mcp/<name>.server.ts`                         | an `@McpServer` and the server tools it uses (`extends McpServerClient`) |
@@ -110,13 +110,13 @@ One component per file, the kind in the name; `agboss create` / `agboss generate
 | `config/<name>.config.ts`                      | a profile's values ([Configuration](Configuration#profiles-srcconfig-1318)) |
 | `<name>.env.ts`                                | the `defineEnv` of the application, next to it or in `config/` (`agboss create`: `config/app.env.ts`; [Environments](Environments)) |
 
-Prompts are `prompt` (inline) or `promptUrls` (files next to the component, read relative to the
-declaring module), plus `promptVariables`; `{{variables}}` are checked at assembly
+A `prompt` is the path of a file next to the component (read relative to the declaring module:
+`"./editor.prompt.md"`), `inline("…")` text, or a list of them, plus `promptVariables`; `{{variables}}` are checked at assembly
 (`[prompt.unknown-variable]`), a missing file fails with `[prompt.missing-file]`. **Prompts are
 normalised at load** and the normalised text is what is sent and fingerprinted (#120 PR 4): the
 byte order mark, `\r\n` line breaks and blank lines at the edges are removed, the text is Unicode
 NFC; indentation, spaces and tabs inside a line and blank lines between paragraphs are kept as
-written. The inline `prompt` and each `promptUrls` file are normalised on their own and joined with
+written. Each `inline(…)` text and each prompt file of a list are normalised on their own and joined with
 one blank line (a blank file adds none) — for agents, routers and their routes, guardrails,
 compactions, reply interpreters, an arbiter's `prompt` and criteria, and a profile's prompt
 override alike. Prompts are instructions only: what a node reads comes in its input message ([Path scope](Path-scope)), never
@@ -179,13 +179,14 @@ export class SearchOrders implements ToolHandler<OrderQuery, OrderStatus> {
 }
 ```
 
-- `run` is checked against the decorator's DTOs (a mismatch is a compile error); the core validates
+- `execute` is checked against the decorator's DTOs (a mismatch is a compile error); the core validates
   input and output, applies `timeout` and returns errors to the model (`invalid input: …`).
 - `deps` lists the constructor's dependencies **in order** — a missing, extra or reordered entry is a
   compile error (standard decorators have no parameter-type metadata, so they are listed once).
-- `run` gets only its input — there is no `ctx` parameter (#280); the execution, its step and the
+- `execute` gets only its input — there is no `ctx` parameter (#280); the execution, its step and the
   call's idempotency key come from the injected `ExecutionContext`.
-- Test it on its own with `testUnit(SearchOrders, { overrides: [override(OrderBook, FakeOrderBook)] })`
+- Test it on its own with `testUnit(SearchOrders, { services: [FakeOrdersService] })`
+  (the fake `extends OrdersService`)
   — its own container, the frame of a tool call, no `new` ([Tools](Tools#testing),
   [Testing](Testing#unit-runners--one-component-on-its-own)).
 
@@ -278,11 +279,11 @@ tools ([Agents](Agents)):
 @Agent({
   name: "editor-agent",
   description: "Rewrites the draft by the review notes",
-  promptUrls: ["./editor.prompt.md"],
+  prompt: "./editor.prompt.md",
   model: "moonshotai/kimi-k2.6",
   input: { draft: OfferDraftDto, changes: ChangesRequestedDto }, // read by type from the path
   output: OfferDraftDto, // or oneOf(ADto, BDto), listOf(XDto); what it is about: in the flow
-  maxVisits: 2, // the third edit is refused before its model call
+  executionLimits: { maxVisits: 2 }, // the third edit is refused before its model call
 })
 export class EditorAgent {}
 ```
@@ -292,7 +293,7 @@ Two stages of the same work are two classes sharing an options const — one cla
 ```ts no-check: a fragment — the DTOs are declared by the project
 // agents/reviewer-agent.options.ts
 export const reviewerAgentOptions = {
-  promptUrls: ["./reviewer.prompt.md"],
+  prompt: "./reviewer.prompt.md",
   model: "moonshotai/kimi-k2.6",
   input: { article: ArticleDto },
   output: ReviewDto,
@@ -354,7 +355,7 @@ and one or more `@Arbitrate(AgentA, AgentB)` methods decides by code: the method
 `boolean | Promise<boolean>` (`true` counts the answer, `false` refuses it). With `ArbiterChatModel` in
 `deps` a method may also ask its own model (`this.arbiterModel.decide(…)` / `invoke(…)`). No
 `…Handler` interface: `@Arbitrate(…targets)` types the method itself, so a wrong answer type, return
-type or an extra parameter does not compile; coverage is `[arbiter.unhandled-agent]` at assembly. The whole contract
+type or an extra parameter does not compile; coverage is `[arbiter.unhandled-target]` at assembly. The whole contract
 is on [Parallel](Parallel#arbiters).
 
 ## The execution context
@@ -609,9 +610,9 @@ export class Shop {} // money: the application's @Budgets (FinOps → Budgets)
 - **Assembly** (`testWith` / `createApp`, before the first request): the dependency graph is checked
   and every instance is created once, dependencies first. A cycle, an unregistered provider
   (`Consumer: "TOKEN" is not registered …`), an undecorated class in `providers`
-  (`[di.undecorated-provider]`), a channel role with no or two implementations in
-  `@Application({ providers })` (`[di.missing-implementation]`, `[di.ambiguous-implementation]`,
-  #267), a missing
+  (`[di.undecorated-provider]`), a channel role with two implementations in
+  `@Application({ providers })` (`[di.ambiguous-implementation]`, #267), a channel target without a channel
+  (`[channel.missing-for-target]`), an unlisted dependency (`[di.unregistered-token]`), a missing
   prompt file or prompt variable fail with the component's name.
 - **Lifecycle hooks**: `implements OnInit, OnStart, OnStop, OnDestroy`, each optional
   ([App → Lifecycle hooks](App#lifecycle-hooks)).
@@ -655,14 +656,9 @@ component reaches keeps. A deliberate in-process memo is marked with the narrow 
 covered by `configHash`; the check then accepts that component's state and exempts nothing else.
 
 The lint rule `agboss/no-component-state` flags an assignment to `this.x` (`=`, `+=`, `++`) outside
-the constructor of any component the container creates — `@Injectable`, `@Tool`, `@Action`,
-`@Router`, `@WorkflowFinish`, `@Channel`, `@ChannelInterpreter`, `@InputGuardrail` /
-`@OutputGuardrail`, `@ToolInterceptor` (#384), `@PiiPolicy`, `@Judge`, `@Arbiter`, `@Compaction`, `@Budget`, `@HealthCheck`,
-`@ModelProvider` (`@agboss/core/models`), `@McpServer` / `@McpEndpoint` (`@agboss/core/mcp`), `@Rag`
-(`@agboss/core/rag`), `@A2AAgent` (`@agboss/core/a2a`). The list is one module of the framework
-(`src/components/component-decorators.ts`, #402); a test fails when an exported class decorator
-is neither in it nor named as not a component (`@Agent`, `@WorkflowStart`, `@Workflow`,
-`@Application`, `@ToolApproval`, `@ExternalTask`, `@McpEndpoint`, `@A2AEndpoint`: metadata, never instantiated).
+the constructor of any component the container creates. The list of their decorators is one module of
+the framework (`src/components/component-decorators.ts`, #402); a test fails when an exported class
+decorator is neither in it nor named as not a component.
 - `agboss describe` shows each tool's dependencies.
 
 ## Add…

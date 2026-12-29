@@ -195,7 +195,7 @@ protocolVersion: "1.0" }`.
   its channel answers is `TASK_STATE_WORKING`, "awaiting <channel> out of band".
   A pause with a deadline (a target's `timeout`, #941) refuses a follow-up at the deadline with `reason: expired`; the expiry look then
   moves the task `INPUT_REQUIRED` → `WORKING` → `COMPLETED` (the channel decided) or `FAILED` (`step.pause-expired`, or
-  `run.deadline-exceeded` when the run's deadline bound the pause).
+  `limit.deadline` when the run's deadline bound the pause).
 - **Ends**: a finish is `TASK_STATE_COMPLETED` with one artifact named by the finish (a text part for
   a `WorkflowFinishTextDto` output, else a `data` part); a failure `TASK_STATE_FAILED` with its stable
   code in `status.message.metadata["https://agboss.dev/a2a/mesh/v1"].code` and that code's fixed text
@@ -515,7 +515,7 @@ executionId: <task id>, mesh: false }`) and in `agboss describe` (`a2a agents`: 
   `mesh: not guaranteed (foreign peer)`). The `costPerCall` is charged to the step (`a2a:<application>`)
   when the call is accepted — a call that later runs out of time or fails there is charged too; a
   call the agent refused before anything ran (its task `REJECTED` at the accept: a mesh loop, a
-  chain past its `maxMeshHops`) is charged nothing, its price neither, on any pass, a takeover's
+  chain past its `maxHops`) is charged nothing, its price neither, on any pass, a takeover's
   replay of the accept too (#849, as in 0.1.0), said in the tool call's record (`remote: {
 application, executionId, refused: true }`). Only an AGBoss agent the mesh rode to refuses so:
   a `REJECTED` task with a mesh limit; any other `REJECTED` answer is charged as accepted. The
@@ -796,7 +796,7 @@ its operation are read, **before the authenticator and before anything runs**:
 3. The caller resolved; the request is **trusted** when the authenticator's `peer` is the envelope's
    verified issuer.
 4. **The chain**, on every envelope, trusted or not: one that already passed through this skill, or
-   is as long as `maxMeshHops`, is accepted as a **`REJECTED` task** — `status.message.metadata[uri]
+   is as long as the receiver's `@Mesh({ maxHops })`, is accepted as a **`REJECTED` task** — `status.message.metadata[uri]
 = { code: "limit.mesh-loop" | "limit.hops", details: { entry, chain, maxMeshHops? } }`, nothing
    started, a resend of its `messageId` gets it again — which the AGBoss client rebuilds into the
    same `LimitError.MeshLoop` / `LimitError.Hops`.

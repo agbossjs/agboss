@@ -30,7 +30,7 @@ prompts:
 
 - Overridable: `defaults` (`uncompactedTurns` among them), `compactions.<name>` (its model,
   `turnsBetweenCompactions`, `summaryQueueLength`), `agents.*` (any field, any depth), `prompts`. The flow,
-  its routers and the limits are code (`@Workflow({ flow, maxSteps })`, the application's
+  its routers and the limits are code (`@Workflow({ flow, executionLimits: { maxSteps } })`, the application's
   `@Budget`s) — not profile keys (#116).
 - Objects merge key by key; arrays and scalars replace. The merged config is validated again.
 - Typos and unknown agents fail with the file and the key (`profiles/…yaml: agents.coder.thinkin: …`).
@@ -68,4 +68,8 @@ An online experiment sends a share of the live roots to a profile (`ProfileSplit
 - **A split's spend cap is not exact.** It is read from the cost ledger at each look, so a variant can spend its cap, plus what it spends in 35 seconds (about
   two minutes when the watching worker crashed), plus the rest of the runs under way: at 600 runs an hour of $0.05 that is $0.29, or $1.04 after a crash. A
   cluster needs a shared ledger: the default one is each instance's own memory, and so is a cap kept in it. A mirror's `maxSpendUsd` is a budget of its shadows, read before each call.
+- **A root is in one split**, the oldest that covers its tenant. A younger split that overlaps it gets none of the shared roots until the older one has
+  ended; `create` warns of it and names the older one.
+- A promotion is weighed on what the variant did at the weight it has: each step and each reweight collects `minRunsPerVariant` anew. A variant with
+  weight 0 is never advanced.
 - A thread stays on its first variant (`stickyBy`), and a started execution finishes under the profile it began with.

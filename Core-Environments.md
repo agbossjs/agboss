@@ -12,7 +12,7 @@ import { defineEnv, env, secret } from "@agboss/core";
 
 export const auditEnv = defineEnv({
   auditUrl: env("AUDIT_URL"), // a process variable, read when the app starts
-  databaseUrl: secret("DATABASE_URL"), // a Secret: only from a process variable, no default
+  databaseUrl: secret("DATABASE_URL"), // a Secret: no default
   port: env.integer("PORT", { default: 8080 }),
   debug: env.boolean("DEBUG", { default: false }), // true / false / 1 / 0
 });
@@ -111,9 +111,10 @@ export default defineConfig({
   `[environment.missing-variable] DATABASE_URL is not set (databaseUrl)`,
   `[environment.invalid-value] PORT is not an integer (port)`.
 - A `Secret` prints as `***` everywhere it could be printed — logs, traces, JSON, `agboss describe`,
-  error messages; only `.reveal()` gives the value. Secrets are process variables and only that: in
-  Cloud Run a Secret Manager secret is bound to the variable at deploy
-  (`--set-secrets=DATABASE_URL=database-url:3`); the framework calls no cloud SDK.
+  error messages; only `.reveal()` gives the value. A secret comes from a process variable (in
+  Cloud Run a Secret Manager secret is bound to the variable at deploy,
+  `--set-secrets=DATABASE_URL=database-url:3`), or from a cloud secret store when a profile
+  (`configureSecrets`) or `secret.from(…)` binds it to one; no vendor SDK is used.
 - `agboss check` validates the application without running anything, creating every component the
   start creates on placeholders for the variables nothing sets (it needs no variable and no key), and
   lists the process variables the `defineEnv` references need — names only, each `value` or `secret`,

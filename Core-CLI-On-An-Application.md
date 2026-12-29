@@ -20,7 +20,7 @@ npx agboss describe [--json]                    # the application: workflows, st
 npx agboss check                                # types, assembly, the worst case per start, the process variables it needs
 npx agboss dev                                  # watch mode: types regenerated, problems printed on change
 npx agboss studio                               # LangGraph Studio on every workflow — no studio.ts, no langgraph.json
-npx agboss --help                               # run, eval, replay, golden, compare, rag index
+npx agboss help                                 # every command, by group
 ```
 
 `agboss dev` reruns `agboss check` in a short-lived process on every change of the application's
@@ -31,7 +31,7 @@ starts LangGraph's dev server on it; a child workflow is drawn inside its parent
 `forEachItem(toWorkflow(…))` included), and a problem — assembly, a missing variable — stops it before the
 server starts.
 
-A command that runs one workflow (`chat`, `run`, `eval`, `replay`, `golden add`, `compare`) takes
+A command that runs one workflow (`chat`, `run`, `eval run`) takes
 it by its start's full name, `--start chat-workflow-start` — optional when the application has one
 start; with several and none given, or a name no start has, it stops with the list of starts (and a
 `Did you mean "…"?`), running nothing.

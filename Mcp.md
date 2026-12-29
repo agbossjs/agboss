@@ -158,7 +158,7 @@ An AGBoss application's `@McpServer` calls made inside an execution send `_meta`
 Outside an execution nothing is sent. The endpoint reads `_meta["agboss.dev/mesh"]` as a claim
 (a malformed one is ignored): a chain that already passed through this application's tool — an
 exported tool, each an entry of the chain — or that is as long
-as its `@Application({ maxMeshHops })` is refused before it runs, with an error result whose
+as its mesh's hop limit (`@Mesh({ maxHops })`, named by `@Application({ mesh })`) is refused before it runs, with an error result whose
 `_meta["agboss.dev/error"]` is `{ code: "limit.mesh-loop" | "limit.hops", error, details }`. An
 admitted start runs with the chain (its own calls carry it on); an execution or a tool that fails
 with one of these limits answers the same way. The AGBoss client throws such a result as
