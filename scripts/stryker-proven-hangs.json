@@ -1393,5 +1393,95 @@
     "anchor": "const isDataLike = (text: string): boolean => /^\\s*[\"[{]/u.test(text);",
     "kind": "wall-clock",
     "reason": "dropping ^ turns isDataLike into a quadratic backtracking regex (measured locally: 10k spaces 49 ms, 20k 195 ms, 40k 793 ms); on the 500k-space input in sensitive-names.test.ts it blocks the V8 thread synchronously for minutes with no JS timer able to interrupt it, and CI rerun alone timed out at 1612.1 s"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "export const isSame = (one: KeptEffect, other: KeptEffect): boolean =>",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[]",
+    "anchor": "const rest = [...known];",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "MethodExpression",
+    "replacement": "next",
+    "anchor": "return next.filter((effect) => {",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const place = rest.findIndex((each) => isSame(each, effect));",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "return place < 0;",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "place <= 0",
+    "anchor": "return place < 0;",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "({ name, executionId, step, callId, run, mixed, undoOf, ...marks }) => ({",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "({ name, executionId, step, callId, run, mixed, undoOf, ...marks }) => ({",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const own = lists.filter((list) => isRecord(list) && list.of === lostExecutionId);",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
+  },
+  {
+    "shard": "undo-unknown-keep",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (missing.length === 0) return isNew;",
+    "kind": "wall-clock",
+    "reason": "keepUnknownEffects repeats for (;;) until a read of the kept lists names every found effect; this mutant keeps them from ever matching (or appends nothing new for ever), and the in-memory store settles each await at once, so no timer can end the test; run alone in fresh Stryker processes on CI (run 52358134823) it did not finish"
   }
 ]

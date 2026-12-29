@@ -2,7 +2,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CliError } from "../../src/cli/errors.js";
 import { failuresOf, refusalOf } from "../../src/test/proof-failures.js";
 import { linesOf, NOTHING_PROVED, prove, type ProofRequest } from "../../src/test/prove.js";
@@ -222,6 +222,19 @@ describe("AC5: the proofs of a workflow with no test", () => {
 });
 
 describe("AC5: the process the proofs run in", () => {
+  // Guard against rethrowStop mutating its guard and sending SIGTERM (pid, undefined) to this worker.
+  beforeEach(() => {
+    const realKill = process.kill.bind(process);
+    vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (pid === process.pid) throw new Error(`unexpected self-kill (${String(signal)})`);
+      return realKill(pid, signal);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   /** Runs a child of the given source in place of the real entry. */
   async function runEntry(source: string, timeoutMs?: number) {
     const root = freshRoot("prove-entry");
