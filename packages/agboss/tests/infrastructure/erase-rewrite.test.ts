@@ -279,6 +279,45 @@ describe("an erasure that finds nothing to erase", () => {
   });
 });
 
+describe("a sweep's failed rewrite that an erasure's successful one overtakes", () => {
+  it("still records the debt, though nothing is unrecorded any more", async () => {
+    const made = stores(temporarySqlitePath());
+    const { database } = made.connection;
+    const locked = Object.assign(new Error("database is locked"), { errcode: 5 });
+    let isLocked = true;
+    let isRecordable = false;
+    const rewrite = new FileRewrite(
+      {
+        path: made.path,
+        database: {
+          exec: () => {
+            if (isLocked) throw locked;
+          },
+          prepare: database.prepare.bind(database),
+        } as never,
+        // the work runs at once, its caller goes on later: what lets another try run in between
+        serve: (work) => {
+          if (!isRecordable && String(work).includes("oweRewrite"))
+            return Promise.reject(new StoreError.LockTimeout());
+          return Promise.resolve(work());
+        },
+      },
+      mb(256),
+    );
+    expect(await rewrite.problem({})).toBe(locked.message);
+    expect(debtsOf(made)).toEqual({ owed: 0, done: 0 });
+    isRecordable = true;
+
+    const sweep = rewrite.problem();
+    isLocked = false;
+    const erasure = rewrite.problem({});
+
+    expect(await sweep).toBe(locked.message);
+    expect(await erasure).toBeUndefined();
+    expect(debtsOf(made)).toEqual({ owed: 1, done: 0 });
+  });
+});
+
 describe("rows that their retention deleted", () => {
   it("owe no rewrite; an erasure after them asks for it, though it finds none of its rows", async () => {
     const made = stores(temporarySqlitePath());

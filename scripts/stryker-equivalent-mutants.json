@@ -641,16 +641,6 @@
   },
   {
     "package": "agboss-cli",
-    "file": "src/operator/token-source.ts",
-    "mutator": "ConditionalExpression",
-    "line": "const bytes = typeof chunk === \"string\" ? Buffer.from(chunk) : chunk;",
-    "original": "typeof chunk === \"string\"",
-    "replacement": "true",
-    "nth": 1,
-    "reason": "for immutable Buffer chunks from stdin, Buffer.from(chunk) yields a copy with the exact same bytes before subarray/concat; it differs only if a producer mutates a reused Buffer between yields (where copying avoids aliasing corruption)"
-  },
-  {
-    "package": "agboss-cli",
     "file": "src/threads.ts",
     "mutator": "ConditionalExpression",
     "line": "throw operatorErrorOf(error, name === \"stop\" || name === \"cancel\" ? name : undefined);",
@@ -1218,26 +1208,6 @@
     "replacement": "false",
     "nth": 1,
     "reason": "groupsOf always pushes at least one binding into every group"
-  },
-  {
-    "package": "agboss",
-    "file": "src/environments/secret.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (typeof target === \"object\" && \"secretId\" in target) {",
-    "original": "typeof target === \"object\"",
-    "replacement": "true",
-    "nth": 1,
-    "reason": "String targets returned above, SecretBindingTarget excludes other primitives and functions, and assertDirectBinding rejects null/undefined, so target is always a non-null object here"
-  },
-  {
-    "package": "agboss",
-    "file": "src/infrastructure/sqlite/sqlite-rewrite.ts",
-    "mutator": "ConditionalExpression",
-    "line": "if (erasure !== undefined && erasure === this.#unrecorded) return;",
-    "original": "erasure !== undefined",
-    "replacement": "true",
-    "nth": 1,
-    "reason": "#record is called only when #tried returned a problem with isRecorded !== true; #tried returns early unless isRecorded || isAsked || this.#unrecorded !== undefined, so when erasure is undefined (isAsked is false) this.#unrecorded is always defined and erasure === this.#unrecorded is false"
   },
   {
     "package": "agboss",
@@ -3397,7 +3367,7 @@
     "original": "Object.keys(surface).filter((name) => typeof surface[name] === \"function\")",
     "replacement": "Object.keys(surface)",
     "nth": 1,
-    "reason": "functionsOf is private and only called in closeLookups to feed close(), which checks typeof surface[name] !== \"function\" and skips non-functions; neither node:dns nor node:dns.promises has enumerable getters, so the exact same functions are closed."
+    "reason": "functionsOf is private and its names only reach close() through the lookup-name filter; close() re-checks typeof surface[name] !== \"function\" and skips what is not one. Listing every key instead differs only in not reading the values here: the one accessor among them, node:dns's enumerable `promises` getter, is read by closeLookups anyway."
   },
   {
     "package": "agboss-cli",
@@ -3407,7 +3377,7 @@
     "original": "typeof surface[name] === \"function\"",
     "replacement": "true",
     "nth": 1,
-    "reason": "functionsOf is private and only called in closeLookups to feed close(), which checks typeof surface[name] !== \"function\" and skips non-functions; neither node:dns nor node:dns.promises has enumerable getters, so the exact same functions are closed."
+    "reason": "functionsOf is private and its names only reach close() through the lookup-name filter; close() re-checks typeof surface[name] !== \"function\" and skips what is not one. The filter still reads every value, node:dns's enumerable `promises` getter included, so only the names that are not functions are added."
   },
   {
     "package": "agboss-cli",
