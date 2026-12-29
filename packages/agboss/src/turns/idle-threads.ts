@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { LIVE_STATUSES } from "./kept-history.js";
 import { placeholders } from "./schema.js";
 import type { StatusLog } from "./status-log.js";
 import type { EndedRun, TurnStore } from "./types.js";
@@ -17,9 +18,6 @@ const THREADS_PER_LOOK = 100;
 
 /** How many threads of one workflow one look reads (kept or removed): bounds a look's work. */
 const SCANNED_PER_LOOK = 1000;
-
-/** The statuses of a Turn whose execution may still move: its thread is never removed. */
-const LIVE_STATUSES = ["running", "paused", "queued"] as const;
 
 const ThreadKey = z.object({ tenant_id: z.string(), id: z.string(), last_active_at: z.string() });
 const RunRow = z.object({ run_id: z.string() });

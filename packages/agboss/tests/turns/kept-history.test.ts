@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  assertKeptLimits,
   isReadableTurn,
   storedSummaryBytes,
   storedTurnBytes,
@@ -108,6 +109,10 @@ describe("#1661: turnsPastLimits", () => {
     [[{ maxTurns: 5 }, { maxTurns: -1 }]],
   ])("%j is no limit", (limits) => {
     expect(() => turnsPastLimits([], limits as never, 0)).toThrow(RangeError);
+    // what a store of your own asks before it removes a summary (#1609)
+    expect(() => {
+      assertKeptLimits(limits as never);
+    }).toThrow(RangeError);
   });
 });
 

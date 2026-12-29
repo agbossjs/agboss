@@ -412,6 +412,9 @@ export function assertBusinessKeyed(key: EffectKey): void;
 export function assertEffectName(name: string): void;
 
 // @public
+export function assertKeptLimits(limits: readonly KeptHistoryLimit[]): void;
+
+// @public
 export function assertLedgerCutoff(cutoff: unknown): asserts cutoff is Date;
 
 // @public

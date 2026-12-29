@@ -204,8 +204,9 @@ export * from "./storage-driver-exports.js";
 // the rules every store keeps the same, from the core (#1324): the status change a write makes, the
 // page of a status listing (the pause that takes another's place, and its hold shift: `pause-contract-types.ts`)
 export { recordTransitionOf, transitionOf } from "../turns/index.js";
-// which Turns of a thread are past its limits, and the stored size they count by (#1661)
+// which Turns of a thread are past its limits, the stored size they count by, and the refusal of what is no limit (#1661)
 export {
+  assertKeptLimits,
   isReadableTurn,
   storedSummaryBytes,
   storedTurnBytes,

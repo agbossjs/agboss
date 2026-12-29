@@ -11,6 +11,7 @@ import type { QueuedRootExecution } from "../../../src/infrastructure/root-execu
 import type { EnqueueRootOutcome } from "../../../src/infrastructure/root-queue-results.js";
 import type { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
 import { outsideSqliteOperation } from "../../../src/infrastructure/sqlite/sqlite-served.js";
+import type { HoldsDataOfEach } from "../../../src/infrastructure/tree-data-probe.js";
 import { ROW_SWEPT } from "../../../src/infrastructure/tree-gone.js";
 import { erasureEndedRootCases } from "../../../src/testing/contracts/erasure-collected-root.js";
 import type {
@@ -290,6 +291,46 @@ describe.each([
         for (const root of paused) rows.keepPayload(root);
       }),
       "is not swept before its lease was removed",
+    ));
+
+  const collecting = (answered: (holdsData: HoldsDataOfEach) => HoldsDataOfEach) =>
+    broken(target, (stores) => {
+      const { leases } = stores;
+      const collect = (cutoff: Date, limit: number, holdsData: HoldsDataOfEach) =>
+        leases.deleteCollectableFencesBefore?.(cutoff, limit, answered(holdsData));
+      return { ...stores, leases: overriding(leases, "deleteCollectableFencesBefore", collect) };
+    });
+
+  it("#1609: a store that skips rows a save has locked, and collects them at a later sweep, passes", async () => {
+    const met = new Set<string>();
+    const skipping = collecting((holdsData) => async (trees) => {
+      const answers = await holdsData(trees);
+      return answers.map((isHeld, at) => {
+        const id = trees[at]?.rootExecutionId ?? "";
+        const isSkipped = at % 2 === 0 && !met.has(id);
+        met.add(id);
+        return isHeld || isSkipped;
+      });
+    });
+    const found = casesOf(skipping).filter(({ name }) => name.includes(RACED));
+    expect(found).toHaveLength(1);
+    await found[0]?.run();
+    expect(met.size).toBeGreaterThan(1);
+  });
+
+  it("#1609: a store that never collects some of them is caught", () =>
+    expectCaught(
+      collecting((holdsData) => async (trees) => {
+        const answers = await holdsData(trees);
+        return answers.map((isHeld, at) => isHeld || trees[at]?.rootExecutionId === "raced-1");
+      }),
+      RACED,
+    ));
+
+  it("#1609: a store that collects a tree whose data is still held is caught", () =>
+    expectCaught(
+      collecting((holdsData) => async (trees) => (await holdsData(trees)).map(() => false)),
+      RACED,
     ));
 
   const HOLDER = { tenantId: TENANT, executionId: "holder" };

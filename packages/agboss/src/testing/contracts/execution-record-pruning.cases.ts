@@ -8,6 +8,7 @@ import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { record, WORKFLOW } from "./execution-record-idle-sweep.cases.js";
 import { answerOf } from "./pause-answer-log.cases.js";
 import { keptSizeCases } from "./execution-record-kept-size.cases.js";
+import { prunedStatusCases } from "./execution-record-pruned-status.cases.js";
 import { statusHistoryCases } from "./execution-record-pruning-history.cases.js";
 import type { ContractTarget } from "./instance-context.js";
 
@@ -216,6 +217,7 @@ export function threadPruningContract(target: ContractTarget<ExecutionRecordRepo
     target,
     [
       { cases: CASES },
+      { cases: prunedStatusCases() },
       { cases: keptSizeCases() },
       { cases: PAUSE_ANSWER_CASES },
       { cases: statusHistoryCases() },

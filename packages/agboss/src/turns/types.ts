@@ -312,8 +312,9 @@ export interface TurnStore extends MemoryStore, BuildStore, OpenRootStore {
   ) => Promise<number>;
   /**
    * Brings an active thread within its limits (#1661): first the summaries nobody reads go (of each of `compactions`
-   * all but its newest `summaries`, of a memory that is none of them every one: name all the memories that write summaries), then the ended Turns `turnsPastLimits` names, oldest first — those past every one of
+   * all but its newest `summaries`, of a memory that is none of them every one: name all the memories that write summaries), then the Turns `turnsPastLimits` names (ended, or `written`: never run), oldest first — those past every one of
    * `limits`, a size (`storedTurnBytes` of its Turns and `storedSummaryBytes` of its summaries), a number of Turns or both.
+   * What is no limit (`assertKeptLimits`) is a `RangeError`, nothing removed.
    * The number counts the Turns a memory reads (`isReadableTurn`); the others are kept for the newest `maxTurns` of their own
    * kind, in the size the conversation leaves. Never removed: a Turn `running`, `paused` or `queued`, the newest one a memory
    * reads, the newest of all, and one of a run `isPinned` answers `true` for (asked before the removal; a Turn that ended is
