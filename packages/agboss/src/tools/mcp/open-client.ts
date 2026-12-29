@@ -1,10 +1,14 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { z } from "zod";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { systemClock, timeoutError, timeoutOn } from "../../infrastructure/clock.js";
 import { untilAborted } from "../../models/calls/per-attempt.js";
-import { minutes } from "../../units/index.js";
+import { minutes, seconds } from "../../units/index.js";
 import { schemaDifferences } from "./compat.js";
 import type { McpFacade } from "./facade.js";
 
@@ -40,6 +44,8 @@ export function contractProblems(
   });
 }
 
+const HTTP_NOT_FOUND = 404;
+
 /** The most pages of `tools/list` read of one server: one that gives ever new cursors would be read without end (#1609). */
 const MAX_LIST_PAGES = 1000;
 
@@ -48,6 +54,43 @@ const MAX_LISTED_TOOLS = 10_000;
 
 /** How long the handshake and every page of the list may take together; each request has the SDK's own 60 s too. */
 const OPENING_TIMEOUT = minutes(2);
+
+/** How long the end of a session may hold up what comes after it. */
+const ENDING_TIMEOUT = seconds(2);
+
+/** How long a session's opener waits for the answer that it is still open. */
+const ASKING_TIMEOUT = seconds(10);
+
+/**
+ * Ends a session given up: on the server too (HTTP `DELETE`), which would keep it until its idle timeout and refuse new ones at
+ * its cap (#1609). Bounded, and cut by `closing`; whatever the server says of it, the client is closed.
+ */
+export async function endSession(client: Client, closing?: AbortSignal): Promise<void> {
+  const { transport } = client;
+  if (transport instanceof StreamableHTTPClientTransport) {
+    const deadline = timeoutOn(systemClock, ENDING_TIMEOUT, timeoutError);
+    const signals = closing === undefined ? [deadline.signal] : [deadline.signal, closing];
+    await untilAborted(transport.terminateSession(), AbortSignal.any(signals)).catch(
+      () => undefined,
+    );
+    deadline.release();
+  }
+  await client.close().catch(() => undefined);
+}
+
+/**
+ * Whether the server knows the session no more, asked with a `ping` in it: only a 404 says so. Any other failure — the server is
+ * down, slow, refuses the key — says nothing of the session, which is kept: a session given up while its server still holds it
+ * would pile up there.
+ */
+export async function isSessionGone(client: Client): Promise<boolean> {
+  try {
+    await client.ping({ timeout: ASKING_TIMEOUT });
+    return false;
+  } catch (error) {
+    return error instanceof StreamableHTTPError && error.code === HTTP_NOT_FOUND;
+  }
+}
 
 const listsTooMuch = (limit: string): Error =>
   new McpError.Contract({ message: `the MCP server lists more than ${limit}` });
@@ -87,7 +130,7 @@ export async function openClient(
     // raced too: not every wait of the SDK's handshake heeds the signal
     return { client, tools: await untilAborted(opened(), signal) };
   } catch (error) {
-    await client.close().catch(() => undefined);
+    await endSession(client);
     if (error instanceof McpError.Contract) throw error;
     // the server's own words are never in the error; no tool was called on the way
     throw new McpError.Unavailable({ isNotExecuted: true });

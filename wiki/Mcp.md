@@ -129,6 +129,13 @@ Connecting to a server is bounded (#1609): every page of its `tools/list` is rea
 10,000 tools — a server that lists more is `McpError.Contract` —, and the handshake with the whole list takes at most two
 minutes, else `McpError.Unavailable`. It holds at start and for a new session alike; closing the application ends it at once.
 
+One session serves every caller of the application. It is opened in the async context the application started in, a later one too, so
+`getHeaders()` that reads whom the host serves now gives a handshake nobody's identity (#1609). A server that binds a session to the
+identity that opened it — an AGBoss listener does — answers a call that carries another one 404: that call fails, and the
+session stays open for the others. Before a session is given up the server is asked with a `ping` under the opener's identity, and only a
+404 to that ends it; a session given up is ended with an HTTP `DELETE`. So give such a server one identity in `getHeaders()`, and pass
+whom a call is for in its arguments; the tenant that `propagateTenant` signs is another identity too.
+
 The check of the arguments refuses only what the schema surely forbids; whenever that is not sure, the call goes out. It reads the dialects 2020-12 (a
 schema that names none), draft-07 and draft-06. No expression of a server runs here, for it could hold up the
 process and may be read differently over there: `pattern`, `patternProperties`, `format`, `uniqueItems`,

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -20,8 +21,8 @@ import {
 import { outboundMeshOf, type OutboundMesh } from "../../mesh/outbound-mesh.js";
 import { takeRunReport } from "../../mesh/mesh-report.js";
 import { inCall, mcpFetchOf } from "./live-fetch.js";
-import { contractProblems, openClient } from "./open-client.js";
-import { McpSession, type McpLink } from "./session.js";
+import { contractProblems, endSession, openClient } from "./open-client.js";
+import { McpSession, type AsStarted, type McpLink } from "./session.js";
 import { McpSessionLost } from "./session-lost.js";
 import { MAX_TIMER_DELAY } from "../../units/timer-limits.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
@@ -112,13 +113,15 @@ async function inSession<T>(
   work: (client: Client) => Promise<T>,
 ): Promise<T> {
   try {
-    return await session.within(link, work);
+    return await session.within(link, signal, work);
   } catch (error) {
     if (!(error instanceof McpSessionLost) || !error.mayRepeat) throw error;
+    // still open: the 404 was about this caller, whom a new session of the application serves no better
+    if (session.isCurrent(link)) throw error;
     const next = await session.link(signal).catch(() => {
       throw error;
     });
-    return session.within(next, work);
+    return session.within(next, signal, work);
   }
 }
 
@@ -164,6 +167,8 @@ export async function connectMcpServers(
   makeTransport: TransportFactory = defaultTransport,
   identity: McpIdentity = { name: "agboss", version: "0.0.0" },
 ): Promise<McpConnections> {
+  // sessions serve every caller: a later one is opened as the first, not as the caller whose call needs it (`getHeaders()`)
+  const atStart: AsStarted = AsyncLocalStorage.snapshot();
   const sessions: McpSession[] = [];
   const closeAll = async (): Promise<void> => {
     handles.forEach((handle) => {
@@ -186,14 +191,14 @@ export async function connectMcpServers(
         const { client, tools } = await openClient(transport, identity, closing);
         const problems = contractProblems(used, tools);
         if (problems.length > 0) {
-          await client.close();
+          await endSession(client);
           throw new McpError.Contract({
             message: `MCP contract drift:\n- ${problems.join("\n- ")}`,
           });
         }
         return { client, tools, check: argumentsCheckOf(handle.name, tools, identity.log) };
       };
-      const session: McpSession = new McpSession(open, ({ tools }) => {
+      const session: McpSession = new McpSession(atStart, open, ({ tools }) => {
         handle.bind(callerFor(session, config.target?.application), tools);
       });
       sessions.push(session);

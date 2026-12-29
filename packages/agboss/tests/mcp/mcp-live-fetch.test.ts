@@ -506,7 +506,7 @@ describe("#1609: a 404 to a request of a session", () => {
     expect(named).toBeInstanceOf(McpSessionLost);
     expect(named).toMatchObject({
       name: "McpSessionLost",
-      message: "the MCP server knows the session no more: gone",
+      message: "the MCP server knows no such session of this caller: gone",
       mayRepeat: true,
     });
     expect(unnamed).toMatchObject({ name: "McpSessionLost", mayRepeat: false });
@@ -526,7 +526,7 @@ describe("#1609: a 404 to a request of a session", () => {
 
     expect(end).toMatchObject({
       name: "McpSessionLost",
-      message: "the MCP server knows the session no more: ",
+      message: "the MCP server knows no such session of this caller: ",
     });
   });
 

@@ -135,7 +135,7 @@ export const mcpFetchOf =
         mayRepeat: () => mayRepeatMcp(init?.body, isSigned),
       },
     );
-    // #1609: a 404 to a request of a session says that the server dropped it (MCP, Streamable HTTP)
+    // #1609: a 404 to a request of a session: the server dropped it (MCP, Streamable HTTP), or it is another caller's
     if (!isCall || response.status !== HTTP_NOT_FOUND) return response;
     if (!new Headers(init?.headers).has(SESSION_HEADER)) return response;
     const answer = await response.text().catch(() => "");
