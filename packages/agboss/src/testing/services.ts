@@ -16,7 +16,7 @@ export interface ServiceBindings {
 }
 
 /** The classes a class extends, nearest first (the framework's `Function.prototype` ends the chain). */
-function ancestorsOf(cls: Class): readonly Class[] {
+export function ancestorsOf(cls: Class): readonly Class[] {
   const found: Class[] = [];
   let next: unknown = Object.getPrototypeOf(cls);
   while (typeof next === "function" && next !== Function.prototype) {

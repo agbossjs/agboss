@@ -26,7 +26,14 @@ import {
 import { databaseStorageOf } from "../../storage/storage-decorators.js";
 import type { ContainerOptions } from "../../components/container/container.js";
 import { idleMcpConnect } from "./idle-mcp.js";
-import { withoutListedStores } from "./listed-stores.js";
+import type { BuildOptions } from "../../app/app-deps.js";
+import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
+import {
+  guardedContainer,
+  refuseSuiteStores,
+  withoutListedStores,
+  type TakenOut,
+} from "./listed-stores.js";
 
 /**
  * The isolated attempt (#884): what a case's run (and each variant's) runs on in place of the
@@ -87,13 +94,13 @@ function moduleOf(
   found: ProviderModule,
   storage: { readonly owned: ReadonlySet<Class>; readonly replacing: readonly Provider[] },
 ): ProviderModule {
-  if (found.declaredIn !== "@Application") return found;
+  if (found.declaredIn !== "@Application" || found.isLeftOut === true) return found;
   const kept = found.providers.filter((provider) => !isStoreProvider(provider, storage.owned));
   return { ...found, providers: [...storage.replacing, ...kept] };
 }
 
-/** The assemblies whose listed stores are out: an attempt rebuilt from one is not judged again without the base's stand-ins. */
-const withoutListed = new WeakSet<AssembledApplication>();
+/** What was taken out of an assembly without listed stores: an attempt rebuilt from one is not judged again without the base's stand-ins. */
+const takenOutOf = new WeakMap<AssembledApplication, TakenOut>();
 
 /**
  * The application with its storage swapped for in-memory stores and without the stores it lists in `providers`
@@ -108,8 +115,12 @@ export function isolatedAssembledOf(
 ): AssembledApplication {
   const { storage } = given;
   const owned = storage === undefined ? new Set<Class>() : storageProvidersOf(storage).owned;
-  const assembled = withoutListed.has(given) ? given : withoutListedStores(given, owned, container);
-  withoutListed.add(assembled);
+  const known = takenOutOf.get(given);
+  const { assembled, taken } =
+    known === undefined
+      ? withoutListedStores(given, owned, container)
+      : { assembled: given, taken: known };
+  takenOutOf.set(assembled, taken);
   if (storage === undefined) return assembled;
   const isolated = isolatedStorageOf(storage);
   const { providers: replacing } = storageProvidersOf(isolated);
@@ -118,8 +129,25 @@ export function isolatedAssembledOf(
     storage: isolated,
     modules: assembled.modules.map((found) => moduleOf(found, { owned, replacing })),
   };
-  withoutListed.add(swapped);
+  takenOutOf.set(swapped, taken);
   return swapped;
+}
+
+/** `options` with the container that reaches no store taken out of `isolated` (`isolatedAssembledOf`'s). */
+function guardedOptionsOf<TOptions extends Pick<BuildOptions, "container">>(
+  isolated: AssembledApplication,
+  options: TOptions,
+): TOptions {
+  const taken = takenOutOf.get(isolated);
+  if (taken === undefined) return options;
+  return { ...options, container: guardedContainer(options.container, taken) };
+}
+
+/** Refuses a suite whose judges or `sandbox` classes would reach a store of the application's, before a case runs (#1609). */
+export function refuseStoresOfSuite(given: AssembledApplication, suite: EvalSuiteMeta): void {
+  const isolated = isolatedAssembledOf(given);
+  const taken = takenOutOf.get(isolated);
+  if (taken !== undefined) refuseSuiteStores(isolated, taken, suite);
 }
 
 /** The key tokens are made under when the application sets no `piiSecret`: fixed per suite, so a cassette's tokens read back. */
@@ -148,9 +176,11 @@ export function attemptChangeOf(
   base: BuiltApplication,
   suite: string,
   pin: AttemptPin = {},
-): BuiltApplicationChange {
+): BuiltApplicationChange & Required<Pick<BuiltApplicationChange, "options">> {
+  const assembled = isolatedAssembledOf(base.assembled);
   return {
-    assembled: isolatedAssembledOf(base.assembled),
+    assembled,
+    options: (own) => guardedOptionsOf(assembled, own),
     seams: {
       database: new InMemoryDatabase(),
       registersBuild: true,
@@ -194,7 +224,7 @@ export async function builtForEvalOf(
   );
   return buildApplication(
     assembled,
-    { connectMcp: idleMcpConnect, ...options },
+    guardedOptionsOf(assembled, { connectMcp: idleMcpConnect, ...options }),
     {
       database: new InMemoryDatabase(),
       registersBuild: true,

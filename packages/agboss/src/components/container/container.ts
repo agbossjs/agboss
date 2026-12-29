@@ -73,6 +73,15 @@ export interface ApplicationContainer {
   readonly bounds?: StoreBounds | undefined;
 }
 
+/** What the container found for a token, before it creates or hands out any of it. */
+export interface FoundForToken {
+  readonly token: Token;
+  readonly dependant: string;
+  readonly found: Registration;
+  /** Whether the container's own options name it: a value of `overrides`, a class of `replacements`. */
+  readonly isGiven: boolean;
+}
+
 /** How one app's container differs: values that replace registrations (test mocks), a creation hook. */
 export interface ContainerOptions {
   readonly overrides?: ReadonlyMap<Token, unknown>;
@@ -88,6 +97,8 @@ export interface ContainerOptions {
    * proxy). `onCreate` and the lifecycle hooks get the instance itself.
    */
   readonly decorate?: (cls: Class, instance: unknown) => unknown;
+  /** Asked before anything is created or handed out for a token (#1609): what it throws is what the asker gets. */
+  readonly admits?: (asked: FoundForToken) => void;
   /** The application this container belongs to: its providers, defaults and instances, shared. */
   readonly application?: ApplicationContainer;
   /** The values of a `defineEnv` dictionary a class asks for (#1324); default: this process's variables. */
@@ -208,6 +219,10 @@ export function createContainer(
   const scoped = new Map<Token, unknown>();
   const scopeOf = scopeChecker(registrations);
   const isInApplication = options.application !== undefined;
+  const given = new Set<unknown>([
+    ...(options.overrides?.values() ?? []),
+    ...(options.replacements?.values() ?? []),
+  ]);
   const created: string[] = [];
   const instanceOf = (cls: Class): unknown => {
     const instances = scopeOf(cls) ? scoped : shared;
@@ -227,12 +242,15 @@ export function createContainer(
       return envValues.get(token);
     }
     const registration = registrationOf(registrations, token, dependant, isInApplication);
+    options.admits?.({ token, dependant, found: registration, isGiven: isGiven(registration) });
     const resolved = valueOfRegistration(registration, dependant);
     // what a class is given of a service that says what it does is the service behind its guard
     // (#1459, ADR-0041): the port's statement for a port, the class's own for a class; a caller
     // outside the container (`app.resolve`, `mockService`) gets the instance itself
     return dependant === "the app" ? resolved : guarded(resolved, token, statementOfToken(token));
   };
+  const isGiven = (found: Registration): boolean =>
+    given.has(found.kind === "class" ? found.cls : found.value);
   const valueOfRegistration = (registration: Registration, dependant: string): unknown => {
     if (registration.kind === "class") return instanceOf(registration.cls);
     const { value } = registration;

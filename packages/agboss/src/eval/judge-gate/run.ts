@@ -5,6 +5,7 @@ import {
   type JudgeTrial,
 } from "./gate.js";
 import type { JudgeFixture } from "./fixtures.js";
+import { EvalStoreError } from "../run/store-not-isolated-error.js";
 
 /**
  * A Judge Gate run (#871): the judge on every fixture, `runs` times each, then the gate's decision.
@@ -61,9 +62,10 @@ export async function runJudgeGate(options: RunJudgeGateOptions): Promise<JudgeG
         trials.push({ fixtureId: fixture.id, kind: fixture.kind, passed: undefined });
         continue;
       }
-      const result = await judgeOnce(fixture, run).catch((): JudgeOnceResult => ({
-        passed: undefined,
-      }));
+      const result = await judgeOnce(fixture, run).catch((error: unknown): JudgeOnceResult => {
+        if (error instanceof EvalStoreError) throw error;
+        return { passed: undefined };
+      });
       spentUsd += result.spentUsd ?? 0;
       trials.push({ fixtureId: fixture.id, kind: fixture.kind, passed: result.passed });
     }

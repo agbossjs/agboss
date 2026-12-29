@@ -11,6 +11,7 @@ import { lazyLoad } from "../../infrastructure/clock.js";
 import { checkEvalSuite } from "../suite/check-suite.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import type { AttemptBoundaries } from "./attempt-boundaries.js";
+import { refuseStoresOfSuite } from "./attempt-isolation.js";
 import { ranOnOf, type EvalModelUse } from "./ran-on.js";
 import { criterionLoaderOf } from "../judge-gate/judge-world.js";
 import { judgeUseOf } from "./judge-use.js";
@@ -208,6 +209,7 @@ export async function runSuiteOn(
   const { isMetamorphic, mode, planned } = scope;
   const meter = meterOfRun(options);
   const isIsolated = options.isolateAttempts !== false;
+  if (isIsolated) refuseStoresOfSuite(built.assembled, checked);
   const { attemptBoundariesOf } = await lazyLoad(import("./attempt-boundaries.js"));
   const boundaries = attemptBoundariesOf({
     ...{ suite: checked, built, isIsolated },

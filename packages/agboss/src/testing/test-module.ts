@@ -11,7 +11,7 @@ import type { ToolOutput } from "../tools/index.js";
 import type { Mocked } from "vitest";
 import type { A2AStub, RagStub } from "./boundary-stubs.js";
 import type { VirtualClock } from "./clock.js";
-import type { AssembledApplication } from "../application/assemble.js";
+import type { EnvironmentHooks } from "./environment-hooks.js";
 import { TestEnvironment, type TestWithOptions } from "./environment.js";
 import type { McpStub } from "./mcp-stubs.js";
 import type { ModelScript } from "./script-book.js";
@@ -159,21 +159,20 @@ export function testModule(options: TestModuleOptions): Promise<TestModule> {
   return openModule(options);
 }
 
-/** What a caller inside the framework is told of a module: its assembly, before anything is constructed; what it throws ends the opening. */
-export type AssembledCheck = (assembled: AssembledApplication) => void;
+/** What a caller inside the framework changes of a module's assembly and of its container. */
+export type ModuleHooks = Pick<EnvironmentHooks, "assembled" | "container">;
 
-/** `testModule`, its assembly shown to `check` first. */
+/** `testModule` over what `hooks` make of its assembly and its container. */
 export async function openModule(
   options: TestModuleOptions,
-  check?: AssembledCheck,
+  hooks: ModuleHooks = {},
 ): Promise<TestModule> {
   const environment = await TestEnvironment.of(
     applicationOf(options),
     // what a module lists is what the test itself wrote: its stores are the test's choice
     { ...options, storage: "listed" },
-    { isModule: true },
+    { ...hooks, isModule: true },
   );
-  check?.(environment.assembled);
   const app = createTestApp(environment);
   return {
     clock: environment.clock,

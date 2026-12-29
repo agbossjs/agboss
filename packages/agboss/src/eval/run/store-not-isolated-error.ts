@@ -1,7 +1,7 @@
 /**
  * An eval run or a shadow replay that would reach a store of the application's own (#1609): a component injects it by its
- * class or behind a token of the project's, so no store in memory can take its place. Thrown before anything of the
- * application is constructed: no store is opened, read or written.
+ * class or behind a token of the project's, so no store in memory can take its place. Thrown before the store is
+ * constructed or handed out: none is opened, read or written.
  */
 export class EvalStoreError extends Error {
   override readonly name = "EvalStoreError";
@@ -21,7 +21,7 @@ export class EvalStoreError extends Error {
     const { component, store, how, instead } = options;
     const advice = instead === undefined ? "" : ` — ${instead}`;
     super(
-      `eval.store-not-isolated: ${component} ${how}: an attempt runs on stores in memory, and nothing in memory stands in for it${advice}`,
+      `eval.store-not-isolated: ${component} ${how}: an attempt runs on stores in memory, and nothing in memory stands in for it, nor does a sandbox class in a suite of a workflow${advice}`,
     );
     this.component = component;
     this.store = store;

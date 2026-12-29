@@ -1,7 +1,6 @@
 import { ExecutionStatus } from "../../app/types.js";
-import type { AssembledApplication } from "../../application/assemble.js";
 import { requireApplication } from "../../application/application.js";
-import type { Class } from "../../components/injection.js";
+import type { Class, ServiceEntry } from "../../components/injection.js";
 import { nameOf } from "../../components/name-of.js";
 import { declarationOf } from "../../flow/decorators/declaration.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
@@ -11,12 +10,12 @@ import { ToolEvalMode, type EvalGiven } from "../suite/node-case.js";
 import { nodeKindOf } from "../suite/node-suite-rules.js";
 import { givenInstantOf } from "./node-boundaries.js";
 import { decisionOf, givenOf, moduleOptionsOf, vcrOf, workflowOfRouter } from "./node-setup.js";
-import { refuseOwnStores, standInsOf } from "./listed-stores.js";
+import { guardedContainer, withoutListedStores, type TakenOut } from "./listed-stores.js";
 import { bindingsOf } from "../../testing/services.js";
 import { blockUnanswered, scriptGiven, type NodeBoundaries } from "./node-given.js";
 import type { NodeContext, NodeOutcome } from "./node-types.js";
 import type { AgentRunner } from "../../testing/test-agent.js";
-import type { TestModule } from "../../testing/test-module.js";
+import type { ModuleHooks, TestModule } from "../../testing/test-module.js";
 import { ranToolNames } from "./trajectory.js";
 
 /**
@@ -26,6 +25,20 @@ import { ranToolNames } from "./trajectory.js";
  */
 
 type OwnOptions = NodeBoundaries & { readonly modelProvider?: Class };
+
+/** The module of a node as an attempt has it (#1609): none of the stores its workflow lists, nor a container that reaches one. */
+function withoutStoresHooks(sandbox: readonly ServiceEntry[] | undefined): ModuleHooks {
+  const { values, replacements } = bindingsOf(sandbox);
+  let taken: TakenOut | undefined;
+  return {
+    assembled: (given) => {
+      const without = withoutListedStores(given, undefined, { overrides: values, replacements });
+      taken = without.taken;
+      return without.assembled;
+    },
+    container: (options) => (taken === undefined ? options : guardedContainer(options, taken)),
+  };
+}
 
 /** The node's module: an agent alone, or the workflow that has the router. */
 async function openNode(ctx: NodeContext, target: Class, own: OwnOptions) {
@@ -41,13 +54,10 @@ async function openNode(ctx: NodeContext, target: Class, own: OwnOptions) {
     ...(meta.sandbox === undefined ? {} : { services: meta.sandbox }),
     ...vcrOf(meta, ctx.baseDir),
   };
-  // a node's own store cannot be replaced: refused before the module constructs it
-  const check = (assembled: AssembledApplication): void => {
-    refuseOwnStores(assembled, standInsOf(bindingsOf(meta.sandbox)));
-  };
+  const hooks = withoutStoresHooks(meta.sandbox);
   if (isAgent) {
     const { openAgent } = await lazyLoad(import("../../testing/open-agent.js"));
-    return openAgent(target, { ...shared, components }, check);
+    return openAgent(target, { ...shared, components }, hooks);
   }
   const workflow = workflowOfRouter(application, target);
   if (workflow === undefined)
@@ -62,7 +72,7 @@ async function openNode(ctx: NodeContext, target: Class, own: OwnOptions) {
       ...shared,
       components: [workflow, ...(provider === undefined ? [] : [provider]), ...components],
     },
-    check,
+    hooks,
   );
 }
 

@@ -14,7 +14,7 @@ import type {
   TestAgentOptions,
 } from "./test-agent.js";
 import { TestModelProvider } from "./test-model-provider.js";
-import { openModule, type AssembledCheck, type TestModuleOptions } from "./test-module.js";
+import { openModule, type ModuleHooks, type TestModuleOptions } from "./test-module.js";
 import { TEST_RUNNER_ACTION_TIMEOUT, TEST_RUNNER_MAX_TOKENS } from "./units/unit-models.js";
 
 /** How `testAgent` opens its agent: the module around it, and the runner over that module. */
@@ -73,13 +73,13 @@ function agentModuleOf(agent: Class, options: TestAgentOptions): TestModuleOptio
   };
 }
 
-/** `testAgent`, its assembly shown to `check` before anything is constructed. */
+/** `testAgent`, over what `hooks` make of its module's assembly and container. */
 export async function openAgent<TAgent extends Class>(
   agent: TAgent,
   options: TestAgentOptions,
-  check?: AssembledCheck,
+  hooks?: ModuleHooks,
 ): Promise<AgentRunner<TAgent>> {
-  const module = await openModule(agentModuleOf(agent, options), check);
+  const module = await openModule(agentModuleOf(agent, options), hooks);
   const run = (input: AgentInputOf<TAgent>, call: AgentCallOf<TAgent> = {}): Promise<AgentRun> => {
     const { model, ...rest } = call;
     if (model !== undefined) {
