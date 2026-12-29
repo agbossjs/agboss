@@ -279,7 +279,7 @@ describe("#1356: `app.pause` of a thread", () => {
       ]);
       expect(output).toStrictEqual({ state: PauseRequestState.NotRunning });
       expect(made.leases.requestPause).not.toHaveBeenCalled();
-      expect(made.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 20);
+      expect(made.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 100);
     });
 
     it("marks a running root of this workflow (held elsewhere): Pausing", async () => {
@@ -476,7 +476,7 @@ describe("#1356: `app.unpause` of a thread", () => {
     const error = await unpause(ended).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ExecutionError.AlreadyTerminal);
     expect((error as Error).message).toBe('thread "thread-1" has ended: it cannot be unpaused');
-    expect(ended.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 20);
+    expect(ended.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 100);
     expect(ended.leases.pauseOf).not.toHaveBeenCalled();
 
     const nullRun = partsOf({ records: [record({ runId: null, status: "paused" })] });

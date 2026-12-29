@@ -13,6 +13,7 @@ import { type HeldExecution, type HeldSelection, type ListHeldQuery } from "./ho
 import { heldEffectsOf } from "./held-effects.js";
 import { onLiftOf } from "./on-lift.js";
 import type { Page } from "./page.js";
+import { openRootsOf } from "./thread-roots.js";
 
 /**
  * The commands over the executions the framework holds (#1458, ADR-0040): `app.listHeld`, `app.liftHold` and
@@ -112,14 +113,14 @@ async function heldOf(
   return hold === undefined ? undefined : { tenantId, rootExecutionId, hold };
 }
 
-/** The held trees one thread has: the roots of its last runs that are held. */
+/** The held trees one thread has: its roots that are not over (a held one never is) and are held. */
 async function heldOfThread(
   surface: HoldSurface,
   tenantId: string,
   threadId: string,
 ): Promise<readonly HeldTree[]> {
-  const turns = await surface.records.lastTurns(tenantId, threadId, 20);
-  const roots = [...new Set(turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId])))];
+  const open = await openRootsOf(surface.records, { tenantId, threadId });
+  const roots = [...new Set(open.map(({ runId }) => runId))];
   const found = await Promise.all(roots.map((root) => heldOf(surface, tenantId, root)));
   return found.flatMap((one) => (one === undefined ? [] : [one]));
 }

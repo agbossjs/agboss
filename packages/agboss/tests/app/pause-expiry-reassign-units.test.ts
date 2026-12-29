@@ -130,7 +130,11 @@ describe("#1310a: an expiry's reassignment applied", () => {
     await reassignedOnExpiry(partsOf(stores), PAUSE, reassign({ reason: "plain" }));
 
     expect(mocks.planOf.mock.calls[0]).toEqual([
-      { deps: (parts as { deps: unknown }).deps, clock: (parts as { clock: unknown }).clock },
+      {
+        deps: (parts as { deps: unknown }).deps,
+        clock: (parts as { clock: unknown }).clock,
+        timer: (parts as { clock: unknown }).clock,
+      },
       PAUSE,
       "the target",
       {
@@ -142,6 +146,23 @@ describe("#1310a: an expiry's reassignment applied", () => {
       },
     ]);
     expect(mocks.planOf.mock.calls[1]?.[3]).toMatchObject({ reason: "plain", isExpiry: true });
+  });
+
+  it("#1609: is planned and applied at the business time, a calendar's own timeout on the runtime's clock", async () => {
+    const { stores, reassignBy, closed } = storesOf({ pauseId: "p-2" });
+    const later = new Date("2026-01-06T10:00:00.000Z");
+    const business = { now: () => later };
+    const parts = { ...(partsOf(stores) as object), business } as never;
+
+    expect(await reassignedOnExpiry(parts, PAUSE, reassign({}))).toBe("done");
+
+    expect(mocks.planOf.mock.calls[0]?.[0]).toEqual({
+      deps: (parts as { deps: unknown }).deps,
+      clock: business,
+      timer: (parts as { clock: unknown }).clock,
+    });
+    expect(reassignBy.mock.calls[0]?.[3]).toBe(later);
+    expect(closed.mock.calls[0]?.[0]).toMatchObject({ resolvedAt: later });
   });
 
   it("masks no reason that is not there, and announces a change to a store with no tally or notices as well", async () => {

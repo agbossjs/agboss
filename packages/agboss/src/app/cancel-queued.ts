@@ -5,7 +5,6 @@ import type {
 } from "../infrastructure/root-execution-queue.repository.js";
 import { isUnclaimedRoot } from "../infrastructure/root-queue-results.js";
 import { isLiveRow } from "../infrastructure/tenant-fairness.js";
-import type { Turn } from "../turns/index.js";
 import type { CancelCommand } from "./cancel-paused.js";
 import {
   endedLeftover,
@@ -16,6 +15,7 @@ import {
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { assertUndoReadable } from "./ended-tree.js";
 import type { ThreadAccess } from "../run/thread.js";
+import { isOpenRoot, ownRecordsOf, type RootRecord } from "./thread-roots.js";
 
 /**
  * `app.cancel` and `app.stop` of the roots that wait in the durable queue (#1614, ADR-0045). A root nobody claimed has run no
@@ -39,9 +39,6 @@ export interface QueuedSettlement {
 /** A record's status is text: it may be compared with these. */
 const QUEUED: string = ExecutionRecordStatus.Queued;
 const RUNNING: string = ExecutionRecordStatus.Running;
-
-/** How many of a thread's last records are looked at for its queued roots. */
-const RECORDS = 20;
 
 /** The root a request is written for, as its row names it. */
 interface AskedRoot {
@@ -169,7 +166,7 @@ async function settledRow(
  */
 async function settledRecord(
   parts: QueuedInterruptParts,
-  record: Turn & { readonly runId: string },
+  record: RootRecord,
   command: CancelCommand,
 ): Promise<Settled> {
   const { tenantId, runId } = record;
@@ -215,13 +212,9 @@ export async function interruptedQueued(
     seen.add(row.executionId);
     settled.push(await settledRow(parts, row, command));
   }
-  const waiting = (await deps.turns.lastTurns(tenantId, threadId, RECORDS)).filter(
-    (record): record is Turn & { readonly runId: string } =>
-      record.status === QUEUED &&
-      record.workflow === deps.config.name &&
-      record.runId !== null &&
-      !seen.has(record.runId),
-  );
+  const waiting = (await ownRecordsOf(deps, thread))
+    .filter(isOpenRoot)
+    .filter(({ status, runId }) => status === QUEUED && !seen.has(runId));
   for (const record of waiting) settled.push(await settledRecord(parts, record, command));
   const count = (kind: Settled): number => settled.filter((one) => one === kind).length;
   return { withdrawn: count("ended"), requested: count("asked") };

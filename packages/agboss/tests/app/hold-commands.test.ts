@@ -30,7 +30,9 @@ const tree = (root: string, tenantId = "default") => ({ tenantId, rootExecutionI
 
 interface Records {
   readonly threadOf: (root: string) => string | undefined;
-  readonly turnsOf: (thread: string) => readonly { readonly runId: string | null }[];
+  readonly turnsOf: (
+    thread: string,
+  ) => readonly { readonly runId: string | null; readonly status: string }[];
 }
 
 function surfaceOf(records: Records) {
@@ -120,11 +122,11 @@ describe("#1458: what a held execution shows and how the list selects", () => {
     const { surface, leases } = surfaceOf({
       threadOf: (root) => `thread-of-${root}`,
       turnsOf: (thread) => [
-        { runId: "run-a" },
-        { runId: null },
-        { runId: "run-a" },
-        { runId: "run-c" },
-        { runId: thread === "t" ? "run-zz" : null },
+        { runId: "run-a", status: "running" },
+        { runId: null, status: "paused" },
+        { runId: "run-a", status: "paused" },
+        { runId: "run-c", status: "paused" },
+        { runId: thread === "t" ? "run-zz" : null, status: "paused" },
       ],
     });
     await leases.raiseFrameworkHold(tree("run-a"), {
@@ -566,7 +568,13 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     clock.at = T0;
     const { surface, leases, calls } = spied({
       threadOf: (root) => `thread-of-${root}`,
-      turnsOf: () => [{ runId: "run-a" }, { runId: null }, { runId: "run-c" }],
+      turnsOf: () => [
+        { runId: "run-a", status: "paused" },
+        { runId: null, status: "paused" },
+        { runId: "run-c", status: "running" },
+        { runId: "run-d", status: "queued" },
+        { runId: "run-e", status: "answered" },
+      ],
     });
     await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
 
@@ -576,7 +584,7 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
 
     calls.pauseOf.length = 0;
     await listHeldIn(surface, { threadId: "t" });
-    expect(calls.pauseOf).toStrictEqual([[tree("run-a")], [tree("run-c")]]);
+    expect(calls.pauseOf).toStrictEqual([[tree("run-a")], [tree("run-c")], [tree("run-d")]]);
     expect(calls.list).toEqual([]);
 
     await listHeldIn(surface, {});

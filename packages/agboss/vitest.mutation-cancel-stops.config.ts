@@ -29,6 +29,7 @@ export default defineConfig({
       "tests/app/stalled-pass-units.test.ts",
       "tests/app/steer.test.ts",
       "tests/app/thread-actor-override.test.ts",
+      "tests/app/thread-roots-units.test.ts",
       "tests/app/tree-drain-units.test.ts",
       "tests/app/tree-end-pauses-units.test.ts",
       "tests/app/unstarted-run-units.test.ts",

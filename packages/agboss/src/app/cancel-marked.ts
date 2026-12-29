@@ -1,12 +1,8 @@
-import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { assertUndoReadable } from "./ended-tree.js";
 import type { CancelCommand } from "./cancel-paused.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import type { ThreadKey } from "./live-runs.js";
-
-/** A record's status is text: it may be compared with these. */
-const RUNNING: string = ExecutionRecordStatus.Running;
-const PAUSED: string = ExecutionRecordStatus.Paused;
+import { liveRootsOf } from "./thread-roots.js";
 
 /**
  * `app.cancel` and `app.stop` on an instance that holds no tree lease (an `Ingress`, #1614): every `running` or `paused` root of
@@ -21,18 +17,16 @@ export async function markedOnly(
   command: CancelCommand,
 ): Promise<boolean> {
   const { deps } = parts;
-  const records = await deps.turns.lastTurns(thread.tenantId, thread.threadId, 20);
-  const alive = records.flatMap((record) =>
-    (record.status === RUNNING || record.status === PAUSED) &&
-    record.workflow === deps.config.name &&
-    record.runId !== null
-      ? [{ runId: record.runId, startedVersion: record.configVersion ?? deps.config.version }]
-      : [],
-  );
-  for (const { runId, startedVersion } of alive)
+  const alive = await liveRootsOf(deps, thread);
+  for (const { runId, configVersion } of alive)
     await assertUndoReadable(
       parts,
-      { runId, threadId: thread.threadId, tenantId: thread.tenantId, startedVersion },
+      {
+        runId,
+        threadId: thread.threadId,
+        tenantId: thread.tenantId,
+        startedVersion: configVersion ?? deps.config.version,
+      },
       command,
     );
   for (const { runId } of alive)

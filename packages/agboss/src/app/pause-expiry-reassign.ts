@@ -1,3 +1,4 @@
+import type { Clock } from "../infrastructure/clock.js";
 import { sameInstant } from "../infrastructure/instants.js";
 import type { ReassignExpiration } from "../channels/pause-expiration.js";
 import { isPauseTimeout } from "../channels/channel-rules.js";
@@ -47,6 +48,8 @@ async function maskedReason(
     : ((await mask.value(reason)) as string);
 }
 
+const businessClockOf = ({ business, clock }: TreeMoveParts): Clock => business ?? clock;
+
 /** Applies what an expiry came to when it is a reassignment; `failed` for any other outcome. */
 export async function movedOnExpiry(
   parts: TreeMoveParts,
@@ -75,7 +78,8 @@ export async function reassignedOnExpiry(
   if (stores === undefined) return "failed";
   const plan = await expiryPlanOf(parts, pause, asked);
   if (plan === undefined) return "failed";
-  const now = parts.clock.now();
+  // the deadline is due by the business time the look judged it by (#884), and so is the new one counted
+  const now = businessClockOf(parts).now();
   const changed = await stores.pauses.reassignByTenantIdAndPauseId(
     pause.tenantId,
     pause.pauseId,
@@ -101,7 +105,7 @@ async function expiryPlanOf(
   // prettier-ignore
   try {
     return await planOf(
-      { deps: parts.deps, clock: parts.clock },
+      { deps: parts.deps, clock: businessClockOf(parts), timer: parts.clock },
       pause,
       targetOfPause(parts.deps, pause),
       {

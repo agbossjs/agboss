@@ -432,7 +432,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
     expect(await remoteCancel(parts, thread, { ownerId: "owner-1" })).toBe(true);
 
-    expect(turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 20);
+    expect(turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 100);
     expect(leases.requestCancel.mock.calls).toEqual([
       [
         { tenantId: "acme", rootExecutionId: "root-1" },
@@ -444,7 +444,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
       CANCEL_REQUEST_KEY,
       { requestedAt: "2026-11-20T10:00:00.000Z", ownerId: "owner-1" },
     );
-    expect(turns.byIds).toHaveBeenCalledWith(["t1", "t4"]);
+    expect(turns.byIds).toHaveBeenCalledWith(["t1"]);
   });
 
   it("an owner that is none is written as null; with no running root nothing is written or read", async () => {

@@ -21,6 +21,16 @@ vi.mock("../../src/app/pause-calendar.js", () => ({
   calendarOfTarget: () => ({ add: calendar.add, remind: calendar.remind }),
 }));
 
+const frame = vi.hoisted(() => ({ treeStateOf: vi.fn() }));
+vi.mock("../../src/app/pause-frame.js", () => ({ treeStateOf: frame.treeStateOf }));
+/** The run's own deadline as the tree's checkpoint keeps it; none: a run without one. */
+const runDeadlineAt = (instant: Date | undefined): void => {
+  frame.treeStateOf.mockReset();
+  frame.treeStateOf.mockResolvedValue(
+    instant === undefined ? {} : { contexts: { deadline: { at: instant.toISOString() } } },
+  );
+};
+
 const NOW = new Date("2026-01-05T10:00:00.000Z");
 const at = (ms: number): Date => new Date(NOW.getTime() + ms);
 const PAUSE: PauseRecord = { ...pauseOf("p-1"), expiresAt: at(3_600_000) };
@@ -119,6 +129,7 @@ describe("#1307d: the deadline a reassignment sets", () => {
       ...(expiryBound === undefined ? {} : { expiryBound }),
     });
 
+    runDeadlineAt(at(1_000_000));
     const run = await after({}, { to, pause: bounded(at(1_000_000)) });
     const quorum = await after({}, { to, pause: bounded(at(1_000_000), PauseExpiryBound.Quorum) });
     const tie = await after({}, { to, pause: bounded(at(7_200_000)) });
@@ -133,6 +144,39 @@ describe("#1307d: the deadline a reassignment sets", () => {
       expiresAt: at(1_000_000),
       expiryBound: PauseExpiryBound.RunDeadline,
     });
+  });
+
+  it("#1609: a pause that waited under its own deadline is the run's only when the run's deadline is not after the bound, else the quorum's", async () => {
+    const to = target({ name: "beta-tool-approval", timeout: hours(2) });
+    const pause = {
+      ...PAUSE,
+      boundAt: at(1_000_000),
+      expiryBound: PauseExpiryBound.Pause,
+    };
+    const boundOf = async (runAt: Date | undefined) => {
+      runDeadlineAt(runAt);
+      return after({}, { to, pause });
+    };
+
+    const quorum = { expiresAt: at(1_000_000), expiryBound: PauseExpiryBound.Quorum };
+    expect(await boundOf(undefined)).toEqual(quorum);
+    expect(await boundOf(at(1_000_001))).toEqual(quorum);
+    expect(await boundOf(at(1_000_000))).toEqual({
+      expiresAt: at(1_000_000),
+      expiryBound: PauseExpiryBound.RunDeadline,
+    });
+    expect(frame.treeStateOf).toHaveBeenCalledExactlyOnceWith({}, pause);
+  });
+
+  it("#1609: a bound the pause's record names is kept, and the checkpoint is not read for it", async () => {
+    const to = target({ name: "beta-tool-approval", timeout: hours(2) });
+    runDeadlineAt(undefined);
+
+    for (const expiryBound of [PauseExpiryBound.RunDeadline, PauseExpiryBound.Quorum])
+      expect(
+        await after({}, { to, pause: { ...PAUSE, boundAt: at(1_000_000), expiryBound } }),
+      ).toEqual({ expiresAt: at(1_000_000), expiryBound });
+    expect(frame.treeStateOf).not.toHaveBeenCalled();
   });
 
   it("already due at the clock's now is refused, naming the limit — also at the very instant", async () => {

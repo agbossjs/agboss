@@ -28,6 +28,7 @@ export function cancelPauseShard() {
       "src/app/external-pause.ts",
       "src/app/pause-thread.ts",
       "src/app/unpause-thread.ts",
+      "src/app/thread-roots.ts",
       "src/app/unpause-move.ts",
       "src/app/unpause-continue.ts",
       "src/app/own-execution.ts",

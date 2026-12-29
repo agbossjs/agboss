@@ -25,6 +25,8 @@ import { pauseFrameOf, pauseTreeOf, treeStateOf } from "./pause-frame.js";
 export interface CalendarParts {
   readonly deps: AppDeps;
   readonly clock: Clock;
+  /** The clock a calendar's own timeout runs on, when `clock` is a business time (`CalendarSite.timer`); absent: `clock`. */
+  readonly timer?: Clock | undefined;
   readonly interruption?: AbortSignal | undefined;
 }
 
@@ -52,6 +54,7 @@ export function calendarOfTarget(
       assignment,
       frame: await framed,
       clock,
+      timer: parts.timer,
       interruption: parts.interruption,
       log: deps.log,
     };
