@@ -17,7 +17,7 @@ import { withOwnStores } from "./test-stores.js";
 export interface Detachment {
   /** The stores the application gives behind tokens of its own: the contract of each. */
   readonly tokens: Map<Token, Class>;
-  /** The listed classes a listed store is constructed with that serve a port too: whether a workflow needs one is told by its graph. */
+  /** The listed classes a listed store is constructed with that another name finds too, a port or a class they extend: whether a workflow needs one is told by its graph. */
   readonly shared: Set<Class>;
 }
 
@@ -41,7 +41,8 @@ const detachedOptionsOf =
     const { providers = [], services = [] } = options;
     const leaving = {
       tokens,
-      standInFor: (cls: Class): Class => {
+      standInFor: (cls: Class, names: readonly Class[]): Class | undefined => {
+        if (names.length === 0) return undefined;
         shared.add(cls);
         return cls;
       },

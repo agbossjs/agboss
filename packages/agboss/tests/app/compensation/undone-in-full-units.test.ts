@@ -3,7 +3,6 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  recordAtOnce,
   settleBeforeUnwind,
   undoneInFull,
   withPriorFailures,
@@ -88,20 +87,6 @@ beforeEach(() => {
   mocks.meterOf.mockReturnValue({ record: vi.fn().mockResolvedValue(undefined) });
   mocks.cancelDeadlineOf.mockResolvedValue(1234);
   mocks.settledChildrenOf.mockResolvedValue([]);
-});
-
-describe("recordAtOnce", () => {
-  it("skips recording when budgets are absent and defaults missing checkpoint budgets to []", async () => {
-    await recordAtOnce({} as never, {}, [USAGE]);
-    expect(mocks.meterOf).not.toHaveBeenCalled();
-
-    const record = vi.fn().mockResolvedValue(undefined);
-    mocks.meterOf.mockReturnValue({ record });
-    const budgets = { id: "b" };
-    await recordAtOnce({ budgets } as never, {}, [USAGE]);
-    expect(mocks.meterOf).toHaveBeenCalledWith(budgets, [], 0);
-    expect(record).toHaveBeenCalledWith([USAGE]);
-  });
 });
 
 describe("settleBeforeUnwind", () => {
@@ -233,7 +218,10 @@ describe("undoneInFull", () => {
   });
 
   it("for a cancel end runs late owed undos and merges closed, failures, and skipped", async () => {
-    const sites = sitesOf({ b: 1 });
+    const budgets = { b: 1 };
+    const sites = sitesOf(budgets);
+    const meter = { record: vi.fn().mockResolvedValue(undefined) };
+    mocks.meterOf.mockReturnValue(meter);
     const call = {
       tree: TREE,
       cause: new ExecutionCancelledError({ message: "stop" }),
@@ -271,9 +259,13 @@ describe("undoneInFull", () => {
     );
 
     expect(mocks.assertNoneOwed).toHaveBeenCalledWith(sites, call, byHand);
+    // the meter the steps book replayed prices with is the one their spend is written by (#1609)
+    expect(mocks.meterOf).toHaveBeenCalledWith(budgets, [], 0);
+    expect(mocks.openedUndos.mock.calls[0]?.[0]).toMatchObject({ prices: meter });
+    expect(meter.record).toHaveBeenCalledWith([USAGE]);
     expect(mocks.openedUndos).toHaveBeenNthCalledWith(
       2,
-      sites,
+      { ...sites, prices: meter },
       [entryOf("k"), entryOf("mir"), c1],
       [],
     );

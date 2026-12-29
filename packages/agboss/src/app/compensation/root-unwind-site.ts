@@ -9,6 +9,7 @@ import {
 import { bodiesSettled, unwound, type UnwindSite } from "../../flow/runtime/compensation/unwind.js";
 import type { UndoBeginning } from "../../flow/runtime/compensation/begun-undo.js";
 import type { SharedCleanupBound } from "../../flow/runtime/interrupt-wait.js";
+import type { PriceHolds } from "../../flow/runtime/budget-services.js";
 import type { FrameLease } from "../../flow/context/frame.js";
 import {
   markUndone,
@@ -71,6 +72,7 @@ export interface RootUnwindContext {
   readonly reason: ReturnType<typeof reasonOfCause>;
   readonly record: (usage: readonly UsageRecord[]) => Promise<void>;
   readonly tally: (usage: readonly UsageRecord[]) => readonly UsageRecord[];
+  readonly prices?: PriceHolds | undefined;
   readonly afterLoop: () => Promise<readonly CompensationEntry[]>;
   readonly skipBodiesWait?: boolean | undefined;
 }
@@ -101,6 +103,7 @@ export function buildUnwindSite(deps: AppDeps, ctx: RootUnwindContext): UnwindSi
     afterLoop: ctx.afterLoop,
     record: ctx.record,
     tally: ctx.tally,
+    prices: ctx.prices,
     onUndone: (entry: CompensationEntry) => markUndone(ctx.marks, entry),
   };
 }

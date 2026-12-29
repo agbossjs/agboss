@@ -1032,6 +1032,25 @@ export enum EvalStopReason {
 }
 
 // @public
+export class EvalStoreError extends Error {
+    constructor(options: {
+        readonly component: string;
+        readonly store: string;
+        readonly how: string;
+        readonly instead?: string;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code = "eval.store-not-isolated";
+    readonly component: string;
+    readonly how: string;
+    readonly instead?: string;
+    // (undocumented)
+    readonly name = "EvalStoreError";
+    readonly store: string;
+}
+
+// @public
 export function EvalSuite<const TStart extends Class>(options: EvalSuiteOptions<TStart>): <C extends Class>(value: C) => C;
 
 // @public (undocumented)
@@ -1802,6 +1821,8 @@ export enum VariantRelationKind {
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "spentUsd".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "spentTokens".
+// src/eval/run/store-not-isolated-error.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/run/store-not-isolated-error.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "message".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "model".

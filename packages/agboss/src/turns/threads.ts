@@ -55,7 +55,7 @@ function claimExisting(
       details: { thread: threadId },
     });
   db.prepare(
-    "UPDATE threads SET is_swept = 0, last_active_at = ? WHERE tenant_id = ? AND id = ?",
+    "UPDATE threads SET is_swept = 0, last_active_at = max(last_active_at, ?) WHERE tenant_id = ? AND id = ?",
   ).run(at, tenantId, threadId);
 }
 

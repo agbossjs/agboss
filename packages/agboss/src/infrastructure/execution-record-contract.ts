@@ -213,19 +213,21 @@ export abstract class ExecutionRecordRepository {
    * The sweep of `@Memory({ ttl })` (#1303): removes each workflow's threads last active before its
    * `cutoffs` entry, with their records, summaries, owners and pause answers — never a thread with a
    * `running`, `paused` or `queued` record, or of a run `isEnded` does not answer `true` for (asked
-   * once per run), decided again inside the removal. How many threads went (a bounded batch).
+   * once per run), nor one with a record created since the cutoff, unless it is `written`, nor one with a row of its
+   * status history since then (a run that ended after a long pause): decided again inside the removal. A thread's activity is its newest write: one with an older time never moves it back (#1609). How many threads went (a bounded batch).
    */
   abstract deleteIdleThreads(
     cutoffs: ReadonlyMap<string, Date>,
     isEnded: EndedTree,
   ): Promise<number>;
   /**
-   * Brings a thread within its limits (#1661, `@Memory({ keptHistory })`), whether or not it ever goes idle. First the
+   * Brings a thread within its limits (#1661, `@Memory({ keptHistory })`), whether or not it ever goes idle. What is no limit is
+   * refused before anything goes (`assertKeptLimits`: a `RangeError`). First the
    * summaries no reader sees go: for each of `compactions` all but its newest `summaries`, and every one of a memory that is none of them. Then the records past every one of
    * `limits` go, oldest first, with the pause answers of their runs: read the thread's records newest first as `SizedTurn`s
    * (`isReadableTurn`, `storedTurnBytes` — a column of your own written with the record saves reading the texts) and remove what
-   * `turnsPastLimits` names, given `storedSummaryBytes` of the summaries left; each only while it is still ended, and none
-   * whose run `isPinned` answers `true` for. The status history is cut to what the records kept reach back to. A readable
+   * `turnsPastLimits` names, given `storedSummaryBytes` of the summaries left; each only while it is still not
+   * `running`, `paused` or `queued` (a `written` one, never run, goes too), and none whose run `isPinned` answers `true` for. The status history is cut to what the records kept reach back to. A readable
    * record that one of `compactions` has not summarised yet stays past the limits, unless that one `isSkipped`: `unsummarised` counts
    * those that went.
    */

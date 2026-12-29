@@ -127,6 +127,7 @@ async function unwindSiteOf(site: JoinUnwindSite): Promise<UnwindSite> {
     timeout: undo.timeout,
     isSealing: false,
     budgets: site.deps.limits.budgets,
+    prices: site.deps.limits.budgets,
     isStopped: site.cause instanceof ExecutionStoppedError,
     record: (usage) => site.deps.limits.budgets.record(usage),
     tally: (usage) => site.deps.limits.budgets.tally(usage),

@@ -1,6 +1,6 @@
 import { LIFECYCLE_HOOKS } from "../components/container/lifecycle-hooks.js";
 import type { Class } from "../components/injection.js";
-import { STORE_CONTRACTS } from "../infrastructure/contracts.js";
+import { STORE_CONTRACTS, UNTIMED_CONTRACTS } from "../infrastructure/contracts.js";
 import { isStoreWithoutVerdict } from "../infrastructure/store-call-timeout.js";
 import {
   errorOf,
@@ -12,6 +12,7 @@ import {
   type StoreCallParts,
 } from "./store-call-outcome.js";
 import { limitOf, StoreCallKind } from "./store-call-kind.js";
+import { innerStoreOf, proxyOf } from "./store-call-inner.js";
 import { outsideComponent } from "./component-scope.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 import { withTimedWork } from "./timed-effect-work.js";
@@ -113,6 +114,7 @@ function bounded<T>(parts: StoreCallParts, facts: CallFacts, pending: PromiseLik
         if (end()) void settleWith(parts, facts, error, reject);
       },
     );
+    if (UNTIMED_CONTRACTS.has(facts.call.contract)) return;
     // a clock that fails its sleep cannot time the call: the bound counts as reached
     const reached = async (): Promise<void> => {
       if (!end()) return;
@@ -227,32 +229,32 @@ export function boundedStoreOf<T extends object>(
 ): T {
   if (targets.has(store)) return store;
   const isOutside = isFrameworkWork(contract);
-  const proxy = new Proxy(store, {
-    get(production, property) {
-      // a dry run (#1620, ADR-0046) of this very application is answered by its own overlay of the store
-      const run = parts.routesDryRun === true ? currentDryRunScope() : undefined;
-      const target =
-        (run?.owner === parts ? run.overlay(contract, production) : undefined) ?? production;
-      const value: unknown = Reflect.get(target, property, target);
-      if (typeof value !== "function" || typeof property !== "string") return value;
-      if (property === "constructor" || HOOKS.has(property)) return value;
-      return (...given: unknown[]): unknown => {
-        const args = withTimedWork(contract, property, given, parts);
-        const limit = limitOf(contract, property);
-        const facts = {
-          ...limit,
-          contract: contract.name,
-          call: { contract, args },
-          store: target.constructor.name,
-          operation: property,
-        };
-        const call = (): unknown => Reflect.apply(value, target, args);
-        // inside the bound: a call that is given up on is still looked after when it lands (#1689)
-        const guarded = target === production ? parts.guardOf?.(contract, property) : undefined;
-        const whole = (): unknown => guarded?.(target, args, call) ?? call();
-        return boundedCall(parts, facts, () => (isOutside ? calledOutside(whole) : whole()));
+  const proxy = proxyOf(store, (_front, property) => {
+    // a dry run (#1620, ADR-0046) of this very application is answered by its own overlay of the store
+    const run = parts.routesDryRun === true ? currentDryRunScope() : undefined;
+    const target = (run?.owner === parts ? run.overlay(contract, store) : undefined) ?? store;
+    const value: unknown = Reflect.get(target, property, target);
+    if (typeof value !== "function" || typeof property !== "string")
+      return innerStoreOf({ contract, owner: target, property, parts }, value, (facts, call) =>
+        boundedCall(parts, facts, () => (isOutside ? calledOutside(call) : call())),
+      );
+    if (property === "constructor" || HOOKS.has(property)) return value;
+    return (...given: unknown[]): unknown => {
+      const args = withTimedWork(contract, property, given, parts);
+      const limit = limitOf(contract, property);
+      const facts = {
+        ...limit,
+        contract: contract.name,
+        call: { contract, args },
+        store: target.constructor.name,
+        operation: property,
       };
-    },
+      const call = (): unknown => Reflect.apply(value, target, args);
+      // inside the bound: a call that is given up on is still looked after when it lands (#1689)
+      const guarded = target === store ? parts.guardOf?.(contract, property) : undefined;
+      const whole = (): unknown => guarded?.(target, args, call) ?? call();
+      return boundedCall(parts, facts, () => (isOutside ? calledOutside(whole) : whole()));
+    };
   });
   targets.set(proxy, store);
   return proxy;

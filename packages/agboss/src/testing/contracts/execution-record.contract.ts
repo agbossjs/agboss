@@ -12,6 +12,7 @@ import { executionRecordBuildDriftCases } from "./execution-record-build-drift.c
 import { executionRecordAppendOnceCases } from "./execution-record-append-once.cases.js";
 import { executionRecordOwnedAppendCases } from "./execution-record-owned-append.cases.js";
 import { executionRecordBuildStampCases } from "./execution-record-build-stamps.cases.js";
+import { executionRecordIdleActivityCases } from "./execution-record-idle-activity.cases.js";
 import { executionRecordIdleSweepCases } from "./execution-record-idle-sweep.cases.js";
 import { executionRecordIdleStarvationCases } from "./execution-record-idle-starvation.cases.js";
 import { executionRecordOpenRootCases } from "./execution-record-open-roots.cases.js";
@@ -201,6 +202,7 @@ export function executionRecordContract(target: ContractTarget<ExecutionRecordRe
       { cases: RECORD_CASES },
       { cases: [...pauseAnswerCases(), ...pauseAnswerInstantCases()] },
       executionRecordIdleSweepCases(),
+      executionRecordIdleActivityCases(),
       executionRecordBuildCases(),
       executionRecordBuildDriftCases(),
       executionRecordBuildStampCases(),

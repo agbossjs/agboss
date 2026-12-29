@@ -5,7 +5,7 @@ export function storeBoundShard() {
   return {
     configFile: "vitest.mutation-store-bound.config.ts",
     mutate: [
-      "src/app/store-call-{bound,kind,outcome}.ts",
+      "src/app/store-call-{bound,inner,kind,outcome}.ts",
       "src/infrastructure/sqlite/sqlite-{outcome,write-sql}.ts",
       "src/app/lease-abandon.ts",
       "src/app/lease-erased.ts",
@@ -38,6 +38,7 @@ export function moneyRuntimeShard() {
 
 /** The limits a visit checks, a child's own spend and a router's spend counted at the call. */
 const limitsChildAndRouterSpend = () => [
+  "src/flow/runtime/budget-services.ts",
   "src/flow/runtime/limits.ts",
   "src/flow/runtime/child-exit.ts",
   "src/flow/runtime/child-own.ts",

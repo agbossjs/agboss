@@ -319,3 +319,64 @@ describe("#1303c: the retention sweep removes idle threads by each workflow's tt
     expect(await records.hasThread(WORKFLOW, "default", thread)).toBe(true);
   });
 });
+
+describe("#1609: a thread whose last activity was moved back, by a store up to 0.1.3", () => {
+  /** What a past turn written by a clock at the past did to the thread. */
+  const movedBack = (store: ReturnType<typeof setup>["store"], thread: string): void => {
+    store.onDatabase?.((database) => {
+      database
+        .prepare("UPDATE threads SET last_active_at = ? WHERE id = ?")
+        .run("2020-01-01T00:00:00.000Z", thread);
+    });
+  };
+
+  it.each(["answered", "failed", "cancelled"] as const)(
+    "stays while its newest turn that ran (%s) is inside the ttl, then goes",
+    async (status) => {
+      const { store, records, now, advance } = setup();
+      const thread = await records.createThread({ workflow: WORKFLOW, tenantId: "default" });
+      await records.append(turn(thread, "run-old"));
+      advance(hours(5));
+      await records.append(turn(thread, "run-new", status));
+      movedBack(store, thread);
+
+      advance(hours(1));
+      expect(await records.deleteIdleThreads(cutoffs(now()), ended)).toBe(0);
+      expect(await records.lastTurns("default", thread, 10)).toHaveLength(2);
+
+      advance(1);
+      expect(await records.deleteIdleThreads(cutoffs(now()), ended)).toBe(1);
+    },
+  );
+
+  it("stays when its run ended inside the ttl after a pause longer than it, then goes", async () => {
+    const { store, records, now, advance } = setup();
+    const thread = await records.createThread({ workflow: WORKFLOW, tenantId: "default" });
+    const paused = await records.append(turn(thread, "run-paused", "paused"));
+    advance(hours(45 * 24));
+    await records.complete(paused.id, {
+      ...{ replyWith: "Done.", status: "answered", stopReason: "", route: [], steps: [] },
+      costUsd: usd(0),
+    });
+    movedBack(store, thread);
+    // a past turn written since: it makes no row of the history
+    await records.append(turn(thread, "run-past", "written"));
+    movedBack(store, thread);
+
+    advance(hours(1));
+    expect(await records.deleteIdleThreads(cutoffs(now()), ended)).toBe(0);
+    expect(await records.lastTurns("default", thread, 10)).toHaveLength(2);
+
+    advance(1);
+    expect(await records.deleteIdleThreads(cutoffs(now()), ended)).toBe(1);
+  });
+
+  it("a turn that was only written, never run, does not keep it", async () => {
+    const { store, records, now } = setup();
+    const thread = await records.createThread({ workflow: WORKFLOW, tenantId: "default" });
+    await records.append(turn(thread, "run-past", "written"));
+    movedBack(store, thread);
+
+    expect(await records.deleteIdleThreads(cutoffs(now()), ended)).toBe(1);
+  });
+});

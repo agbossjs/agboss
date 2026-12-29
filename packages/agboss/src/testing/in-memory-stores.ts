@@ -4,6 +4,7 @@ import { isTemporaryStorage } from "../application/isolated-storage.js";
 import { depsOf } from "../components/container/container.js";
 import { Injectable } from "../components/decorators.js";
 import {
+  createdClassesOf,
   injectAsOf,
   isClassProvider,
   provide,
@@ -27,6 +28,7 @@ import {
   storageProvidersOf,
   type AssembledStorage,
 } from "../storage/storage-assembly.js";
+import { ancestorsOf } from "./services.js";
 import { defineStorageDriver, StorageRole } from "../storage/storage-driver.js";
 
 /**
@@ -60,11 +62,19 @@ export function contractOfProvider(provider: Provider | ServiceEntry): Class | u
   return contract !== undefined && STORE_CONTRACTS.includes(contract) ? contract : undefined;
 }
 
+/** The contract of the store a value is, one in memory too; none = it is no store. */
+export const contractOfValue = (value: unknown): Class | undefined =>
+  STORE_CONTRACTS.find((one) => value instanceof one);
+
 /** Whether a listed provider is a store that a test's own takes the place of. */
 export function isListedStore(provider: Provider | ServiceEntry): boolean {
   const contract = contractOfProvider(provider);
   return contract !== undefined && STORE_CONTRACTS.includes(contract) && !BUILT_IN.has(provider);
 }
+
+/** Whether `cls` is a store by a class of its own, not the contract that a store in memory answers. */
+export const isOwnStoreClass = (cls: Class): boolean =>
+  isListedStore(cls) && infrastructureContractOf(cls) !== cls;
 
 /** Every class `classes` are constructed with, their dependencies' too, but for those in `except`. */
 export function reachedBy(
@@ -87,8 +97,11 @@ export function reachedBy(
 export interface Leaving {
   /** The stores behind tokens of the application's own: the contract of each. */
   readonly tokens: Map<Token, Class>;
-  /** What is listed for a class only the stores are constructed with, when it serves a port a component may inject. */
-  readonly standInFor: (cls: Class) => Class;
+  /**
+   * What is listed for a class only the stores are constructed with; none = it is no longer listed. `names` = what a
+   * component may ask for it by besides its own class: the ports it serves and the classes it extends.
+   */
+  readonly standInFor: (cls: Class, names: readonly Class[]) => Class | undefined;
 }
 
 /** Behind a token of the project's own an empty value: the application assembles, and who reads it is refused by name. */
@@ -99,6 +112,9 @@ function behindToken(removed: Provider | ServiceEntry, { tokens }: Leaving): Ser
   return [provide(removed.provide, {})];
 }
 
+/** What a listed class is found by besides itself: the ports it serves and the classes it extends. */
+const namesOf = (cls: Class): readonly Class[] => [...injectAsOf(cls), ...ancestorsOf(cls)];
+
 /** `listed` without the providers `isRemoved` finds, and without the classes only they are constructed with (a connection). */
 export function withoutProviders<TEntry extends Provider | ServiceEntry>(
   listed: readonly TEntry[],
@@ -107,12 +123,12 @@ export function withoutProviders<TEntry extends Provider | ServiceEntry>(
 ): readonly (TEntry | ServiceEntry)[] {
   const removed = listed.filter(isRemoved);
   if (removed.length === 0) return listed;
-  const needed = reachedBy(removed.flatMap((one) => (isClass(one) ? [one] : [])));
+  const needed = reachedBy(createdClassesOf(removed));
   return listed.flatMap((one): (TEntry | ServiceEntry)[] => {
     if (removed.includes(one)) return behindToken(one, leaving);
     if (!isClass(one) || !needed.has(one)) return [one];
-    // a class another component injects is still created for it: a decorated class needs no listing, unless by its port
-    return injectAsOf(one).length === 0 ? [] : [leaving.standInFor(one)];
+    const standIn = leaving.standInFor(one, namesOf(one));
+    return standIn === undefined ? [] : [standIn];
   });
 }
 
@@ -120,8 +136,8 @@ export function withoutProviders<TEntry extends Provider | ServiceEntry>(
 @Injectable()
 class NotInThisTest {}
 
-/** Serves the ports of `cls`, a connection of the stores, so that the application assembles; whoever injects one is refused. */
-function absentBehind(cls: Class): Class {
+/** Serves the `names` of `cls`, a connection of the stores, so that the application assembles; whoever injects one is refused. */
+function absentBehind(cls: Class, names: readonly Class[]): Class {
   const absent = subclassOf(NotInThisTest);
   // it says of itself what the connection says: a port is served by nothing that says less
   const said = componentOf(cls);
@@ -134,7 +150,7 @@ function absentBehind(cls: Class): Class {
       ...(reason === undefined ? {} : { reason }),
     },
   });
-  recordInjectAs(absent, injectAsOf(cls));
+  recordInjectAs(absent, names);
   return absent;
 }
 
@@ -199,9 +215,13 @@ export function withInMemoryStores(options: ApplicationOptions): ReplacedStores 
   const behind = new Map<Token, Class>();
   const leaving: Leaving = {
     tokens: behind,
-    standInFor: (cls) => {
-      for (const port of injectAsOf(cls)) behind.set(port, cls);
-      return absentBehind(cls);
+    standInFor: (cls, names) => {
+      // a class another component injects is still created for it: a decorated class needs no listing, unless by another name
+      if (names.length === 0) return undefined;
+      // a clock or a log of the application's that a store is constructed with: no store, it stays
+      if (infrastructureContractOf(cls) !== undefined) return cls;
+      for (const name of names) behind.set(name, cls);
+      return absentBehind(cls, names);
     },
   };
   return {

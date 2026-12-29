@@ -424,3 +424,115 @@ describe("#1317: no statement of a SQLite operation runs after an await outside 
     ).toEqual([]);
   });
 });
+
+describe("#1615: an operation of several served steps — a busy answer is tried again only while nothing of it is written", () => {
+  const locked = () => Object.assign(new Error("database is locked"), { errcode: 5 });
+  const settled = (pending: Promise<unknown>) => pending.then(undefined, (error: unknown) => error);
+  const rowsOf = ({ database }: ReturnType<typeof connectionTo>) =>
+    database.prepare("SELECT row FROM rows ORDER BY rowid").all();
+
+  /** Two processes on one file with the table `rows`. */
+  function onRows() {
+    const both = twoProcesses();
+    both.holder.database.exec("CREATE TABLE IF NOT EXISTS rows (row TEXT)");
+    const write = (row: string) => (): void => {
+      both.waiter.database.prepare("INSERT INTO rows VALUES (?)").run(row);
+    };
+    return { ...both, write };
+  }
+
+  it("a step served after an await wrote: the busy answer is an unknown outcome, the step is not written twice", async () => {
+    const { waiter, write } = onRows();
+    const failed = await settled(
+      waiter.serve(async () => {
+        await Promise.resolve();
+        await waiter.serve(write("own"));
+        throw locked();
+      }),
+    );
+
+    expect(failed).toBeInstanceOf(StoreError.OutcomeUnknown);
+    expect(rowsOf(waiter)).toEqual([{ row: "own" }]);
+  });
+
+  it("a step of a step, one that waited for a hold and one in a hold of its own are the operation's too", async () => {
+    const steps = [
+      (waiter: ReturnType<typeof connectionTo>, write: () => void) =>
+        waiter.serve(async () => {
+          await Promise.resolve();
+          await waiter.serve(write);
+        }),
+      async (waiter: ReturnType<typeof connectionTo>, write: () => void) => {
+        const held = waiter.held(() => pause(20));
+        await waiter.serve(write);
+        await held;
+      },
+      (waiter: ReturnType<typeof connectionTo>) =>
+        waiter.held((handle) => {
+          handle.prepare("INSERT INTO rows VALUES ('own')").run();
+        }),
+    ];
+    for (const step of steps) {
+      const { waiter, write } = onRows();
+      const failed = await settled(
+        waiter.serve(async () => {
+          await Promise.resolve();
+          await step(waiter, write("own"));
+          throw locked();
+        }),
+      );
+
+      expect(failed).toBeInstanceOf(StoreError.OutcomeUnknown);
+      expect(rowsOf(waiter)).toEqual([{ row: "own" }]);
+    }
+  });
+
+  it("a step that wrote nothing, or was rolled back, while another operation wrote: tried again, each row once", async () => {
+    const { waiter, write } = onRows();
+    let tries = 0;
+    const done = waiter.serve(async () => {
+      tries += 1;
+      await Promise.resolve();
+      if (tries > 1) return waiter.serve(write("own"));
+      expect(() =>
+        waiter.gate(() => {
+          write("undone")();
+          throw new Error("boom");
+        }),
+      ).toThrow("boom");
+      await pause(10);
+      throw locked();
+    });
+    await waiter.serve(write("other"));
+
+    await done;
+    expect(tries).toBe(2);
+    expect(rowsOf(waiter)).toEqual([{ row: "other" }, { row: "own" }]);
+  });
+
+  it("a hold opened before the busy answer was looked at does not make it final: the operation waits and runs once", async () => {
+    const { holder, waiter, write } = onRows();
+    for (const turns of [0, 1, 2, 3, 4, 6]) {
+      holder.database.exec("BEGIN IMMEDIATE");
+      const row = String(turns);
+      const waiting = settled(
+        waiter.serve(
+          () =>
+            new Promise<void>((resolve) => {
+              write(row)();
+              resolve();
+            }),
+        ),
+      );
+      holder.database.exec("COMMIT");
+      const held = waiter.held(async () => {
+        for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+        await pause(5);
+      });
+
+      expect(await waiting).toBeUndefined();
+      await held;
+    }
+    expect(rowsOf(waiter)).toHaveLength(6);
+  });
+});

@@ -1,3 +1,4 @@
+import { unrefusedBudgetServicesOf } from "./budget-services.js";
 import { takeLostSpend } from "./lost-spend-store.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
@@ -120,6 +121,7 @@ export function reportingOf(
   node: RuntimeNode,
   path: readonly string[],
   config?: RunnableConfig,
+  isBudgeted = true, // `false`: an undo or a limit's reaction, which no budget refuses (#1609)
 ): { readonly reported: Reported; readonly services: FrameServices } {
   const reported: Reported = {
     usage: [...takeLostSpend(config)], // an earlier pass's (#1872), counted by it
@@ -149,7 +151,7 @@ export function reportingOf(
     keepCompensations: (entries: readonly CompensationEntry[]): void => {
       reported.compensations.push(...entries);
     },
-    ...budgetServicesOf(limits),
+    ...(isBudgeted ? budgetServicesOf(limits) : unrefusedBudgetServicesOf(limits.budgets)),
   };
   return { reported, services };
 }

@@ -1,3 +1,4 @@
+import type { AssembledApplication } from "../application/assemble.js";
 import type { ContainerOptions } from "../components/container/container.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 
@@ -11,13 +12,20 @@ export interface EnvironmentHooks {
   readonly observers?: readonly ExecutionObserver[];
   /** The application is made by the test itself (`testModule`): it has no profiles, the run's is not for it. */
   readonly isModule?: boolean;
+  /** The assembly the test runs on, from the one it gave, before anything is constructed; what it throws ends the opening (#1609). */
+  readonly assembled?: (assembled: AssembledApplication) => AssembledApplication;
+  /** The container's options from the test's own (#1609). */
+  readonly container?: (options: ContainerOptions) => ContainerOptions;
 }
 
-/** The test's container options with the hooks' look at each instance after the mocks' own. */
-export const hooked = (container: ContainerOptions, hooks: EnvironmentHooks): ContainerOptions => ({
-  ...container,
-  onCreate: (instance) => {
-    container.onCreate?.(instance);
-    hooks.onCreate?.(instance);
-  },
-});
+/** The test's container options with the hooks' look at each instance after the mocks' own, then as the hooks change them. */
+export const hooked = (container: ContainerOptions, hooks: EnvironmentHooks): ContainerOptions => {
+  const watched: ContainerOptions = {
+    ...container,
+    onCreate: (instance) => {
+      container.onCreate?.(instance);
+      hooks.onCreate?.(instance);
+    },
+  };
+  return hooks.container?.(watched) ?? watched;
+};

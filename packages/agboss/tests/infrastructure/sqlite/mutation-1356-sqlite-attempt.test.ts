@@ -249,6 +249,47 @@ describe("#1356: CleanAttempt", () => {
     expect(asynchronous).toMatchObject({ operation: "write", cause: busy });
   });
 
+  it("rows another operation wrote before the busy answer was looked at are not this one's: it stays busy, to be tried again", async () => {
+    const busy = Object.assign(new Error("busy"), { errcode: BUSY });
+    const db = database();
+    const attempt = new CleanAttempt(db);
+    const write = (): void => {
+      attempt.beforeStatement("INSERT INTO rows VALUES ('other')");
+      db.exec("INSERT INTO rows VALUES ('other')");
+    };
+    const refused = attempt.run(() => Promise.reject(busy)).then(undefined, (e: unknown) => e);
+    attempt.run(write);
+    // the rows of an operation that was rolled back are counted by SQLite too
+    errorOf(() =>
+      attempt.run(() => {
+        write();
+        throw new Error("boom");
+      }),
+    );
+
+    expect(await refused).toBe(busy);
+    expect(rowsOf(db, "rows")).toBe(1);
+  });
+
+  it("a busy answer after this operation's own rows were committed is an unknown outcome, whatever others wrote", async () => {
+    const busy = Object.assign(new Error("busy"), { errcode: BUSY });
+    const db = database();
+    const attempt = new CleanAttempt(db);
+    const write = (): void => {
+      attempt.beforeStatement("INSERT INTO rows VALUES ('own')");
+      db.exec("INSERT INTO rows VALUES ('own')");
+    };
+    const refused = attempt
+      .run(() => {
+        write();
+        return Promise.reject(busy);
+      })
+      .then(undefined, (e: unknown) => e);
+    attempt.run(write);
+
+    expect(await refused).toBeInstanceOf(StoreError.OutcomeUnknown);
+  });
+
   it("a busy answer with no row changed, and an error that is not busy, stay as they are", async () => {
     const busy = Object.assign(new Error("busy"), { errcode: BUSY });
     const other = Object.assign(new Error("other"), { errcode: 1 });

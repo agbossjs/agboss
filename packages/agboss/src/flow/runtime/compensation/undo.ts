@@ -35,6 +35,7 @@ import { ComponentKind, plainRecordOf, type ComponentRecord } from "../records.j
 import { assertInputPresent, readInput } from "../scope.js";
 import { inStepEntry, type StepEntries } from "../step-entries.js";
 import { recordOfComponent } from "../workflow-keys.js";
+import { unrefusedBudgetServicesOf, type PriceHolds } from "../budget-services.js";
 
 import type { PiiRuntime } from "../../../pii/runtime.js";
 import { actionReadingOf, type ActionRun } from "../../../pii/action-reading.js";
@@ -71,6 +72,10 @@ export interface UndoSite {
   readonly run: ActionRun;
   /** The undo this one belongs to, by its name on the tree's fence row (`unwound` sets it). */
   readonly undoId?: string | undefined;
+  /** The budgets the prices of its calls count in, refusing none (`unwound` sets it, #1609). */
+  readonly prices?: PriceHolds | undefined;
+  /** Counts what the undo spends the moment it is reported, its action still at work (`unwound` sets it, #1609). */
+  readonly tally?: ((usage: readonly UsageRecord[]) => readonly UsageRecord[]) | undefined;
 }
 
 /** An undo that ran: its entry, closed, and what its services cost. */
@@ -216,9 +221,11 @@ export async function undone(
         now: () => site.clock.monotonicNow(),
         observer: site.observer,
       }),
+      ...(site.prices === undefined ? {} : unrefusedBudgetServicesOf(site.prices)),
       held: () => entry.input,
       reportUsage: (record: UsageRecord): void => {
-        usage.push({ ...record, caller: `action:${entry.compensator}` });
+        const own = [{ ...record, caller: `action:${entry.compensator}` }];
+        usage.push(...(site.tally?.(own) ?? own));
       },
     },
   };

@@ -1,7 +1,7 @@
 import { LimitError } from "../core/error-families/limit-errors.js";
 import { usd } from "../units/index.js";
 import type { Clock } from "../infrastructure/clock.js";
-import { BudgetLedgerQueue, writtenAs } from "./budget-ledger-queue.js";
+import { BudgetLedgerQueue } from "./budget-ledger-queue.js";
 import { joinedSpend, PassSpend } from "../finops/pass-spend.js";
 import type { UsageRecord } from "../finops/usage.js";
 import {
@@ -137,6 +137,10 @@ export class BudgetMeter implements BudgetCheck {
   reserve(idempotencyKey: string, costUsd: number, counters: readonly CostCounter[]): () => void {
     return this.#reservations.reserve(idempotencyKey, costUsd, counters, (x) => this.breachIf(x));
   }
+  /** `reserve` of a call no budget refuses (#1609): an undo's, a limit's own reaction's. */
+  hold(idempotencyKey: string, costUsd: number, counters: readonly CostCounter[]): () => void {
+    return this.#reservations.reserve(idempotencyKey, costUsd, counters, () => undefined);
+  }
   releaseReservation(idempotencyKey: string): void {
     this.#reservations.release(idempotencyKey);
   }
@@ -147,14 +151,14 @@ export class BudgetMeter implements BudgetCheck {
     });
   }
 
+  #madeOf(record: ExecutionBudgetRecord, executionSpent: Spend, now: Date): Spend {
+    const counted = this.#snapshot.values.get(counterKeyOf(counterOf(record, now))) ?? NO_SPEND;
+    return plus(counted, minus(minus(executionSpent, this.spentBefore), this.#snapshot.recorded));
+  }
+
   #spentOf(record: ExecutionBudgetRecord, executionSpent: Spend, now: Date): Spend {
-    const key = counterKeyOf(counterOf(record, now));
-    const counted = this.#snapshot.values.get(key) ?? NO_SPEND;
-    const reserved = this.#reservations.forCounter(key);
-    return plus(
-      { usd: counted.usd + reserved, tokens: counted.tokens },
-      minus(minus(executionSpent, this.spentBefore), this.#snapshot.recorded),
-    );
+    const usd = this.#reservations.forCounter(counterKeyOf(counterOf(record, now)));
+    return plus(this.#madeOf(record, executionSpent, now), { usd, tokens: 0 });
   }
 
   #executionSpent(): Spend {
@@ -205,14 +209,7 @@ export class BudgetMeter implements BudgetCheck {
     if (!this.#io.hasPendingHere(records)) return records;
     // written at once (#727, #732): another instance's check sees it at its next read of the
     // counters; marked with its id, so no pass writes or counts it again
-    const own: LedgerEntry[] = [];
-    const kept = records.map((record): UsageRecord => {
-      if (!isRecordedHere(record)) return record;
-      const entry = this.#io.countedEntryOf(record);
-      own.push(entry);
-      return { ...writtenAs(record, entry), caller: entry.caller };
-    });
-    this.#io.tallied.push(...own);
+    const { own, kept } = this.#io.tally(records);
     void this.#io.inTurn(() =>
       this.#write(own).catch(() => {
         this.#io.unwritten.push(...own);
@@ -222,8 +219,12 @@ export class BudgetMeter implements BudgetCheck {
     return kept;
   }
 
+  /** Stops the calls in flight once the money spent reaches a budget: a price only reserved, their own among them, stops none (#1609). */
   #stopIfExhausted(path: readonly string[]): void {
-    const breach = this.#breachOf(this.#executionSpent(), path, []);
+    const spent = this.#executionSpent();
+    const now = this.clock.now();
+    const place = { path, executionSpent: spent.usd, usage: [] };
+    const breach = firstBreachOf(this.records, (record) => this.#madeOf(record, spent, now), place);
     if (breach !== undefined) this.#exhausted.abort(breach);
   }
 

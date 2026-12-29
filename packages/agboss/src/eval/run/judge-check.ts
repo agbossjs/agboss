@@ -32,6 +32,7 @@ import { CheckStatus } from "../suite/checks.js";
 import { judgeFrameOf, type JudgedExecution } from "./case-frame.js";
 import { EvalCheckKind, type EvalCheckResult } from "./report.js";
 import type { TurnToolCalls } from "./trajectory.js";
+import { EvalStoreError } from "./store-not-isolated-error.js";
 
 /**
  * A `@Judge` at run time (#396 PR 2): the judge on the output of the finish the case's last
@@ -230,6 +231,8 @@ async function liveJudgeCheck(
     const { verdict, spent } = await judgeVerdictOn(deps, judge, turn, suiteProvider, loader);
     return markVerdict(verdictResult(meta.name, verdict, spent));
   } catch (error) {
+    // a judge that would reach a store of the application's judges nothing (#1609): the command is refused
+    if (error instanceof EvalStoreError) throw error;
     if (error instanceof JudgeGaveNoVerdict)
       return {
         check: meta.name,

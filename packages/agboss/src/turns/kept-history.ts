@@ -62,9 +62,10 @@ export interface SizedTurn {
   readonly bytes: number;
 }
 
-/** A Turn whose execution may still move: never removed. */
-const isLive = ({ status }: SizedTurn): boolean =>
-  status === "running" || status === "paused" || status === "queued";
+/** The statuses of a Turn whose execution may still move: neither it nor its thread is ever removed. Every other one is final. */
+export const LIVE_STATUSES: readonly TurnStatus[] = ["running", "paused", "queued"];
+
+const isLive = ({ status }: SizedTurn): boolean => LIVE_STATUSES.includes(status);
 
 const isCount = (value: number): boolean => Number.isInteger(value) && value >= 1;
 const isSize = (value: number): boolean => Number.isFinite(value) && value > 0;

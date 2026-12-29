@@ -1889,6 +1889,25 @@ export type EvalRunReportRead = {
 };
 
 // @public
+export class EvalStoreError extends Error {
+    constructor(options: {
+        readonly component: string;
+        readonly store: string;
+        readonly how: string;
+        readonly instead?: string;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code = "eval.store-not-isolated";
+    readonly component: string;
+    readonly how: string;
+    readonly instead?: string;
+    // (undocumented)
+    readonly name = "EvalStoreError";
+    readonly store: string;
+}
+
+// @public
 export const evalSuiteFilesOf: (root: string) => readonly string[];
 
 // @public
@@ -7013,6 +7032,8 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/run/run-suite.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "SpendMeter".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/run/store-not-isolated-error.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/run/store-not-isolated-error.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "meter".
 // src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "showText".
 // src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "onScore".

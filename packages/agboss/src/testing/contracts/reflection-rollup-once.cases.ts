@@ -101,6 +101,36 @@ const REFLECTION_ONCE_CASES: readonly ContractCase<ReflectionRollupRepository>[]
     },
   },
   {
+    name: "a pause's phase keeps its whole name, up to 64 characters after the colon: two that differ in the last one count apart, each once",
+    run: async ({ first, second }) => {
+      const run = { rootExecutionId: "run-long-names" };
+      const phases = [
+        ["pause-opened", { pausesOpened: 1 }],
+        ["pause-cohort", { pauseCohortRuns: 1 }],
+        ["pause-stalled", { stalledPauseRuns: 1 }],
+        ["pause-closed", { pausesClosed: 1 }],
+      ] as const;
+      for (const store of [first, second])
+        for (const [phase, adds] of phases)
+          for (const last of ["a", "b"])
+            await store.recordRunDelta(
+              deltaOf({
+                ...run,
+                runPhase: `${phase}:${"0123456789abcdef".repeat(4).slice(0, -1)}${last}`,
+                metrics: metricsOf(adds),
+              }),
+            );
+
+      const [bucket] = await everyBucket(first);
+      expect(bucket).toMatchObject({
+        pausesOpened: 2,
+        pauseCohortRuns: 2,
+        stalledPauseRuns: 2,
+        pausesClosed: 2,
+      });
+    },
+  },
+  {
     name: "a feedback on a counted run still adds, and its run still counts after a feedback",
     run: async ({ first, second }) => {
       const run = { rootExecutionId: "run-rated" };

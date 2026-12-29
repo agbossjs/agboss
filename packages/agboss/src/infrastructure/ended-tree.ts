@@ -1,21 +1,10 @@
 import type { Clock } from "./clock.js";
 import type { EndedTree, ExecutionAuditLogRepository } from "./execution-audit-log.repository.js";
-import {
-  ExecutionRecordStatus,
-  type ExecutionRecordRepository,
-} from "./execution-record.repository.js";
+import { isEndedStatus } from "./ended-status.js";
+import type { ExecutionRecordRepository } from "./execution-record.repository.js";
 import { PauseStatus } from "./pause-record.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import { hours, type Milliseconds } from "../units/index.js";
-
-/** The statuses of a root record that ended (text: a record's status may be compared with them). */
-const ENDED_STATUSES: readonly string[] = [
-  ExecutionRecordStatus.Answered,
-  ExecutionRecordStatus.Failed,
-  ExecutionRecordStatus.Guarded,
-  ExecutionRecordStatus.Stopped,
-  ExecutionRecordStatus.Cancelled,
-];
 
 /**
  * Whether a tree ended, by its root's record. A tree with no record, a `running` or a `paused` one
@@ -25,7 +14,7 @@ export const endedTreeOf =
   (records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">): EndedTree =>
   async ({ tenantId, rootExecutionId }) => {
     const record = await records.findByTenantIdAndRunId(tenantId, rootExecutionId);
-    return record !== undefined && ENDED_STATUSES.includes(record.status);
+    return record !== undefined && isEndedStatus(record.status);
   };
 
 /** The statuses of a pause its tree's end still has to close. */
@@ -72,7 +61,7 @@ export const endedOrSweptTreeOf =
   ): EndedTree =>
   async (tree) => {
     const record = await records.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
-    if (record !== undefined) return ENDED_STATUSES.includes(record.status);
+    if (record !== undefined) return isEndedStatus(record.status);
     const newestAllowed = Math.min(cutoff.getTime(), clock.now().getTime() - MISSING_RECORD_GRACE);
     const rows = await auditLog.findAllByTenantIdAndRootExecutionIdOrderByOccurredAt(
       tree.tenantId,

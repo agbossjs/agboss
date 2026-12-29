@@ -12,6 +12,7 @@ import { totalCost, totalTokens } from "../../finops/usage.js";
 import { storedJudgedOutput } from "../../pii/final-output-mask.js";
 import { judgeVerdictOn, type JudgedTurn } from "../run/judge-check.js";
 import { traceJudgedTurnOf } from "../score/score-judging.js";
+import { EvalStoreError } from "../run/store-not-isolated-error.js";
 
 /**
  * `agboss eval shadow-replay --judges` (#726, carried over from #1477): the eval suites' judges of a record's start on
@@ -116,7 +117,8 @@ async function outcomeOn(
       usd: totalCost(spent),
       tokens: totalTokens(spent),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof EvalStoreError) throw error;
     // a judge that threw, or does not judge this finish: no verdict, and nothing it spent is heard
     return { outcome: ShadowJudgeOutcome.NoVerdict, usd: 0, tokens: 0 };
   }

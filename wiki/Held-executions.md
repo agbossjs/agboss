@@ -65,6 +65,8 @@ SQLite) it can close a live sender's lease early and lift the hold.
 - A call that ended before the entries the ledger keeps (`retention.costLedgerEntries`) is not booked again: the log
   says `cost-ledger.booking-expired` once per look, and its execution goes on. If the instance died before the first
   booking, the budgets do not show that price.
+- An undo's call, and one made by the reaction to a limit, is reserved and booked the same way, but never refused for the
+  budget: the money has to go back.
 - In an agent loop, once a tool leaves an unsettled unknown outbound call or runs with its answer withheld, repeating
   the same tool with canonical-equal arguments is refused deterministically (`tool.repeat-unknown-outcome` /
   `tool.repeat-withheld`). Different arguments still pass, and an outbound call settled as not executed may be called

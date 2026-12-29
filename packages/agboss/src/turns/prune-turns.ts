@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import {
   assertKeptLimits,
+  LIVE_STATUSES,
   turnsPastLimits,
   type KeptHistoryLimit,
   type KeptSummaries,
@@ -32,9 +33,6 @@ function oldestStart(db: DatabaseSync, tenantId: string, threadId: string): Date
     .get(tenantId, threadId);
   return row === undefined ? undefined : new Date(Started.parse(row).created_at);
 }
-
-/** The statuses of a Turn that ended: only these are ever removed; a `running`, `paused` or `queued` one is left. */
-const ENDED_STATUSES = ["answered", "failed", "cancelled", "stopped", "guarded"] as const;
 
 const Covered = z.object({ n: z.number() });
 
@@ -117,7 +115,7 @@ const rowsOf = (db: DatabaseSync, thread: ThreadKey): PrunedRow[] =>
     });
 
 /**
- * Removes the Turn at `seq` if it is still ended (one that moved since is left) and, with it, the pause answers of its run
+ * Removes the Turn at `seq` unless it may still move (one that moved since is left; a `written` one, never run, goes like an ended one) and, with it, the pause answers of its run
  * unless another Turn of that run stays: one transaction, so an answer never outlives its Turn nor goes while the Turn stays.
  * How many Turns went, 0 or 1.
  */
@@ -127,13 +125,13 @@ function removed(
   threadId: string,
   turn: { readonly seq: number; readonly runId: string | null },
 ): number {
-  const args: SQLInputValue[] = [tenantId, threadId, turn.seq, ...ENDED_STATUSES];
+  const args: SQLInputValue[] = [tenantId, threadId, turn.seq, ...LIVE_STATUSES];
   db.exec("BEGIN IMMEDIATE");
   try {
     const { changes } = db
       .prepare(
         `DELETE FROM terns WHERE tenant_id = ? AND thread_id = ? AND rowid = ?
-         AND status IN (${placeholders(ENDED_STATUSES.length)})`,
+         AND status NOT IN (${placeholders(LIVE_STATUSES.length)})`,
       )
       .run(...args);
     // no condition on what the Turn's delete did: while a Turn of the run stays (this one moved, or another of the run) the

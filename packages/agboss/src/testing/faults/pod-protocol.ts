@@ -191,7 +191,7 @@ export const POD_VARIABLES = {
   sabotage: "AGBOSS_FAULT_SABOTAGE",
   /** `1` when the pod's application lists the expiring order (#941). */
   expiring: "AGBOSS_FAULT_EXPIRING",
-  /** `1` when the pod keeps the framework's store-call bound (#928). */
+  /** `1` when the pod keeps the time limit of the framework's store calls (#928). */
   bounded: "AGBOSS_FAULT_BOUNDED",
 } as const;
 
@@ -209,7 +209,7 @@ export function podA2AOf(ready: PodEvent): PodA2A | string {
   return { keepsA2ATasks, a2aUrl: a2aUrl ?? undefined };
 }
 
-/** The value of `POD_VARIABLES.bounded` for a pod that keeps the store-call bound or not (#928). */
+/** The value of `POD_VARIABLES.bounded` for a pod that keeps the time limit of its store calls or not (#928). */
 export const boundedValueOf = (isBounded: boolean | undefined): string =>
   isBounded === true ? "1" : "";
 

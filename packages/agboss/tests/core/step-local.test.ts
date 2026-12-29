@@ -26,6 +26,8 @@ const KEPT: Readonly<Record<string, string>> = {
     "the effect is still open: its writes wait for its commit",
   "infrastructure/sqlite/sqlite-mutex.ts":
     "the file is still held: a call would else wait for its own hold",
+  "infrastructure/sqlite/sqlite-operation-rows.ts":
+    "what a store operation wrote through its own steps, whoever they are for: a retry would write it again",
   "infrastructure/sqlite/sqlite-served.ts":
     "the store's own check of its operations, left where a watch starts",
   "testing/network-guard.ts": "the test's allowed hosts hold for all it starts",

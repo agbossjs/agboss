@@ -111,6 +111,7 @@ export async function undoneHeldEntries(site: StepErrorSite): Promise<HeldEntrie
     timeout: undo.timeout,
     isSealing: false,
     budgets: deps.limits.budgets,
+    prices: deps.limits.budgets,
     record,
     tally: (spent) => deps.limits.budgets.tally(spent),
     onUndone: (entry) => markUndone(marks, entry),

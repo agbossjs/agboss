@@ -66,3 +66,13 @@ describe("#940 AC3: the notice scenarios fail on a sabotage store", () => {
     120_000,
   );
 });
+
+describe("#1609: a store that gives a call up by its own timeout, while a killed pod's lock is held", () => {
+  it("the pod hands the paused run over, though its calls have no time limit: the order finishes", async () => {
+    const target = sqliteFaultTarget(
+      fileURLToPath(new URL("./own-timeout.fault-stores.ts", import.meta.url)),
+    );
+
+    await expect(runFaultScenario(s21cCommitted, target)).resolves.not.toThrow();
+  }, 120_000);
+});

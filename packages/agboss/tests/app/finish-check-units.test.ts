@@ -15,7 +15,6 @@ vi.mock("../../src/app/compensation/root-unwind.js", () => ({
   marksOf: () => undefined,
 }));
 vi.mock("../../src/app/compensation/undone-in-full.js", () => ({
-  recordAtOnce: () => Promise.resolve(),
   undoLedgerOf: () => ({
     record: () => Promise.resolve(),
     tally: (usage: unknown) => usage,

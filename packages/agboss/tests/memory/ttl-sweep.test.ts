@@ -17,10 +17,12 @@ import type { Class } from "../../src/components/injection.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { retentionSourcesOf } from "../../src/application/retention-sources.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { idleThreadsExpiry } from "../../src/infrastructure/retention-idle-threads.js";
 import { MIN_TREE_METADATA_HORIZON } from "../../src/infrastructure/ended-tree-gc.js";
+import { record } from "../../src/testing/contracts/execution-record-idle-sweep.cases.js";
 import { createSqliteTurnStore } from "../../src/turns/index.js";
-import { hours, days, type Milliseconds } from "../../src/units/index.js";
+import { hours, days, minutes, type Milliseconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
@@ -178,5 +180,46 @@ describe("C3: a Ttl.None look never removes the thread of a run that is starting
 
     expect(survived).toBe(true);
     expect(await store.hasThread("none-workflow", "default", threadId)).toBe(false);
+  });
+});
+
+describe("#1609: a past turn written into a thread, never run, keeps nothing for ever", () => {
+  it("an idle thread that holds a `written` turn of a run goes after its ttl, like one of ended turns", async () => {
+    const start = new Date("2026-01-01T00:00:00.000Z");
+    const store = createSqliteTurnStore(":memory:", () => start);
+    const sources = await ttlsOf([workflowOf("hour", HourMemory)], store);
+    const threadId = await store.createThread({ workflow: "hour-workflow", tenantId: "default" });
+    for (const status of [ExecutionRecordStatus.Written, ExecutionRecordStatus.Answered])
+      await store.append({
+        ...record(threadId, `run-${status}`, status),
+        ...{ task: "Where is order 9?", replyWith: "Shipped." },
+      });
+
+    await idleThreadsExpiry(sources).remove?.(new Date(start.getTime() + hours(1) - 1));
+    expect(await store.lastTurns("default", threadId, 100)).toHaveLength(2);
+
+    const removed = await idleThreadsExpiry(sources).remove?.(
+      new Date(start.getTime() + days(3650)),
+    );
+    expect(removed).toBe(1);
+    expect(await store.lastTurns("default", threadId, 100)).toEqual([]);
+  });
+
+  it("past turns written into a thread in use, by a clock at their own time, never make it idle", async () => {
+    const now = new Date("2026-02-01T00:00:00.000Z");
+    let clock = new Date(now.getTime() - days(30));
+    const store = createSqliteTurnStore(":memory:", () => clock);
+    const sources = await ttlsOf([workflowOf("hour", HourMemory)], store);
+    const threadId = await store.createThread({ workflow: "hour-workflow", tenantId: "default" });
+    await store.append(record(threadId, "run-old", ExecutionRecordStatus.Answered));
+    clock = new Date(now.getTime() - minutes(30));
+    await store.append(record(threadId, "run-recent", ExecutionRecordStatus.Answered));
+
+    // what a shadow replay of the old execution writes
+    clock = new Date(now.getTime() - days(30));
+    await store.append(record(threadId, "run-old", ExecutionRecordStatus.Written));
+
+    expect(await idleThreadsExpiry(sources).remove?.(now)).toBe(0);
+    expect(await store.lastTurns("default", threadId, 100)).toHaveLength(3);
   });
 });

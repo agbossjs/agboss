@@ -280,6 +280,35 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
     expect(await services.bookOnce?.(lost, [], "k-1")).toBe(booked);
     expect(bookOnce).toHaveBeenCalledWith(lost, [], "k-1");
   });
+
+  it("a visit no budget holds back holds its prices unchecked, and is told of no limit (#1609)", async () => {
+    const countersNow = vi.fn((_now?: Date) => [{ budget: "b" }]);
+    const undo = (): void => undefined;
+    const hold = vi.fn(() => undo);
+    const releaseReservation = vi.fn();
+    const booked = record(0.5, "booked");
+    const bookOnce = vi.fn(() => Promise.resolve(booked));
+    const { services } = reportingOf(
+      { budgets: { countersNow, hold, releaseReservation, bookOnce } } as never,
+      node,
+      [],
+      undefined,
+      false,
+    );
+
+    const now = new Date(1000);
+    expect(services.countersNow?.(now)).toEqual([{ budget: "b" }]);
+    expect(countersNow).toHaveBeenCalledWith(now);
+    expect(services.reserveBudget?.("k-1", 2.5, [])).toBe(undo);
+    expect(await services.bookOnce?.(booked, [], "k-1")).toBe(booked);
+    expect(bookOnce).toHaveBeenCalledWith(booked, [], "k-1");
+    expect(hold).toHaveBeenCalledWith("k-1", 2.5, []);
+    services.releaseBudgetReservation?.("k-1");
+    expect(releaseReservation).toHaveBeenCalledWith("k-1");
+    expect(services.breachIf).toBeUndefined();
+    expect(services.remainingBudget).toBeUndefined();
+    expect(services.remainingTokens).toBeUndefined();
+  });
 });
 
 describe("#1366: the lost passes a step records", () => {

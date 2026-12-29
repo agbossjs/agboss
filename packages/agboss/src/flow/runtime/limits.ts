@@ -151,7 +151,7 @@ export const isStepKind = (node: RuntimeNode): boolean =>
  * that took a limit (#656: that visit, and what it leads to step by step) or that undoes an entry
  * the side path owes — never an action by its name alone.
  */
-const isBudgeted = (state: ExecutionStateType, node: RuntimeNode): boolean => {
+export const isBudgeted = (state: ExecutionStateType, node: RuntimeNode): boolean => {
   if (node.kind === ComponentKind.WorkflowStart || node.kind === ComponentKind.WorkflowFinish)
     return false;
   if (node.kind !== ComponentKind.Action) return true;

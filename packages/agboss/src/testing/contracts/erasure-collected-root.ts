@@ -16,6 +16,9 @@ import { OWNER, TENANT, emptyTree } from "./tree-data-probe-world.js";
 /** How many trees the save is raced on. */
 const RACES = 24;
 
+/** How many sweeps may take them: one may leave a tree whose row a save has locked (`SKIP LOCKED`) to the next. */
+const SWEEPS = 10;
+
 export const rootOf = (id: string): QueuedRootExecution =>
   queuedRoot(id, { tenantId: TENANT, ownerId: OWNER, threadId: `${id}-thread` });
 
@@ -51,18 +54,27 @@ export const endedRootCase = (
     }),
 });
 
+/** An ended tree whose root's row is still there: data of it, so it is asked about and never collected. */
+async function treeWithRow(
+  { leases, rootQueue }: ErasureStores & { readonly rootQueue: RootExecutionQueueRepository },
+  id: string,
+): Promise<void> {
+  await emptyTree(leases, id, `${id}-thread`);
+  // its row ended and is still there: one that waits or runs keeps its lease, and its tree is no candidate
+  await rootQueue.enqueue(rootOf(id));
+  await rootQueue.claimNextQueued();
+  const { Answered } = ExecutionRecordStatus;
+  expect(await rootQueue.completeByTenantIdAndExecutionId(TENANT, id, Answered)).toBe(true);
+}
+
 const collectedCase = (target: ErasureContractTarget): ErasureCase =>
   endedRootCase(
     target,
     "a root saved under the id of a collected tree, or of one being collected, is answered `ended` and leaves no row; one whose row is still there is replayed",
-    async (world, { leases, rootQueue }) => {
+    async (world, stores) => {
+      const { leases, rootQueue } = stores;
       await emptyTree(leases, "over", "over-thread");
-      await emptyTree(leases, "kept", "kept-thread");
-      // its row ended and is still there: one that waits or runs keeps its lease, and its tree is no candidate
-      await rootQueue.enqueue(rootOf("kept"));
-      await rootQueue.claimNextQueued();
-      const { Answered } = ExecutionRecordStatus;
-      expect(await rootQueue.completeByTenantIdAndExecutionId(TENANT, "kept", Answered)).toBe(true);
+      await treeWithRow(stores, "kept");
       await leasesRemoved(world);
 
       // asked while both are marked: the stores have not answered yet whether they hold anything of them
@@ -116,25 +128,41 @@ const erasedCase = (target: ErasureContractTarget): ErasureCase =>
 const racedCase = (target: ErasureContractTarget): ErasureCase =>
   endedRootCase(
     target,
-    `a root saved while its tree is collected, over ${String(RACES)} trees: always \`ended\`, no row, and its tree collected`,
-    async (world, { leases, rootQueue }) => {
+    `a root saved while its tree is collected, over ${String(RACES)} trees: always \`ended\`, no row, and its tree collected, by a later sweep if not by the first; one whose row is there never is`,
+    async (world, stores) => {
+      const { leases, rootQueue } = stores;
       const ids = Array.from({ length: RACES }, (_, at) => `raced-${String(at)}`);
       for (const id of ids) await emptyTree(leases, id, `${id}-thread`);
+      await treeWithRow(stores, "kept");
       await leasesRemoved(world);
-      const saves: Promise<string>[] = [];
-      const save = (id: string) =>
-        saves.push(rootQueue.enqueue(rootOf(id)).then(({ kind }) => kind));
+      const saves = new Map<string, Promise<string>>();
+      const save = (id: string) => {
+        if (id !== "kept" && !saves.has(id))
+          saves.set(
+            id,
+            rootQueue.enqueue(rootOf(id)).then(({ kind }) => kind),
+          );
+      };
 
       // a third starts beside the marks; the others beside the questions, not awaited there: they land behind the answer
       for (const id of ids.filter((_, at) => at % 3 === 0)) save(id);
-      await collect(leases, world.clock.now(), RACES, async ({ rootExecutionId: id }) => {
-        const held = await isQueuedIn(rootQueue, id);
-        if (ids.indexOf(id) % 3 !== 0) save(id);
-        return held;
-      });
+      const gone = new Set<string>();
+      for (let sweep = 0; sweep < SWEEPS && gone.size < RACES; sweep += 1) {
+        const trees = await collect(leases, world.clock.now(), RACES + 1, async (tree) => {
+          const held = await isQueuedIn(rootQueue, tree.rootExecutionId);
+          save(tree.rootExecutionId);
+          return held;
+        });
+        for (const { rootExecutionId } of trees) gone.add(rootExecutionId);
+        // nothing holds a row from here on: what this sweep left is the next one's
+        await Promise.all(saves.values());
+      }
 
-      expect(new Set(await Promise.all(saves))).toEqual(new Set(["ended"]));
-      expect(saves).toHaveLength(RACES);
+      expect([...gone].sort()).toEqual([...ids].sort());
+      expect(new Set(await Promise.all(saves.values()))).toEqual(new Set(["ended"]));
+      expect(saves.size).toBe(RACES);
+      expect(await isQueuedIn(rootQueue, "kept")).toBe(true);
+      expect(await leases.treeGoneOf({ tenantId: TENANT, executionId: "kept" })).toBeUndefined();
       for (const id of ids) {
         expect(await isQueuedIn(rootQueue, id)).toBe(false);
         expect(await leases.treeGoneOf({ tenantId: TENANT, executionId: id })).toBe(

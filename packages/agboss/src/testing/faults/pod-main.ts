@@ -6,7 +6,6 @@
  * each command of the test and acks it. Its held stores report every operation, its holds every
  * held operation. Nothing is shared with the other pods but the database and the test.
  */
-import { BOUNDED_CONTRACTS } from "../../infrastructure/contracts.js";
 import { pathToFileURL } from "node:url";
 import { applicationOf } from "../../application/assemble.js";
 import { buildApplication } from "../../application/create-app.js";
@@ -29,6 +28,7 @@ import { podA2AListenerOf } from "./pod-a2a.js";
 import { keepsA2ATasks as keepsA2ATasksOf } from "./fixture/fault.a2a.js";
 import { isClockProbeKey } from "./store-clock-probe.js";
 import { FaultStoreSabotage, POD_VARIABLES, type FromPod, type ToPod } from "./pod-protocol.js";
+import { untimeStoreCalls } from "./untimed-pod.js";
 
 /** The store set of the module at `path`. */
 async function storesOf(path: string): Promise<FaultStoreSet> {
@@ -84,8 +84,8 @@ reportHeldOperations({
     sendToTest({ kind: "event", event: { ...held, type: "held" } });
   },
 });
-// #928: unbounded unless the scenario asks (a frozen pod's held call is answered after its thaw)
-if (process.env[POD_VARIABLES.bounded] !== "1") BOUNDED_CONTRACTS.clear();
+// #928: no time limit unless the scenario asks (a frozen pod's held call is answered after its thaw)
+if (process.env[POD_VARIABLES.bounded] !== "1") untimeStoreCalls();
 const stores = await storesOf(process.env[POD_VARIABLES.stores] ?? "");
 // #799: the time the history is read on is the set's own declaration — none, and the pod does not start
 const storeTime = storeTimeOf(stores);

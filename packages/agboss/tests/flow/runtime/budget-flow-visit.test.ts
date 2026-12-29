@@ -24,6 +24,7 @@ import { sidePathAfter } from "../../../src/flow/runtime/limits.js";
 vi.mock("../../../src/flow/runtime/limits.js", () => ({
   checkVisit: vi.fn(),
   countsAsStep: vi.fn(() => true),
+  isBudgeted: vi.fn(() => true),
   sidePathAfter: vi.fn(() => ({})),
 }));
 vi.mock("../../../src/flow/runtime/step-frame.js", () => ({
@@ -345,7 +346,7 @@ describe("#1366: the spend of a visit", () => {
     )(stateOf(), undefined);
 
     expect(out.children).toEqual([]);
-    expect(reportingOf).toHaveBeenCalledWith(deps.limits, node, ["a"], undefined);
+    expect(reportingOf).toHaveBeenCalledWith(deps.limits, node, ["a"], undefined, true);
   });
 });
 

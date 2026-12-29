@@ -67,6 +67,23 @@ const lockTimeout = (deadline: Milliseconds, cause: unknown): StoreError.LockTim
 export const startupLockTimeout = (window: number, cause: unknown): StoreError.LockTimeout =>
   lockTimeout(ms(window), cause);
 
+/** What a try says of itself: one that waited in a queue, or answers with a promise, ends when the connection has moved on (#1615). */
+export interface LockTry {
+  /** Whether the connection had a transaction open when the try's own statements had run. */
+  isInTransaction?: boolean;
+}
+
+/** `statements` that tell `current` of the transaction as they end: once their promise is looked at another call's may be open. */
+export const saidBy =
+  <TValue>(current: LockTry, database: DatabaseSync, statements: () => TValue) =>
+  (): TValue => {
+    try {
+      return statements();
+    } finally {
+      current.isInTransaction = database.isOpen && database.isTransaction;
+    }
+  };
+
 /** The tries after the first busy answer, until one passes or the deadline does. */
 async function retried(
   attempt: () => unknown,
@@ -90,19 +107,23 @@ async function retried(
 }
 
 /**
- * `attempt` of `database`, tried again — asynchronously, never blocking the event loop — while
+ * `tryOnce` of `database`, tried again — asynchronously, never blocking the event loop — while
  * SQLite answers busy, for at most `deadline`. At once and synchronously when it passes the first
  * time (no extra tick). A busy answer inside an open transaction of this connection is not a lock
- * wait and passes through. The attempt must take its write lock first (`BEGIN IMMEDIATE`, or its one
+ * wait and passes through: the try says whether it was inside one (`LockTry`), else it is read as the
+ * try throws. The attempt must take its write lock first (`BEGIN IMMEDIATE`, or its one
  * write statement), so a busy answer means nothing ran.
  */
 export function whileBusy<TValue>(
   database: DatabaseSync,
-  attempt: () => TValue,
+  tryOnce: (current: LockTry) => TValue,
   deadline: Milliseconds = LOCK_WAIT_DEADLINE,
 ): TValue | Promise<Awaited<TValue>> {
   const startedAt = systemClock.monotonicNow();
-  const isRetryable = (error: unknown): boolean => isBusy(error) && !database.isTransaction;
+  const current: LockTry = {};
+  const attempt = (): TValue => tryOnce(current);
+  const isRetryable = (error: unknown): boolean =>
+    isBusy(error) && !(current.isInTransaction ?? database.isTransaction);
   const later = (error: unknown): Promise<Awaited<TValue>> =>
     // a call being waited for is never abandoned: the wait keeps the process alive (#1093)
     keepingAlive(() => retried(attempt, isRetryable, error, startedAt, deadline)) as Promise<

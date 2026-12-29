@@ -2,6 +2,7 @@ import { errorRecordOf } from "../../core/error-record.js";
 import type { CompensationEntry } from "../../flow/compensation.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { compensationKeyOf } from "../../flow/context/idempotency.js";
+import type { PriceHolds } from "../../flow/runtime/budget-services.js";
 import { completedForUndo } from "../../flow/runtime/compensation/completed-step.js";
 import {
   keepUnknownEffects,
@@ -35,6 +36,9 @@ interface OwedStep {
   readonly key: string;
   readonly calls: readonly KeptEffect[];
 }
+
+/** Where the owed steps run again, and the budgets the prices of the calls they read again count in, refusing none (#1609). */
+type OwedSites = TreeUndoSites & { readonly prices?: PriceHolds | undefined };
 
 /** What opening the owed undos gave. */
 export interface OpenedUndos {
@@ -146,7 +150,7 @@ async function assertNoUnreadEffects(
 
 /** One owed undo: opened and kept; `undefined` for a step that ended its own way after the call was settled. */
 async function openedFor(
-  sites: TreeUndoSites,
+  sites: OwedSites,
   { key, calls }: OwedStep,
   spent: (record: UsageRecord) => void,
 ): Promise<CompensationEntry | undefined> {
@@ -162,6 +166,7 @@ async function openedFor(
   const entry = await completedForUndo(
     {
       ...undoSiteOf(sites, { executionId }),
+      prices: sites.prices,
       parts,
       spent,
       onReadCalls: (keys) => {
@@ -196,7 +201,7 @@ function leftToPerson(
 
 /** Opens every undo the cancelled tree owes for calls carried out. */
 export async function openedUndos(
-  sites: TreeUndoSites,
+  sites: OwedSites,
   known: readonly CompensationEntry[],
   unknown: readonly KeptEffect[],
 ): Promise<OpenedUndos> {

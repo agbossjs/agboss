@@ -100,12 +100,13 @@ async function onOwnInstance<T>(
   // the attempt's wake-up hints are its own: the instance, its virtual worker and its run are started inside them
   return inOwnChildSignals(async () => {
     const time = timeOf(written);
+    const change = attemptChangeOf(isolation.built, parts.suite.name, {
+      ...(time === undefined ? {} : { time }),
+      ...(isolation.idGenerator === undefined ? {} : { idGenerator: isolation.idGenerator }),
+    });
     const built = await isolation.built.rebuild({
-      ...attemptChangeOf(isolation.built, parts.suite.name, {
-        ...(time === undefined ? {} : { time }),
-        ...(isolation.idGenerator === undefined ? {} : { idGenerator: isolation.idGenerator }),
-      }),
-      ...(world === undefined ? {} : { options: world.options }),
+      ...change,
+      options: (own) => change.options(world?.options(own) ?? own),
     });
     try {
       const workflow = built.workflows.find(

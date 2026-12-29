@@ -304,7 +304,9 @@ export interface TurnStore extends MemoryStore, BuildStore, OpenRootStore {
    * Removes the idle threads of each workflow — last active before its cutoff — with their Turns,
    * summaries, owners and pause answers (#1303): the sweep of `@Memory({ ttl })`. A thread with a
    * Turn that is `running`, `paused` or `queued`, or of a run `isEnded` does not answer `true` for, is
-   * never removed (checked again inside the removal). The number of threads removed.
+   * never removed, nor one with a Turn that began since the cutoff, unless it is `written`, nor one whose
+   * status changed since then (its history: a run that ended after a long pause) — all checked inside the removal. A thread's
+   * activity never moves back: a write with an older time leaves it (#1609). The number of threads removed.
    */
   readonly deleteIdleThreads: (
     cutoffs: ReadonlyMap<string, Date>,
@@ -312,8 +314,9 @@ export interface TurnStore extends MemoryStore, BuildStore, OpenRootStore {
   ) => Promise<number>;
   /**
    * Brings an active thread within its limits (#1661): first the summaries nobody reads go (of each of `compactions`
-   * all but its newest `summaries`, of a memory that is none of them every one: name all the memories that write summaries), then the ended Turns `turnsPastLimits` names, oldest first — those past every one of
+   * all but its newest `summaries`, of a memory that is none of them every one: name all the memories that write summaries), then the Turns `turnsPastLimits` names (ended, or `written`: never run), oldest first — those past every one of
    * `limits`, a size (`storedTurnBytes` of its Turns and `storedSummaryBytes` of its summaries), a number of Turns or both.
+   * What is no limit (`assertKeptLimits`) is a `RangeError`, nothing removed.
    * The number counts the Turns a memory reads (`isReadableTurn`); the others are kept for the newest `maxTurns` of their own
    * kind, in the size the conversation leaves. Never removed: a Turn `running`, `paused` or `queued`, the newest one a memory
    * reads, the newest of all, and one of a run `isPinned` answers `true` for (asked before the removal; a Turn that ended is

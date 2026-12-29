@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { LIVE_STATUSES } from "./kept-history.js";
 import { placeholders } from "./schema.js";
 import type { StatusLog } from "./status-log.js";
 import type { EndedRun, TurnStore } from "./types.js";
@@ -17,9 +18,6 @@ const THREADS_PER_LOOK = 100;
 
 /** How many threads of one workflow one look reads (kept or removed): bounds a look's work. */
 const SCANNED_PER_LOOK = 1000;
-
-/** The statuses of a Turn whose execution may still move: its thread is never removed. */
-const LIVE_STATUSES = ["running", "paused", "queued"] as const;
 
 const ThreadKey = z.object({ tenant_id: z.string(), id: z.string(), last_active_at: z.string() });
 const RunRow = z.object({ run_id: z.string() });
@@ -102,6 +100,14 @@ function deleteRowsOf(
 }
 
 /**
+ * A Turn that ran and began since the cutoff: it keeps its thread whatever `last_active_at` says (#1609), and so does a run
+ * that only ended since then, after a long pause (`StatusLog.changedSince`). A store up to 0.1.3 let a past Turn that a shadow
+ * replay wrote move that time back.
+ */
+const RAN_SINCE = `SELECT 1 FROM terns z WHERE z.tenant_id = t.tenant_id AND z.thread_id = t.id
+  AND z.status <> 'written' AND z.created_at >= ?`;
+
+/**
  * Removes the thread in one write transaction — only if it is still idle past the cutoff and has no
  * Turn of a live status (read inside the transaction: a Turn written since is never lost).
  */
@@ -122,7 +128,7 @@ function removeThread(
     const stillIdle = db
       .prepare(
         `SELECT 1 FROM threads t WHERE t.tenant_id = ? AND t.id = ? AND t.bundle = ?
-         AND t.is_swept = 0 AND t.last_active_at < ?
+         AND t.is_swept = 0 AND t.last_active_at < ? AND NOT EXISTS (${RAN_SINCE})
          AND NOT EXISTS (SELECT 1 FROM terns x WHERE x.tenant_id = t.tenant_id AND x.thread_id = t.id
            AND x.status IN (${placeholders(LIVE_STATUSES.length)}))
          AND NOT EXISTS (SELECT 1 FROM terns y WHERE y.tenant_id = t.tenant_id AND y.thread_id = t.id
@@ -133,10 +139,11 @@ function removeThread(
         threadId,
         workflow,
         cutoff.toISOString(),
+        cutoff.toISOString(),
         ...LIVE_STATUSES,
         ...(runs.length === 0 ? [""] : runs),
       );
-    if (stillIdle === undefined) {
+    if (stillIdle === undefined || log.changedSince(thread, cutoff)) {
       db.exec("ROLLBACK");
       return false;
     }

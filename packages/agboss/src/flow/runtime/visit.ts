@@ -6,7 +6,7 @@ import { isUndoableNode } from "./compensation/held-entries.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { handledErrorFrame } from "./handled-error-frame.js";
 import { interruptServicesOf } from "./interrupt-services.js";
-import { countsAsStep, sidePathAfter, type ExecutionLimits } from "./limits.js";
+import { countsAsStep, isBudgeted, sidePathAfter, type ExecutionLimits } from "./limits.js";
 import { recordsOf, reportingOf, type GraphNode, type NodeRunner } from "./node-runner.js";
 import { type SpentOutcome } from "./visit-write.js";
 import { boundForLaunch } from "./bound-visit.js";
@@ -198,7 +198,8 @@ async function executedVisit(
   // Stryker disable next-line ObjectLiteral: !undefined is true like !false when checking !limitsChecked
   const limitsChecked = { isDone: false };
   const kept = { startedVersion: startedVersionOf(state, deps.workflow) };
-  const { reported, services } = reportingOf(deps.limits, node, state.path, config);
+  const isHeld = isBudgeted(state, node);
+  const { reported, services } = reportingOf(deps.limits, node, state.path, config, isHeld);
   const asked = notAsked(state);
   const frame = visitFrameOf({ node, state, config, deps, asked }, services);
   const { clock } = extractRunContext(config, state.runId);

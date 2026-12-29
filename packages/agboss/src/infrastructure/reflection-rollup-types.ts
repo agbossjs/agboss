@@ -151,7 +151,8 @@ export type ReflectionPausePhase =
 
 /**
  * What a run is counted for: that it rested held at a pause, that it ended, and what became of each of its pauses — the phase and
- * the pause's name — or that of the hour, or of the run itself, for what counts once in them — after a colon, at most 80 characters.
+ * the pause's name — or that of the hour, or of the run itself, for what counts once in them — after a colon: 1 to 64 letters,
+ * digits, `_` or `-`, so a phase is at most 78 characters and is kept whole.
  */
 export type ReflectionRunPhase = "held" | "ended" | `${ReflectionPausePhase}:${string}`;
 

@@ -11,14 +11,18 @@ import { boundedStoreOf, MAINTENANCE_METHODS, targetOf } from "../../src/app/sto
 import { LONG_CALL_BOUND, RENEW_BOUND, STORE_CALL_BOUND } from "../../src/app/lease-fence.js";
 import { StoreBounds } from "../../src/app/store-bounds.js";
 import type { Class } from "../../src/components/injection.js";
+import { randomIdGenerator } from "../../src/infrastructure/clock.js";
 import {
   BOUNDED_CONTRACTS,
   INFRASTRUCTURE_DEFAULTS,
   boundedContractOf,
 } from "../../src/infrastructure/contracts.js";
+import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryFencedEffectRepository } from "../../src/infrastructure/in-memory-fenced-effect.repository.js";
+import { servedBuildStore } from "../../src/infrastructure/sqlite/sqlite-served-builds.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
@@ -97,6 +101,145 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
       }
     });
   }
+
+  it("the build store of the records (`records.builds`) is bounded call by call as the records are", async () => {
+    const clock = new VirtualClock();
+    const { builds } = new InMemoryExecutionRecordRepository(clock, randomIdGenerator);
+    const names = Object.keys(servedBuildStore(builds, undefined as never));
+    expect(names).toContain("stampExecution");
+    const store = { builds: silent(names) };
+    const bounded = boundedStoreOf(ExecutionRecordRepository, store, new StoreBounds(clock));
+    expect(bounded.builds).toBe(bounded.builds);
+    const long = ["forgetExecutionBuilds", "sweepSnapshots"];
+    expect(names).toEqual(expect.arrayContaining(long));
+    for (const name of names) {
+      const timeout = long.includes(name) ? LONG_CALL_BOUND : STORE_CALL_BOUND;
+      const call = Reflect.get(bounded.builds, name) as () => Promise<unknown>;
+      const rejects = call().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await clock.advance(timeout);
+      const error = await rejects;
+      expect(error, name).toBeInstanceOf(StoreError.CallTimeout);
+      expect(error).toMatchObject({ operation: `builds.${name}`, timeout });
+    }
+  });
+
+  it("a store of the application's own that is frozen, or whose build store is, is bounded the same", async () => {
+    const clock = new VirtualClock();
+    const builds = {
+      asked: 0,
+      stampExecution() {
+        this.asked += 1;
+        return new Promise<never>(() => undefined);
+      },
+    };
+    const locked = Object.defineProperty({ ...builds }, "stampExecution", {
+      value: () => new Promise<never>(() => undefined),
+    });
+    for (const store of [
+      { builds: Object.freeze({ stampExecution: () => new Promise<never>(() => undefined) }) },
+      {
+        builds: Object.defineProperty(locked, "stampExecution", {
+          writable: false,
+          configurable: false,
+        }),
+      },
+      Object.freeze({ builds, hasThread: () => Promise.resolve(true) }),
+    ]) {
+      const bounded = boundedStoreOf(ExecutionRecordRepository, store, new StoreBounds(clock));
+      expect(targetOf(bounded)).toBe(store);
+      expect(Object.keys(bounded)).toEqual(Object.keys(store));
+      const stamped = bounded.builds.stampExecution().then(undefined, (error: unknown) => error);
+      await clock.advance(STORE_CALL_BOUND);
+      expect(await stamped).toBeInstanceOf(StoreError.CallTimeout);
+      if ("hasThread" in bounded) expect(await bounded.hasThread()).toBe(true);
+    }
+    // a method keeps the store as its `this`
+    expect(builds.asked).toBe(1);
+  });
+
+  it.each([
+    ["a sealed store", (store: object) => Object.seal(store)],
+    [
+      "a store with one locked property",
+      (store: object) => Object.defineProperty(store, "id", { value: 1 }),
+    ],
+    ["an ordinary store", (store: object) => store],
+  ])(
+    "%s: what is assigned, defined and deleted through the bounded one is the store's",
+    async (_name, made) => {
+      const answering = (answer: string) => () => Promise.resolve(answer);
+      const read = answering("first");
+      const store = made({ read, note: "a", builds: made({ read }) }) as {
+        read: () => Promise<string>;
+        note?: string;
+        builds: { read: () => Promise<string> };
+      };
+      const bounded = boundedStoreOf(
+        ExecutionRecordRepository,
+        store,
+        new StoreBounds(new VirtualClock()),
+      );
+      for (const [front, behind] of [
+        [bounded, store],
+        [bounded.builds, store.builds],
+      ] as const) {
+        const second = answering("second");
+        front.read = second;
+        expect(behind.read).toBe(second);
+        expect(await front.read()).toBe("second");
+        const third = answering("third");
+        // a spy defines it as the descriptor it was shown
+        Object.defineProperty(front, "read", {
+          ...Object.getOwnPropertyDescriptor(front, "read"),
+          value: third,
+        });
+        expect(behind.read).toBe(third);
+        expect(Object.getOwnPropertyDescriptor(front, "read")?.value).toBe(third);
+        expect(Reflect.ownKeys(front)).toEqual(Reflect.ownKeys(behind));
+      }
+      expect(Reflect.deleteProperty(bounded, "note")).toBe(!Object.isSealed(store));
+      expect(["note" in bounded, "note" in store]).toEqual(
+        Object.isSealed(store) ? [true, true] : [false, false],
+      );
+    },
+  );
+
+  it("a frozen store takes no change through the bounded one, and says so as it would itself", () => {
+    const store = Object.freeze({ note: "a" }) as { note: string; more?: string };
+    const bounded = boundedStoreOf(
+      ExecutionRecordRepository,
+      store,
+      new StoreBounds(new VirtualClock()),
+    );
+    expect(() => {
+      bounded.note = "b";
+    }).toThrow(TypeError);
+    expect(() => {
+      bounded.more = "b";
+    }).toThrow(TypeError);
+    expect(Reflect.defineProperty(bounded, "note", { value: "b" })).toBe(false);
+    expect(Reflect.deleteProperty(bounded, "note")).toBe(false);
+    expect(bounded).toEqual({ note: "a" });
+  });
+
+  it("a lock the bounded one could not show is refused, and the store is left as it was", () => {
+    const store: { id?: number; note: string } = { note: "a" };
+    Object.defineProperty(store, "id", { value: 1 });
+    const bounded = boundedStoreOf(
+      ExecutionRecordRepository,
+      store,
+      new StoreBounds(new VirtualClock()),
+    );
+    expect(Reflect.defineProperty(bounded, "note", { configurable: false })).toBe(false);
+    expect(Reflect.preventExtensions(bounded)).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(store, "note")?.configurable).toBe(true);
+    expect(Object.isExtensible(store)).toBe(true);
+    bounded.note = "b";
+    expect(store.note).toBe("b");
+  });
 
   it("MAINTENANCE_METHODS is exactly the sweeps (deleteExpired and the delete…Before not yet renamed), each of them bounded by 5 minutes", () => {
     const found = new Set(

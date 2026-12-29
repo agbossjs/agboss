@@ -1,3 +1,4 @@
+import type { PriceHolds } from "../../flow/runtime/budget-services.js";
 import { meterOf } from "../../budgets/execution-budgets.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { errorRecordOf } from "../../core/error-record.js";
@@ -138,6 +139,7 @@ export function undoLedgerOf(
 ): {
   readonly record: (usage: readonly UsageRecord[]) => Promise<void>;
   readonly tally: (usage: readonly UsageRecord[]) => readonly UsageRecord[];
+  readonly prices: PriceHolds | undefined;
 } {
   const meter =
     deps.budgets === undefined ? undefined : meterOf(deps.budgets, checkpoint.budgets ?? [], 0);
@@ -146,6 +148,7 @@ export function undoLedgerOf(
       await meter?.record(usage);
     },
     tally: (usage: readonly UsageRecord[]): readonly UsageRecord[] => meter?.tally(usage) ?? usage,
+    prices: meter,
   };
 }
 
@@ -160,6 +163,7 @@ interface TreeSites {
   readonly sites: TreeUndoSites;
   readonly record: (usage: readonly UsageRecord[]) => Promise<void>;
   readonly tally: (usage: readonly UsageRecord[]) => readonly UsageRecord[];
+  readonly prices: PriceHolds | undefined;
 }
 
 export async function treeSitesOf(

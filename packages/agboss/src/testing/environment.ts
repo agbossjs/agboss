@@ -211,7 +211,7 @@ export class TestEnvironment {
       ...gatewaySeamOf(workflows, options.vcr, this, processEnv),
       ...tracingOf(options),
       connectMcp: stubbedMcpConnect(this.mcp, labels, real),
-      container: { ...hooked(this.mocks.container, hooks), replacements: bindings.replacements },
+      container: hooked({ ...this.mocks.container, replacements: bindings.replacements }, hooks),
       ...branchSchedulerOf(options.concurrency, this.book),
     };
   }
@@ -228,7 +228,8 @@ export class TestEnvironment {
   ): Promise<TestEnvironment> {
     const stores = testStoresOf(application, options);
     const assembly = { ...assemblyOf(options, hooks), ...stores.assembly };
-    const restricted = stores.checked(await applicationOf(application, assembly, "testWith"));
+    const checked = stores.checked(await applicationOf(application, assembly, "testWith"));
+    const restricted = hooks.assembled?.(checked) ?? checked;
     const env = vcrEnvOf(options.vcr, testEnv());
     return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, env), hooks);
   }

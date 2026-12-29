@@ -28,6 +28,7 @@ import {
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
+import { Logger } from "../../src/infrastructure/logger.js";
 import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { databaseStorageOf } from "../../src/storage/storage-decorators.js";
 import { TestEnvironment, type TestWithOptions } from "../../src/testing/environment.js";
@@ -389,6 +390,42 @@ describe("a store listed in providers", () => {
     const ledger = await built(applicationOf({ providers: [LedgerConnection, OwnLedger] }));
 
     expect(ledger).not.toBeInstanceOf(OwnLedger);
+    expect(made).toEqual([]);
+  });
+
+  it("a class only the store needs, asked for by its base class, is refused by name; its log or clock stays", async () => {
+    abstract class LedgerClient {
+      abstract ping(): void;
+    }
+    @Injectable()
+    class LiveClient extends LedgerClient {
+      constructor() {
+        super();
+        made.push("client");
+      }
+      ping(): void {
+        made.push("ping");
+      }
+    }
+    @Injectable()
+    class LiveLogger extends Logger {
+      write(): void {
+        // says nothing
+      }
+    }
+    @Injectable({ deps: [LiveClient, LiveLogger] })
+    class ClientLedger extends InMemoryCostLedgerRepository {}
+    const providers = [LiveClient, LiveLogger, ClientLedger];
+    const reading = workflowInjecting(LedgerClient);
+
+    await expect(
+      TestEnvironment.of(applicationOf({ workflows: [reading], providers })),
+    ).rejects.toThrow(
+      /ArchiveOrderAction injects LedgerClient, which the application serves with LiveClient/u,
+    );
+    const environment = await TestEnvironment.of(applicationOf({ providers }));
+    expect(environment.assembled.providers).toContain(LiveLogger);
+    await environment.close();
     expect(made).toEqual([]);
   });
 
