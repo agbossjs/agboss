@@ -111,6 +111,44 @@ function applicationClassOf(module: FileToWrite): string {
   return found;
 }
 
+/** A `@ModelProvider` of decision models: its class and its module (relative to the root). */
+export interface DecisionsProvider {
+  readonly className: string;
+  readonly path: string;
+}
+
+/** The first of the application's `providers` whose driver is `DecisionsDriver(…)`, if it lists one. */
+export function decisionsProviderOf(
+  root: string,
+  application: ApplicationGraph,
+): DecisionsProvider | undefined {
+  const { path, content } = application.module;
+  const source = parse(path, content);
+  const listed = propertyOf(
+    decoratorOptions(source, application.className, "Application"),
+    "providers",
+  );
+  if (listed === undefined || !ts.isArrayLiteralExpression(listed)) return undefined;
+  const imports = importsOf(path, source);
+  for (const element of listed.elements) {
+    const className = element.getText(source);
+    const module = imports.get(className);
+    if (module === undefined || !existsSync(join(root, module))) continue;
+    const driver = propertyOf(
+      decoratorOptions(parse(module, read(root, module).content), className, "ModelProvider"),
+      "driver",
+    );
+    if (
+      driver !== undefined &&
+      ts.isCallExpression(driver) &&
+      ts.isIdentifier(driver.expression) &&
+      driver.expression.text === "DecisionsDriver"
+    )
+      return { className, path: module };
+  }
+  return undefined;
+}
+
 /** The application module and every workflow it reaches: those it lists and their children. */
 export function applicationGraph(root: string, given: string | undefined): ApplicationGraph {
   const path = applicationModuleOf(root, given);

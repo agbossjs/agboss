@@ -120,8 +120,10 @@ function removeOutcomeOf(
   dryRun: boolean,
   changes: ReturnType<VirtualWorkspace["changes"]>,
   stale: readonly string[],
-  checkByHand: readonly string[],
+  aliased: readonly string[],
+  kept: readonly string[],
 ): CommandOutcome {
+  const checkByHand = [...new Set([...aliased, ...kept])].sort();
   return {
     result: {
       dryRun,
@@ -134,9 +136,12 @@ function removeOutcomeOf(
       ...(stale.length === 0
         ? []
         : [`${String(stale.length)} signed approvals name what changed: ${REVIEW}`]),
-      ...(checkByHand.length === 0
+      ...(aliased.length === 0
         ? []
-        : [`check by hand (aliased or default imports): ${checkByHand.join(", ")}`]),
+        : [`check by hand (aliased or default imports): ${aliased.join(", ")}`]),
+      ...(kept.length === 0
+        ? []
+        : [`check by hand (kept test, it uses other components too): ${kept.join(", ")}`]),
     ],
     modified: changes.modified,
   };
@@ -166,7 +171,9 @@ export const handle: CommandHandler = async (context) => {
   const suites = suitesReferencing(found, workspace, target, refFiles);
   const keepsFiles = flagOption(context.values, "keep-files");
   if (!keepsFiles) refuseSharedFile(found, target);
-  const own = keepsFiles ? new Set<string>() : ownFiles(found, target, refFiles);
+  const { own, kept } = keepsFiles
+    ? { own: new Set<string>(), kept: [] }
+    : ownFiles(found, target, refFiles);
   unwire(found, workspace, target, own, refs);
   for (const path of own) workspace.delete(path);
   const changes = workspace.changes();
@@ -176,5 +183,5 @@ export const handle: CommandHandler = async (context) => {
   context.say(
     `${dryRun ? "would remove" : "removed"} ${target.name}: ${String(changes.modified.length)} modified, ${String(changes.deleted.length)} deleted`,
   );
-  return removeOutcomeOf(dryRun, changes, stale, checkByHand);
+  return removeOutcomeOf(dryRun, changes, stale, checkByHand, kept);
 };

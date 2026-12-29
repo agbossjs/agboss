@@ -1,3 +1,4 @@
+import { applicationGraph, decisionsProviderOf } from "./application-graph.js";
 import { ScaffoldError } from "./errors.js";
 import { finishRoute, routeLine, routerFile, type RouterFileSpec } from "./flow-files.js";
 import type { GenerateOptions } from "./generate.js";
@@ -88,7 +89,12 @@ export function planRouter(root: string, name: string, o: GenerateOptions): Chan
     finish.className,
     importPath(`${folder}/${n.kebab}/${n.kebab}.router.ts`, finish.path),
   );
-  return { create: [routerFile(folder, n, text, [route])], modify: [] };
+  const provider = decisionsProviderOf(root, applicationGraph(root, o.application));
+  const decisions = provider && {
+    className: provider.className,
+    from: importPath(`${folder}/${n.kebab}/${n.kebab}.router.ts`, provider.path),
+  };
+  return { create: [routerFile(folder, n, text, [route], n.kebab, decisions)], modify: [] };
 }
 
 /**

@@ -3,15 +3,24 @@ import type { ComponentTarget } from "../targets/component-targets.js";
 import { moveCandidates } from "./moves.js";
 import { stemOf, suffixOf } from "./names.js";
 import type { RefactorProject } from "./project-files.js";
-import { referencesOtherFiles } from "./symbol-refs.js";
+import { importClosure, referencesOtherFiles } from "./symbol-refs.js";
 
 /** The files `agboss remove` deletes with a component, and when it may not delete them. */
 
+const isTest = (path: string): boolean => /\.test\.[cm]?tsx?$/u.test(path);
+
+/**
+ * Whether the component's test tests it alone. What it runs on or depends on is not another component under test:
+ * the application, a service, everything the component's file imports.
+ */
 function isDedicatedTest(found: RefactorProject, path: string, target: ComponentTarget): boolean {
-  // the application is what a component's own test runs it on, not another component under test
+  const used = importClosure(found.project, target.file);
   const other = new Set(
     found.targets
-      .filter((one) => one.file !== target.file && one.decorator !== "Application")
+      .filter(
+        (one) =>
+          !used.has(one.file) && one.decorator !== "Application" && one.decorator !== "Injectable",
+      )
       .map((one) => one.file),
   );
   return other.size === 0 || !referencesOtherFiles(found.project, path, other);
@@ -34,17 +43,22 @@ export function refuseSharedFile(found: RefactorProject, target: ComponentTarget
   );
 }
 
-/** The files that go with the component: its source, its prompt and dedicated tests that reference its symbol. */
+/**
+ * The files that go with the component: its source, its prompt and dedicated tests that reference its symbol.
+ * `kept`: its tests that test another component too, which a person has to edit.
+ */
 export function ownFiles(
   found: RefactorProject,
   target: ComponentTarget,
   refFiles: ReadonlySet<string>,
-): ReadonlySet<string> {
+): { readonly own: ReadonlySet<string>; readonly kept: readonly string[] } {
   const stem = stemOf(target.name, target.decorator);
   const kind = suffixOf(target.decorator).slice(1);
-  return new Set(
-    moveCandidates(found.files, target.file, stem, kind, refFiles).filter(
-      (path) => !/\.test\.[cm]?tsx?$/u.test(path) || isDedicatedTest(found, path, target),
-    ),
-  );
+  const own = new Set<string>();
+  const kept: string[] = [];
+  for (const path of moveCandidates(found.files, target.file, stem, kind, refFiles)) {
+    if (!isTest(path) || isDedicatedTest(found, path, target)) own.add(path);
+    else kept.push(path);
+  }
+  return { own, kept };
 }

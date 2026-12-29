@@ -9,3 +9,6 @@ issue: 1609
 `excludeToolInterceptors`; the generated client passes the project's lint. `agboss erase tenant` needs `--tenant`. `agboss remove` refuses a file that
 holds other components and deletes a component's test that runs it on the application; `agboss rename` follows the names in `package.json` scripts.
 `agboss pauses reassign|timeout --remote` takes working time (`2wd`), and their `--dry-run` registers no build.
+`agboss generate openapi` adds no `IDEMPOTENCY_SECRET` to a storage that already names a secret; `agboss rename` refuses a `package.json` script name
+that exists and keeps the file's indentation; a router of `generate workflow` / `generate router` names the application's decision-model provider;
+`agboss remove` deletes a component's test that also uses its dependencies, and reports one it keeps.

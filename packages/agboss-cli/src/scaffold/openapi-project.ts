@@ -144,18 +144,19 @@ function storageChanges(
   readonly modify: FileToWrite[];
   /** A storage written here: its SQLite path joins the environment. */
   readonly base?: Names;
-  /** The storage names the idempotency secret: its variable joins `.env.example`. */
+  /**
+   * `IDEMPOTENCY_SECRET` was written into the storage here: its variable joins `.env.example`. A storage that already
+   * names a secret keeps its variable, whatever it is called.
+   */
   readonly needsSecret: boolean;
 } {
   const { module, className } = applicationGraph(root, application);
   const base = namesOf(className.replace(/Application$/, "") || className);
   const path = `${dir}/storages/${base.kebab}.database-storage.ts`;
-  if (/\bstorage\s*:/.test(module.content))
-    return {
-      create: [],
-      modify: withIdempotencySecret(root, path),
-      needsSecret: existsSync(join(root, path)),
-    };
+  if (/\bstorage\s*:/.test(module.content)) {
+    const modify = withIdempotencySecret(root, path);
+    return { create: [], modify, needsSecret: modify.length > 0 };
+  }
   const name = `${base.pascal}DatabaseStorage`;
   const from = relative(dirname(module.path), path).replace(/\.ts$/, ".js");
   const withProperty = addProperty(module.content, module.path, "Application", "storage", name);

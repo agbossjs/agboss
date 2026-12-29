@@ -72,6 +72,24 @@ describe("AC3: agboss remove", () => {
     expect(envelope.result.deleted).toContain(test);
   }, 240_000);
 
+  it("#1609: an agent's own test that names a service goes with it", async () => {
+    const test = "tests/agents/billing/billing.agent.test.ts";
+    writeFiles(desk, {
+      [test]: `import { ApiService } from "../../../src/services/api.service.js";\n${readFileSync(join(desk, test), "utf8")}\nexport const service = ApiService;\n`,
+    });
+    const router = "src/routers/main/main.router.ts";
+    writeFiles(desk, {
+      [router]: readFileSync(join(desk, router), "utf8")
+        .replace('import { BillingAgent } from "../../agents/billing/billing.agent.js";\n', "")
+        .replace(/\s*\{\s*prompt:[^}]*target:\s*BillingAgent[^}]*\},?/u, ""),
+    });
+
+    const { run, envelope } = await remove("billing-agent", "--dry-run");
+
+    expect(run.code, run.stdout).toBe(0);
+    expect(envelope.result.deleted).toContain(test);
+  }, 240_000);
+
   it("AC3: --dry-run lists the unwired and deleted files and touches nothing", async () => {
     const before = treeOf(desk);
 
@@ -163,6 +181,9 @@ describe("AC3: agboss remove", () => {
     });
     const kept = await remove("refund-tool", "--dry-run");
     expect(kept.envelope.result.deleted).not.toContain("tests/tools/refund.tool.test.ts");
+    // #1609: a kept test that uses the removed component is reported
+    expect(kept.envelope.result.checkByHand).toContain("tests/tools/refund.tool.test.ts");
+    expect(kept.envelope.warnings.join()).toContain("kept test");
   }, 240_000);
 
   it("AC3: removing an agent with a dangling router route is exit 3, refactor.breaks-graph, with zero writes", async () => {

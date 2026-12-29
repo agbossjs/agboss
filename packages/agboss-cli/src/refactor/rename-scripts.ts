@@ -1,4 +1,17 @@
+import { CliError } from "../cli/errors.js";
 import type { VirtualWorkspace } from "./virtual-workspace.js";
+
+/** Two scripts under one name would drop one of them: `scaffold.conflict` (exit 4). */
+function refuseTakenKey(scripts: readonly (readonly [string, string])[]): void {
+  const keys = scripts.map(([key]) => key);
+  const taken = keys.find((key, at) => keys.indexOf(key) !== at);
+  if (taken !== undefined)
+    throw new CliError(
+      "conflict",
+      "scaffold.conflict",
+      `package.json already has a script named ${taken}; nothing was written`,
+    );
+}
 
 /**
  * The scripts of `package.json` that name a moved file or the component, in a key or a command, renamed with it;
@@ -24,8 +37,10 @@ export function renameInScripts(
   const after = before.map(([key, value]) => [renamed(key), renamed(value)] as const);
   if (JSON.stringify(after) === JSON.stringify(before)) return [];
   if (write) {
+    refuseTakenKey(after);
     const next = { ...pkg, scripts: Object.fromEntries(after) };
-    workspace.write("package.json", `${JSON.stringify(next, null, 2)}\n`);
+    const indent = /^[ \t]+(?=")/mu.exec(text)?.[0] ?? 2;
+    workspace.write("package.json", `${JSON.stringify(next, null, indent)}\n`);
   }
   return ["package.json"];
 }

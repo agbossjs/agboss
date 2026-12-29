@@ -124,6 +124,39 @@ function importsTargetAliased(
   );
 }
 
+/** The project file a statement of `source` imports or re-exports, if it names one. */
+function importedBy(
+  project: SourceProject,
+  source: ts.SourceFile,
+  statement: ts.Statement,
+): string | undefined {
+  if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) return undefined;
+  const specifier = statement.moduleSpecifier;
+  if (specifier === undefined || !ts.isStringLiteral(specifier)) return undefined;
+  const { resolvedModule } = ts.resolveModuleName(
+    specifier.text,
+    source.fileName,
+    project.options,
+    project.host,
+  );
+  const file = resolvedModule?.resolvedFileName;
+  return file?.startsWith(`${project.root}/`) ? file.slice(project.root.length + 1) : undefined;
+}
+
+/** The project files `path` imports or re-exports, and those they do, `path` included. */
+export function importClosure(project: SourceProject, path: string): ReadonlySet<string> {
+  const seen = new Set([path]);
+  for (const next of seen) {
+    const source = project.sourceFile(next);
+    if (source === undefined) continue;
+    for (const statement of source.statements) {
+      const imported = importedBy(project, source, statement);
+      if (imported !== undefined) seen.add(imported);
+    }
+  }
+  return seen;
+}
+
 /** Whether `path` references any symbol declared in `otherFiles` (never bare className). */
 export function referencesOtherFiles(
   project: SourceProject,
