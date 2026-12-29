@@ -1,4 +1,5 @@
 import { ExecutionStatus } from "../../app/types.js";
+import type { AssembledApplication } from "../../application/assemble.js";
 import { requireApplication } from "../../application/application.js";
 import type { Class } from "../../components/injection.js";
 import { nameOf } from "../../components/name-of.js";
@@ -10,6 +11,8 @@ import { ToolEvalMode, type EvalGiven } from "../suite/node-case.js";
 import { nodeKindOf } from "../suite/node-suite-rules.js";
 import { givenInstantOf } from "./node-boundaries.js";
 import { decisionOf, givenOf, moduleOptionsOf, vcrOf, workflowOfRouter } from "./node-setup.js";
+import { refuseOwnStores, standInsOf } from "./listed-stores.js";
+import { bindingsOf } from "../../testing/services.js";
 import { blockUnanswered, scriptGiven, type NodeBoundaries } from "./node-given.js";
 import type { NodeContext, NodeOutcome } from "./node-types.js";
 import type { AgentRunner } from "../../testing/test-agent.js";
@@ -38,22 +41,29 @@ async function openNode(ctx: NodeContext, target: Class, own: OwnOptions) {
     ...(meta.sandbox === undefined ? {} : { services: meta.sandbox }),
     ...vcrOf(meta, ctx.baseDir),
   };
+  // a node's own store cannot be replaced: refused before the module constructs it
+  const check = (assembled: AssembledApplication): void => {
+    refuseOwnStores(assembled, standInsOf(bindingsOf(meta.sandbox)));
+  };
   if (isAgent) {
-    const { testAgent } = await lazyLoad(import("../../testing/test-agent.js"));
-    return testAgent(target, { ...shared, components });
+    const { openAgent } = await lazyLoad(import("../../testing/open-agent.js"));
+    return openAgent(target, { ...shared, components }, check);
   }
   const workflow = workflowOfRouter(application, target);
   if (workflow === undefined)
     throw new Error(
       `eval.unknown-target: router ${target.name} is no node of a workflow of the application`,
     );
-  const { testModule } = await lazyLoad(import("../../testing/test-module.js"));
+  const { openModule } = await lazyLoad(import("../../testing/test-module.js"));
   const { TEST_RUNNER_BUDGETS } = await lazyLoad(import("../../testing/default-budgets.js"));
-  return testModule({
-    budgets: TEST_RUNNER_BUDGETS,
-    ...shared,
-    components: [workflow, ...(provider === undefined ? [] : [provider]), ...components],
-  });
+  return openModule(
+    {
+      budgets: TEST_RUNNER_BUDGETS,
+      ...shared,
+      components: [workflow, ...(provider === undefined ? [] : [provider]), ...components],
+    },
+    check,
+  );
 }
 
 type OpenedNode = Awaited<ReturnType<typeof openNode>>;

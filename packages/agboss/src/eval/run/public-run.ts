@@ -13,6 +13,9 @@ import { lazyLoad } from "../../infrastructure/clock.js";
 import { evalSuiteOf } from "../suite/eval-suite.decorator.js";
 import type { NodeRunOptions, NodeRunSeams } from "./node-types.js";
 
+/** What a run is refused with when a component would reach a store of the application. */
+export { EvalStoreError } from "./store-not-isolated-error.js";
+
 /**
  * `runEvalSuite(Application, Suite, options?)` (#1328d, `@agboss/core/eval`): the suite run in code,
  * as `agboss eval run` runs it — the application built as `createApp` builds it, every case run

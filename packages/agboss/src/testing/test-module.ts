@@ -11,6 +11,7 @@ import type { ToolOutput } from "../tools/index.js";
 import type { Mocked } from "vitest";
 import type { A2AStub, RagStub } from "./boundary-stubs.js";
 import type { VirtualClock } from "./clock.js";
+import type { AssembledApplication } from "../application/assemble.js";
 import { TestEnvironment, type TestWithOptions } from "./environment.js";
 import type { McpStub } from "./mcp-stubs.js";
 import type { ModelScript } from "./script-book.js";
@@ -154,13 +155,25 @@ function ApplicationOptionsOf(options: Omit<TestModuleOptions, "components">) {
  * A module of `components`, its environment assembled (every assembly error fails here). Close it at
  * the end of the test (`afterEach`): scripts nothing used fail it then.
  */
-export async function testModule(options: TestModuleOptions): Promise<TestModule> {
+export function testModule(options: TestModuleOptions): Promise<TestModule> {
+  return openModule(options);
+}
+
+/** What a caller inside the framework is told of a module: its assembly, before anything is constructed; what it throws ends the opening. */
+export type AssembledCheck = (assembled: AssembledApplication) => void;
+
+/** `testModule`, its assembly shown to `check` first. */
+export async function openModule(
+  options: TestModuleOptions,
+  check?: AssembledCheck,
+): Promise<TestModule> {
   const environment = await TestEnvironment.of(
     applicationOf(options),
     // what a module lists is what the test itself wrote: its stores are the test's choice
     { ...options, storage: "listed" },
     { isModule: true },
   );
+  check?.(environment.assembled);
   const app = createTestApp(environment);
   return {
     clock: environment.clock,

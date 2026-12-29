@@ -1,5 +1,5 @@
 import { ConfigError, keyTextRuleOf } from "@agboss/core";
-import { leftByChange, ProfileError } from "@agboss/core/internal";
+import { EvalStoreError, leftByChange, ProfileError } from "@agboss/core/internal";
 import { StoreError, StoreErrorKind } from "@agboss/core/stores";
 import { ScaffoldConflictError, ScaffoldError, ScaffoldUsageError } from "../scaffold/errors.js";
 import { NoTextStartError } from "./text-start.js";
@@ -117,6 +117,7 @@ const PROJECT_ERRORS: readonly (readonly [new (...args: never[]) => Error, strin
   [ProfileError, "profile.invalid"],
   [NoTextStartError, "workflow.no-text-start"],
   [ConfigError.EvalCase, "eval.case-invalid"],
+  [EvalStoreError, "eval.store-not-isolated"],
 ];
 
 function scaffoldError(error: ScaffoldError): CliError {

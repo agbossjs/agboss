@@ -24,14 +24,16 @@ import {
   type AssembledStorage,
 } from "../../storage/storage-assembly.js";
 import { databaseStorageOf } from "../../storage/storage-decorators.js";
+import type { ContainerOptions } from "../../components/container/container.js";
 import { idleMcpConnect } from "./idle-mcp.js";
+import { withoutListedStores } from "./listed-stores.js";
 
 /**
  * The isolated attempt (#884): what a case's run (and each variant's) runs on in place of the
  * application's durable stores. Every framework store — the ledger, the history, the leases, the
  * pauses and checkpoints, the fenced effects, the child queue, the audit log, the A2A rows — is a
  * fresh in-memory one of the attempt's own, and the files of an `@ObjectStorage` are a fresh
- * `InMemoryObjectDriver`: sequential ids never collide across `1..k`, a `$2` day budget never trips
+ * `InMemoryObjectDriver`; the same for the stores listed in `providers` (`listed-stores.ts`): sequential ids never collide across `1..k`, a `$2` day budget never trips
  * across cases, a run never writes a row to the production history, and a suite on a PostgreSQL or
  * MongoDB application needs no database. The provider rate limits are the one exception: they are
  * the suite's (`sharedRateLimitsOf`), shared by every attempt on the same wall time, so a suite never
@@ -90,22 +92,34 @@ function moduleOf(
   return { ...found, providers: [...storage.replacing, ...kept] };
 }
 
+/** The assemblies whose listed stores are out: an attempt rebuilt from one is not judged again without the base's stand-ins. */
+const withoutListed = new WeakSet<AssembledApplication>();
+
 /**
- * The application with its storage swapped for in-memory stores, the rest as assembled — its
- * `piiSecret` and `idempotencySecret` included, so a token or a fingerprint is the production's.
- * One that has no `storage` is returned as it is: its stores are in memory already.
+ * The application with its storage swapped for in-memory stores and without the stores it lists in `providers`
+ * (`listed-stores.ts`, #1609), the rest as assembled — its `piiSecret` and `idempotencySecret` included, so a token or a
+ * fingerprint is the production's. One that has neither is returned as it is: its stores are in memory already.
+ * `EvalStoreError` when a component would still reach a store of the application's; `container` = what the caller
+ * itself gives in the place of a class or a token.
  */
-export function isolatedAssembledOf(assembled: AssembledApplication): AssembledApplication {
-  const { storage } = assembled;
+export function isolatedAssembledOf(
+  given: AssembledApplication,
+  container?: ContainerOptions,
+): AssembledApplication {
+  const { storage } = given;
+  const owned = storage === undefined ? new Set<Class>() : storageProvidersOf(storage).owned;
+  const assembled = withoutListed.has(given) ? given : withoutListedStores(given, owned, container);
+  withoutListed.add(assembled);
   if (storage === undefined) return assembled;
   const isolated = isolatedStorageOf(storage);
-  const { owned } = storageProvidersOf(storage);
   const { providers: replacing } = storageProvidersOf(isolated);
-  return {
+  const swapped = {
     ...assembled,
     storage: isolated,
     modules: assembled.modules.map((found) => moduleOf(found, { owned, replacing })),
   };
+  withoutListed.add(swapped);
+  return swapped;
 }
 
 /** The key tokens are made under when the application sets no `piiSecret`: fixed per suite, so a cassette's tokens read back. */
@@ -176,6 +190,7 @@ export async function builtForEvalOf(
 ): Promise<BuiltApplication> {
   const assembled = isolatedAssembledOf(
     await applicationOf(application, { ...options, hasVirtualWorker: true }),
+    options.container,
   );
   return buildApplication(
     assembled,

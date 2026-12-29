@@ -97,6 +97,7 @@ export { SpendMeter } from "./eval/run/spend-meter.js";
 export { EvalWorkers } from "./eval/run/eval-workers.js";
 export { summaryOf } from "./eval/run/report.js";
 export { builtForEvalOf } from "./eval/run/attempt-isolation.js";
+export { EvalStoreError } from "./eval/run/store-not-isolated-error.js";
 export { runEvalSuiteWith } from "./eval/run/public-run.js";
 export * from "./eval/internal-eval.js";
 export { compareEvalSuiteWith } from "./eval/run/compare-suite.js";

@@ -16,6 +16,7 @@ import {
 } from "./report.js";
 import { attemptOf as attemptIdsOf } from "./attempt-scope.js";
 import { spendOf } from "./case-result.js";
+import { EvalStoreError } from "./store-not-isolated-error.js";
 import { runThroughReplay } from "../replay/run-replay.js";
 
 /** One run of one case of a suite of one node (#862): the node run in its own module, the checks, the variants, the hooks around them. */
@@ -72,6 +73,8 @@ async function attemptOf(
   try {
     outcome = await runNode(ctx, written, "input" in written ? written.input : undefined);
   } catch (error) {
+    // no run of the suite can start: the caller gets the refusal, as from a suite of a workflow
+    if (error instanceof EvalStoreError) throw error;
     return { ...run.ids, passed: false, checks: [], error: errorOf(error), ...noSpend };
   }
   const own = nodeChecksOf(ctx, written, outcome);

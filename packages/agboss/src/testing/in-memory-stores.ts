@@ -4,6 +4,7 @@ import { isTemporaryStorage } from "../application/isolated-storage.js";
 import { depsOf } from "../components/container/container.js";
 import { Injectable } from "../components/decorators.js";
 import {
+  createdClassesOf,
   injectAsOf,
   isClassProvider,
   provide,
@@ -66,6 +67,10 @@ export function isListedStore(provider: Provider | ServiceEntry): boolean {
   return contract !== undefined && STORE_CONTRACTS.includes(contract) && !BUILT_IN.has(provider);
 }
 
+/** Whether `cls` is a store by a class of its own, not the contract that a store in memory answers. */
+export const isOwnStoreClass = (cls: Class): boolean =>
+  isListedStore(cls) && infrastructureContractOf(cls) !== cls;
+
 /** Every class `classes` are constructed with, their dependencies' too, but for those in `except`. */
 export function reachedBy(
   classes: readonly Class[],
@@ -107,7 +112,7 @@ export function withoutProviders<TEntry extends Provider | ServiceEntry>(
 ): readonly (TEntry | ServiceEntry)[] {
   const removed = listed.filter(isRemoved);
   if (removed.length === 0) return listed;
-  const needed = reachedBy(removed.flatMap((one) => (isClass(one) ? [one] : [])));
+  const needed = reachedBy(createdClassesOf(removed));
   return listed.flatMap((one): (TEntry | ServiceEntry)[] => {
     if (removed.includes(one)) return behindToken(one, leaving);
     if (!isClass(one) || !needed.has(one)) return [one];
