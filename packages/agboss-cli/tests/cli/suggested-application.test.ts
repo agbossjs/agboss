@@ -21,7 +21,7 @@ describe("#1626: a suggested command names the application of the call", () => {
   it.each([
     ["holds lift", []],
     ["holds cancel", ["--thread", "t-1"]],
-    ["erase tenant", []],
+    ["erase tenant", ["--tenant", "acme"]],
     ["erase owner", ["--owner", "u-1"]],
     ["erase actor", ["--actor", "emp-7"]],
     ["erase cancel", ["job-1"]],
