@@ -28,6 +28,7 @@ import {
 } from "../../src/testing/gateway/fake-payment-gateway.js";
 import { ModelCallFailedError } from "../../src/testing/script.js";
 import { RescoreBudgetExceeded } from "../../src/eval/rescore/rescorer.js";
+import { EvalStoreError } from "../../src/eval/run/store-not-isolated-error.js";
 import { ShadowBoundaryError } from "../../src/eval/shadow/shadow-boundary-error.js";
 import { ShadowBoundary } from "../../src/eval/shadow/shadow-kinds.js";
 import { CalibrateBudgetExceeded } from "../../src/eval/calibrate/live-runner.js";
@@ -44,6 +45,12 @@ export const plainFixtures: Readonly<Record<string, object>> = Object.fromEntrie
   fx(EvalDraftNameTakenError, { message }),
   fx(RescoreBudgetExceeded, { message }),
   fx(ShadowBoundaryError, { miss: { boundary: ShadowBoundary.Tool, name: "lookup-tool" } }),
+  fx(EvalStoreError, {
+    component: "SpendReport",
+    store: "OrderLedger",
+    how: "injects OrderLedger by its own class",
+    instead: "inject its contract, CostLedgerRepository",
+  }),
   fx(CalibrateBudgetExceeded, { message }),
   fx(HoldoutStoreError, { reason: "conflict" }),
   fx(HoldoutUnavailableError, { reason: HoldoutRefusal.NoStore }),

@@ -1038,10 +1038,13 @@ export class EvalStoreError extends Error {
         readonly store: string;
         readonly how: string;
         readonly instead?: string;
+        readonly cause?: unknown;
     });
     // (undocumented)
     readonly code = "eval.store-not-isolated";
     readonly component: string;
+    readonly how: string;
+    readonly instead?: string;
     // (undocumented)
     readonly name = "EvalStoreError";
     readonly store: string;
