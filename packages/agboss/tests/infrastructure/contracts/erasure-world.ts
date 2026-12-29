@@ -37,7 +37,7 @@ import type {
   ErasureWorld,
   RawRow,
 } from "../../../src/testing/contracts/index.js";
-import { connectionTo, temporarySqlitePath } from "./store-kinds.js";
+import { connectionTo, preparedSqlitePath, withoutDiskSync } from "./store-kinds.js";
 
 /**
  * The core's SQLite stores as the target of the erasure contract (#1472): every store on one file, and every table of that
@@ -91,14 +91,14 @@ export const sqliteErasureTarget = (
   filesIn: (directory: string) => FileRepository = (directory) =>
     new LocalDiskFileRepository({ kind: "local-disk", directory }),
 ): ErasureContractTarget => {
-  let path = temporarySqlitePath();
+  let path = preparedSqlitePath();
   return {
     name: "SQLite",
     reset: () => {
-      path = temporarySqlitePath();
+      path = preparedSqlitePath();
     },
     world: ({ clock, storeClock, application }): ErasureWorld => {
-      const connection = connectionTo(path);
+      const connection = withoutDiskSync(connectionTo(path));
       const folder = join(dirname(path), "files");
       mkdirSync(folder, { recursive: true });
       return {

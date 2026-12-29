@@ -82,6 +82,35 @@ function stored() {
   }
 }
 
+/** What the file holds about each fired slot that did not run: without it a failure names an id of a file already removed. */
+function leftBehind(): string {
+  const database = new DatabaseSync(databaseFile());
+  try {
+    const ran = ranBySlot();
+    const rows = (sql: string, id: string) => database.prepare(sql).all(id);
+    return JSON.stringify(
+      stored()
+        .fires.filter(({ slot }) => !ran.has(slot))
+        .map(({ slot, executionId }) => ({
+          slot,
+          executionId,
+          queued: rows(
+            "SELECT status, instance_id, claimed_at, ended_at FROM root_execution_queue WHERE execution_id = ?",
+            executionId,
+          ),
+          lease: rows("SELECT * FROM execution_leases WHERE root_execution_id = ?", executionId),
+          fence: rows("SELECT * FROM agboss_tree_fences WHERE root_execution_id = ?", executionId),
+          tree: rows(
+            "SELECT tree_key, value FROM execution_tree_keys WHERE root_execution_id = ?",
+            executionId,
+          ),
+        })),
+    );
+  } finally {
+    database.close();
+  }
+}
+
 describe("#1615: processes killed in the middle of a fire", () => {
   it("every fired slot ran as one execution, whoever died where, and the schedule goes on", async () => {
     const origin = Date.now();
@@ -94,16 +123,20 @@ describe("#1615: processes killed in the middle of a fire", () => {
     await Promise.all([started(origin), started(origin)]);
     const before = stored().fires.length;
 
-    await vi.waitFor(
-      () => {
-        const { fires, reserved } = stored();
-        const ran = ranBySlot();
-        expect(fires.length).toBeGreaterThan(before + 5);
-        expect(reserved).toBeUndefined();
-        expect(fires.filter(({ slot }) => !ran.has(slot))).toEqual([]);
-      },
-      { timeout: 90_000, interval: 100 },
-    );
+    await vi
+      .waitFor(
+        () => {
+          const { fires, reserved } = stored();
+          const ran = ranBySlot();
+          expect(fires.length).toBeGreaterThan(before + 5);
+          expect(reserved).toBeUndefined();
+          expect(fires.filter(({ slot }) => !ran.has(slot))).toEqual([]);
+        },
+        { timeout: 90_000, interval: 100 },
+      )
+      .catch((error: unknown) => {
+        throw new Error(`${String(error)}\nfired and not run: ${leftBehind()}`, { cause: error });
+      });
 
     const { fires } = stored();
     const ledger = new Map(fires.map(({ slot, executionId }) => [slot, executionId]));

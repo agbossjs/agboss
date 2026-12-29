@@ -10,7 +10,12 @@ import { SqliteExecutionLeaseRepository } from "../../../src/infrastructure/sqli
 import { SqliteRootExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { storeClockOf } from "../../helpers/store-clock.js";
-import { applicationOn, connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
+import {
+  applicationOn,
+  connectionTo,
+  preparedSqlitePath,
+  withoutDiskSync,
+} from "../contracts/store-kinds.js";
 
 /** Both queues and the leases of one backing store, for `instanceId`, on `clock`. */
 export interface QueuePair {
@@ -44,9 +49,9 @@ export function inMemoryStore(): OpenedStore {
 }
 
 export function sqliteStore(): OpenedStore {
-  const path = temporarySqlitePath();
+  const path = preparedSqlitePath();
   return (clock = new VirtualClock(), instanceId = "i-1") => {
-    const connection = connectionTo(path);
+    const connection = withoutDiskSync(connectionTo(path));
     const application = applicationOn(path, instanceId);
     return {
       clock,

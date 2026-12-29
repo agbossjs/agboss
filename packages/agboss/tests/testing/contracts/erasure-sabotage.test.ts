@@ -61,15 +61,30 @@ const holding = (change: (rows: readonly RawRow[]) => readonly RawRow[]): Erasur
 
 const NOTHING: StoreErasure = { erased: {}, tombstoned: {}, cleared: {}, notSelected: [] };
 
-const failureOf = async (target: ErasureContractTarget, fragment: string): Promise<string> => {
+/**
+ * The failures of the contract on `target`, case by case until they hold every one of `expected`: the cases after that could
+ * only add text, and running them all for each broken store took the test past its limit on a CI runner (#1253).
+ */
+const expectFailure = async (
+  target: ErasureContractTarget,
+  ...expected: readonly (string | RegExp)[]
+): Promise<void> => {
   const cases = erasureCases(target, false).filter((one) => one.knownFailing === undefined);
   const failures: string[] = [];
-  for (const one of cases)
+  const holds = (fragment: string | RegExp): boolean => {
+    const text = failures.join("\n");
+    return typeof fragment === "string" ? text.includes(fragment) : fragment.test(text);
+  };
+  for (const one of cases) {
     await one.run().catch((error: unknown) => {
       failures.push((error as Error).message);
     });
-  expect(failures.length, `a broken store passed every case (${fragment})`).toBeGreaterThan(0);
-  return failures.join("\n");
+    if (failures.length > 0 && expected.every(holds)) break;
+  }
+  expect(failures.length, `a broken store passed every case (${String(expected)})`).toBeGreaterThan(
+    0,
+  );
+  for (const fragment of expected) expect(failures.join("\n")).toMatch(fragment);
 };
 
 describe("#1472: stores broken on purpose fail the erasure contract", () => {
@@ -107,8 +122,7 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
             ),
           },
     );
-    const text = await failureOf(target, "skipped table");
-    expect(text).toContain("executionTrees.value of t-a/o-1 @ execution_tree_keys.value");
+    await expectFailure(target, "executionTrees.value of t-a/o-1 @ execution_tree_keys.value");
   });
 
   it("one that erases a neighbour's rows with its own: another tenant's canary is gone", async () => {
@@ -122,9 +136,7 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
       };
       return { ...stores, meshRequests: overriding(mesh, "eraseData", takesNeighbour) };
     });
-    const text = await failureOf(target, "neighbour");
-    expect(text).toContain("another's rows touched");
-    expect(text).toContain("meshRequests.response of t-b");
+    await expectFailure(target, "another's rows touched", "meshRequests.response of t-b");
   });
 
   it("one that forgets to anonymise: the actor's id is still in the rows, named", async () => {
@@ -136,9 +148,7 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
         pausedExecutions: overriding(pauses, "anonymiseActor", () => Promise.resolve({})),
       };
     });
-    const text = await failureOf(target, "no anonymisation");
-    expect(text).toContain("still in the rows");
-    expect(text).toContain("pauses");
+    await expectFailure(target, "still in the rows", "pauses");
   });
 
   it("one that never stores a field the plan planted: the plan names it", async () => {
@@ -150,8 +160,7 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
         real({ ...record, response: undefined });
       return { ...stores, meshRequests: overriding(mesh, "saveIfAbsent", dropsResponse) };
     });
-    const text = await failureOf(target, "dropped field");
-    expect(text).toContain("meshRequests.response of t-a/o-1");
+    await expectFailure(target, "meshRequests.response of t-a/o-1");
   });
 
   it("one that never keeps a feedback entry, an anomaly mark or a pause's externalRef: the plan names each", async () => {
@@ -174,10 +183,12 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
         ),
       };
     });
-    const text = await failureOf(target, "unkept feedback, anomaly and externalRef");
-    expect(text).toContain("executionHistory.feedback of t-a/o-1");
-    expect(text).toContain("executionHistory.anomaly of t-a/o-1");
-    expect(text).toContain("pausedExecutions.externalRef of t-a/o-1");
+    await expectFailure(
+      target,
+      "executionHistory.feedback of t-a/o-1",
+      "executionHistory.anomaly of t-a/o-1",
+      "pausedExecutions.externalRef of t-a/o-1",
+    );
   });
 
   it("a column no data map declares fails the no-undeclared case, named", async () => {
@@ -186,21 +197,17 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
         index === 0 ? { ...row, cells: { ...row.cells, surprise: "x" } } : row,
       ),
     );
-    const text = await failureOf(target, "undeclared column");
-    expect(text).toContain("no data map");
-    expect(text).toMatch(/\.surprise/);
+    await expectFailure(target, "no data map", /\.surprise/);
   });
 
   it("a collection no data map declares fails the no-undeclared case, named", async () => {
     const target = holding((rows) => [...rows, { collection: "shadow_table", cells: { a: "1" } }]);
-    const text = await failureOf(target, "undeclared collection");
-    expect(text).toContain("shadow_table");
+    await expectFailure(target, "shadow_table");
   });
 
   it("an empty world fails the no-undeclared case: it proves nothing", async () => {
     const target = holding(() => []);
-    const text = await failureOf(target, "no rows");
-    expect(text).toContain("proves nothing");
+    await expectFailure(target, "proves nothing");
   });
 });
 
