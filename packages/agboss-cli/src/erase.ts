@@ -47,8 +47,18 @@ const shownSelector = (selection: Selection): string =>
     : selectorText(selection);
 
 function selectionOf(context: CommandContext, subcommand: Subcommand): Selection {
-  const tenantId = tenantOptionOf(COMMAND, textOption(context.values, "tenant")) ?? "default";
-  if (subcommand === "tenant") return { subcommand, tenantId, key: undefined };
+  const named = tenantOptionOf(COMMAND, textOption(context.values, "tenant"));
+  // a whole tenant is never assumed: it is the one selector nothing else narrows
+  if (subcommand === "tenant") {
+    if (named === undefined)
+      throw usageError(
+        COMMAND,
+        "usage.missing-argument",
+        "agboss erase tenant needs --tenant <id>",
+      );
+    return { subcommand, tenantId: named, key: undefined };
+  }
+  const tenantId = named ?? "default";
   const key = textOption(context.values, subcommand);
   if (key === undefined || key === "")
     throw usageError(

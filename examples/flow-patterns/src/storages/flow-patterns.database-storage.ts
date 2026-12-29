@@ -4,7 +4,7 @@ import { storageSecrets } from "./storage-secrets.env.js";
 
 const databaseEnv = defineEnv({
   /** The one SQLite file of the application (`:memory:` in the tests). */
-  path: env("AGBOSS_SQLITE_PATH", { default: ".agboss/flow-patterns.sqlite" }),
+  path: env("SQLITE_PATH", { default: ".agboss/flow-patterns.sqlite" }),
 });
 
 /**

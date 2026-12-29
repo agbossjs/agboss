@@ -26,7 +26,7 @@ import { hours } from "@agboss/core/units";
 ```ts
 // storages/job-scout.database-storage.ts — the file is read from the environment when the application starts
 const databaseEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH", { default: ".agboss/job-scout.sqlite" }),
+  path: env("SQLITE_PATH", { default: ".agboss/job-scout.sqlite" }),
 });
 
 @DatabaseStorage({

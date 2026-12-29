@@ -255,7 +255,7 @@ import { DatabaseStorage, SqliteDriver, defineEnv, env, secret } from "@agboss/c
 import { hours } from "@agboss/core/units";
 
 const storageEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH", { default: ".agboss/clinic.sqlite" }),
+  path: env("SQLITE_PATH", { default: ".agboss/clinic.sqlite" }),
   piiSecret: secret("PII_PSEUDONYM_KEY"), // the HMAC key of tokens: one token per value on every instance
 });
 

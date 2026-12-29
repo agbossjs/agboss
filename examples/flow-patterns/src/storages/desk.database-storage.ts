@@ -4,7 +4,7 @@ import { storageSecrets } from "./storage-secrets.env.js";
 
 const databaseEnv = defineEnv({
   /** The desk's SQLite file (`:memory:` in the tests); its kept executions outlive the run. */
-  path: env("AGBOSS_SQLITE_PATH", { default: ".agboss/desk-offline.sqlite" }),
+  path: env("SQLITE_PATH", { default: ".agboss/desk-offline.sqlite" }),
 });
 
 /**

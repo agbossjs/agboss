@@ -890,7 +890,7 @@ import { DatabaseStorage, SqliteDriver, defineEnv, env } from "@agboss/core";
 import { hours } from "@agboss/core/units";
 
 const storageEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH", { default: "/data/sourcing.sqlite" }),
+  path: env("SQLITE_PATH", { default: "/data/sourcing.sqlite" }),
 });
 
 @DatabaseStorage({
@@ -1462,7 +1462,7 @@ import { DatabaseStorage, SqliteDriver, defineEnv, env, secret } from "@agboss/c
 import { hours } from "@agboss/core/units";
 
 const storageEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH", { default: "/data/loans.sqlite" }), // a persistent volume; ":memory:" in tests
+  path: env("SQLITE_PATH", { default: "/data/loans.sqlite" }), // a persistent volume; ":memory:" in tests
   piiSecret: secret("PII_PSEUDONYM_KEY"), // one PII token per value on every instance
 });
 

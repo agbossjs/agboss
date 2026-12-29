@@ -83,9 +83,9 @@ describe("#489 AC2: #268 AC5 the process variables are listed by name, never a v
   it("flow-patterns' dev: the storage's and the providers' (defineEnv), secret, optional and defaulted, no values (M1)", async () => {
     const call = await agbossProcess(["check"], FLOW_PATTERNS, {
       OPENROUTER_API_KEY: "sk-or-not-printed",
-      AGBOSS_SQLITE_PATH: ":memory:",
+      SQLITE_PATH: ":memory:",
       PII_PSEUDONYM_KEY: "pii-key-not-printed",
-      AGBOSS_IDEMPOTENCY_SECRET: "idempotency-key-not-printed",
+      IDEMPOTENCY_SECRET: "idempotency-key-not-printed",
     });
 
     expect(call.code).toBe(0);
@@ -108,11 +108,11 @@ describe("#489 AC2: #268 AC5 the process variables are listed by name, never a v
     expect(call.stdout).toContain(
       [
         "the application needs 5 process variables:",
-        "  AGBOSS_SQLITE_PATH         value, has a default",
-        "  AGBOSS_IDEMPOTENCY_SECRET  secret",
-        "  PII_PSEUDONYM_KEY          secret",
-        "  OPENROUTER_BASE_URL        value, has a default",
-        "  OPENROUTER_API_KEY         secret",
+        "  SQLITE_PATH          value, has a default",
+        "  IDEMPOTENCY_SECRET   secret",
+        "  PII_PSEUDONYM_KEY    secret",
+        "  OPENROUTER_BASE_URL  value, has a default",
+        "  OPENROUTER_API_KEY   secret",
         "",
       ].join("\n"),
     );
@@ -132,8 +132,8 @@ describe("#489 AC2: #268 AC5 the process variables are listed by name, never a v
         report: {
           environment: {
             variables: [
-              { variable: "AGBOSS_SQLITE_PATH", use: "value", required: false, optional: false },
-              { variable: "AGBOSS_IDEMPOTENCY_SECRET", use: "secret", required: true },
+              { variable: "SQLITE_PATH", use: "value", required: false, optional: false },
+              { variable: "IDEMPOTENCY_SECRET", use: "secret", required: true },
               { variable: "PII_PSEUDONYM_KEY", use: "secret", required: true },
               { variable: "OPENROUTER_BASE_URL", use: "value", required: false },
               { variable: "OPENROUTER_API_KEY", use: "secret", required: true },

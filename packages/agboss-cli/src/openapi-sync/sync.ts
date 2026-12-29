@@ -70,6 +70,7 @@ function madeWith(options: OpenApiOptions, before: Provenance): OpenApiOptions {
     operations: options.operations ?? before.only,
     timeout: options.timeout ?? before.timeout,
     auth: options.auth ?? before.auth,
+    idempotencyHeader: options.idempotencyHeader ?? before.idempotencyHeader,
   };
 }
 

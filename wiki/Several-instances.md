@@ -68,7 +68,7 @@ No store is listed one by one: the driver creates them all over one connection (
 does not provide is not needed). They are built on `node:sqlite` (no native driver to install; the
 checkpoint saver is our own `BaseCheckpointSaver`, serializing with LangGraph's `serde`, and not public)
 and share **one file**: the driver's `path` (`SqliteDriver({ path })`, read from the environment with
-`defineEnv` / `env("AGBOSS_SQLITE_PATH")` when the application starts; `SqliteDriver.inMemory()` for
+`defineEnv` / `env("SQLITE_PATH")` when the application starts; `SqliteDriver.inMemory()` for
 tests). An empty path fails the start naming it.
 
 <!-- snippet-context
@@ -79,7 +79,7 @@ import { hours } from "@agboss/core/units";
 ```ts
 // storages/job-scout.database-storage.ts — one file per machine; tests: SqliteDriver.inMemory()
 const databaseEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH"),
+  path: env("SQLITE_PATH"),
 });
 
 @DatabaseStorage({
@@ -143,7 +143,7 @@ export class JobScoutDatabaseStorage {}
   earlier runs (a workflow run on its own uses the infrastructure its application lists), a pause
   is resumed after a restart, and another instance on the file recovers a run whose process
   died ([Recovery](#recovery)). [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) lists all seven (the storage's path in dev:
-  `.agboss/job-scout.sqlite`, or `AGBOSS_SQLITE_PATH`); in this repository flow-patterns' two
+  `.agboss/job-scout.sqlite`, or `SQLITE_PATH`); in this repository flow-patterns' two
   applications list them between them (`.agboss/flow-patterns.sqlite`).
 
 ### Extending a SQLite implementation
@@ -1801,11 +1801,11 @@ its clock dates their records: start an instance without a `clockSkew` first. `r
 `testWith(App, { instances: 2, storage: "listed" })` each get an empty database of their own, and a pause made on
 `app` is not found on `apps[1]`. Such a test runs on a storage whose path is
 a file, a fresh one per test, as flow-patterns' `instancesFilePerTest()` does — it sets the variable the
-storage's driver reads (`SqliteDriver({ path: env("AGBOSS_SQLITE_PATH") })`) before each test:
+storage's driver reads (`SqliteDriver({ path: env("SQLITE_PATH") })`) before each test:
 
-```ts no-check: the project's own storage reads AGBOSS_SQLITE_PATH (see Environments)
+```ts no-check: the project's own storage reads SQLITE_PATH (see Environments)
 beforeEach(() => {
-  process.env.AGBOSS_SQLITE_PATH = join(mkdtempSync(join(tmpdir(), "app-instances-")), "stores.sqlite");
+  process.env.SQLITE_PATH = join(mkdtempSync(join(tmpdir(), "app-instances-")), "stores.sqlite");
 });
 
 const test = testWith(App, { instances: 2, storage: "listed" });

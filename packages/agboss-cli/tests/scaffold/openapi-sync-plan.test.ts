@@ -116,6 +116,35 @@ describe("AC4: the plan of --sync", () => {
     expect(plan.create).toEqual([]);
   });
 
+  it("#1609: the --idempotency-header the client was made with is kept: the keyed write stays keyed", async () => {
+    const keyed = await projectWith("pets", { idempotencyHeader: "X-Request-Key" });
+    writeFileSync(
+      join(keyed, "pets.yaml"),
+      pristine.replace(
+        "      summary: Add a pet\n",
+        "      summary: Add a pet\n      parameters:\n        - name: X-Request-Key\n          in: header\n          schema:\n            type: string\n",
+      ),
+    );
+    const sync = (): Promise<Changes> => planGenerate("openapi", "pets", { sync: true }, keyed);
+    await applyChanges(
+      keyed,
+      await planGenerate(
+        "openapi",
+        "pets",
+        { sync: true, idempotencyHeader: "X-Request-Key" },
+        keyed,
+      ),
+    );
+
+    const plan = await sync();
+
+    expect(plan.report).toMatchObject({ updatedOperations: [] });
+    expect(read(keyed, "src/services/pets-api.service.ts")).toContain(
+      '"idempotencyHeader":"X-Request-Key"',
+    );
+    expect(read(keyed, "src/tools/create-pet.tool.ts")).toContain("sendOnce");
+  }, 120_000);
+
   it("AC4: an added operation gets its tool, DTOs and test and is wired in; only the files that exist are modified", async () => {
     const plan = await withDocument(
       root,

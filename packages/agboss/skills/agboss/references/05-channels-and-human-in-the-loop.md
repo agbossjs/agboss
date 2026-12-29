@@ -296,7 +296,7 @@ import { DatabaseStorage, SqliteDriver, defineEnv, env } from "@agboss/core";
 import { hours } from "@agboss/core/units";
 
 const databaseEnv = defineEnv({
-  path: env("AGBOSS_SQLITE_PATH", { default: ".agboss/refunds.sqlite" }),
+  path: env("SQLITE_PATH", { default: ".agboss/refunds.sqlite" }),
 });
 
 @DatabaseStorage({

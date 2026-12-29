@@ -66,7 +66,7 @@ export function piiSecretRequiredViolations(assembled: AssembledApplication): Ru
     : [
         violation(
           "pii.secret-required",
-          `${assembled.name}: ${surfaces.join(", ")} keep real values in a durable database — name the key that seals them in @DatabaseStorage({ …, piiSecret: secret("AGBOSS_PII_SECRET") })`,
+          `${assembled.name}: ${surfaces.join(", ")} keep real values in a durable database — name the key that seals them in @DatabaseStorage({ …, piiSecret: secret("PII_SECRET") })`,
           [assembled.name],
         ),
       ];

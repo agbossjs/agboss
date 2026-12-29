@@ -45,6 +45,33 @@ const remove = async (...argv: string[]) => {
 };
 
 describe("AC3: agboss remove", () => {
+  it("#1609: a file that holds another component is not deleted: refused, nothing written", async () => {
+    const file = "src/tools/refund.tool.ts";
+    writeFiles(desk, {
+      [file]: `${readFileSync(join(desk, file), "utf8")}\n@Tool({\n  name: "credit-tool",\n  description: "x",\n})\nexport class CreditTool {}\n`,
+    });
+    const before = treeOf(desk);
+
+    const { run, envelope } = await remove("refund-tool", "--yes");
+
+    expect(run.code).toBe(4);
+    expect(envelope.error.code).toBe("refactor.shared-file");
+    expect(envelope.error.message).toContain("credit-tool");
+    expect(treeOf(desk)).toEqual(before);
+  }, 180_000);
+
+  it("#1609: a component's own test that runs it on the application goes with it", async () => {
+    const test = "tests/tools/refund.tool.test.ts";
+    writeFiles(desk, {
+      [test]: `import { DeskApplication } from "../../src/desk.application.js";\n${readFileSync(join(desk, test), "utf8")}\nexport const app = DeskApplication;\n`,
+    });
+
+    const { run, envelope } = await remove("refund-tool", "--yes");
+
+    expect(run.code, run.stdout).toBe(0);
+    expect(envelope.result.deleted).toContain(test);
+  }, 240_000);
+
   it("AC3: --dry-run lists the unwired and deleted files and touches nothing", async () => {
     const before = treeOf(desk);
 

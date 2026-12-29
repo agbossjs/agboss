@@ -234,7 +234,7 @@ export function applicationLines(described: ApplicationFacts): string[] {
       ? []
       : [
           "storage",
-          // `describes` already names the backend (`sqlite (AGBOSS_SQLITE_PATH)`)
+          // `describes` already names the backend (`sqlite (SQLITE_PATH)`)
           ...described.storage.map((line) => `  ${line.role}: ${line.name} → ${line.describes}`),
         ]),
     "implementations",

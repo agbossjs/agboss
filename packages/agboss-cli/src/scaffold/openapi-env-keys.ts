@@ -58,6 +58,6 @@ export function envKeysOf(
           },
         ];
   if (storage === undefined) return [...url, ...secrets];
-  const source = `env("AGBOSS_SQLITE_PATH", { default: ".agboss/${storage.kebab}.sqlite" })`;
+  const source = `env("SQLITE_PATH", { default: ".agboss/${storage.kebab}.sqlite" })`;
   return [...url, ...secrets, { key: "sqlitePath", source, import: "env" as const }];
 }

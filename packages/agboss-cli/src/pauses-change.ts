@@ -62,7 +62,8 @@ export function reassigned(context: CommandContext): Plan {
   assertConfirmed(context, command, "moves a pause");
   const dryRun = flagOption(context.values, "dry-run");
   return {
-    registersBuild: true,
+    // a dry run only reads: a build would sweep and claim queued executions
+    registersBuild: !dryRun,
     run: async (surface) => {
       const result = await surface.reassignPause(
         { ...request, ...(dryRun ? { dryRun } : {}) },
@@ -101,7 +102,8 @@ export function timedOut(context: CommandContext): Plan {
   assertConfirmed(context, command, "changes a pause's deadline");
   const dryRun = flagOption(context.values, "dry-run");
   return {
-    registersBuild: true,
+    // a dry run only reads: a build would sweep and claim queued executions
+    registersBuild: !dryRun,
     run: async (surface) => {
       const result = await surface.setPauseTimeout(
         { ...request, ...(dryRun ? { dryRun } : {}) },

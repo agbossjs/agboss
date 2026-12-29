@@ -9,17 +9,11 @@ import { singleTarget, type ComponentTarget } from "../targets/component-targets
 import { workflowScopeOf } from "../targets/workflow-scope.js";
 import { argumentsOf, dryRunOf } from "./confirm.js";
 import { applyEdits } from "./edits.js";
-import { moveCandidates } from "./moves.js";
-import { stemOf, suffixOf } from "./names.js";
+import { ownFiles, refuseSharedFile } from "./own-files.js";
 import { isSource, refactorProjectOf, type RefactorProject } from "./project-files.js";
 import { signedIntentIdsOf, staleApprovalsOf } from "./rename-data.js";
 import { CliError } from "../cli/errors.js";
-import {
-  findAliasedImports,
-  findTargetReferences,
-  referencesOtherFiles,
-  type SymbolReference,
-} from "./symbol-refs.js";
+import { findAliasedImports, findTargetReferences, type SymbolReference } from "./symbol-refs.js";
 import { applyWorkspace } from "./transaction.js";
 import { unwireEdits, withoutUnusedImport } from "./unwire.js";
 import { verifyVirtualProject } from "./verify-virtual.js";
@@ -32,28 +26,6 @@ import { VirtualWorkspace } from "./virtual-workspace.js";
  */
 
 const REVIEW = "agboss eval review --list --json";
-
-function isDedicatedTest(found: RefactorProject, path: string, target: ComponentTarget): boolean {
-  const other = new Set(
-    found.targets.filter((one) => one.file !== target.file).map((one) => one.file),
-  );
-  return other.size === 0 || !referencesOtherFiles(found.project, path, other);
-}
-
-/** The files that go with the component: its source, its prompt and dedicated tests that reference its symbol. */
-function ownFiles(
-  found: RefactorProject,
-  target: ComponentTarget,
-  refFiles: ReadonlySet<string>,
-): ReadonlySet<string> {
-  const stem = stemOf(target.name, target.decorator);
-  const kind = suffixOf(target.decorator).slice(1);
-  return new Set(
-    moveCandidates(found.files, target.file, stem, kind, refFiles).filter(
-      (path) => !/\.test\.[cm]?tsx?$/u.test(path) || isDedicatedTest(found, path, target),
-    ),
-  );
-}
 
 /** Whether a source edit overlaps a resolved reference span of `target`. */
 const touchesRef = (
@@ -192,9 +164,9 @@ export const handle: CommandHandler = async (context) => {
     new Set([...refFiles, ...checkByHand]),
   );
   const suites = suitesReferencing(found, workspace, target, refFiles);
-  const own = flagOption(context.values, "keep-files")
-    ? new Set<string>()
-    : ownFiles(found, target, refFiles);
+  const keepsFiles = flagOption(context.values, "keep-files");
+  if (!keepsFiles) refuseSharedFile(found, target);
+  const own = keepsFiles ? new Set<string>() : ownFiles(found, target, refFiles);
   unwire(found, workspace, target, own, refs);
   for (const path of own) workspace.delete(path);
   const changes = workspace.changes();

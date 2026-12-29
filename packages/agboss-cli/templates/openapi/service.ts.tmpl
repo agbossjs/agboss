@@ -61,14 +61,14 @@ const parsed = (text: string): unknown => {
     const url = urlOf(`${this.baseUrl}${path}`, query);
     const headers: Record<string, string> = { accept: "application/json", ...extra };
     if (body !== undefined) headers["content-type"] = "application/json";
-{{credentials}}{{authorize}}    const response = await fetch(url.toString(), {
+{{credentials}}{{authorize}}    // a transport's deadline is real time, as the `fetch` it ends is: never the application's Clock
+    // eslint-disable-next-line agboss/no-direct-time
+    const deadline = AbortSignal.timeout({{timeout}});
+    const response = await fetch(url.toString(), {
       method,
       headers,
 {{redirect}}      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal:
-        signal === undefined
-          ? AbortSignal.timeout({{timeout}})
-          : AbortSignal.any([signal, AbortSignal.timeout({{timeout}})]),
+      signal: signal === undefined ? deadline : AbortSignal.any([signal, deadline]),
     }){{caught}};
     const text = await response.text();
     if (!response.ok) {

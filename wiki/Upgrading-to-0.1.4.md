@@ -591,8 +591,11 @@ models:
   Danish, Czech, Turkish and others (the list is in the changelog), and with class names beyond ASCII under more. Record the eval baselines and generate the
   observability files again there. Under `C`, `C.UTF-8` and `en_*` only names that English calls equal can change places.
 - An eval case can fail now for a tool that was called after a pause's deadline: those calls were in no list before (#886).
-- `agboss create` writes `.env` itself, with a random `AGBOSS_PII_SECRET` (#998). A script that copies `.env.example` over it must stop, or stored tokens no
+- `agboss create` writes `.env` itself, with a random `PII_SECRET` (#998). A script that copies `.env.example` over it must stop, or stored tokens no
   longer match. An existing project is not changed.
+- **A project's `.env` sets no `AGBOSS_*` variable**: that prefix is read from the process's own environment only, and `.env` lines with it are ignored
+  with a warning. A variable of your application under it (a `secret("AGBOSS_…")` of your own) moves out of the prefix, with the same value, or is set
+  in the process.
 
 ## What behaves differently
 

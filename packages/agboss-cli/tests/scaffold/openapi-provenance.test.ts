@@ -248,6 +248,30 @@ describe("AC4: the options a person put on a tool", () => {
     ).toEqual(["approval"]);
   });
 
+  it("#1609: a hand-set timeout, toolInterceptors and excludeToolInterceptors replace what is generated", () => {
+    const old = written(
+      "  toolInterceptors: [Audit],\n  excludeToolInterceptors: [Log],\n",
+      'import { minutes } from "@agboss/core/units";\nimport { Audit, Log } from "../audit.js";',
+    ).replace("timeout: seconds(30)", "timeout: minutes(2)");
+    const generated = written("", 'import { seconds } from "@agboss/core/units";');
+
+    const next = withToolOptions(FILE, generated, keptToolOptions(FILE, old));
+
+    expect(next).toContain("timeout: minutes(2),");
+    expect(next).not.toContain("seconds");
+    expect(next).toContain("toolInterceptors: [Audit],");
+    expect(next).toContain("excludeToolInterceptors: [Log],");
+    expect(next).toContain('import { minutes } from "@agboss/core/units";');
+    expect(next).toContain('import { Audit, Log } from "../audit.js";');
+    // a tool that still uses `seconds` elsewhere keeps its import
+    const used = withToolOptions(
+      FILE,
+      `${generated}export const wait = seconds(1);\n`,
+      keptToolOptions(FILE, old),
+    );
+    expect(used).toContain("seconds, minutes");
+  });
+
   it("AC4: the kept properties go to the end of the generated options with their imports; one the generated tool has is not doubled", () => {
     const old = written(
       "  approval: ManagerApproval,\n  maxResultSize: kilobytes(4),\n",

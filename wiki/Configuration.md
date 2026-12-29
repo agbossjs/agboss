@@ -496,7 +496,7 @@ profile above (`env: configureEnv(appEnv, { … })`), secrets `Secret`s from pro
 [Environments](Environments).
 
 The framework's own stores take their settings only from the application's storage: a SQLite store
-reads the one file of the application's `@DatabaseStorage` (`SqliteDriver({ path: env("AGBOSS_SQLITE_PATH") })`,
+reads the one file of the application's `@DatabaseStorage` (`SqliteDriver({ path: env("SQLITE_PATH") })`,
 `SqliteDriver.inMemory()` in tests). Listing a SQLite implementation in `providers` beside `storage` is
 `[storage.providers-conflict]`, and with no storage the SQLite stores fail the start naming the missing
 `@DatabaseStorage`. See

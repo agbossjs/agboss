@@ -52,6 +52,13 @@ export const DAY2_CODES: readonly CliCode[] = [
     ],
     ["mcp-cli.no-stdin", "mcp-cli has no stdin to read the client's requests from"],
   ]),
+  ...of("conflict", [
+    [
+      "refactor.shared-file",
+      "agboss remove would delete a file that holds other components too: nothing was written",
+      "move the other components to their own files, or pass --keep-files",
+    ],
+  ]),
   ...of("language", [
     [
       "refactor.breaks-graph",

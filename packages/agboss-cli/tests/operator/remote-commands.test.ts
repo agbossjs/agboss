@@ -398,7 +398,10 @@ describe("#1626 AC5: agboss erase --remote", () => {
   });
 
   it("an operator may not erase, and an unconfirmed erasure is not sent", async () => {
-    const operator = await plane.run(["erase", "tenant", "--yes"], TOKENS.OPERATOR);
+    const operator = await plane.run(
+      ["erase", "tenant", "--tenant", "acme", "--yes"],
+      TOKENS.OPERATOR,
+    );
     expect([operator.exit, operator.body.error?.code]).toEqual([2, "control.capability-forbidden"]);
     const asked = plane.asked.length;
     const unconfirmed = await plane.run(["erase", "owner", "--owner", "u-42"]);

@@ -153,7 +153,7 @@ npm test
   [--decline]` answers waiting pauses from another process — two at once, or a second press that
   gets `PauseError.Closed`. In the tests, `testWith(FlowPatternsApplication, { instances: 2, storage: "listed" })`
   pauses on one instance and resumes both pauses on the other ([Several instances](Several-instances)):
-  the test sets `AGBOSS_SQLITE_PATH` to one fresh file for the instances' SQLite storage, since
+  the test sets `SQLITE_PATH` to one fresh file for the instances' SQLite storage, since
   `:memory:` is one database per connection.
 
 ### Real runs of flow-patterns (#346)
@@ -161,8 +161,8 @@ npm test
 The application calls real models: `secret("OPENROUTER_API_KEY")` and
 `env("OPENROUTER_BASE_URL", { default })` are references of the OpenRouter providers' drivers,
 while the rows and the keys are the application's `@DatabaseStorage` (`src/storage/`, read through
-`defineEnv`): `SqliteDriver` on `.agboss/flow-patterns.sqlite` (`AGBOSS_SQLITE_PATH`),
-`AGBOSS_IDEMPOTENCY_SECRET` for the business-key fingerprints of the credit desk's charge and
+`defineEnv`): `SqliteDriver` on `.agboss/flow-patterns.sqlite` (`SQLITE_PATH`),
+`IDEMPOTENCY_SECRET` for the business-key fingerprints of the credit desk's charge and
 `PII_PSEUDONYM_KEY` for the PII key (`examples/flow-patterns/.env.example`); the tests have neither key — the tests script every model. A run is traced
 only when its application is given a `tracerProvider` (`LangfuseTracer` from `@agboss/langfuse`;
 `scripts/langfuse.sh up` writes the Langfuse keys to the repo's `.env`). The example's `README.md` walks through the manual checks it serves — #263 M1 (the
@@ -171,7 +171,7 @@ vendor screening's children in Langfuse), #264 M1 (the topic research, `maxDepth
 
 ```bash
 cd examples/flow-patterns
-set -a && . ../../.env && set +a      # OPENROUTER_API_KEY, AGBOSS_IDEMPOTENCY_SECRET, PII_PSEUDONYM_KEY
+set -a && . ../../.env && set +a      # OPENROUTER_API_KEY, IDEMPOTENCY_SECRET, PII_PSEUDONYM_KEY
 npx agboss run --start vendor-screening-workflow-start \
   --input '{"text":"check these vendors: Acme, Globex, a vendor that does not exist"}'
 npx agboss run --start topic-research-workflow-start \

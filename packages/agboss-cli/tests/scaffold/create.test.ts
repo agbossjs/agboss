@@ -143,21 +143,21 @@ describe("#998: the project's storage, secret, build and gate", () => {
     expect(content("src/desk.application.ts")).toContain("storage: DeskDatabaseStorage,");
     const storage = content("src/storages/desk.database-storage.ts");
     expect(storage).toContain("driver: SqliteDriver({ path: appEnv.sqlitePath }),");
-    expect(storage).toContain('piiSecret: secret("AGBOSS_PII_SECRET"),');
+    expect(storage).toContain('piiSecret: secret("PII_SECRET"),');
     expect(content("src/config/app.env.ts")).toContain(
-      'sqlitePath: env("AGBOSS_SQLITE_PATH", { default: ".agboss/desk.sqlite" }),',
+      'sqlitePath: env("SQLITE_PATH", { default: ".agboss/desk.sqlite" }),',
     );
     expect(content("src/config/test.config.ts")).toContain('sqlitePath: ":memory:",');
   });
 
   it("a random secret of its own in the git-ignored .env, none in .env.example", () => {
     const secretOf = (plan: typeof files): string | undefined =>
-      /^AGBOSS_PII_SECRET=(.*)$/mu.exec(plan.find((f) => f.path === ".env")?.content ?? "")?.[1];
+      /^PII_SECRET=(.*)$/mu.exec(plan.find((f) => f.path === ".env")?.content ?? "")?.[1];
     const other = planProject(specFromFlags("desk", { yes: true }) as WorkflowSpec);
 
     expect(secretOf(files)).toMatch(/^[0-9a-f]{64}$/u);
     expect(secretOf(other)).not.toBe(secretOf(files));
-    expect(content(".env.example")).toMatch(/^AGBOSS_PII_SECRET=$/mu);
+    expect(content(".env.example")).toMatch(/^PII_SECRET=$/mu);
     expect(content(".gitignore").split("\n")).toEqual(expect.arrayContaining([".env", ".agboss"]));
   });
 
@@ -174,12 +174,12 @@ describe("#998: the project's storage, secret, build and gate", () => {
         expect(statSync(env).mode & 0o777).toBe(0o600);
         expect(statSync(join(root, ".env.example")).mode & 0o044).not.toBe(0);
 
-        writeFileSync(env, "AGBOSS_PII_SECRET=mine\n");
+        writeFileSync(env, "PII_SECRET=mine\n");
         await expect(applyChanges(root, plan)).rejects.toThrow("Already exists");
         for (const options of [{ force: true }, { force: true, reset: true }])
           expect(await applyChanges(root, plan, options)).toEqual([".env.example"]);
 
-        expect(readFileSync(env, "utf8")).toBe("AGBOSS_PII_SECRET=mine\n");
+        expect(readFileSync(env, "utf8")).toBe("PII_SECRET=mine\n");
         expect(statSync(env).mode & 0o777).toBe(0o600);
       } finally {
         rmSync(root, { recursive: true });

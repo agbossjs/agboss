@@ -14,12 +14,12 @@ npx agboss chat
 application `src/support-desk.application.ts` (`support-desk-application`; its path is
 `"agboss": { "application" }` in the project's `package.json`), beside it what every workflow shares —
 `config/app.env.ts` (its `defineEnv`), `config/test.config.ts` (the `test` profile),
-`storages/support-desk.database-storage.ts` (SQLite in the file `AGBOSS_SQLITE_PATH` names, `:memory:` in the tests: the
+`storages/support-desk.database-storage.ts` (SQLite in the file `SQLITE_PATH` names, `:memory:` in the tests: the
 spend the budgets count and the pauses outlive a restart), `budgets/` (`application-daily.budget.ts`, …),
 `model-providers/openrouter.model-provider.ts`, `guardrails/prompt-injection.guardrail.ts` (listed in
 `@Application({ guardrails })`, its model `defaults.guardrail.model`) and `services/api.service.ts` —
 and the first workflow `support-desk-workflow` in `src/support-desk/`.
-It writes `.env` too (git-ignored, readable by you alone: `0600`), with a random `AGBOSS_PII_SECRET` of the project's own; `.env.example` holds the names
+It writes `.env` too (git-ignored, readable by you alone: `0600`), with a random `PII_SECRET` of the project's own; `.env.example` holds the names
 with no value. A fresh clone has no `.env`: copy the example and fill it in — never over a `.env` that exists, since a
 new secret no longer matches the tokens already stored. `npm run build` compiles `src/` into `dist/` with its prompt
 files, and `npx agboss gate run pull-request` passes as written.
@@ -155,7 +155,8 @@ Since #1625 the client's base URL is `<NAME>_BASE_URL` of `app.env.ts` (the docu
 `agboss generate openapi <name> --sync [--url <spec>] [--dry-run]` brings the client up to date with its document: the line
 `// @agboss-openapi {…}` at the top of the service says what it was made from, the operations the document added get their files and
 are wired into the agent that has the others, the changed ones are written again with the options a person put on a `@Tool`
-(`approval`, `maxResultSize`, `preferInstead`, `parameterPrompts`) kept, and the dropped ones are unwired and deleted
+(`approval`, `maxResultSize`, `preferInstead`, `parameterPrompts`, `timeout`, `toolInterceptors`, `excludeToolInterceptors`) kept —
+as are the `--timeout`, `--auth` and `--idempotency-header` the client was made with — and the dropped ones are unwired and deleted
 (`result: { synced, addedOperations, updatedOperations, removedOperations }`). `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
 kept execution to an eval suite ([Eval suites](Eval-Suites#a-case-from-a-kept-execution-agboss-generate-eval-case)).
 
@@ -366,7 +367,7 @@ with the closest name.
 **`agboss rename <target> <newName> (--dry-run | --yes) [--workflow <name>]`** and **`agboss remove <target> [--workflow <name>] [--keep-files] (--dry-run | --yes)`**
 change the project in memory first. Neither flag is exit 2 (`usage.confirmation-required`): a command that edits source never
 guesses. `rename` moves the class and every reference to it (the TypeScript language service), the decorator `name`, the
-sibling prompt and test files with the imports that name them, the wiring, the `component` of every VCR cassette interaction
+sibling prompt and test files with the imports that name them, the wiring, the scripts of `package.json` that name it or a moved file, the `component` of every VCR cassette interaction
 in canonical sorted JSON (a recorded reply is never edited: a cassette that holds the old name in a reply is listed in
 `staleCassettes`) and the `scope.nodes` of the **unsigned** draft intent files (with `--workflow` or a duplicate component name,
 cassettes and intents that cannot be told apart by component name alone are left untouched and listed in `checkByHand`, along with
@@ -375,7 +376,9 @@ files using aliased or default imports of the target). Corrupt ledgers (`refacto
 commands before any write. `remove --workflow` refuses (exit 3) when the component is also used outside that workflow; otherwise
 `remove` unwires the resolved symbol from the arrays
 of `@Application`, `@Workflow`, `@Agent` and the other component decorators and from `.onRoute(toAgent(X)…)` side branches,
-drops the import and deletes the component's files and the tests that reference no other component. Then the project as it would be is written to a throw-away copy
+drops the import and deletes the component's files and the tests that reference no other component (the application they run it on
+is none). A file that holds another component too is not deleted: exit 4 (`refactor.shared-file`), nothing written; move the other
+one out, or pass `--keep-files`. Then the project as it would be is written to a throw-away copy
 and `agboss check` runs there: a project that fails is exit 3 (`refactor.breaks-graph`) with the problems and **nothing** is
 written. Only then the files are written, all or nothing: every new text lands under a temporary name first and a failure at any
 step puts every file back. `eval/approvals.jsonl` and a signed `.intent.yaml` are never edited (ADR-0038): for both `rename`
@@ -1053,7 +1056,7 @@ not counted in the seconds and output tokens: the model calls of judges, guardra
 the application needs 3 process variables:
   OPENROUTER_API_KEY   secret
   OPENROUTER_BASE_URL  value, optional
-  AGBOSS_SQLITE_PATH   value, has a default
+  SQLITE_PATH          value, has a default
 ```
 
 It lists the process variables the application's `defineEnv` references need — names only, each

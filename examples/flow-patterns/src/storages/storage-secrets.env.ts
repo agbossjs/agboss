@@ -8,7 +8,7 @@ import { defineEnv, secret } from "@agboss/core";
  */
 export const storageSecrets = defineEnv({
   /** The HMAC key of the business-key fingerprints of `Idempotency` (the credit desk's charge). */
-  idempotencySecret: secret("AGBOSS_IDEMPOTENCY_SECRET"),
+  idempotencySecret: secret("IDEMPOTENCY_SECRET"),
   /** The application's PII key: one token per value on every instance (#120). */
   piiSecret: secret("PII_PSEUDONYM_KEY"),
 });

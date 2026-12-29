@@ -65,6 +65,6 @@ export class ProofSqliteConnection extends SqliteConnection {
   auditLogTtl: hours(24),
   ledgerEntriesTtl: hours(24),
   // named, not read: a test's instances have a key of their own
-  idempotencySecret: secret("AGBOSS_IDEMPOTENCY_SECRET"),
+  idempotencySecret: secret("IDEMPOTENCY_SECRET"),
 })
 export class ProofDatabaseStorage {}

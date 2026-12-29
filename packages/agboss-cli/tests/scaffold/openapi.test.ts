@@ -15,7 +15,7 @@ import type { WorkflowSpec } from "../../src/scaffold/plan.js";
 import { planProject } from "../../src/scaffold/project.js";
 import { applyChanges } from "../../src/scaffold/write.js";
 import { ZOO_CHECK } from "../fixtures/openapi/zoo-check.js";
-import { run as runIn, writeTypes } from "./project-checks.js";
+import { lintOf, run as runIn, writeTypes } from "./project-checks.js";
 
 const repo = new URL("../../../..", import.meta.url).pathname;
 const bin = (path: string): string => join(repo, "node_modules", path);
@@ -53,7 +53,7 @@ describe("agboss generate openapi", async () => {
     );
     // the person's own .env is never written: they are told what it lacks
     expect(envNotesOf(project, plan).join("\n")).toMatch(
-      /^set .*AGBOSS_IDEMPOTENCY_SECRET.* in your \.env/,
+      /^set .*IDEMPOTENCY_SECRET.* in your \.env/,
     );
     const written = await applyChanges(project, plan);
     writeFileSync(join(project, "tests/workflows/zoo/pets-openapi.test.ts"), ZOO_CHECK);
@@ -66,11 +66,8 @@ describe("agboss generate openapi", async () => {
     // the generated tests (stubbed API), the project's ApiService test (#239), the three budgets' and the two
     // agents' tests (#998) and the hand-written testWith check all ran
     expect(tests.out).toMatch(/Tests\s+15 passed/);
-    const lint = await run(
-      bin("eslint/bin/eslint.js"),
-      ["--no-ignore", join(project, "src")],
-      repo,
-    );
+    // the project's own `npm run lint`: its eslint.config.js, not the repo's
+    const lint = await lintOf(project);
     expect(lint.ok, lint.out).toBe(true);
     // the files it writes and the rewired agent (the workflow module is not prettier-clean from `agboss create`)
     const files = [...plan.create.map((f) => f.path), "src/agents/keeper/keeper.agent.ts"].map(
@@ -300,11 +297,7 @@ describe("agboss generate openapi", async () => {
     expect(gate.ok, gate.out).toBe(true);
     const tests = await run(bin("vitest/vitest.mjs"), ["run", "--root", project]);
     expect(tests.ok, tests.out).toBe(true);
-    const lint = await run(
-      bin("eslint/bin/eslint.js"),
-      ["--no-ignore", join(project, "src")],
-      repo,
-    );
+    const lint = await lintOf(project);
     expect(lint.ok, lint.out).toBe(true);
     const files = plan.create.map((f) => join(project, f.path));
     const prettier = await run(
