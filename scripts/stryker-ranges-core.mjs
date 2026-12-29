@@ -21,7 +21,7 @@ export function sqliteStoresShard() {
       // #1230: the replay of a stored row, its facts and result read as unreadable when of the wrong type
       "src/infrastructure/sqlite/sqlite-fenced-effect-replay.ts",
       // #1317c: the hold of a runOnce's attempt, and the cancel mark's write and the tree's fence checks (#1336)
-      "src/infrastructure/sqlite/sqlite-{attempt,tree-fence}.ts",
+      "src/infrastructure/sqlite/sqlite-{attempt,operation-rows,tree-fence}.ts",
       // #1621: the scope's mark; the undo mark of an effect and who relies on it
       "src/infrastructure/sqlite/sqlite-{fence-mark,effect-undo,undo-columns}.ts",
     ],

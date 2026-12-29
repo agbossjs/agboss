@@ -116,6 +116,23 @@ describe("#1465 the build store waits for another process's lock", () => {
     });
   });
 
+  it("#1615: a stamp that met the lock waits for a hold its instance opened before the refusal was looked at", async () => {
+    const [holder, waiter] = instancesOn(2);
+    if (holder === undefined || waiter === undefined) throw new Error("two instances");
+    holder.connection.database.exec("BEGIN IMMEDIATE");
+    const stamped = waiter.records.builds.stampExecution({
+      tenantId: "default",
+      rootExecutionId: "run-1",
+      application: APP,
+      build: { buildId: "b-1", snapshotHash: "hash-b-1", buildSequence: 1 },
+    });
+    holder.connection.database.exec("COMMIT");
+    const held = waiter.connection.held(() => pause(20));
+
+    await expect(stamped).resolves.toMatchObject({ isStamped: true });
+    await held;
+  });
+
   it("reads wait as well", async () => {
     const [holder, waiter] = instancesOn(2);
     if (holder === undefined || waiter === undefined) throw new Error("two instances");

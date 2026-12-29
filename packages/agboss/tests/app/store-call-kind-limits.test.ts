@@ -125,6 +125,8 @@ describe("#1069: long calls", () => {
       "compactBefore",
       "deleteExpired",
       "deleteIdleThreads",
+      "sweepSnapshots",
+      "forgetExecutionBuilds",
     ]) {
       expect(MAINTENANCE_METHODS.test(method), method).toBe(true);
       expect(limitOf(Kv, method)).toEqual({
@@ -144,6 +146,10 @@ describe("#1069: long calls", () => {
       "deleteExpiredNow",
       "xdeleteIdleThreads",
       "deleteIdleThreadsNow",
+      "xsweepSnapshots",
+      "sweepSnapshotsNow",
+      "xforgetExecutionBuilds",
+      "forgetExecutionBuildsNow",
     ]) {
       expect(MAINTENANCE_METHODS.test(method), method).toBe(false);
       expect(limitOf(Kv, method).kind).toBe(StoreCallKind.Unleased);

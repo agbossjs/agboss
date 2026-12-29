@@ -2,6 +2,13 @@ import { StoreError } from "../../core/error-families/store-errors.js";
 import type { DatabaseSync } from "node:sqlite";
 import { StoreOutcomeSource } from "../store-call-timeout.js";
 import { afterFailedCommit, sqliteCodeOf } from "./sqlite-outcome.js";
+import {
+  asOperation,
+  currentOperation,
+  operationWithin,
+  wrote,
+  type OperationRows,
+} from "./sqlite-operation-rows.js";
 import { isWriteSql } from "./sqlite-write-sql.js";
 
 /** SQLite's `SQLITE_BUSY` primary result code. */
@@ -21,8 +28,10 @@ const CONTROL = /^\s*(?:begin|commit|end|rollback|savepoint|release)\b/i;
  * - The guard under it: `total_changes()` before the try and after a busy answer. A busy answer
  *   after rows changed (a write path that skipped the attempt) is never retried — the call would
  *   repeat that write — it fails with `StoreError.OutcomeUnknown`.
- *   An operation that answers with a promise is looked at a microtask later, when other operations of
- *   the connection may have written (#1615): what their attempts changed is theirs, never this one's.
+ *   An operation that answers with a promise is looked at later, when others of the connection may
+ *   have written (#1615): the rows are counted per operation, with those of the steps it served
+ *   itself after an `await` (`sqlite-operation-rows.ts`). Rows no attempt counted — a `runOnce`
+ *   transaction's — may be its own: they too forbid the retry.
  * The attempt is the synchronous part of the operation: the repositories' statements run with no
  * `await` between them (the file's mutex relies on the same), so the transaction ends when the
  * operation returns.
@@ -66,40 +75,58 @@ export class CleanAttempt {
     this.#isOwner = true;
   }
 
-  /** `work` as one attempt; a nested call, or a call inside an open transaction, is part of the open one. */
-  run<TValue>(work: () => TValue): TValue {
+  /**
+   * `work` as one attempt; a nested call, or a call inside an open transaction, is part of the open one.
+   * `within` is the operation it was served from, read before it waited for its turn.
+   */
+  run<TValue>(work: () => TValue, within: OperationRows | undefined = currentOperation()): TValue {
     // a closed file answers from the statement itself; inside a transaction the attempt is its owner's
     if (this.#isOpen || !this.#database.isOpen || this.#database.isTransaction) return work();
+    const operation = operationWithin(within);
     const before = this.#totalChanges();
     const outsideBefore = before - this.#attempted;
     this.#isOpen = true;
     let result: TValue;
     try {
-      result = work();
+      result = asOperation(operation, work);
     } catch (error) {
+      operation.isOver = true;
       // rows of the attempt's own transaction are rolled back: only a write outside it counts
       const hasOwned = this.#abandoned();
-      const own = this.#counted(before);
-      throw hasOwned ? error : this.#guarded(error, () => own > 0);
+      const rows = this.#counted(before);
+      if (hasOwned) throw error;
+      wrote(operation, rows);
+      throw this.#guarded(error, () => rows > 0);
     } finally {
       this.#isOpen = false;
     }
-    const own = this.#counted(before);
+    wrote(operation, this.#counted(before));
     this.#committed();
-    if (!(result instanceof Promise)) return result;
-    return result.then(undefined, (error: unknown) => {
-      const hasWritten = (): boolean =>
-        own > 0 || this.#totalChanges() - this.#attempted !== outsideBefore;
-      throw this.#guarded(error, hasWritten);
-    }) as TValue;
+    if (!(result instanceof Promise)) {
+      operation.isOver = true;
+      return result;
+    }
+    return result.then(
+      (value: unknown) => {
+        operation.isOver = true;
+        return value;
+      },
+      (error: unknown) => {
+        operation.isOver = true;
+        throw this.#guarded(
+          error,
+          () => operation.written > 0 || this.#totalChanges() - this.#attempted !== outsideBefore,
+        );
+      },
+    ) as TValue;
   }
 
   /** The rows changed since `before`, now counted as an attempt's; none on a file the work closed. */
   #counted(before: number): number {
     if (!this.#database.isOpen) return 0;
-    const own = this.#totalChanges() - before;
-    this.#attempted += own;
-    return own;
+    const rows = this.#totalChanges() - before;
+    this.#attempted += rows;
+    return rows;
   }
 
   #totalChanges(): number {

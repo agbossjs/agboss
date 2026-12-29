@@ -14,11 +14,12 @@ import { DEFAULT_MAX_ERASURE_REWRITE, FileRewrite } from "./sqlite-rewrite.js";
 import { CleanAttempt, inImmediateTransaction, joinedTransaction } from "./sqlite-attempt.js";
 import { guardedDatabase } from "./sqlite-guard.js";
 import { heldTransaction, SQLITE_HOLD_CAP } from "./sqlite-hold.js";
-import { assertLockWaitBudget, startupErrorOf, whileBusy } from "./sqlite-lock-wait.js";
+import { assertLockWaitBudget, saidBy, startupErrorOf, whileBusy } from "./sqlite-lock-wait.js";
 import { EXECUTION_LEASE } from "../../app/lease-fence.js";
 import { StoreClock } from "../clock.js";
 export { BUSY_TIMEOUT, inImmediateTransaction, openSqliteDatabase, SQLITE_HOLD_CAP };
 import { gatedSqliteImplementation, type SqliteGateOptions } from "./sqlite-gate.js";
+import { currentOperation } from "./sqlite-operation-rows.js";
 import type { SqliteMutex } from "./sqlite-mutex.js";
 import { SqliteTransactionScope, type SqliteTransactionHandle } from "./sqlite-transaction.js";
 import { ServedGroups } from "./sqlite-served.js";
@@ -161,10 +162,13 @@ export class SqliteConnection implements OnDestroy {
   ): TValue | Promise<Awaited<TValue>> {
     // called from inside another operation: part of its attempt, its busy answer the outer one's
     if (this.#attempt.isRunning) return this.#mutex.whenFree(() => this.#served.served(work));
+    // asked here: a try that waits in the mutex's queue runs in the context of whoever ended the hold
+    const within = currentOperation();
     // each try asks the mutex again (a hold of this process may have opened meanwhile) and is one
     // clean attempt (sqlite-attempt.ts), a served group: a retry never repeats a write
-    return whileBusy(this.#database, () => {
-      const attempt = (): TValue => this.#served.served(() => this.#attempt.run(work));
+    const statements = (): TValue => this.#served.served(() => this.#attempt.run(work, within));
+    return whileBusy(this.#database, (current) => {
+      const attempt = saidBy(current, this.#database, statements);
       return options?.isPriority === true
         ? this.#mutex.ahead(this, attempt, options.isRenewal === true)
         : this.#mutex.whenFree(attempt);

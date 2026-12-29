@@ -110,17 +110,54 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
     const store = { builds: silent(names) };
     const bounded = boundedStoreOf(ExecutionRecordRepository, store, new StoreBounds(clock));
     expect(bounded.builds).toBe(bounded.builds);
+    const long = ["forgetExecutionBuilds", "sweepSnapshots"];
+    expect(names).toEqual(expect.arrayContaining(long));
     for (const name of names) {
+      const timeout = long.includes(name) ? LONG_CALL_BOUND : STORE_CALL_BOUND;
       const call = Reflect.get(bounded.builds, name) as () => Promise<unknown>;
       const rejects = call().then(
         () => undefined,
         (error: unknown) => error,
       );
-      await clock.advance(STORE_CALL_BOUND);
+      await clock.advance(timeout);
       const error = await rejects;
       expect(error, name).toBeInstanceOf(StoreError.CallTimeout);
-      expect(error).toMatchObject({ operation: `builds.${name}`, timeout: STORE_CALL_BOUND });
+      expect(error).toMatchObject({ operation: `builds.${name}`, timeout });
     }
+  });
+
+  it("a store of the application's own that is frozen, or whose build store is, is bounded the same", async () => {
+    const clock = new VirtualClock();
+    const builds = {
+      asked: 0,
+      stampExecution() {
+        this.asked += 1;
+        return new Promise<never>(() => undefined);
+      },
+    };
+    const locked = Object.defineProperty({ ...builds }, "stampExecution", {
+      value: () => new Promise<never>(() => undefined),
+    });
+    for (const store of [
+      { builds: Object.freeze({ stampExecution: () => new Promise<never>(() => undefined) }) },
+      {
+        builds: Object.defineProperty(locked, "stampExecution", {
+          writable: false,
+          configurable: false,
+        }),
+      },
+      Object.freeze({ builds, hasThread: () => Promise.resolve(true) }),
+    ]) {
+      const bounded = boundedStoreOf(ExecutionRecordRepository, store, new StoreBounds(clock));
+      expect(targetOf(bounded)).toBe(store);
+      expect(Object.keys(bounded)).toEqual(Object.keys(store));
+      const stamped = bounded.builds.stampExecution().then(undefined, (error: unknown) => error);
+      await clock.advance(STORE_CALL_BOUND);
+      expect(await stamped).toBeInstanceOf(StoreError.CallTimeout);
+      if ("hasThread" in bounded) expect(await bounded.hasThread()).toBe(true);
+    }
+    // a method keeps the store as its `this`
+    expect(builds.asked).toBe(1);
   });
 
   it("MAINTENANCE_METHODS is exactly the sweeps (deleteExpired and the delete…Before not yet renamed), each of them bounded by 5 minutes", () => {

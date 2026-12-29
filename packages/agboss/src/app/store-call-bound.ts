@@ -12,7 +12,7 @@ import {
   type StoreCallParts,
 } from "./store-call-outcome.js";
 import { limitOf, StoreCallKind } from "./store-call-kind.js";
-import { innerStoreOf } from "./store-call-inner.js";
+import { innerStoreOf, proxyTargetOf } from "./store-call-inner.js";
 import { outsideComponent } from "./component-scope.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 import { withTimedWork } from "./timed-effect-work.js";
@@ -228,12 +228,11 @@ export function boundedStoreOf<T extends object>(
 ): T {
   if (targets.has(store)) return store;
   const isOutside = isFrameworkWork(contract);
-  const proxy = new Proxy(store, {
-    get(production, property) {
+  const proxy = new Proxy(proxyTargetOf(store), {
+    get(_front, property) {
       // a dry run (#1620, ADR-0046) of this very application is answered by its own overlay of the store
       const run = parts.routesDryRun === true ? currentDryRunScope() : undefined;
-      const target =
-        (run?.owner === parts ? run.overlay(contract, production) : undefined) ?? production;
+      const target = (run?.owner === parts ? run.overlay(contract, store) : undefined) ?? store;
       const value: unknown = Reflect.get(target, property, target);
       if (typeof value !== "function" || typeof property !== "string")
         return innerStoreOf({ contract, owner: target, property, parts }, value, (facts, call) =>
@@ -252,7 +251,7 @@ export function boundedStoreOf<T extends object>(
         };
         const call = (): unknown => Reflect.apply(value, target, args);
         // inside the bound: a call that is given up on is still looked after when it lands (#1689)
-        const guarded = target === production ? parts.guardOf?.(contract, property) : undefined;
+        const guarded = target === store ? parts.guardOf?.(contract, property) : undefined;
         const whole = (): unknown => guarded?.(target, args, call) ?? call();
         return boundedCall(parts, facts, () => (isOutside ? calledOutside(whole) : whole()));
       };
