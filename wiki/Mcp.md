@@ -116,10 +116,13 @@ tests, an in-memory pair).
 Without it **the call may have run**: a 401, a 403, a 429, a 5xx, a gateway's page, a reset connection,
 an error that comes in an event stream, an `isError` result, any error over stdio, and every JSON-RPC
 error under the request's own `id`. `-32602` is no exception: servers on the official SDKs answer it
-after the tool ran, for a result that fails its output schema. The framework never makes a failed call
-again: the step fails with the error, the steps before it are undone, and
+after the tool ran, for a result that fails its output schema. The framework makes no failed call
+again (but for a dropped session, below): the step fails with the error, the steps before it are undone, and
 `.onError(McpError.Unavailable, …)` takes it. A model whose tool made the call reads that it may have
-run and must not be made again before its effect is checked. An answer that does not fit the declared output is
+run and must not be made again before its effect is checked. One call is made again: a server that dropped
+its session (a restart, an idle timeout) answers 404 to a request that carries the session's id; the next call
+opens a new session and checks the contract again (#1609), and the call that met the 404 is repeated there, once,
+only when it names its `callId` and is signed for an AGBoss application (`target.application`). An answer that does not fit the declared output is
 `McpError.Contract`, and its message says that the call has run (#1763).
 
 The check of the arguments refuses only what the schema surely forbids; whenever that is not sure, the call goes out. It reads the dialects 2020-12 (a
@@ -178,5 +181,6 @@ an expired envelope or other arguments are refused before anything runs — an e
 step's idempotency key) is deduplicated in the application's `MeshRequestRepository` by `(tenant,
 owner, peer, callId)` (#398 PR 2b; an A2A v1.0 task by its `messageId`, #808): a repeat gets the kept result without
 running again, one while the first still runs an error result with `_meta["agboss.dev/error"]`
-`{ code: "mesh.request-in-progress" }`; a call that threw is forgotten. Untrusted calls are never
+`{ code: "mesh.request-in-progress" }`; a call that threw, or was refused before any step ran (a budget, a stopping
+instance, #1609), is forgotten, so it may be made again; one that failed once a step ran is kept, for it may have had effects. Untrusted calls are never
 deduplicated.

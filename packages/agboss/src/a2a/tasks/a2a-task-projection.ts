@@ -72,7 +72,12 @@ export class A2ATaskProjection implements ExecutionObserver {
     return this.#move(event, async () => {
       const state = await this.#durableStateOf(event);
       return state.status === DurableExecutionStatus.Finished
-        ? completedStatusOf(event.finish.name, event.output, event.spend.totalUsd)
+        ? completedStatusOf(
+            event.finish.name,
+            event.output,
+            event.spend.totalUsd,
+            event.spend.totalTokens,
+          )
         : undefined;
     });
   }

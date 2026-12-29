@@ -1,7 +1,8 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ValidationError } from "../core/error-families/effect-errors.js";
 import type { CompensationRecord } from "../flow/compensation.js";
-import type { ExecutionOperation, ExecutionRejectedEvent } from "../core/observability.js";
+import { ExecutionOperation, type ExecutionRejectedEvent } from "../core/observability.js";
+import { refusedStart, withinChange } from "../core/made-change.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { ExecutionEvent } from "../flow/observers/execution-event.js";
 import { keyTextRuleOf } from "../core/errors.js";
@@ -241,6 +242,9 @@ export async function admitRequest<T>(
       const event = executionEventAt(paused, deps);
       await observer.onExecutionError({ ...event, error, compensations: [] });
     } else await observer.onExecutionRejected(rejectionOf(request, error));
-    throw error;
+    throw request.operation === ExecutionOperation.Execute ? refusedStart(error) : error;
   }
 }
+
+/** An execution's run, admitted and begun: what it fails with is no refusal of its start, though a step may have met one (#1609). */
+export const begunRun = <T>(run: () => Promise<T>): Promise<T> => withinChange(run);

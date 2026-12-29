@@ -17,6 +17,7 @@ import {
 } from "../../src/infrastructure/mesh-request.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { dedupedMcpCall, type McpDedupeCall } from "../../src/mcp/mcp-dedupe.js";
+import { guarded } from "../../src/mcp/mcp-service-helpers.js";
 import { rememberMeshSettings } from "../../src/mesh/mesh-settings.js";
 import { MESH_REFUSAL_TEXT, MeshRefusalCode } from "../../src/mesh/mesh-verification.js";
 import { VirtualClock } from "../../src/testing/index.js";
@@ -289,6 +290,25 @@ describe("#1366: a trusted MCP call runs once", () => {
     ).toBeUndefined();
     const again = counting();
     expect(await dedupedMcpCall(app, TRUSTED, again.run)).toEqual(result("paid 1"));
+  });
+
+  it("#1609: forgets a failure in which nothing ran, answering it; keeps any other failure", async () => {
+    const requests = new ListedRequests();
+    const app = appOf(requests);
+    const failing = (didNothing: boolean) => () =>
+      guarded(
+        () => Promise.reject(new Error("no")),
+        () => didNothing,
+      );
+
+    const refused = await dedupedMcpCall(app, TRUSTED, failing(true));
+    expect(requests.asked).toEqual(["saveIfAbsent", "deleteByKey"]);
+    const failed = await dedupedMcpCall(app, TRUSTED, failing(false));
+    const repeat = await dedupedMcpCall(app, TRUSTED, counting().run);
+
+    expect(refused).toMatchObject({ isError: true });
+    expect(failed).toEqual(refused);
+    expect(repeat).toEqual(failed);
   });
 
   it("keeps a call by its tenant, its peer and its call id: any other runs again", async () => {

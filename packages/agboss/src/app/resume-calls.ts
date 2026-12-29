@@ -3,6 +3,7 @@ import { withinChange } from "../core/made-change.js";
 import { checkedCallers } from "../flow/context/context-values.js";
 import { namedTenantId } from "../flow/context/tenant-context.js";
 import type { PauseRecord } from "../infrastructure/paused-execution.repository.js";
+import { answerRecorded } from "./answer-recorded.js";
 import { assertNotExternallyPaused } from "./external-pause.js";
 import { pauseOf } from "./pause-respondent.js";
 import {
@@ -61,6 +62,7 @@ export const resumeOf =
       call,
       ExecutionOperation.Resume,
     );
+    answerRecorded(request);
     return withinChange(async () => {
       const ownerId = await parts.ownerOf(tenantId, pause.threadId);
       return parts.moves.resumed(answer, { ...call, ownerId });

@@ -30,6 +30,7 @@ export function rootQueueRunShard() {
       "src/app/role-refusal.ts",
       "src/application/foreground-calls.ts",
       "src/app/resume-calls.ts",
+      "src/app/answer-recorded.ts",
       "src/app/root-moves.ts",
       "src/app/run-queued-root.ts",
       "src/app/known-thread.ts",

@@ -1,15 +1,13 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { z } from "zod";
 import { McpTransport, type McpServerConfig } from "../../config/mcp-server-config.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { resolvedServerOf, type Env, type ResolvedMcpServer } from "./resolve.js";
 import { withAnswerWatch } from "../../mesh/remote-answer-watch.js";
 import { callFailureOf } from "./call-failure.js";
-import { schemaDifferences } from "./compat.js";
-import { argumentsCheckOf, type ArgumentsCheck } from "./arguments-check.js";
+import { argumentsCheckOf } from "./arguments-check.js";
 import { callIdentityOf } from "./call-identity.js";
 import type { McpCaller, McpFacade, McpServerHandle } from "./facade.js";
 import {
@@ -22,6 +20,10 @@ import {
 import { outboundMeshOf, type OutboundMesh } from "../../mesh/outbound-mesh.js";
 import { takeRunReport } from "../../mesh/mesh-report.js";
 import { inCall, mcpFetchOf } from "./live-fetch.js";
+import { contractProblems, openClient } from "./open-client.js";
+import { McpSession, type McpLink } from "./session.js";
+import { McpSessionLost } from "./session-lost.js";
+import { MAX_TIMER_DELAY } from "../../units/timer-limits.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { ApplicationContext } from "../../flow/context/application-context.js";
@@ -52,13 +54,6 @@ export interface McpConnections {
   readonly close: () => Promise<void>;
 }
 
-interface ListedTool {
-  readonly name: string;
-  readonly inputSchema: unknown;
-  readonly outputSchema?: unknown;
-  readonly annotations?: { readonly readOnlyHint?: boolean };
-}
-
 /**
  * stdio: a process with the resolved env; http: the declared headers under the class's
  * `getHeaders()`, read on every request (`mcpFetchOf`).
@@ -75,43 +70,8 @@ export const defaultTransport: TransportFactory = (_name, server, headers, meshH
   return new StreamableHTTPClientTransport(new URL(server.url), { fetch: send });
 };
 
-/** Where a server's tools differ from the declared ones: our tools' names and the kind of difference, never the server's own words. */
-function contractProblems(facades: readonly McpFacade[], listed: readonly ListedTool[]): string[] {
-  const byName = new Map(listed.map((tool) => [tool.name, tool]));
-  return facades.flatMap((facade) => {
-    const remote = byName.get(facade.mcp.tool);
-    const where = `${facade.name} (${facade.mcp.server}.${facade.mcp.tool})`;
-    if (remote === undefined) return [`${where}: tool not found on the server`];
-    const input = schemaDifferences(
-      z.toJSONSchema(facade.input, { io: "input" }),
-      remote.inputSchema,
-    );
-    const output =
-      remote.outputSchema === undefined
-        ? []
-        : schemaDifferences(z.toJSONSchema(facade.output), remote.outputSchema);
-    return [
-      ...(input.length === 0 ? [] : [`${where}: input differs`]),
-      ...(output.length === 0 ? [] : [`${where}: output differs`]),
-    ];
-  });
-}
-
-async function openClient(
-  transport: Transport,
-  identity: McpIdentity,
-): Promise<{ client: Client; tools: ListedTool[] }> {
-  const client = new Client({ name: identity.name, version: identity.version });
-  try {
-    await client.connect(transport);
-    const { tools } = await client.listTools();
-    return { client, tools };
-  } catch {
-    await client.close().catch(() => undefined);
-    // the server's own words are never in the error
-    throw new McpError.Unavailable();
-  }
-}
+/** The SDK's own timeout of a call, 60 s unless told: out of the way, for `signal` holds the tool's `timeout` (#1609). */
+const NO_TIMEOUT = MAX_TIMER_DELAY;
 
 /**
  * The `_meta` of a call made inside an execution (#398): `callId` — the call's own identity (the
@@ -141,13 +101,35 @@ function withoutMeshError(result: unknown): unknown {
   return { ...(result as object), _meta: rest };
 }
 
+/**
+ * `work` in the server's session (#1609). A session the server dropped is opened again for the next call; this one is made
+ * again, once, only where a repeat is allowed (`McpSessionLost.mayRepeat`). When no new session opens, the call failed as it did.
+ */
+async function inSession<T>(
+  session: McpSession,
+  link: McpLink,
+  signal: AbortSignal,
+  work: (client: Client) => Promise<T>,
+): Promise<T> {
+  try {
+    return await session.within(link, work);
+  } catch (error) {
+    if (!(error instanceof McpSessionLost) || !error.mayRepeat) throw error;
+    const next = await session.link(signal).catch(() => {
+      throw error;
+    });
+    return session.within(next, work);
+  }
+}
+
 const callerFor =
-  (client: Client, audience: string | undefined, check: ArgumentsCheck): McpCaller =>
+  (session: McpSession, audience: string | undefined): McpCaller =>
   async (tool, input, signal) => {
     // the wire takes plain JSON: a validated input is a DTO class instance, which the SDK's record
     // check refuses (what is sent is what the bodyHash binds)
     const args = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
-    check(tool, args);
+    const link = await session.link(signal);
+    link.check(tool, args);
     // the arguments as sent are what the envelope's bodyHash binds (#398 PR 2), addressed to the
     // server's application when it declares one (PR 3)
     const mesh = outboundMeshOf(JSON.stringify(args), audience);
@@ -155,7 +137,10 @@ const callerFor =
     const params = { name: tool, arguments: args, ...meta };
     const result = await withAnswerWatch(
       audience !== undefined, // `target.application` declares the server an AGBoss application
-      () => inCall(signal, () => client.callTool(params, undefined, { signal })),
+      () =>
+        inSession(session, link, signal, (client) =>
+          inCall(signal, () => client.callTool(params, undefined, { signal, timeout: NO_TIMEOUT })),
+        ),
       (error, isNotExecuted) => callFailureOf(error, signal, isNotExecuted),
     );
     const reported = resultMetaOf(result);
@@ -179,12 +164,12 @@ export async function connectMcpServers(
   makeTransport: TransportFactory = defaultTransport,
   identity: McpIdentity = { name: "agboss", version: "0.0.0" },
 ): Promise<McpConnections> {
-  const clients: Client[] = [];
+  const sessions: McpSession[] = [];
   const closeAll = async (): Promise<void> => {
     handles.forEach((handle) => {
       handle.bind(undefined);
     });
-    await Promise.all(clients.map((client) => client.close()));
+    await Promise.all(sessions.map((session) => session.close()));
   };
   try {
     for (const handle of handles) {
@@ -194,18 +179,27 @@ export async function connectMcpServers(
       // a server used by a facade and not declared: nothing to connect to
       if (config === undefined) throw new McpError.Unavailable();
       const resolved = resolvedServerOf(handle.name, config, env);
-      const { client, tools } = await openClient(
-        makeTransport(handle.name, resolved, handle.headers, (request) =>
-          meshHttpHeaderOf(config.target?.application, request, identity.application),
-        ),
-        identity,
-      );
-      clients.push(client);
-      const problems = contractProblems(used, tools);
-      if (problems.length > 0)
-        throw new McpError.Contract({ message: `MCP contract drift:\n- ${problems.join("\n- ")}` });
-      const check = argumentsCheckOf(handle.name, tools, identity.log);
-      handle.bind(callerFor(client, config.target?.application, check), tools);
+      const open = async (): Promise<McpLink> => {
+        const { client, tools } = await openClient(
+          makeTransport(handle.name, resolved, handle.headers, (request) =>
+            meshHttpHeaderOf(config.target?.application, request, identity.application),
+          ),
+          identity,
+        );
+        const problems = contractProblems(used, tools);
+        if (problems.length > 0) {
+          await client.close();
+          throw new McpError.Contract({
+            message: `MCP contract drift:\n- ${problems.join("\n- ")}`,
+          });
+        }
+        return { client, tools, check: argumentsCheckOf(handle.name, tools, identity.log) };
+      };
+      const session: McpSession = new McpSession(open, ({ tools }) => {
+        handle.bind(callerFor(session, config.target?.application), tools);
+      });
+      sessions.push(session);
+      await session.link();
     }
   } catch (error) {
     await closeAll();

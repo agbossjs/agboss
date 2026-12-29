@@ -1,0 +1,98 @@
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { McpError } from "../../core/error-families/remote-errors.js";
+import { outsideStepLocals } from "../../core/step-local.js";
+import { untilAborted } from "../../models/calls/per-attempt.js";
+import type { ArgumentsCheck } from "./arguments-check.js";
+import type { McpListedTool } from "./facade.js";
+import { McpSessionLost } from "./session-lost.js";
+
+/**
+ * The session of one MCP server over time (#1609): a server that restarts or lets a session idle out answers 404 to a request
+ * that carries the session's id, and never knows that session again. The next call then opens a new one.
+ */
+
+/** One session: its client, and the tools the server listed when it opened. */
+export interface McpLink {
+  readonly client: Client;
+  readonly tools: readonly McpListedTool[];
+  readonly check: ArgumentsCheck;
+}
+
+/** The current session of a server, opened again once it is lost. */
+export class McpSession {
+  #current: McpLink | undefined;
+  #opening: Promise<McpLink> | undefined;
+  #isClosed = false;
+  /** Every session not closed yet, with its calls at work: a lost one is closed once they end. */
+  readonly #calls = new Map<McpLink, number>();
+
+  /** `open` connects to the server and checks its contract; `opened` hears of each session that is used from then on. */
+  constructor(
+    private readonly open: () => Promise<McpLink>,
+    private readonly opened: (link: McpLink) => void,
+  ) {}
+
+  /** The session calls go to; a lost one is opened again, once for all the calls that wait for it. */
+  async link(signal?: AbortSignal): Promise<McpLink> {
+    if (this.#current !== undefined) return this.#current;
+    if (this.#opening === undefined) {
+      // the session outlives the step whose call opens it, and its handshake is no request of that call
+      const opening = outsideStepLocals(() => this.#connected());
+      this.#opening = opening;
+      const settled = (): void => {
+        this.#opening = undefined;
+      };
+      opening.then(settled, settled);
+    }
+    return signal === undefined ? this.#opening : untilAborted(this.#opening, signal);
+  }
+
+  /** `work` in the session `link`: a 404 it meets loses the session for the calls after it. */
+  async within<T>(link: McpLink, work: (client: Client) => Promise<T>): Promise<T> {
+    this.#calls.set(link, this.#callsOf(link) + 1);
+    try {
+      return await work(link.client);
+    } catch (error) {
+      if (error instanceof McpSessionLost && this.#current === link) this.#current = undefined;
+      throw error;
+    } finally {
+      this.#calls.set(link, this.#callsOf(link) - 1);
+      if (this.#current !== link && this.#callsOf(link) === 0) void this.#dropped(link);
+    }
+  }
+
+  async close(): Promise<void> {
+    this.#isClosed = true;
+    this.#current = undefined;
+    await Promise.all([...this.#calls.keys()].map((link) => link.client.close()));
+    this.#calls.clear();
+  }
+
+  async #connected(): Promise<McpLink> {
+    if (this.#hasClosed()) throw new McpError.Unavailable({ isNotExecuted: true });
+    const link = await this.open();
+    if (this.#hasClosed()) {
+      await link.client.close();
+      throw new McpError.Unavailable({ isNotExecuted: true });
+    }
+    this.#calls.set(link, 0);
+    this.#current = link;
+    this.opened(link);
+    return link;
+  }
+
+  /** Read anew each time: `close()` may come while a session opens. */
+  #hasClosed(): boolean {
+    return this.#isClosed;
+  }
+
+  #callsOf(link: McpLink): number {
+    return this.#calls.get(link) ?? 0;
+  }
+
+  /** Closes a lost session no call works in any more; the server does not know it, so a failure says nothing. */
+  async #dropped(link: McpLink): Promise<void> {
+    this.#calls.delete(link);
+    await link.client.close().catch(() => undefined);
+  }
+}

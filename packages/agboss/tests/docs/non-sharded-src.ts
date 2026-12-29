@@ -1705,7 +1705,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/tools/mcp/compat.ts",
       "src/tools/mcp/connect.ts",
       "src/tools/mcp/facade.ts",
+      "src/tools/mcp/open-client.ts",
       "src/tools/mcp/resolve.ts",
+      "src/tools/mcp/session.ts",
+      "src/tools/mcp/session-lost.ts",
     ],
   ),
   ...reviewed(

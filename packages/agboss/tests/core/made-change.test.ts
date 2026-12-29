@@ -6,6 +6,8 @@ import {
   changedNothing,
   duringChange,
   leftByChange,
+  refusedStart,
+  startRefused,
   withinChange,
 } from "../../src/core/made-change.js";
 
@@ -79,5 +81,26 @@ describe("#1626 L1: what is known to have changed nothing", () => {
   it.each(BEFORE_WRITE_CODES)("treats %s as raised before a write", (code) => {
     expect(changedNothing(codeError(code))).toBe(true);
     expect(changedNothing(duringChange(codeError(code)))).toBe(false);
+  });
+});
+
+describe("#1609: a refusal of an execution's start", () => {
+  it("is known by its mark, until it comes out of a run at work: a step may have met it", () => {
+    const error = new Error("no budget left");
+    expect(startRefused(error)).toBe(false);
+    expect(refusedStart(error)).toBe(error);
+    expect(startRefused(error)).toBe(true);
+    expect(startRefused(new Error("no budget left"))).toBe(false);
+    duringChange(error);
+    expect(startRefused(error)).toBe(false);
+  });
+
+  it("a throw that is no object cannot be marked, and is handed on as it is", () => {
+    expect([refusedStart("text"), refusedStart(null)]).toEqual(["text", null]);
+    expect([startRefused("text"), startRefused(null), startRefused(undefined)]).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });

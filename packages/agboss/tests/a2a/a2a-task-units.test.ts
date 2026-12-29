@@ -324,7 +324,7 @@ describe("#807: the projection on its own", () => {
   });
 
   it("an end → COMPLETED from the records, with what it spent (#810); nothing while they show no finish", async () => {
-    const spend = { totalUsd: usd(0.25) };
+    const spend = { totalUsd: usd(0.25), totalTokens: 42 };
     const end = { ...(eventOf() as object), finish: { name: "f" }, output: 1, spend } as never;
     const { tasks } = await storeWith(WORKING);
 
@@ -342,6 +342,8 @@ describe("#807: the projection on its own", () => {
       finish: "f",
       output: 1,
       spentUsd: usd(0.25),
+      // #1609: the report signs the tokens too, so the caller's token budget is charged
+      spentTokens: 42,
     });
   });
 

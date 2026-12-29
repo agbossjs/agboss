@@ -96,6 +96,14 @@ function refusedResume(error: unknown, isStillPending: boolean): KeptReply | und
   return undefined;
 }
 
+const nameOf = (error: unknown): string => (error instanceof Error ? error.name : typeof error);
+
+/** Says that a resume failed once its pause took the answer: what failed after is its task's status, never the answer's. */
+export function logFailedAfterAnswer(parts: A2AServerParts, key: A2ATaskKey, error: unknown): void {
+  const text = `a resume of task ${key.taskId} failed (${nameOf(error)}) after it took its answer`;
+  parts.log.warn("a2a.resume-failed-after-answer", text, logSubjectOf(key));
+}
+
 /** A settled resume's outcome: accepted, refused, or — an unexpected failure, its pause still pending — `-32603`. */
 export function settledOutcome(
   parts: A2AServerParts,
@@ -106,13 +114,11 @@ export function settledOutcome(
   if (failure === undefined) return { accepted: true };
   const refused = refusedResume(failure.error, isStillPending);
   if (refused !== undefined) return refused;
-  const name = failure.error instanceof Error ? failure.error.name : typeof failure.error;
   if (!isStillPending) {
-    // its pause took the answer: what failed after is its task's status
-    const text = `a resume of task ${key.taskId} failed (${name}) after it took its answer`;
-    parts.log.warn("a2a.resume-failed-after-answer", text, logSubjectOf(key));
+    logFailedAfterAnswer(parts, key, failure.error);
     return { accepted: true };
   }
+  const name = nameOf(failure.error);
   parts.log.error(
     "a2a.resume-failed",
     `a resume of task ${key.taskId} failed (${name}) before it took its answer`,

@@ -129,11 +129,22 @@ export function failureResult(error: unknown): CallToolResult {
   return mesh === undefined ? result : { ...result, _meta: { [MESH_ERROR_META_KEY]: { ...mesh } } };
 }
 
-/** Runs `work`; its value as text content, a throw as an MCP error result. */
-export async function guarded(work: () => Promise<unknown>): Promise<CallToolResult> {
+/** The error results of calls in which nothing ran. */
+const unrun = new WeakSet<CallToolResult>();
+
+/** Whether `result` is the failure of a call in which nothing ran (#1609): not kept, so that the caller may try again. */
+export const isUnrun = (result: CallToolResult): boolean => unrun.has(result);
+
+/** Runs `work`; its value as text content, a throw as an MCP error result, known as `isUnrun` when `didNothing` says so. */
+export async function guarded(
+  work: () => Promise<unknown>,
+  didNothing: (error: unknown) => boolean = () => false,
+): Promise<CallToolResult> {
   try {
     return { content: [{ type: "text", text: textOf(await work()) }] };
   } catch (err: unknown) {
-    return failureResult(err);
+    const result = failureResult(err);
+    if (didNothing(err)) unrun.add(result);
+    return result;
   }
 }

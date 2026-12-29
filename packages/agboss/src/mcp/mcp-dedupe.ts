@@ -14,7 +14,7 @@ import {
 import { MESH_ERROR_META_KEY } from "../mesh/mesh-envelope.js";
 import { meshSettingsOf } from "../mesh/mesh-settings.js";
 import { MESH_REFUSAL_TEXT, MeshRefusalCode } from "../mesh/mesh-verification.js";
-import { errorResult } from "./mcp-service-helpers.js";
+import { errorResult, isUnrun } from "./mcp-service-helpers.js";
 
 /**
  * A trusted MCP call's idempotency (#398 PR 2b, S5): a `tools/call` whose envelope carries the
@@ -22,7 +22,8 @@ import { errorResult } from "./mcp-service-helpers.js";
  * `MeshRequestRepository` by `(tenant, owner, peer, callId)` (A2A deduplicates by `messageId` in its task and
  * message stores). A repeat gets the kept result without running again, one while the
  * first still runs an error result with `_meta["agboss.dev/error"]` `mesh.request-in-progress`; a
- * call that threw is forgotten, so the caller may try again. Untrusted calls, and calls without a
+ * call that threw, or was refused before any step ran (#1609: a budget, a stopping instance), is forgotten, so the caller may
+ * try again; a failure that may have had effects is kept. Untrusted calls, and calls without a
  * `callId`, are never deduplicated.
  */
 
@@ -115,6 +116,10 @@ export async function dedupedMcpCall(
     const result = await run();
     ended.abort();
     await renewing;
+    if (isUnrun(result)) {
+      await requests.deleteByKey(key, attemptId);
+      return result;
+    }
     // fenced (false): a newer attempt owns the request now, and this late answer writes nothing
     await requests.saveResponse(key, attemptId, result);
     return result;

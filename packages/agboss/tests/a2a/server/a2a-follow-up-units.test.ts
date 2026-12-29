@@ -9,6 +9,7 @@ import { usd } from "../../../src/units/index.js";
  * is none, a task that is over.
  */
 import { describe, expect, it } from "vitest";
+import { answerRecorded } from "../../../src/app/answer-recorded.js";
 import { followedUpTask } from "../../../src/a2a/server/a2a-follow-up.js";
 import { LocalRuns } from "../../../src/a2a/server/a2a-local-runs.js";
 import { requestHashOf } from "../../../src/a2a/server/a2a-message-input.js";
@@ -442,5 +443,68 @@ describe("#824: a follow-up sent again", () => {
       await refusalOf(followedUpTask(unitParts(script, sweeping), callerOf(), decide("f-1"))),
     ).toBe("TaskNotFoundError: task not found");
     expect(script.resumes).toHaveLength(1);
+  });
+});
+
+describe("#1609: an answer recorded while its run goes on", () => {
+  /** An app whose resume records the answer at once, then works until released; a failure of the run comes after. */
+  const atWork = async (runError?: Error) => {
+    let release = (): void => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const script = scriptOf({
+      state: pausedOn("p-1"),
+      hold,
+      ...(runError === undefined ? {} : { runError }),
+    });
+    const { parts, tasks } = await setUp(script);
+    const resume = parts.app.resume.bind(parts.app);
+    const app = {
+      ...parts.app,
+      resume: ((request: never, options: never) => {
+        script.state = { status: DurableExecutionStatus.Running };
+        answerRecorded(request);
+        return resume(request, options);
+      }) as never,
+    };
+    return { script, tasks, parts: { ...parts, app }, release };
+  };
+
+  it("is accepted at once, its task no longer asking; a resend is answered the same", async () => {
+    const { parts, tasks, script, release } = await atWork();
+
+    const first = await followedUpTask(parts, callerOf(), decide("f-1"));
+    const again = await followedUpTask(parts, callerOf(), decide("f-1"));
+
+    for (const reply of [first, again])
+      expect(reply).toMatchObject({
+        answered: 2,
+        task: { version: 3, status: { state: A2ATaskState.Working } },
+      });
+    expect((await tasks.findByMessage(keyOf("f-1")))?.reply).toEqual({
+      accepted: true,
+      answered: 2,
+    });
+    expect(script.resumes).toHaveLength(1);
+    release();
+    await settle();
+    expect(script.warnings).toEqual([]);
+  });
+
+  it("a run that fails after it is logged, the acceptance kept", async () => {
+    const { parts, tasks, script, release } = await atWork(new TypeError("the store's words"));
+
+    await followedUpTask(parts, callerOf(), decide("f-1"));
+    expect(script.warnings).toEqual([]);
+    release();
+    await settle();
+
+    expect(script.warnings).toEqual([
+      expect.stringContaining(
+        "a2a.resume-failed-after-answer a resume of task task-1 failed (TypeError) after it took its answer",
+      ),
+    ]);
+    expect((await tasks.findByMessage(keyOf("f-1")))?.reply).toMatchObject({ accepted: true });
   });
 });

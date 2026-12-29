@@ -3,6 +3,7 @@ import {
   A2ATaskState,
   isTerminalA2ATaskState,
 } from "../../../infrastructure/a2a-task.repository.js";
+import { systemClock } from "../../../infrastructure/clock.js";
 import { seconds } from "../../../units/index.js";
 import type { FaultCluster } from "../cluster.js";
 import { HoldPhase } from "../../holds/hold-points.js";
@@ -16,6 +17,7 @@ import {
   approval,
   FaultSkill,
   orderMessage,
+  READ_EVERY,
   readUntil,
   type A2AAnswer,
 } from "./a2a-kit.js";
@@ -192,9 +194,9 @@ export async function isStoppedWithin(
 }
 
 /**
- * After a pod died holding a tree's end (#939): the resume that finished it was refused `-32004
- * a2a.pause-closed`, `answered` (the pause was answered; its answer was not taken), and the tree left no `Resolved` pause and no paused run — its
- * answer logged not taken.
+ * After a pod died holding a tree's end (#939): the follow-up whose resume finishes it was accepted — its answer is recorded
+ * before that resume has the lease (#1609) —, and the resume, going on by itself, finished the end within the cluster's wait: the
+ * tree left no `Resolved` pause and no paused run, its answer logged not taken.
  */
 export async function expectEndFinished(
   cluster: FaultCluster,
@@ -204,17 +206,20 @@ export async function expectEndFinished(
 ): Promise<void> {
   expectThat(
     cluster,
-    resumed.errorCode === -32004 &&
-      resumed.errorMetadata?.code === "a2a.pause-closed" &&
-      resumed.errorMetadata.reason === "answered",
-    `the resume of the ended tree was to be -32004 a2a.pause-closed, answered: ${JSON.stringify(resumed)}`,
+    isAccepted(resumed),
+    `the follow-up whose answer was recorded was refused: ${JSON.stringify(resumed)}`,
   );
-  const state = await pauseStateOn(pod, taskId);
-  const open = state.pauses.filter((p) => p.status === "pending" || p.status === "resolved");
-  const notTaken = state.log.filter((entry) => !entry.isTaken && entry.resolution === "cancelled");
-  expectThat(
-    cluster,
-    open.length === 0 && !state.hasPausedRun && notTaken.length === 1,
-    `s18d: pauses open ${String(open.length)}, paused run ${state.hasPausedRun ? "kept" : "none"}, log not-taken ${String(notTaken.length)}: ${JSON.stringify(state)}`,
-  );
+  const deadline = systemClock.now().getTime() + cluster.waitTimeout;
+  for (;;) {
+    const state = await pauseStateOn(pod, taskId);
+    const open = state.pauses.filter((p) => p.status === "pending" || p.status === "resolved");
+    const notTaken = state.log.filter((one) => !one.isTaken && one.resolution === "cancelled");
+    if (open.length === 0 && !state.hasPausedRun && notTaken.length === 1) return;
+    expectThat(
+      cluster,
+      systemClock.now().getTime() <= deadline,
+      `the resume did not finish the end: pauses open ${String(open.length)}, paused run ${state.hasPausedRun ? "kept" : "none"}, log not-taken ${String(notTaken.length)}: ${JSON.stringify(state)}`,
+    );
+    await systemClock.sleep(READ_EVERY);
+  }
 }

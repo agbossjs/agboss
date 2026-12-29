@@ -97,3 +97,18 @@ const RAISED_BEFORE_A_WRITE: ReadonlySet<string> = new Set([
 /** Whether `error` is a refusal known to have changed nothing: its code is raised before a write, and it was not thrown after one. */
 export const changedNothing = (error: unknown): boolean =>
   error instanceof AGBossError && RAISED_BEFORE_A_WRITE.has(error.code) && !leftByChange(error);
+
+const refused = new WeakSet<object>();
+
+/** `error`, marked as the refusal of a request to start an execution: no step of that execution ran (#1609). */
+export function refusedStart<TError>(error: TError): TError {
+  if (typeof error === "object" && error !== null) refused.add(error);
+  return error;
+}
+
+/**
+ * Whether `error` refused the execution it came out of before any step of it ran. One a step met — it asked for another
+ * execution, which was refused — came out of a run at work, which marks it (`withinChange`).
+ */
+export const startRefused = (error: unknown): boolean =>
+  refused.has(Object(error) as object) && !leftByChange(error);

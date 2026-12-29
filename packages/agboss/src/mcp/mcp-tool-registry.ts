@@ -8,6 +8,7 @@ import { adapt } from "../components/runtime.js";
 import { inMcpCallFrame } from "./mcp-call-frame.js";
 import { executeWithoutInputCheck } from "../app/execute-without-input-check.js";
 import { withInboundMesh } from "../mesh/inbound-mesh.js";
+import { changedNothing, startRefused } from "../core/made-change.js";
 import { isMeshLimitError } from "../mesh/mesh-errors.js";
 import { runReportMetaOf } from "./mcp-run-report.js";
 import { ExecutionStatus } from "../app/types.js";
@@ -144,7 +145,7 @@ function addWorkflowStart(registry: ToolRegistry, app: AnyTenantApp, exp: Class)
       const result = await executeWithoutInputCheck(app, exp, call.args, options);
       reported = runReportMetaOf(app, call, result); // a trusted call's signed report (#398)
       return formatWorkflowOutput(result);
-    });
+    }, startRefused);
     return reported === undefined ? answered : { ...answered, _meta: reported };
   });
 }
@@ -175,7 +176,7 @@ function addResumeTool(registry: ToolRegistry, app: AnyTenantApp): void {
       const request = resumeRequestOf(input.pauseId, input);
       const result = await app.resume(request, options);
       return formatWorkflowOutput(result);
-    }),
+    }, changedNothing),
   );
 }
 

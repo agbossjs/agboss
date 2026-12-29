@@ -3,6 +3,7 @@
  * created with goes on to the move with the call's own options.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { onAnswerRecorded } from "../../src/app/answer-recorded.js";
 import { recordAnswer } from "../../src/app/resume.js";
 import { enqueueResumeOf, resumeOf } from "../../src/app/resume-calls.js";
 
@@ -101,5 +102,45 @@ describe("#1614: who continues an answered tree", () => {
 
     expect(vi.mocked(recordAnswer).mock.calls[0]?.[0].isForWorkers).toBeUndefined();
     expect(parts.moves.resumed).toHaveBeenCalledOnce();
+  });
+});
+
+describe("#1609: who hears that an answer is recorded", () => {
+  const partsOf = (moved: () => Promise<unknown>) => ({
+    admit: (_request: unknown, checks: () => Promise<unknown>) => checks(),
+    accepting: () => undefined,
+    pauses: {},
+    leases: {},
+    ownerOf: () => Promise.resolve(undefined),
+    moves: { resumed: moved },
+  });
+
+  it("is told once it is, before the tree moves; another request's listener is not", async () => {
+    const order: string[] = [];
+    const request = { pauseId: "p-1", decision: {} };
+    onAnswerRecorded(request, () => order.push("recorded"));
+    onAnswerRecorded({ ...request }, () => order.push("another's"));
+
+    await resumeOf(
+      partsOf(() => {
+        order.push("moved");
+        return Promise.resolve({});
+      }) as never,
+    )(request);
+
+    expect(order).toEqual(["recorded", "moved"]);
+  });
+
+  it("is told nothing of an answer that was refused", async () => {
+    const told = vi.fn();
+    const request = { pauseId: "p-1", decision: {} };
+    onAnswerRecorded(request, told);
+    vi.mocked(recordAnswer).mockRejectedValueOnce(new Error("taken"));
+
+    await expect(resumeOf(partsOf(() => Promise.resolve({})) as never)(request)).rejects.toThrow(
+      "taken",
+    );
+
+    expect(told).not.toHaveBeenCalled();
   });
 });

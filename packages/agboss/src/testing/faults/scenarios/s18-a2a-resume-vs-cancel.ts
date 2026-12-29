@@ -38,15 +38,14 @@ import {
  *   commits more than a lease after its cancel request: the invariant's to judge.
  * - 18d, resume while the first pass still holds the tree (#901): a's first pass is held after its
  *   `INPUT_REQUIRED` write (its rest announced, its lease still held); the follow-up's resume on b
- *   records its answer and waits for the lease; a's drain takes that answer and is held after its
+ *   records its answer — the follow-up is accepted (#1609) — and waits for the lease; a's drain takes that answer and is held after its
  *   `WORKING` write (the answered pass announced, not begun); b's cancel finds the tree running and
  *   requests its cancel; a's next background renewal reads it before the drain's pass moves, so
  *   that pass stops before it stores a step (its checkpoint still at the pause); the tree ends
  *   `CANCELED` and its keys go — the request with them —, and a dies holding the tree's end at
  *   its first write (#939: `pausedRun.delete`, before), so the answer is `Resolved` and the first
  *   rest's paused run stored. b's resume takes the lease: it finishes the end (the answer no step
- *   took closed not taken, the paused run removed) and refuses — `-32004 a2a.pause-closed`,
- *   `answered`: the answer was recorded, no step took it — moving nothing; no `Resolved` pause or paused run is left, the log says not taken.
+ *   took closed not taken, the paused run removed) and moves nothing; no `Resolved` pause or paused run is left, the log says not taken.
  * Never both resumed with effects and canceled (`a2a-tasks-once`).
  */
 
@@ -172,7 +171,7 @@ export const s18cResumedNotRun: RunnableFaultScenario = {
 export const s18dDrainTookAnswer: RunnableFaultScenario = {
   id: "s18d-a2a-drain-took-answer-cancel",
   title:
-    "18d: an A2A task answered while its first pass still holds it; the drain takes the answer, a cancel stops that pass and its pod dies holding the tree's end — the waiting resume finishes the end and runs nothing, -32004 a2a.pause-closed, CANCELED",
+    "18d: an A2A task answered while its first pass still holds it; the drain takes the answer, a cancel stops that pass and its pod dies holding the tree's end — the accepted follow-up's resume finishes the end and runs nothing, CANCELED",
   run: async (cluster) => {
     const a = await a2aPod(cluster, "a");
     const b = await a2aPod(cluster, "b");
@@ -218,7 +217,7 @@ export const s18dDrainTookAnswer: RunnableFaultScenario = {
     await a.kill();
     // b's resume takes the lease once a's expires: a `Resolved` answer, the first rest's paused run
     // and no cancel request — only the root's failed record tells it the tree is over; it finishes
-    // the end and refuses
+    // the end and runs nothing
     const resumed = await resume;
     await expectEndFinished(cluster, resumed, b, taskId);
     const ended = await a2aCall(cluster, b, "GetTask", { id: taskId });
