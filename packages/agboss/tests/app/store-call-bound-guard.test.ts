@@ -11,14 +11,18 @@ import { boundedStoreOf, MAINTENANCE_METHODS, targetOf } from "../../src/app/sto
 import { LONG_CALL_BOUND, RENEW_BOUND, STORE_CALL_BOUND } from "../../src/app/lease-fence.js";
 import { StoreBounds } from "../../src/app/store-bounds.js";
 import type { Class } from "../../src/components/injection.js";
+import { randomIdGenerator } from "../../src/infrastructure/clock.js";
 import {
   BOUNDED_CONTRACTS,
   INFRASTRUCTURE_DEFAULTS,
   boundedContractOf,
 } from "../../src/infrastructure/contracts.js";
+import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryFencedEffectRepository } from "../../src/infrastructure/in-memory-fenced-effect.repository.js";
+import { servedBuildStore } from "../../src/infrastructure/sqlite/sqlite-served-builds.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
@@ -97,6 +101,27 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
       }
     });
   }
+
+  it("the build store of the records (`records.builds`) is bounded call by call as the records are", async () => {
+    const clock = new VirtualClock();
+    const { builds } = new InMemoryExecutionRecordRepository(clock, randomIdGenerator);
+    const names = Object.keys(servedBuildStore(builds, undefined as never));
+    expect(names).toContain("stampExecution");
+    const store = { builds: silent(names) };
+    const bounded = boundedStoreOf(ExecutionRecordRepository, store, new StoreBounds(clock));
+    expect(bounded.builds).toBe(bounded.builds);
+    for (const name of names) {
+      const call = Reflect.get(bounded.builds, name) as () => Promise<unknown>;
+      const rejects = call().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await clock.advance(STORE_CALL_BOUND);
+      const error = await rejects;
+      expect(error, name).toBeInstanceOf(StoreError.CallTimeout);
+      expect(error).toMatchObject({ operation: `builds.${name}`, timeout: STORE_CALL_BOUND });
+    }
+  });
 
   it("MAINTENANCE_METHODS is exactly the sweeps (deleteExpired and the delete…Before not yet renamed), each of them bounded by 5 minutes", () => {
     const found = new Set(

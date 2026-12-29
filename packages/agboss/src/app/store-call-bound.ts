@@ -12,6 +12,7 @@ import {
   type StoreCallParts,
 } from "./store-call-outcome.js";
 import { limitOf, StoreCallKind } from "./store-call-kind.js";
+import { innerStoreOf } from "./store-call-inner.js";
 import { outsideComponent } from "./component-scope.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 import { withTimedWork } from "./timed-effect-work.js";
@@ -234,7 +235,10 @@ export function boundedStoreOf<T extends object>(
       const target =
         (run?.owner === parts ? run.overlay(contract, production) : undefined) ?? production;
       const value: unknown = Reflect.get(target, property, target);
-      if (typeof value !== "function" || typeof property !== "string") return value;
+      if (typeof value !== "function" || typeof property !== "string")
+        return innerStoreOf({ contract, owner: target, property, parts }, value, (facts, call) =>
+          boundedCall(parts, facts, () => (isOutside ? calledOutside(call) : call())),
+        );
       if (property === "constructor" || HOOKS.has(property)) return value;
       return (...given: unknown[]): unknown => {
         const args = withTimedWork(contract, property, given, parts);

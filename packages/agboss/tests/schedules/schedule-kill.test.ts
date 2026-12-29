@@ -98,6 +98,7 @@ function leftBehind(): string {
             "SELECT status, instance_id, claimed_at, ended_at FROM root_execution_queue WHERE execution_id = ?",
             executionId,
           ),
+          turn: rows("SELECT status, stop_reason FROM terns WHERE run_id = ?", executionId),
           lease: rows("SELECT * FROM execution_leases WHERE root_execution_id = ?", executionId),
           fence: rows("SELECT * FROM agboss_tree_fences WHERE root_execution_id = ?", executionId),
           tree: rows(
