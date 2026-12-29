@@ -36,17 +36,29 @@ const pairOf = (apps: readonly TestApp[]): readonly [TestApp, TestApp] => {
   return [first, second];
 };
 
-/** `count` roots queued in turn on both instances, and all of them over. */
+/** `count` roots queued in turn on both instances, in waves so each waits well within poll's default timeout, and all of them over. */
 async function ranRoots(apps: readonly TestApp[], count: number): Promise<void> {
   const [first, second] = pairOf(apps);
-  for (let one = 0; one < count; one += 1) {
-    const { executionId } = await (one % 2 === 0 ? first : second).enqueue(VariantStart, task);
+  const queue = first.resolve(RootExecutionQueueRepository);
+  const waveSize = 10;
+  for (let start = 0; start < count; start += waveSize) {
+    const end = Math.min(start + waveSize, count);
+    const ids: string[] = [];
+    for (let one = start; one < end; one += 1) {
+      const { executionId } = await (one % 2 === 0 ? first : second).enqueue(VariantStart, task);
+      ids.push(executionId);
+    }
     await expect
-      .poll(async () => {
-        const queue = first.resolve(RootExecutionQueueRepository);
-        return (await queue.findByTenantIdAndExecutionId("default", executionId))?.endedAt;
-      })
-      .toBeDefined();
+      .poll(
+        async () => {
+          const rows = await Promise.all(
+            ids.map((executionId) => queue.findByTenantIdAndExecutionId("default", executionId)),
+          );
+          return rows.filter((row) => row?.endedAt === undefined).length;
+        },
+        { interval: 10 },
+      )
+      .toBe(0);
   }
 }
 
