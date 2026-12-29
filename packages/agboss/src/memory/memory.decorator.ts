@@ -93,8 +93,8 @@ export interface MemoryBaseOptions {
    * How much of a thread's history is kept while the thread stays active (#1661), required — the framework picks none:
    * `{ maxSize: megabytes(8) }`, `{ maxTurns: 500 }`, both (the one reached first applies), or `KeptHistory.Unlimited`.
    * The size is what is stored after compaction: the summaries readers see and the turns still kept. The oldest turns past
-   * the limit are removed where the thread's next run begins, summarised first when the memory compacts; the newest one
-   * always stays. Left out it is `[memory.kept-history-required]`.
+   * the limit are removed where the thread's next run begins, summarised first when the memory compacts (one not summarised
+   * yet stays until then); the newest one always stays. Left out it is `[memory.kept-history-required]`.
    */
   readonly keptHistory: KeptHistorySetting;
 }

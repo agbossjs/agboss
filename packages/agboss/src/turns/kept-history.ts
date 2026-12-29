@@ -15,13 +15,18 @@ export type KeptHistoryLimit =
 export interface KeptSummaries {
   readonly memory: string;
   readonly summaries: number;
+  /**
+   * The compaction could not run now (no budget left, no model): the limits then remove turns it has not summarised, too.
+   * Left out, such a turn stays, over the limits, until a compaction has summarised it.
+   */
+  readonly isSkipped?: boolean | undefined;
 }
 
 /** What a prune removed. */
 export interface PrunedTurns {
   /** How many Turns went. */
   readonly removed: number;
-  /** How many of them a memory reads and some compaction had not summarised yet: the limit left no room for them. */
+  /** How many of them a memory reads and a compaction that was skipped (`KeptSummaries.isSkipped`) had not summarised yet. */
   readonly unsummarised: number;
 }
 

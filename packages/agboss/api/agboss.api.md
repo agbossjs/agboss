@@ -7927,6 +7927,7 @@ export interface KeptReport {
 
 // @public
 export interface KeptSummaries {
+    readonly isSkipped?: boolean | undefined;
     // (undocumented)
     readonly memory: string;
     // (undocumented)

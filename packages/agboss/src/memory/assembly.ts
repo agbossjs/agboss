@@ -16,6 +16,7 @@ import { memoryViolations } from "./checks.js";
 import {
   CUSTOM_COMPACTION,
   CompactionStrategy,
+  NoMemory,
   WINDOW_ONLY,
   effectiveMemoryMetaOf,
   modeOf,
@@ -42,12 +43,17 @@ export interface LoadedMemory {
   readonly mode: MemoryMode;
   /** How long an idle thread is kept. */
   readonly ttl: Milliseconds | Ttl.Forever;
-  /** How much of a thread it keeps (#1661). */
-  readonly keptHistory: KeptHistorySetting;
   /** Its prompt, read and rendered; its strategy's built-in one when it has none ("" for code and window-only). */
   readonly prompt: string;
   /** Whether `prompt` is the class's own. */
   readonly isOwnPrompt: boolean;
+}
+
+/** A memory that says how much of a thread is kept (#1661). */
+export interface KeepingMemory {
+  readonly name: string;
+  readonly ttl: Milliseconds | Ttl.Forever;
+  readonly keptHistory: KeptHistorySetting;
 }
 
 /** One reader of the thread: the memory it uses (by name) and its window. */
@@ -58,7 +64,13 @@ export interface MemoryReaderOf {
 
 /** A workflow's memories: every one in use and each reader's. */
 export interface AssembledMemories {
+  /** The memories some agent or model router reads. */
   readonly memories: readonly LoadedMemory[];
+  /**
+   * The memories whose `keptHistory` counts (#1661): the workflow's own, read by an agent or not, and its readers' — a thread
+   * keeps a turn while any of them does. `NoMemory` keeps nothing for anyone, so it counts only where there is no other.
+   */
+  readonly keeping: readonly KeepingMemory[];
   /** By agent / model router name. */
   readonly readers: ReadonlyMap<string, MemoryReaderOf>;
   /**
@@ -120,7 +132,6 @@ async function loaded(
       description: meta.description,
       mode,
       ttl: meta.ttl,
-      keptHistory: meta.keptHistory,
       prompt,
       isOwnPrompt,
     },
@@ -179,6 +190,17 @@ export const compactionSettingsOf = (
     }),
   );
 
+/** What each of `classes` keeps; `NoMemory` only where it is the only one (`AssembledMemories.keeping`). */
+function keepingOf(classes: readonly Class[], overrides?: MemoryOverrides): KeepingMemory[] {
+  const others = classes.filter((cls) => cls !== NoMemory);
+  return (others.length === 0 ? classes : others).flatMap((cls) => {
+    const meta = effectiveMemoryMetaOf(cls, overrides);
+    return meta === undefined
+      ? []
+      : [{ name: meta.name, ttl: meta.ttl, keptHistory: meta.keptHistory }];
+  });
+}
+
 /** The workflow's memories; a broken rule fails the assembly. */
 export async function memoryPartsOf(
   owners: MemoryOwners,
@@ -213,6 +235,7 @@ export async function memoryPartsOf(
   const ownMeta = own === undefined ? undefined : effectiveMemoryMetaOf(own, owners.overrides);
   return {
     memories,
+    keeping: keepingOf(checked, owners.overrides),
     readers,
     ...(ownMeta === undefined ? {} : { threadTtl: ownMeta.ttl }),
   };

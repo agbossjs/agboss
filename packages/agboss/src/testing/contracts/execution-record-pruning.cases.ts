@@ -94,15 +94,10 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
-    name: "the oldest go first, the summarised before the others; one the named compaction has not summarised goes last, and is told",
+    name: "a record the named compaction has not summarised yet stays past the limits; where that one was skipped it goes, and is told",
     run: async ({ first }) => {
-      const { thread, turns } = await threadOf(first, [
-        ANSWERED,
-        ANSWERED,
-        ANSWERED,
-        ANSWERED,
-        ANSWERED,
-      ]);
+      const statuses = Array.from({ length: 5 }, () => ANSWERED);
+      const { thread, turns } = await threadOf(first, statuses);
       const [one, two] = turns;
       if (one === undefined || two === undefined) throw new Error("turns");
       await first.addSummary({
@@ -123,10 +118,13 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
         unsummarised: 0,
       });
       expect(await tasks(first, thread)).toEqual(["t3", "t4", "t5"]);
-      expect(await first.pruneThreadTurns("default", thread, [{ maxTurns: 1 }], queue)).toEqual({
-        removed: 2,
-        unsummarised: 2,
-      });
+      const newest = [{ maxTurns: 1 }];
+      const skipped = queue.map((kept) => ({ ...kept, isSkipped: true }));
+      const none = { removed: 0, unsummarised: 0 };
+      expect(await first.pruneThreadTurns("default", thread, newest, queue)).toEqual(none);
+      expect(await tasks(first, thread)).toEqual(["t3", "t4", "t5"]);
+      const gone = { removed: 2, unsummarised: 2 };
+      expect(await first.pruneThreadTurns("default", thread, newest, skipped)).toEqual(gone);
       expect(await tasks(first, thread)).toEqual(["t5"]);
     },
   },

@@ -170,15 +170,15 @@ export const readerOf = (plan: MemoryPlan, name: string): MemoryReader =>
   plan.readers.get(name) ?? plan.fallback;
 
 /**
- * The limits of the workflow's threads (#1661): one per memory in use — a thread keeps a turn while any of them does, so no
- * memory loses what it declared to keep. `undefined` keeps every turn: a workflow with no memory (its `runTtl` bounds it),
- * or a memory with `KeptHistory.Unlimited`.
+ * The limits of the workflow's threads (#1661), one per memory that counts (`AssembledMemories.keeping`): a thread keeps a turn
+ * while any of them does, so no memory loses what it declared to keep. `undefined` keeps every turn: a workflow with no
+ * memory (its `runTtl` bounds it), or a memory with `KeptHistory.Unlimited`.
  */
 export function keptHistoryOf(
   assembled: AssembledMemories | undefined,
 ): readonly KeptHistoryLimit[] | undefined {
   const limits: KeptHistoryLimit[] = [];
-  for (const { keptHistory } of assembled?.memories ?? []) {
+  for (const { keptHistory } of assembled?.keeping ?? []) {
     if (keptHistory === KeptHistory.Unlimited) return undefined;
     limits.push(keptHistory);
   }

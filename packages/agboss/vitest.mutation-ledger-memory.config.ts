@@ -20,6 +20,7 @@ export default defineConfig({
       // #1661: what is due beside a turn that has not ended and a thread's limits
       "tests/run/compaction-due.test.ts",
       "tests/memory/kept-history.test.ts",
+      "tests/memory/kept-history-rules.test.ts",
     ],
   },
 });

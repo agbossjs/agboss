@@ -95,7 +95,7 @@ describe("#1661 AC3: pruneThreadTurns", () => {
     expect(await tasksOf(store, elsewhere)).toEqual(["other"]);
   });
 
-  it("AC3: the Turns the named compaction has not summarised go last, and are told", async () => {
+  it("AC3: the Turns the named compaction has not summarised stay; when it was skipped they go, and are told", async () => {
     const { store, thread, turns } = await threadOf(
       Array.from({ length: 8 }, () => "answered" as const),
     );
@@ -114,12 +114,17 @@ describe("#1661 AC3: pruneThreadTurns", () => {
       costUsd: usd(0),
     });
     const queue = [{ memory: "queue-memory", summaries: 1 }];
+    const skipped = [{ memory: "queue-memory", summaries: 1, isSkipped: true }];
 
     expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 6 }], queue)).toEqual({
       removed: 2,
       unsummarised: 0,
     });
     expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 5 }], queue)).toEqual({
+      removed: 0,
+      unsummarised: 0,
+    });
+    expect(await store.pruneThreadTurns("default", thread, [{ maxTurns: 5 }], skipped)).toEqual({
       removed: 1,
       unsummarised: 1,
     });
@@ -136,17 +141,21 @@ describe("#1661 AC3: pruneThreadTurns", () => {
       ...{ fromTurnId: first.id, toTurnId: first.id, turns: 1, text: "so far", costUsd: usd(0) },
     });
 
-    const pruned = await store.pruneThreadTurns(
-      "default",
-      thread,
-      [{ maxTurns: 1 }],
-      [
-        { memory: "a-memory", summaries: 1 },
-        { memory: "b-memory", summaries: 1 },
-      ],
-    );
+    const pruned = (isASkipped: boolean, isBSkipped: boolean) =>
+      store.pruneThreadTurns(
+        "default",
+        thread,
+        [{ maxTurns: 1 }],
+        [
+          { memory: "a-memory", summaries: 1, isSkipped: isASkipped },
+          { memory: "b-memory", summaries: 1, isSkipped: isBSkipped },
+        ],
+      );
 
-    expect(pruned).toEqual({ removed: 3, unsummarised: 2 });
+    // b has summarised nothing: only the failed run goes. Without b, what a covers; then the rest
+    expect(await pruned(true, false)).toEqual({ removed: 1, unsummarised: 0 });
+    expect(await pruned(false, true)).toEqual({ removed: 1, unsummarised: 1 });
+    expect(await pruned(true, true)).toEqual({ removed: 1, unsummarised: 1 });
   });
 
   it.each([0, -1, 1.5, Number.NaN])("AC3: maxTurns %s is refused", async (maxTurns) => {

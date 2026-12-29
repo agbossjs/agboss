@@ -329,6 +329,7 @@ const assembled = (
   spec: WorkflowSpec,
   memories?: {
     readonly memories: readonly object[];
+    readonly keeping?: readonly object[];
     readonly threadTtl?: Ttl.Forever | Milliseconds;
   },
 ): AssembledWorkflow =>
@@ -409,7 +410,7 @@ describe("#1661 AC2: the rules on a workflow as assembled", () => {
   it("AC2: only a memory that keeps its threads for ever and every turn is unbounded", () => {
     const memory = memoryOf({ ttl: Ttl.Forever });
     const warn = (...entries: readonly ReturnType<typeof memoryEntry>[]) =>
-      unboundedStorageWarnings([assembled("w", {}, { memories: entries })], {}).length;
+      unboundedStorageWarnings([assembled("w", {}, { memories: [], keeping: entries })], {}).length;
 
     expect(warn(memoryEntry(memory, hours(1), KeptHistory.Unlimited))).toBe(0); // a finite ttl is bounded
     expect(warn(memoryEntry(memory, Ttl.Forever, { maxTurns: 50 }))).toBe(0);

@@ -148,14 +148,18 @@ nothing after `LeaseLost`, so do not answer one for the other.
 `pruneThreadTurns(tenantId, threadId, limits, compactions?, isPinned?)` (`ExecutionRecordRepository`) brings a thread within
 `@Memory({ keptHistory })`. Every store decides it by the same functions of `@agboss/core/stores`:
 
-1. For each of `compactions` (`{ memory, summaries }`) remove all but the newest `summaries` summaries of that memory.
+1. For each of `compactions` (`{ memory, summaries, isSkipped? }`) remove all but the newest `summaries` summaries of that memory, and
+   every summary of a memory that is none of them.
 2. Read the thread's records newest first as `{ status, isReadable, bytes }`: `isReadableTurn(turn)` and `storedTurnBytes(turn)`. The
    size is that of the JSON texts `JSON.stringify` writes, not of your columns (`jsonb` and BSON print or keep it differently):
    write it to a column of its own whenever the record is written or completed, and fill it for the rows that are there.
 3. `turnsPastLimits(rows, limits, summaryBytes)` names the records to remove, oldest first; `summaryBytes` is the sum of
-   `storedSummaryBytes(summary)` over the summaries left of the thread, of every memory.
+   `storedSummaryBytes(summary)` over the summaries left of the thread, of every memory. Of these keep each readable record that a
+   compaction without `isSkipped` has not covered yet (it is newer than the newest record its summaries cover): it stays over the limits. Read what
+   is covered in the same transaction as the records, so a summary another run writes meanwhile is seen or waits.
 4. Remove each one, with the pause answers of its run, in a transaction that checks that it is still ended; ask `isPinned` before it.
-5. Answer `{ removed, unsummarised }`: `unsummarised` counts the removed readable records that some memory of `compactions` had not covered.
+5. Answer `{ removed, unsummarised }`: `unsummarised` counts the removed readable records that some memory of `compactions` had not
+   covered; only an `isSkipped` one leaves any.
 
 `addSummary` decides in the insert's own transaction, serialised by thread and memory: when `toTurnId` or `firstNewTurnId` names a record
 that is gone or already covered by a summary of the same memory it writes nothing and answers `undefined`. `before` answers `[]`

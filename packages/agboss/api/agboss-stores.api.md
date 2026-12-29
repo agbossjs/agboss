@@ -2577,6 +2577,7 @@ export interface KeptRoot {
 
 // @public
 export interface KeptSummaries {
+    readonly isSkipped?: boolean | undefined;
     // (undocumented)
     readonly memory: string;
     // (undocumented)

@@ -310,14 +310,15 @@ export interface TurnStore extends MemoryStore, BuildStore {
     isEnded: EndedRun,
   ) => Promise<number>;
   /**
-   * Brings an active thread within its limits (#1661): first the summaries of each of `compactions` its readers no longer see go
-   * (all but its newest `summaries`), then the ended Turns `turnsPastLimits` names, oldest first — those past every one of
+   * Brings an active thread within its limits (#1661): first the summaries nobody reads go (of each of `compactions`
+   * all but its newest `summaries`, of a memory that is none of them every one: name all the memories that write summaries), then the ended Turns `turnsPastLimits` names, oldest first — those past every one of
    * `limits`, a size (`storedTurnBytes` of its Turns and `storedSummaryBytes` of its summaries), a number of Turns or both.
    * The number counts the Turns a memory reads (`isReadableTurn`); the others are kept for the newest `maxTurns` of their own
    * kind, in the size the conversation leaves. Never removed: a Turn `running`, `paused` or `queued`, the newest one a memory
    * reads, the newest of all, and one of a run `isPinned` answers `true` for (asked before the removal; a Turn that ended is
-   * final, so the answer cannot go stale the other way). A limit holds for a Turn no compaction has summarised yet too:
-   * those are the last to go, and `unsummarised` counts them.
+   * final, so the answer cannot go stale the other way). Nor is a Turn a memory reads that one of
+   * `compactions` has not summarised yet, checked in the prune itself: it stays past the limits, unless that compaction
+   * `isSkipped`; `unsummarised` counts those that went.
    */
   readonly pruneThreadTurns: (
     tenantId: string,

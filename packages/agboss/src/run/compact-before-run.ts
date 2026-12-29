@@ -8,7 +8,7 @@ import { NO_THREAD_MEMORY, threadMemoryOf, type ThreadMemory } from "./thread.js
 import type { AgentExecutionDeps } from "./types.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 
-const NOTHING_COMPACTED: CompactionOutcome = { usage: [], compacted: [] };
+const NOTHING_COMPACTED: CompactionOutcome = { usage: [], compacted: [], skipped: [] };
 
 /** The thread a new execution reads, and what it may spend on compacting it. */
 export interface MemoryBeforeRun {
@@ -38,13 +38,14 @@ export interface MemoryOfRun extends ThreadMemory {
 
 /**
  * Brings the thread within its memories' `keptHistory` (#1661), whether or not it ever goes idle — after its compactions, so
- * the size counts what they left and the turns they summarised go first. A turn removed before it was summarised is lost to
- * the memory: the log says so.
+ * the size counts what they left. A turn a compaction has not summarised yet stays, over the limit, for the next run to
+ * summarise first; only where the compaction was skipped (no budget) it goes, lost to the memory: the log says so.
  */
 async function pruneToLimits<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   plan: MemoryPlan,
   run: Pick<MemoryBeforeRun, "tenantId" | "threadId" | "rootExecutionId">,
+  skipped: readonly string[],
 ): Promise<void> {
   const limits = keptHistoryOf(deps.memories);
   if (limits === undefined) return;
@@ -55,13 +56,14 @@ async function pruneToLimits<TName extends string>(
     plan.compactions.map(({ name, summaryQueueLength }) => ({
       memory: name,
       summaries: summaryQueueLength,
+      ...(skipped.includes(name) ? { isSkipped: true } : {}),
     })),
     deps.isRunPinned,
   );
   if (unsummarised > 0)
     deps.log?.warn(
       "memory.unsummarised-turns-removed",
-      `${deps.config.name}: ${String(unsummarised)} turns of a thread were removed before a compaction summarised them — its keptHistory holds less than what waits to be summarised; raise it, or lower uncompactedTurns or turnsBetweenCompactions`,
+      `${deps.config.name}: ${String(unsummarised)} turns of a thread were removed before a compaction summarised them: past its keptHistory, and the execution had no budget left to compact — raise the budget or keptHistory`,
       { executionId: run.rootExecutionId, tenantId: run.tenantId },
     );
 }
@@ -77,10 +79,10 @@ export async function memoryBeforeRun<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   run: MemoryBeforeRun,
 ): Promise<MemoryOfRun> {
-  if (run.isNewThread) return { ...NO_THREAD_MEMORY, ...NOTHING_COMPACTED };
+  if (run.isNewThread) return { ...NO_THREAD_MEMORY, usage: [], compacted: [] };
   const plan = memoryPlanOf(deps.config, deps.memories);
   const thread = { tenantId: run.tenantId, threadId: run.threadId };
-  const compacted =
+  const { skipped, ...compacted } =
     plan.compactions.length === 0
       ? NOTHING_COMPACTED
       : await (
@@ -93,6 +95,6 @@ export async function memoryBeforeRun<TName extends string>(
             : undefined,
           tokens: {},
         });
-  await pruneToLimits(deps, plan, run);
+  await pruneToLimits(deps, plan, run, skipped);
   return { ...(await threadMemoryOf(deps, thread)), ...compacted };
 }

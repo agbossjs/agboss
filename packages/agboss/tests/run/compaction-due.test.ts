@@ -96,7 +96,7 @@ describe("#1661: turnsDue", () => {
     const latestSummaries = vi.fn(() => Promise.resolve(text === "" ? [] : [{ text }]));
     const deps = {
       turns: { uncovered: () => Promise.resolve(uncovered), latestSummaries },
-      memories: keptHistory === undefined ? undefined : { memories: [{ keptHistory }] },
+      memories: keptHistory === undefined ? undefined : { keeping: [{ keptHistory }] },
     };
     const turns = await turnsDue(
       deps as never,

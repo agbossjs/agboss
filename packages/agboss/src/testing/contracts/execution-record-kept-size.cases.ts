@@ -152,6 +152,23 @@ const CASES: readonly ContractCase<Store>[] = [
     },
   },
   {
+    name: "the summaries of a memory that is not named are removed, and take no room; the turns stay",
+    run: async ({ first, second }) => {
+      const { thread, turns } = await threadOf(first, 3);
+      const [one, two] = [at(turns, 0), at(turns, 1)];
+      const read = summaryOf(thread, one, two);
+      await first.addSummary({ ...read, memory: "old-memory", text: "o".repeat(5000) });
+      await first.addSummary(read);
+      const limits = [{ maxSize: bytes(sizeOf(turns) + storedSummaryBytes(read)) }];
+
+      const pruned = await second.pruneThreadTurns("default", thread, limits, QUEUE);
+
+      expect(pruned).toEqual({ removed: 0, unsummarised: 0 });
+      expect(await first.summaryCount("default", thread, "old-memory")).toBe(0);
+      expect(await first.summaryCount("default", thread, "queue-memory")).toBe(1);
+    },
+  },
+  {
     name: "a summary of turns another run summarised already is not kept: by its last turn, or by its first new one",
     run: async ({ first, second }) => {
       const { thread, turns } = await threadOf(first, 4);

@@ -53,7 +53,7 @@ describe("#1303: budgetLeftTokens reflects token budgets", () => {
   ])("%s tokens left of the token budgets reach the compactions as %s", async (left, expected) => {
     vi.mocked(memoryPlanOf).mockReturnValue({ compactions: [{ name: "c1" }] } as never);
     vi.mocked(threadMemoryOf).mockResolvedValue({ history: [], memory: {} });
-    vi.mocked(compactDue).mockResolvedValue({ usage: [], compacted: [] });
+    vi.mocked(compactDue).mockResolvedValue({ usage: [], compacted: [], skipped: [] });
 
     await memoryBeforeRun(deps, given(left));
 
@@ -110,6 +110,7 @@ describe("#1366: memory before a new execution", () => {
     vi.mocked(compactDue).mockResolvedValue({
       usage: [record(0.5)],
       compacted: [{ memory: "c1" }],
+      skipped: [],
     } as never);
     const given = runOf(false);
 
@@ -160,7 +161,7 @@ describe("#1661: the window of an active thread, pruned before a new execution",
       ],
     } as never);
     vi.mocked(threadMemoryOf).mockResolvedValue({ history: [], memory: {} });
-    vi.mocked(compactDue).mockResolvedValue({ usage: [], compacted: [] });
+    vi.mocked(compactDue).mockResolvedValue({ usage: [], compacted: [], skipped: ["c2"] });
     vi.mocked(keptHistoryOf).mockReturnValue(limits);
 
     await memoryBeforeRun(deps, run);
@@ -171,7 +172,7 @@ describe("#1661: the window of an active thread, pruned before a new execution",
       limits,
       [
         { memory: "c1", summaries: 3 },
-        { memory: "c2", summaries: 1 },
+        { memory: "c2", summaries: 1, isSkipped: true },
       ],
       isRunPinned,
     );

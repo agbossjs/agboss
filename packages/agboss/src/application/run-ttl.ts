@@ -105,7 +105,7 @@ export function unboundedStorageWarnings(
 ): readonly AssemblyWarning[] {
   return workflows.flatMap((workflow): AssemblyWarning[] => {
     const { name } = workflow.config;
-    const memories = workflow.memories?.memories ?? [];
+    const memories = workflow.memories?.keeping ?? [];
     if (memories.length === 0)
       return effectiveRunTtlOf(workflow, defaults) === Ttl.Forever
         ? [

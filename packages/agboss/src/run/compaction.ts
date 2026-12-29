@@ -64,6 +64,8 @@ export interface CompactionRun extends Pick<
 export interface CompactionOutcome {
   readonly usage: readonly UsageRecord[];
   readonly compacted: readonly Compacted[];
+  /** The memories whose compaction could not run: no budget left, or no model for it. */
+  readonly skipped: readonly string[];
 }
 
 // Stryker disable next-line ArrayDeclaration: equivalent: what is no turn is dropped when the turns are read (`toTurns`), so a text in the place of none reads as none
@@ -156,7 +158,7 @@ export async function compactWithModel<TName extends string>(
   due: readonly Turn[],
 ): Promise<CompactedOne> {
   const binding = deps.registry.compactions.get(compaction.name);
-  if (binding === undefined) return { usage: [] };
+  if (binding === undefined) return { usage: [], isSkipped: true };
   const input = await inputOf(deps, compaction, run, due);
   const masked = await maskedTextOf(deps, input.text, run, run.tokens);
   const summary = await summaryOf(binding, compaction, masked.text, run);
@@ -190,6 +192,8 @@ export async function compactWithModel<TName extends string>(
 export interface CompactedOne {
   readonly usage: readonly UsageRecord[];
   readonly compacted?: Compacted;
+  /** It could not run: it has no model. */
+  readonly isSkipped?: true;
 }
 
 /** Whether the tokens left (`undefined`: no token budget) are used up after `spent` more. */
@@ -223,12 +227,19 @@ export async function compactDue<TName extends string>(
 ): Promise<CompactionOutcome> {
   const usage: UsageRecord[] = [];
   const compacted: Compacted[] = [];
+  const skipped: string[] = [];
+  const isBudgetUsed = (): boolean =>
+    isBudgetLeftUsed(budgetLeftAfter(run.budgetLeftUsd, totalCost(usage))) ||
+    isTokensLeftUsed(run.budgetLeftTokens, totalTokens(usage));
   for (const compaction of plan.compactions) {
-    if (isBudgetLeftUsed(budgetLeftAfter(run.budgetLeftUsd, totalCost(usage)))) break;
-    if (isTokensLeftUsed(run.budgetLeftTokens, totalTokens(usage))) break;
+    if (isBudgetUsed()) {
+      skipped.push(compaction.name);
+      continue;
+    }
     const one = await compactOne(deps, plan, compaction, run);
     usage.push(...one.usage);
     if (one.compacted !== undefined) compacted.push(one.compacted);
+    if (one.isSkipped === true) skipped.push(compaction.name);
   }
-  return { usage, compacted };
+  return { usage, compacted, skipped };
 }

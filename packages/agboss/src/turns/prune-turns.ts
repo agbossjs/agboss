@@ -54,6 +54,18 @@ interface ThreadKey {
   readonly threadId: string;
 }
 
+/** Removes the summaries of every memory that is none of `compactions`: nobody reads them, and they would take room for ever. */
+function unusedGone(
+  db: DatabaseSync,
+  thread: ThreadKey,
+  compactions: readonly KeptSummaries[],
+): void {
+  db.prepare(
+    `DELETE FROM summaries WHERE tenant_id = ? AND thread_id = ?
+     AND compaction NOT IN (${placeholders(compactions.length)})`,
+  ).run(thread.tenantId, thread.threadId, ...compactions.map(({ memory }) => memory));
+}
+
 /** Removes the summaries of a compaction its readers no longer see: all but its newest `summaries` (its newest one always stays). */
 function supersededGone(db: DatabaseSync, thread: ThreadKey, kept: KeptSummaries): void {
   const args = [thread.tenantId, thread.threadId, kept.memory];
@@ -138,7 +150,10 @@ function removed(
   }
 }
 
-/** What the thread holds past `limits`, once the summaries nobody reads are gone, and the newest Turn every compaction covers. */
+/**
+ * What a prune removes: the Turns past `limits`, once the summaries nobody reads are gone, but for a Turn a memory reads that a
+ * compaction has still to summarise (`KeptSummaries.isSkipped`). `covered`: the newest Turn every compaction covers.
+ */
 function pastLimits(
   db: DatabaseSync,
   thread: ThreadKey,
@@ -146,13 +161,16 @@ function pastLimits(
   compactions: readonly KeptSummaries[],
 ): { readonly due: readonly PrunedRow[]; readonly covered: number } {
   return inWriteTransaction(db, () => {
+    unusedGone(db, thread, compactions);
     for (const kept of compactions) supersededGone(db, thread, kept);
+    // by every one of them; no compaction leaves nothing to wait for
+    const coveredByAll = (of: readonly KeptSummaries[]): number =>
+      Math.min(Number.POSITIVE_INFINITY, ...of.map(({ memory }) => coveredBy(db, thread, memory)));
+    const waited = coveredByAll(compactions.filter(({ isSkipped }) => isSkipped !== true));
+    const past = turnsPastLimits(rowsOf(db, thread), limits, summaryBytesOf(db, thread));
     return {
-      due: turnsPastLimits(rowsOf(db, thread), limits, summaryBytesOf(db, thread)),
-      covered: Math.min(
-        Number.POSITIVE_INFINITY,
-        ...compactions.map(({ memory }) => coveredBy(db, thread, memory)),
-      ),
+      due: past.filter(({ isReadable, seq }) => !isReadable || seq <= waited),
+      covered: coveredByAll(compactions),
     };
   });
 }
