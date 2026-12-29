@@ -4,7 +4,7 @@ import { outsideStepLocals } from "../../core/step-local.js";
 import { untilAborted } from "../../models/calls/per-attempt.js";
 import type { ArgumentsCheck } from "./arguments-check.js";
 import type { McpListedTool } from "./facade.js";
-import { endSession, isSessionGone } from "./open-client.js";
+import { endSession, SessionState, sessionStateOf } from "./open-client.js";
 import { McpSessionLost } from "./session-lost.js";
 
 /**
@@ -28,7 +28,7 @@ export class McpSession {
   #current: McpLink | undefined;
   #opening: Promise<McpLink> | undefined;
   /** The question whether the current session is still open, while it is asked. */
-  #asking: Promise<void> | undefined;
+  #asking: Promise<SessionState> | undefined;
   /** Aborted by `close()`: a session still opening is given up. */
   readonly #closing = new AbortController();
   /** Every session not closed yet, with its calls at work: a lost one is closed once they end. */
@@ -70,8 +70,9 @@ export class McpSession {
     try {
       return await work(link.client);
     } catch (error) {
-      if (error instanceof McpSessionLost) await untilAborted(this.#asked(link), signal);
-      throw error;
+      if (!(error instanceof McpSessionLost)) throw error;
+      const state = await untilAborted(this.#asked(link), signal);
+      throw state === SessionState.Open ? error.asAnothers() : error;
     } finally {
       this.#calls.set(link, this.#callsOf(link) - 1);
       this.#endUnused(link);
@@ -122,14 +123,16 @@ export class McpSession {
    * answers 404 also to a caller whose identity is not the session's, and the session goes on serving the others. Asked once for
    * all the calls that met a 404 together; never rejects.
    */
-  #asked(link: McpLink): Promise<void> {
-    if (!this.isCurrent(link)) return Promise.resolve();
+  #asked(link: McpLink): Promise<SessionState> {
+    if (!this.isCurrent(link)) return Promise.resolve(SessionState.Gone);
     this.#asking ??= this.#asOpener(async () => {
-      const isGone = await isSessionGone(link.client);
+      const state = await sessionStateOf(link.client);
       this.#asking = undefined;
-      if (!isGone || !this.isCurrent(link)) return;
-      this.#current = undefined;
-      this.#endUnused(link);
+      if (state === SessionState.Gone && this.isCurrent(link)) {
+        this.#current = undefined;
+        this.#endUnused(link);
+      }
+      return state;
     });
     return this.#asking;
   }

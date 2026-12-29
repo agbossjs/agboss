@@ -136,8 +136,11 @@ session stays open for the others. Before a session is given up the server is as
 404 to that ends it; a session given up is ended with an HTTP `DELETE`. So give such a server one identity in `getHeaders()`, and pass
 whom a call is for in its arguments.
 
-The tenant that `@Mesh` signs for a peer with `propagateTenant` is an identity too, and there the application keeps one session per
-tenant over HTTP (#1609): opened by the tenant's first call, with a contract check of its own, and used by that tenant's calls alone. One
+The tenant that `@Mesh` signs for a peer with `propagateTenant` is an identity too, when the peer's own `@Mesh` trusts it. Then the
+application keeps one session per tenant over HTTP (#1609). It learns it from the peer: a call goes in the application's session, and one
+answered 404 there while the `ping` of its opener is answered did not run, and is made in a session of its tenant; once that worked,
+later calls go to their tenant's session at once. A peer that does not trust the tenant keeps the one session. A tenant's session is
+opened by the tenant's first call, with a contract check of its own, and used by that tenant's calls alone. One
 with no call for five minutes is ended with a `DELETE`. At most 100 are kept per server and application instance: a further tenant ends
 the one idle longest, or waits, within its call's own timeout, while all of them are at work.
 

@@ -436,3 +436,17 @@ describe("#1609: a server over stdio, declared an AGBoss application that trusts
     expect(started).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("#1609: the end of the application's connections", () => {
+  it("cancels no request the server answered while the session opened", async () => {
+    const watched = watchedFetch();
+    const { url } = await agbossServer(false);
+    const call = await resumeAt(url);
+    expect(await call()).toEqual(OK);
+
+    for (const close of closers.splice(0).reverse()) await close();
+
+    expect(watched.count("tools/list")).toBe(1);
+    expect(watched.count("notifications/cancelled")).toBe(0);
+  });
+});

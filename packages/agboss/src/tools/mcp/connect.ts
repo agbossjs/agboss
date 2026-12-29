@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -23,8 +22,7 @@ import { takeRunReport } from "../../mesh/mesh-report.js";
 import { inCall, mcpFetchOf } from "./live-fetch.js";
 import { contractProblems, endSession, openClient } from "./open-client.js";
 import { ServerSessions } from "./server-sessions.js";
-import type { AsStarted, McpLink, McpSession } from "./session.js";
-import { McpSessionLost } from "./session-lost.js";
+import type { AsStarted, McpLink } from "./session.js";
 import { MAX_TIMER_DELAY } from "../../units/timer-limits.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
@@ -103,29 +101,6 @@ function withoutMeshError(result: unknown): unknown {
   return { ...(result as object), _meta: rest };
 }
 
-/**
- * `work` in the server's session (#1609). A session the server dropped is opened again for the next call; this one is made
- * again, once, only where a repeat is allowed (`McpSessionLost.mayRepeat`). When no new session opens, the call failed as it did.
- */
-async function inSession<T>(
-  session: McpSession,
-  link: McpLink,
-  signal: AbortSignal,
-  work: (client: Client) => Promise<T>,
-): Promise<T> {
-  try {
-    return await session.within(link, signal, work);
-  } catch (error) {
-    if (!(error instanceof McpSessionLost) || !error.mayRepeat) throw error;
-    // still open: the 404 was about this caller, whom a new session of the application serves no better
-    if (session.isCurrent(link)) throw error;
-    const next = await session.link(signal).catch(() => {
-      throw error;
-    });
-    return session.within(next, signal, work);
-  }
-}
-
 const callerFor =
   (sessions: ServerSessions, audience: string | undefined): McpCaller =>
   (tool, input, signal) =>
@@ -143,7 +118,7 @@ const callerFor =
       const result = await withAnswerWatch(
         audience !== undefined, // `target.application` declares the server an AGBoss application
         () =>
-          inSession(session, link, signal, (client) =>
+          sessions.within(session, link, signal, (client) =>
             inCall(signal, () =>
               client.callTool(params, undefined, { signal, timeout: NO_TIMEOUT }),
             ),

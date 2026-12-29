@@ -1,7 +1,8 @@
 /**
  * #1609: an application calls the MCP tools of a peer that trusts its tenants (`@Mesh({ peers: [{ propagateTenant }] })` on both
  * sides). The peer's listener binds a session to the whole identity that opened it, the signed tenant included, so the client
- * keeps one session per tenant it signs. Two whole applications here, over HTTP.
+ * keeps one session per tenant it signs — once the peer showed that it takes the tenant, which the client's own settings do not
+ * say: to a peer that does not, every session is one caller's, and it caps them. Two whole applications here, over HTTP.
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -92,17 +93,18 @@ const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   ran.length = 0;
 });
 
-const peer = (application: string) => ({
-  peers: [{ application, verifyKeys: [meshEnv.peerKey], propagateTenant: true }],
+const peer = (application: string, propagateTenant = true) => ({
+  peers: [{ application, verifyKeys: [meshEnv.peerKey], propagateTenant }],
 });
 
 const callerTools = { "whose-tool": { input: Question, output: Served } };
 
 /** The peer `desk-application` behind its listener, and `orders-application`, whose one action calls it. */
-async function pair() {
+async function pair({ isTenantTrusted = true } = {}) {
   const [orders, desk] = [meshKeyPair(), meshKeyPair()];
   @Application({
     name: "desk-application",
@@ -111,7 +113,7 @@ async function pair() {
     endpoints: [DeskMcp],
     modelProvider: TestModelProvider,
     budgets: TEST_BUDGETS,
-    mesh: meshOf("orders-application", peer("orders-application")),
+    mesh: meshOf("orders-application", peer("orders-application", isTenantTrusted)),
   })
   class DeskApplication {}
   const deskApp = await createTestAppWith(DeskApplication, { processEnv: meshEnvOf(desk, orders) });
@@ -282,5 +284,61 @@ describe("#1609: MCP calls to a peer that trusts the signed tenant", () => {
       "DELETE 200",
       "DELETE 200",
     ]);
+  });
+
+  it("only the first call finds out that the peer ties a session to the tenant: the next tenants go to their own at once", async () => {
+    const { ask, requests } = await pair();
+    await ask("acme", "1");
+    expect(requests.filter((one) => one === "POST 404")).toHaveLength(1);
+
+    await ask("globex", "2");
+    await ask("acme", "3");
+
+    expect(requests.filter((one) => one === "POST 404")).toHaveLength(1);
+  });
+
+  it("the peer lost the application's session before any tenant called: the first call still runs, once", async () => {
+    const { ask, restart } = await pair();
+    restart();
+
+    expect(await ask("acme", "1")).toEqual({ text: "acme" });
+    expect(ran).toEqual(["acme: 1"]);
+  });
+
+  it("a peer that does not say whether the application's session is open: the call fails, no tenant gets a session", async () => {
+    const { ask, requests } = await pair();
+    const real = fetch;
+    vi.stubGlobal("fetch", (input: string | URL, init: RequestInit = {}) =>
+      typeof init.body === "string" && init.body.includes('"method":"ping"')
+        ? Promise.resolve(new Response("", { status: 503 }))
+        : real(input, init),
+    );
+
+    await expect(ask("acme", "1")).rejects.toMatchObject({ isNotExecuted: true });
+    expect(requests.filter((one) => one.startsWith("open"))).toEqual(["open 200"]);
+    expect(ran).toEqual([]);
+
+    vi.unstubAllGlobals();
+    expect(await ask("acme", "2")).toEqual({ text: "acme" });
+  });
+});
+
+describe("#1609: MCP calls to a peer that does not trust the tenant this application signs", () => {
+  it("all go in the one session of the application: more tenants than the peer allows a caller sessions", async () => {
+    const { ask, restart, requests } = await pair({ isTenantTrusted: false });
+
+    for (let at = 0; at < 105; at += 1)
+      expect(await ask(`tenant-${String(at)}`, String(at))).toEqual({ text: "default" });
+
+    expect(ran).toHaveLength(105);
+    expect(requests.filter((one) => one.startsWith("open"))).toEqual(["open 200"]);
+    expect(requests.filter((one) => one.endsWith("404") || one.endsWith("429"))).toEqual([]);
+
+    // a session the peer lost is no sign of a tied tenant
+    restart();
+    expect(await ask("acme", "last")).toEqual({ text: "default" });
+    expect(await ask("globex", "after")).toEqual({ text: "default" });
+    expect(ran).toHaveLength(107);
+    expect(requests.filter((one) => one.startsWith("open"))).toEqual(["open 200", "open 200"]);
   });
 });

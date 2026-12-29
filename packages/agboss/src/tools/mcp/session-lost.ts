@@ -7,10 +7,17 @@ export class McpSessionLost extends Error {
   override name = "McpSessionLost";
 
   constructor(
-    answer: string,
+    private readonly answer: string,
     /** Whether the call may be made again in a new session: the rule of a request sent again (`mayRepeatMcp`). */
     readonly mayRepeat: boolean,
+    /** Its opener was told since that the session is open: the 404 was about who made this call. */
+    readonly isAnothers = false,
   ) {
     super(`the MCP server knows no such session of this caller: ${answer}`);
+  }
+
+  /** The same, once the opener was told that the session is open. */
+  asAnothers(): McpSessionLost {
+    return new McpSessionLost(this.answer, this.mayRepeat, true);
   }
 }

@@ -78,17 +78,25 @@ export async function endSession(client: Client, closing?: AbortSignal): Promise
   await client.close().catch(() => undefined);
 }
 
+/** What a server says of a session its opener asks after. */
+export enum SessionState {
+  Open = "open",
+  Gone = "gone",
+  /** The server is down, slow, refuses the key: no word of the session. */
+  Unknown = "unknown",
+}
+
 /**
- * Whether the server knows the session no more, asked with a `ping` in it: only a 404 says so. Any other failure — the server is
- * down, slow, refuses the key — says nothing of the session, which is kept: a session given up while its server still holds it
- * would pile up there.
+ * Whether the server still knows the session, asked with a `ping` in it: only a 404 says that it does not. One of an unknown state
+ * is kept: a session given up while its server still holds it would pile up there.
  */
-export async function isSessionGone(client: Client): Promise<boolean> {
+export async function sessionStateOf(client: Client): Promise<SessionState> {
   try {
     await client.ping({ timeout: ASKING_TIMEOUT });
-    return false;
+    return SessionState.Open;
   } catch (error) {
-    return error instanceof StreamableHTTPError && error.code === HTTP_NOT_FOUND;
+    const isGone = error instanceof StreamableHTTPError && error.code === HTTP_NOT_FOUND;
+    return isGone ? SessionState.Gone : SessionState.Unknown;
   }
 }
 
@@ -121,7 +129,14 @@ export async function openClient(
 ): Promise<{ client: Client; tools: ListedTool[] }> {
   const client = new Client({ name: identity.name, version: identity.version });
   const deadline = timeoutOn(systemClock, OPENING_TIMEOUT, timeoutError);
-  const signal = AbortSignal.any([closing, deadline.signal]);
+  const giveUp = new AbortController();
+  const { signal } = giveUp;
+  const stop = (): void => {
+    giveUp.abort();
+  };
+  const ends = AbortSignal.any([closing, deadline.signal]);
+  if (ends.aborted) stop();
+  ends.addEventListener("abort", stop);
   const opened = async (): Promise<ListedTool[]> => {
     await client.connect(transport, { signal });
     return listedTools(client, signal);
@@ -136,5 +151,7 @@ export async function openClient(
     throw new McpError.Unavailable({ isNotExecuted: true });
   } finally {
     deadline.release();
+    // the SDK listens to a request's signal after its answer too: `closing` would then cancel requests long answered
+    ends.removeEventListener("abort", stop);
   }
 }
