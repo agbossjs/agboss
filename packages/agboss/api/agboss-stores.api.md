@@ -1824,6 +1824,7 @@ export abstract class ExecutionRecordRepository {
     filterChildDemandRoots?(trees: readonly ExecutionTree[], query: DemandQuery): Promise<readonly ChildDemandRootState[]>;
     abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
     abstract findByTenantIdAndRunId(tenantId: string, runId: string): Promise<Turn | undefined>;
+    abstract findOpenRootsByThread(tenantId: string, threadId: string): Promise<readonly OpenRoot[]>;
     abstract findPauseAnswersByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<PauseAnswerRecord[]>;
     abstract forgetStatusHistory(tenantId: string, threadId: string): Promise<void>;
     abstract hasThread(workflow: string, tenantId: string, threadId: string): Promise<boolean>;
@@ -3014,6 +3015,12 @@ export interface OpenReservation extends ReservedFire {
     readonly skipped: SkippedSlotCounts;
     readonly tenantId: string;
     readonly uncounted?: UncountedSlots | undefined;
+}
+
+// @public
+export interface OpenRoot extends Pick<Turn, "id" | "threadId" | "tenantId" | "workflow" | "configVersion"> {
+    readonly runId: string;
+    readonly status: Extract<TurnStatus, "queued" | "running" | "paused">;
 }
 
 // @public

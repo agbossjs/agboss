@@ -12,6 +12,7 @@ import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { erasedWriteOf } from "../../src/infrastructure/erasure-write.js";
+import { openAmong } from "./support/open-roots.js";
 
 vi.mock("../../src/app/ended-tree.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/app/ended-tree.js")>();
@@ -86,8 +87,8 @@ function rig(
     leases.requestCancel.mock.calls.length + leases.requestStop.mock.calls.length > 0;
   const byRun = new Map((over.records ?? []).map((record) => [record.runId, record]));
   const turns = {
-    lastTurns: vi.fn((_tenant: string, _thread: string, limit: number) =>
-      Promise.resolve((over.records ?? []).slice(-limit)),
+    findOpenRootsByThread: vi.fn((_tenant: string, _thread: string) =>
+      Promise.resolve(openAmong(over.records ?? [])),
     ),
     // read again once the request is written: `after` says what the record is by then
     findByTenantIdAndRunId: vi.fn((_tenant: string, runId: string) => {
@@ -290,7 +291,7 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
       "turn-r-1",
       "turn-r-2",
     ]);
-    expect(made.turns.lastTurns).toHaveBeenCalledWith("default", "th-1", 100);
+    expect(made.turns.findOpenRootsByThread).toHaveBeenCalledWith("default", "th-1");
   });
 
   it("#1609: a queued record with no row left is ended however many newer records the thread has", async () => {
@@ -593,7 +594,7 @@ describe("#1614 AC1: the running and paused roots of a thread, asked on an insta
 
     expect(await markedOnly(made.parts, thread, { ownerId: "o-1", reason: "why" })).toBe(true);
 
-    expect(made.turns.lastTurns).toHaveBeenCalledWith("default", "th-1", 100);
+    expect(made.turns.findOpenRootsByThread).toHaveBeenCalledWith("default", "th-1");
     expect(made.leases.requestCancel.mock.calls.map(([tree]) => tree)).toEqual([
       { tenantId: "default", rootExecutionId: "r-1" },
       { tenantId: "default", rootExecutionId: "r-2" },

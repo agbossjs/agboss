@@ -1437,6 +1437,32 @@ fork's fence row (the core's SQLite: `agboss_tree_fences.forked_from`, with a pa
 A coordinator of a cluster (`@ClusterStorage`) keeps none of it: its lease store hands all three to the database. The cases are in
 `executionLeaseContract` and, for the GC, `endedTreeMetadataContract`.
 
+## The open roots of a thread: `findOpenRootsByThread` (#1609)
+
+`app.cancel`, `app.stop`, `app.pause`, `app.unpause`, `app.steer` and the holds of a thread find its live execution by
+`ExecutionRecordRepository.findOpenRootsByThread(tenantId, threadId)`. One that is missed runs on after its cancel was answered.
+
+- **Which records**: those of the thread, in its tenant, that name a run (`run_id` is not null) and are `queued`, `running` or
+  `paused`, of any workflow. All of them, with no limit: any number of ended records may come after one.
+- **The order**: oldest first, those of the same instant in the order they were appended, as `lastTurns`.
+- **What it answers**: an `OpenRoot` for each, with exactly `id`, `runId`, `threadId`, `tenantId`, `workflow`, `status` and
+  `configVersion` (`null` when the record has none). Do not read the task, the answer, the stop reason, the route or the steps, and
+  do not build it from `lastTurns`: a record whose texts are not readable must never refuse a cancel.
+- **One read, on an index** of the open records, so its time does not grow with the thread's history:
+
+```sql
+CREATE INDEX execution_records_open_roots_idx ON execution_records (tenant_id, thread_id)
+  WHERE run_id IS NOT NULL AND status IN ('queued', 'running', 'paused');
+
+SELECT id, run_id, thread_id, tenant_id, workflow, status, config_version FROM execution_records
+WHERE tenant_id = $1 AND thread_id = $2
+  AND run_id IS NOT NULL AND status IN ('queued', 'running', 'paused')
+ORDER BY seq; -- the store's own order of appending
+```
+
+Name the statuses in the statement as the index does: with parameters a planner may not use a partial index. MongoDB: an index on
+`{ tenantId, threadId, status, seq }`, and a projection of the seven fields. The cases are in `executionRecordContract`.
+
 ## Ended trees' fence rows: `holdsDataOf` (#1689)
 
 A tree's fence row (`agboss_tree_fences`) is the locator an erasure by owner or thread finds the tree's rows by — and, for
@@ -1622,6 +1648,8 @@ write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/
       text for one database); a unit runner finds the lease store by it.
 - [ ] The history store's `deleteExpired(cutoff, cutoffsByWorkflow)` reads both arguments, and the store declares
       `static store = { backend, sweepsByWorkflow: true }` (#1318).
+- [ ] `findOpenRootsByThread(tenantId, threadId)` answers every `queued`, `running` and `paused` record of the thread that names
+      a run, oldest first, by one read of an index that takes no text of a record (#1609).
 - [ ] `findAllByTenantIdAndStatus({ tenantId, status, limit, after? })` pages on an immutable order
       of your own (a sequence, a row id) with an opaque cursor — never an offset (#825).
 - [ ] `findAllPendingByCounters(counters)` returns `{ tenantId, idempotencyKey, cost }` for every

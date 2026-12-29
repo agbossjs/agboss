@@ -1751,6 +1751,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/turns/build-types.ts"],
   ),
   ...reviewed(
+    "the types of a thread's open roots (#1609): declarations, no code; the statement is `sqlite-store.ts`'s, pinned by tests/turns/open-roots.test.ts and the records contract, and what the controls do with the roots is mutated in `app/thread-roots.ts`",
+    ["src/turns/open-roots.ts"],
+  ),
+  ...reviewed(
     "the types of the operator's calls over the builds (`app.exportLiveSnapshots`, `app.activateBuild`, #1465): declarations, no code; their code is `build-calls.ts`, mutated by the shard `resume`",
     ["src/app/build-types.ts"],
   ),

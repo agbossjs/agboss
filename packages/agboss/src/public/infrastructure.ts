@@ -160,6 +160,7 @@ export type {
   KeptSummaries,
   NewSummary,
   NewTurn,
+  OpenRoot,
   PinnedRun,
   PrunedTurns,
   Summary,

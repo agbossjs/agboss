@@ -69,6 +69,7 @@ export type {
   NewSummary,
   NewThread,
   NewTurn,
+  OpenRoot,
   PauseAnswerRecord,
   PinnedRun,
   PrunedTurns,

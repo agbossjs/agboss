@@ -6,6 +6,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PauseExpiration } from "../../src/channels/pause-expiration.js";
+import { OtherBuildError } from "../../src/app/answer-verdict.js";
+import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { PauseHookError } from "../../src/flow/runtime/pause-hooks.js";
+import { ChannelSelectError } from "../../src/flow/runtime/pause-open.js";
 import {
   movedOnExpiry,
   reassignedOnExpiry,
@@ -109,8 +113,29 @@ describe("#1310a: an expiry's reassignment applied", () => {
     const { stores, reassignBy } = storesOf({ pauseId: "p-2" });
 
     expect(await reassignedOnExpiry(partsOf(undefined), PAUSE, reassign({}))).toBe("failed");
-    mocks.planOf.mockRejectedValueOnce(new Error("no deadline can be given"));
+    mocks.planOf.mockRejectedValueOnce(new PauseError.InvalidTimeout());
     expect(await reassignedOnExpiry(partsOf(stores), PAUSE, reassign({}))).toBe("failed");
+    expect(reassignBy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a limit, a target or a calendar", new PauseError.WorkingCalendar()],
+    ["a hook of the target", new PauseHookError("manager", "its assign failed")],
+    ["the target's channel selector", new ChannelSelectError("manager", "it failed")],
+    ["a target this build does not have", new OtherBuildError("no pause target manager")],
+  ])("#1609: is `failed` when %s refuses the plan", async (_name, refusal) => {
+    const { stores } = storesOf({ pauseId: "p-2" });
+    mocks.planOf.mockRejectedValueOnce(refusal);
+
+    expect(await reassignedOnExpiry(partsOf(stores), PAUSE, reassign({}))).toBe("failed");
+  });
+
+  it("#1609: rejects with a store's failure while it is planned: nothing is recorded, the next look asks again", async () => {
+    const { stores, reassignBy } = storesOf({ pauseId: "p-2" });
+    const away = new Error("the checkpoint store is away");
+    mocks.planOf.mockRejectedValueOnce(away);
+
+    await expect(reassignedOnExpiry(partsOf(stores), PAUSE, reassign({}))).rejects.toBe(away);
     expect(reassignBy).not.toHaveBeenCalled();
   });
 

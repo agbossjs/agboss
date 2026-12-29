@@ -52,7 +52,10 @@ export interface HoldSurface {
   /** Optional cost ledger and log: books any unbooked completed call prices before lifting a settled hold (#1843). */
   readonly costLedger?: Pick<CostLedgerRepository, "saveAll"> | undefined;
   readonly log?: FrameworkLog | undefined;
-  readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId" | "lastTurns">;
+  readonly records: Pick<
+    ExecutionRecordRepository,
+    "findByTenantIdAndRunId" | "findOpenRootsByThread"
+  >;
   readonly clock: Pick<Clock, "now">;
 }
 

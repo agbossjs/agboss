@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { type Usd } from "../units/index.js";
 import type { BuildStore } from "./build-types.js";
 import type { KeptHistoryLimit, KeptSummaries, PrunedTurns } from "./kept-history.js";
+import type { OpenRootStore } from "./open-roots.js";
 import type { StatusContext, ThreadStatusTransition } from "./status-transition.js";
 /** Terminology: a Turn is one question → replyWith round (one run). A thread is a client's sequence of Turns. */
 
@@ -209,7 +210,7 @@ export interface TurnTree {
 export type ErasedWriteGuard = (tree: TurnTree, writer: string) => void;
 
 /** Durable memory of runs: threads, Turns, their quality scores and conversation summaries. */
-export interface TurnStore extends MemoryStore, BuildStore {
+export interface TurnStore extends MemoryStore, BuildStore, OpenRootStore {
   /** Runs `work` on the store's own database (#1471: the erasure of its tables). */
   readonly onDatabase?: <T>(work: (database: DatabaseSync) => T) => T;
   /** A new thread (`NewThread`); its id. */
@@ -328,10 +329,9 @@ export interface TurnStore extends MemoryStore, BuildStore {
     isPinned?: PinnedRun,
   ) => Promise<PrunedTurns>;
   /** The thread's status history (#1341d), oldest first: written in the transaction of each status change. */
-  readonly statusHistory: (thread: {
-    readonly tenantId: string;
-    readonly threadId: string;
-  }) => Promise<readonly ThreadStatusTransition[]>;
+  readonly statusHistory: (
+    thread: Pick<Turn, "tenantId" | "threadId">,
+  ) => Promise<readonly ThreadStatusTransition[]>;
   /** Removes the thread's status history (#1341d): its tree was forgotten and no history is kept. */
   readonly forgetStatusHistory: (tenantId: string, threadId: string) => Promise<void>;
   readonly close: () => void;

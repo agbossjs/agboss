@@ -42,6 +42,7 @@ const baseParts = (overrides: Record<string, unknown> = {}) =>
     deps: {
       config: { name: "w", version: "1" },
       turns: {
+        findOpenRootsByThread: vi.fn(() => Promise.resolve([])),
         lastTurns: vi.fn(() => Promise.resolve([])),
         threadOwner: vi.fn(() => Promise.resolve(undefined)),
       },
@@ -104,11 +105,8 @@ describe("unpauseThread", () => {
       deps: {
         config: { name: "w", version: "1" },
         turns: {
-          lastTurns: () =>
-            Promise.resolve([
-              { runId: "done-1", workflow: "w", status: "answered" },
-              { runId: "q-1", workflow: "w", status: "running" },
-            ]),
+          findOpenRootsByThread: () =>
+            Promise.resolve([{ runId: "q-1", workflow: "w", status: "running" }]),
         },
       },
     });
@@ -121,6 +119,7 @@ describe("unpauseThread", () => {
       deps: {
         config: { name: "w", version: "1" },
         turns: {
+          findOpenRootsByThread: () => Promise.resolve([]),
           lastTurns: () =>
             Promise.resolve([{ runId: "done-1", workflow: "w", status: "answered" }]),
         },
@@ -141,7 +140,8 @@ describe("unpauseThread", () => {
       deps: {
         config: { name: "w", version: "1" },
         turns: {
-          lastTurns: () => Promise.resolve([{ runId: "r-1", workflow: "w", status: "paused" }]),
+          findOpenRootsByThread: () =>
+            Promise.resolve([{ runId: "r-1", workflow: "w", status: "paused" }]),
         },
       },
       leases: { pauseOf: () => Promise.resolve({}) },
@@ -155,7 +155,8 @@ describe("unpauseThread", () => {
       deps: {
         config: { name: "w", version: "1" },
         turns: {
-          lastTurns: () => Promise.resolve([{ runId: "r-1", workflow: "w", status: "paused" }]),
+          findOpenRootsByThread: () =>
+            Promise.resolve([{ runId: "r-1", workflow: "w", status: "paused" }]),
         },
       },
       leases: { pauseOf: () => Promise.resolve({ pause: { mode: "after-step" } }) },

@@ -15,6 +15,7 @@ import { openedInstructionOf } from "../../src/app/steer-seal.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
 import { testFrame } from "../helpers/frame.js";
 import type { PendingSteer, SteerRecording } from "../../src/infrastructure/execution-steer.js";
+import { openAmong } from "./support/open-roots.js";
 
 vi.mock("../../src/app/run-events.js", () => ({
   executionEventAt: (state: { readonly runId: string; readonly startedVersion: string }) => ({
@@ -63,7 +64,7 @@ function partsOf(
       config: { name: "steer-workflow", version: "2.0.0", agents: {} },
       graph: { type: Symbol("workflow"), nodes: new Map() },
       turns: {
-        lastTurns: () => Promise.resolve(records),
+        findOpenRootsByThread: () => Promise.resolve(openAmong(records)),
         findByTenantIdAndRunId: (_tenant: string, runId: string) =>
           Promise.resolve(records.find((one) => one.runId === runId)),
       },

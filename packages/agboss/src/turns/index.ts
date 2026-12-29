@@ -84,4 +84,5 @@ export {
   type PrunedTurns,
   type SizedTurn,
 } from "./kept-history.js";
+export type { OpenRoot } from "./open-roots.js";
 export { RecordEnd, type FinishingLease } from "./record-end.js";

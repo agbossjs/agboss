@@ -4709,6 +4709,7 @@ export abstract class ExecutionRecordRepository {
     filterChildDemandRoots?(trees: readonly ExecutionTree[], query: DemandQuery): Promise<readonly ChildDemandRootState[]>;
     abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
     abstract findByTenantIdAndRunId(tenantId: string, runId: string): Promise<Turn | undefined>;
+    abstract findOpenRootsByThread(tenantId: string, threadId: string): Promise<readonly OpenRoot[]>;
     abstract findPauseAnswersByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<PauseAnswerRecord[]>;
     abstract forgetStatusHistory(tenantId: string, threadId: string): Promise<void>;
     abstract hasThread(workflow: string, tenantId: string, threadId: string): Promise<boolean>;
@@ -9332,6 +9333,12 @@ export interface OpenChildPage {
 }
 
 // @public
+export interface OpenRoot extends Pick<Turn, "id" | "threadId" | "tenantId" | "workflow" | "configVersion"> {
+    readonly runId: string;
+    readonly status: Extract<TurnStatus, "queued" | "running" | "paused">;
+}
+
+// @public
 export type OperatorCommands<TApp> = SteerCommands<TApp> & WatchCommands<TApp> & SimulateCommands;
 
 // @public (undocumented)
@@ -13205,6 +13212,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
     // (undocumented)
     findByTenantIdAndRunId(tenantId: string, runId: string): Promise<Turn | undefined>;
+    // (undocumented)
+    findOpenRootsByThread(tenantId: string, threadId: string): Promise<readonly OpenRoot[]>;
     // (undocumented)
     findPauseAnswersByTenantIdAndRootExecutionId(...args: Parameters<ExecutionRecordRepository["findPauseAnswersByTenantIdAndRootExecutionId"]>): Promise<PauseAnswerRecord[]>;
     // (undocumented)
@@ -17439,6 +17448,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "completeUnlessInterrupted".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "completeUnderLease".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "lastTurns".
+// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "findOpenRootsByThread".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "byIds".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "findByStatus".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndRunId".

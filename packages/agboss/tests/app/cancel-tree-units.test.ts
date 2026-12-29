@@ -16,6 +16,7 @@ import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
 import { ExecutionCancelledError, KeyTextRule } from "../../src/core/errors.js";
 import { ExecutionOperation } from "../../src/core/observability.js";
 import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { openAmong } from "./support/open-roots.js";
 
 const ended = vi.hoisted(() => ({ end: vi.fn() }));
 vi.mock("../../src/app/ended-tree.js", async (importOriginal) => ({
@@ -104,7 +105,7 @@ function partsOf(
         : Promise.resolve(options.record),
     ),
     byIds: vi.fn((): Promise<unknown[]> => Promise.resolve([{ status: RESTING }])),
-    lastTurns: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
+    findOpenRootsByThread: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
   };
   const found = [...(options.found ?? [])];
   const paused = {
@@ -533,16 +534,18 @@ describe("#1356: `app.cancel` of a thread", () => {
 
   it("else its execution on another instance gets a request, as its owner's", async () => {
     const { parts, turns, trees } = thread({});
-    turns.lastTurns.mockResolvedValue([
-      {
-        id: "t1",
-        runId: "run-1",
-        threadId: "thread-1",
-        tenantId: "acme",
-        workflow: "bundle-a",
-        status: "running",
-      },
-    ]);
+    turns.findOpenRootsByThread.mockResolvedValue(
+      openAmong([
+        {
+          id: "t1",
+          runId: "run-1",
+          threadId: "thread-1",
+          tenantId: "acme",
+          workflow: "bundle-a",
+          status: "running",
+        },
+      ]),
+    );
     turns.byIds.mockResolvedValue([{ id: "t1", runId: "run-1", status: "running" }]);
 
     expect(await cancelThread(parts, "thread-1", { tenantId: "acme", ownerId: "owner-1" })).toEqual(
@@ -610,16 +613,18 @@ describe("#1356: `app.cancel` of a thread", () => {
 
     it("else the held root on another instance is asked bound, and a refusal is no cancel", async () => {
       const { parts, turns, leases } = thread({});
-      turns.lastTurns.mockResolvedValue([
-        {
-          id: "t1",
-          runId: "run-1",
-          threadId: "thread-1",
-          tenantId: "acme",
-          workflow: "bundle-a",
-          status: "running",
-        },
-      ]);
+      turns.findOpenRootsByThread.mockResolvedValue(
+        openAmong([
+          {
+            id: "t1",
+            runId: "run-1",
+            threadId: "thread-1",
+            tenantId: "acme",
+            workflow: "bundle-a",
+            status: "running",
+          },
+        ]),
+      );
       leases.requestCancel.mockResolvedValue(false);
 
       expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({

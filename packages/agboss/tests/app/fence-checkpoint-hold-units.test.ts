@@ -122,7 +122,7 @@ function makeSurface(
     clock: stores.clock,
     records: {
       findByTenantIdAndRunId: () => Promise.resolve({ threadId: "t-1" } as never),
-      lastTurns: () => Promise.resolve([]),
+      findOpenRootsByThread: () => Promise.resolve([]),
     },
     ...over,
   };

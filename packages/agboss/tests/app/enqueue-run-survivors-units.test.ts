@@ -158,7 +158,7 @@ const makeWorld = (
     completeIfStatus: vi.fn(() => Promise.resolve(true)),
     completeUnderLease: vi.fn(() => Promise.resolve(RecordEnd.Written)),
     byIds: vi.fn(() => Promise.resolve([])),
-    lastTurns: vi.fn(() => Promise.resolve([])),
+    findOpenRootsByThread: vi.fn(() => Promise.resolve([])),
     ...over.turns,
   };
   const queueSpies = {
@@ -372,14 +372,14 @@ describe("cancel-queued", () => {
     expect(wShadow.turns.appendIfRunAbsent).not.toHaveBeenCalled();
   });
 
-  it("interruptedQueued withdraws shadows separately, falls back to config.version, settles running row for queued record, and ignores non-queued lastTurns", async () => {
+  it("interruptedQueued withdraws shadows separately, falls back to config.version, settles running row for queued record, and leaves a resting root", async () => {
     const shadow = baseRow({ executionId: "sh-1", isShadowDryRun: true });
     const runningRow = baseRow({ executionId: "run-1", status: ExecutionRecordStatus.Running });
     const queuedTurn = baseTurn({ id: "t-q", runId: "q-1", status: ExecutionRecordStatus.Queued });
-    const answeredTurn = baseTurn({
+    const pausedTurn = baseTurn({
       id: "t-a",
       runId: "a-1",
-      status: ExecutionRecordStatus.Answered,
+      status: ExecutionRecordStatus.Paused,
     });
     let openCalls = 0;
     const w = makeWorld({
@@ -413,7 +413,7 @@ describe("cancel-queued", () => {
           if (id === "q-1") return Promise.resolve(queuedTurn);
           return Promise.resolve(undefined);
         }),
-        lastTurns: vi.fn(() => Promise.resolve([queuedTurn, answeredTurn])),
+        findOpenRootsByThread: vi.fn(() => Promise.resolve([queuedTurn, pausedTurn])),
       },
     });
     const res = await interruptedQueued(
@@ -464,7 +464,7 @@ describe("cancel-queued", () => {
     ).toEqual({ withdrawn: 0, requested: 0 });
     expect(wLive.leaseSpies.requestCancel).toHaveBeenCalled();
 
-    // 2. queued record in lastTurns with no row where endedLeftover returns false -> "none"
+    // 2. queued record with no row where endedLeftover returns false -> "none"
     const leftoverTurn = baseTurn({
       id: "t-l1",
       runId: "l-1",
@@ -476,7 +476,7 @@ describe("cancel-queued", () => {
         findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
       },
       turns: {
-        lastTurns: vi.fn(() => Promise.resolve([leftoverTurn])),
+        findOpenRootsByThread: vi.fn(() => Promise.resolve([leftoverTurn])),
         findByTenantIdAndRunId: vi.fn(() =>
           Promise.resolve(
             baseTurn({ id: "t-l1", runId: "l-1", status: ExecutionRecordStatus.Answered }),

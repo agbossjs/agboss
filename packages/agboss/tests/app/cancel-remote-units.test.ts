@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { InterruptSettlement, remoteInterrupt } from "../../src/app/cancel-remote.js";
 import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-requests.js";
+import { openAmong } from "./support/open-roots.js";
 
 const THREAD = { tenantId: "acme", threadId: "thread-1" };
 
@@ -32,7 +33,7 @@ function partsOf(records: readonly unknown[], now: readonly unknown[] = records)
     deleteAllInTree: vi.fn((_tree: unknown) => Promise.resolve()),
   };
   const turns = {
-    lastTurns: vi.fn(() => Promise.resolve(records)),
+    findOpenRootsByThread: vi.fn(() => Promise.resolve(openAmong(records))),
     byIds: vi.fn(() => Promise.resolve(now)),
   };
   const parts = {
@@ -52,7 +53,7 @@ describe("#1356: a cancel or stop of a thread that runs elsewhere", () => {
       turn({ status: "failed" }),
     ]);
     expect(await remoteInterrupt(made.parts, THREAD)).toBe(InterruptSettlement.None);
-    expect(made.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 100);
+    expect(made.turns.findOpenRootsByThread).toHaveBeenCalledWith("acme", "thread-1");
     expect(made.turns.byIds).not.toHaveBeenCalled();
     expect(made.leases.requestCancel).not.toHaveBeenCalled();
     expect(made.trees.saveIfAbsentInTree).not.toHaveBeenCalled();

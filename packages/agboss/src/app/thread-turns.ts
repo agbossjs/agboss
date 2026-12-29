@@ -7,7 +7,7 @@ import type { Turn } from "../turns/index.js";
 /** Far above any thread's length: "all the turns of a thread" for a count. */
 export const ALL_TURNS = 1_000_000;
 
-export const byTime = (left: Turn, right: Turn): number =>
+export const byTime = (left: Pick<Turn, "createdAt">, right: Pick<Turn, "createdAt">): number =>
   left.createdAt.localeCompare(right.createdAt);
 
 /** Turns of production then of the overlay, oldest first, the last `limit`. */

@@ -15,7 +15,8 @@ import {
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { assertUndoReadable } from "./ended-tree.js";
 import type { ThreadAccess } from "../run/thread.js";
-import { isOpenRoot, ownRecordsOf, type RootRecord } from "./thread-roots.js";
+import type { OpenRoot } from "../turns/index.js";
+import { ownOpenRootsOf } from "./thread-roots.js";
 
 /**
  * `app.cancel` and `app.stop` of the roots that wait in the durable queue (#1614, ADR-0045). A root nobody claimed has run no
@@ -166,7 +167,7 @@ async function settledRow(
  */
 async function settledRecord(
   parts: QueuedInterruptParts,
-  record: RootRecord,
+  record: OpenRoot,
   command: CancelCommand,
 ): Promise<Settled> {
   const { tenantId, runId } = record;
@@ -212,9 +213,9 @@ export async function interruptedQueued(
     seen.add(row.executionId);
     settled.push(await settledRow(parts, row, command));
   }
-  const waiting = (await ownRecordsOf(deps, thread))
-    .filter(isOpenRoot)
-    .filter(({ status, runId }) => status === QUEUED && !seen.has(runId));
+  const waiting = (await ownOpenRootsOf(deps, thread)).filter(
+    ({ status, runId }) => status === QUEUED && !seen.has(runId),
+  );
   for (const record of waiting) settled.push(await settledRecord(parts, record, command));
   const count = (kind: Settled): number => settled.filter((one) => one === kind).length;
   return { withdrawn: count("ended"), requested: count("asked") };

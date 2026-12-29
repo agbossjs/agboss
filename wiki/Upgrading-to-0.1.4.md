@@ -727,6 +727,7 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | | `pruneThreadTurns(tenantId, threadId, limits, compactions?, isPinned?)` | removes the summaries nobody reads and the finished turns past the limits (`turnsPastLimits`), never a running, paused, queued or pinned one, and what hangs on them ([Your own store](Your-own-store#the-limits-of-a-thread-1661)) |
 | | `addSummary(summary)` | writes nothing and answers `undefined` when a turn it newly covers is gone or already covered |
 | | `before`, `turnNumber` | answer `[]` and 0 for a turn that is gone, they do not throw |
+| | `findOpenRootsByThread(tenantId, threadId)` | every queued, running and paused record of the thread that names a run, read without its texts: what a cancel, a stop and a pause find the execution by ([Your own store](Your-own-store#the-open-roots-of-a-thread-findopenrootsbythread-1609)) |
 | | `append(turn, context?, expected?)` | refuses the write when the thread's owner is not the `expected` one |
 | | `createThread` | compares the workflow too, before it makes a swept thread again |
 | `FileRepository` | `deleteFile(file)` | removes one file of one owner; the same id of another owner stays |

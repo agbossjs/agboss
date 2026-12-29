@@ -13,7 +13,7 @@ import { WORKFLOW, record } from "./execution-record-idle-sweep.cases.js";
  */
 const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
   {
-    name: "twelve running records are paged by 5, and the thread's last ones read, in the order appended — never in the order of their ids' text",
+    name: "twelve running records are paged by 5, and the thread's last ones and its open roots read, in the order appended — never in the order of their ids' text",
     run: async ({ first, second }) => {
       const thread = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });
       // the run ids run backwards: an order by run id is not the order appended either
@@ -38,6 +38,8 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
 
       expect(listed).toEqual(runs);
       expect(last.map((item) => item.runId)).toEqual(runs.slice(-5));
+      const open = await second.findOpenRootsByThread("default", thread);
+      expect(open.map((item) => item.runId)).toEqual(runs);
     },
   },
 ];

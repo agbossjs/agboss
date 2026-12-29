@@ -21,6 +21,7 @@ import { requestChecksOf } from "../../src/app/request-checks.js";
 import { cancelThread } from "../../src/app/cancel-thread.js";
 import { stopThread } from "../../src/app/stop-thread.js";
 import { unpauseThread } from "../../src/app/unpause-thread.js";
+import { openAmong } from "./support/open-roots.js";
 
 const stopped = vi.hoisted(() => ({ paused: vi.fn(), remote: vi.fn(), cancel: vi.fn() }));
 vi.mock("../../src/app/cancel-paused.js", () => ({
@@ -67,7 +68,10 @@ function partsOf(options: Options = {}) {
   };
   const trees = { saveIfAbsentInTree: vi.fn(() => Promise.resolve(true)) };
   const turns = {
-    lastTurns: vi.fn(() => Promise.resolve(options.records ?? [])),
+    lastTurns: vi.fn((_tenant: string, _thread: string, limit: number) =>
+      Promise.resolve((options.records ?? []).slice(-limit)),
+    ),
+    findOpenRootsByThread: vi.fn(() => Promise.resolve(openAmong(options.records ?? []))),
     threadOwner: vi.fn(() => Promise.resolve(options.threadOwner)),
   };
   const live = {
@@ -162,7 +166,7 @@ const refusals = (
     const owner = bad("thread-1", { ownerId: "" });
     await expect(owner.promise).rejects.toThrow(new RegExp(`${optionsName}[\\s\\S]*ownerId`));
     expect(owner.made.known).not.toHaveBeenCalled();
-    expect(owner.made.turns.lastTurns).not.toHaveBeenCalled();
+    expect(owner.made.turns.findOpenRootsByThread).not.toHaveBeenCalled();
   });
 };
 
@@ -203,7 +207,7 @@ describe("#1356: `app.pause` of a thread", () => {
     ]);
     expect(check).toHaveBeenCalledTimes(1);
     // a tree moved here: the stored roots are not read
-    expect(made.turns.lastTurns).not.toHaveBeenCalled();
+    expect(made.turns.findOpenRootsByThread).not.toHaveBeenCalled();
   });
 
   it("keeps its mode, owner and the reason masked by the workflow's PII policy in the request and the row", async () => {
@@ -279,7 +283,7 @@ describe("#1356: `app.pause` of a thread", () => {
       ]);
       expect(output).toStrictEqual({ state: PauseRequestState.NotRunning });
       expect(made.leases.requestPause).not.toHaveBeenCalled();
-      expect(made.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 100);
+      expect(made.turns.findOpenRootsByThread).toHaveBeenCalledWith("acme", "thread-1");
     });
 
     it("marks a running root of this workflow (held elsewhere): Pausing", async () => {
@@ -476,7 +480,7 @@ describe("#1356: `app.unpause` of a thread", () => {
     const error = await unpause(ended).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ExecutionError.AlreadyTerminal);
     expect((error as Error).message).toBe('thread "thread-1" has ended: it cannot be unpaused');
-    expect(ended.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 100);
+    expect(ended.turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 1);
     expect(ended.leases.pauseOf).not.toHaveBeenCalled();
 
     const nullRun = partsOf({ records: [record({ runId: null, status: "paused" })] });

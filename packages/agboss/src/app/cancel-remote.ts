@@ -1,13 +1,13 @@
 import { failedUndoThrown } from "./cancel-bound.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { InterruptKind } from "./interrupt-requests.js";
-import type { Turn } from "../turns/index.js";
+import type { OpenRoot, Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { endHeld, writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { boundOf, type CancelCommand } from "./cancel-paused.js";
 import type { ThreadKey } from "./live-runs.js";
 import { treeOf } from "./tree-ends.js";
-import { liveRootsOf, type RootRecord } from "./thread-roots.js";
+import { liveRootsOf } from "./thread-roots.js";
 import type { TreeState } from "./tree-move-types.js";
 
 /** Cancelling a thread whose execution runs on another instance (#360), split from `cancel-requests.ts`. */
@@ -107,12 +107,12 @@ export async function remoteInterrupt(
 async function askedRoots(
   parts: CancelParts,
   thread: ThreadKey,
-  running: readonly RootRecord[],
+  running: readonly OpenRoot[],
   ask: {
     readonly request: Parameters<typeof writeCancelRequest>[2];
     readonly command: CancelCommand;
   },
-): Promise<readonly Turn[]> {
+): Promise<readonly OpenRoot[]> {
   const { heldBy } = ask.command;
   if (heldBy === undefined) {
     for (const { runId } of running)

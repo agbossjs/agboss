@@ -48,7 +48,7 @@ async function heldForCall(status: OutboundCallStatus, effect: UnknownEffect = C
     },
     records: {
       findByTenantIdAndRunId: () => Promise.resolve({ threadId: "thread-1" } as never),
-      lastTurns: () => Promise.resolve([]),
+      findOpenRootsByThread: () => Promise.resolve([]),
     },
   };
   await keepUnknownEffects({ trees, tree: TREE }, "run-1", [effect]);

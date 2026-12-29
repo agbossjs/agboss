@@ -120,11 +120,11 @@ async function stalledClaim(
   await stalled.passed;
   const looked = gateOf();
   const own = canceller.resolve(ExecutionRecordRepository);
-  const last = own.lastTurns.bind(own);
-  vi.spyOn(own, "lastTurns").mockImplementationOnce(async (...args) => {
-    const turns = await last(...args);
+  const open = own.findOpenRootsByThread.bind(own);
+  vi.spyOn(own, "findOpenRootsByThread").mockImplementationOnce(async (...args) => {
+    const roots = await open(...args);
     looked.open();
-    return turns;
+    return roots;
   });
   const look = queue.findOpenByThread.bind(queue);
   // the first look finds the row put back

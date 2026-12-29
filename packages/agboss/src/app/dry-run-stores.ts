@@ -9,6 +9,7 @@ import type {
   NewSummary,
   NewThread,
   PrunedTurns,
+  OpenRoot,
   RecordEnd,
   Summary,
   ThreadStatusTransition,
@@ -134,6 +135,11 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
     return lastOf(production, await this.overlay.lastTurns(tenantId, threadId, limit), limit);
   }
 
+  // the run's own, as `findByStatus`: what is asked of an open root is never asked of production's
+  findOpenRootsByThread(tenantId: string, threadId: string): Promise<readonly OpenRoot[]> {
+    return this.overlay.findOpenRootsByThread(tenantId, threadId);
+  }
+
   async byIds(ids: readonly string[]): Promise<Turn[]> {
     return [...(await this.production.byIds(ids)), ...(await this.overlay.byIds(ids))];
   }
@@ -197,9 +203,7 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
   ): Promise<Summary[]> {
     const production = await this.production.latestSummaries(tenantId, threadId, memory, limit);
     const own = await this.overlay.latestSummaries(tenantId, threadId, memory, limit);
-    return [...production, ...own]
-      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
-      .slice(-limit);
+    return [...production, ...own].sort(byTime).slice(-limit);
   }
 
   async summaryCount(tenantId: string, threadId: string, memory: string): Promise<number> {

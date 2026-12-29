@@ -6,6 +6,7 @@ import type {
   NewSummary,
   NewTurn,
   NewThread,
+  OpenRoot,
   StatusContext,
   Summary,
   ThreadStatusTransition,
@@ -173,6 +174,14 @@ export abstract class ExecutionRecordRepository {
   abstract forgetStatusHistory(tenantId: string, threadId: string): Promise<void>;
   /** The last `limit` records of a thread, oldest first, those of the same instant in the order they were appended. */
   abstract lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]>;
+  /**
+   * The roots of a thread that are not over (#1609): its records that name a run (`runId`) and are `queued`, `running` or `paused`,
+   * of any workflow, oldest first, those of the same instant in the order they were appended — all of them, however many ended
+   * records the thread has. `app.cancel`, `app.stop` and `app.pause` find what to end or freeze by it, so it selects by status
+   * in one read, on an index of the open records, and reads and answers the fields of `OpenRoot` alone: never the task, the answer, the
+   * route or the steps, so a record that is not readable never refuses it.
+   */
+  abstract findOpenRootsByThread(tenantId: string, threadId: string): Promise<readonly OpenRoot[]>;
   abstract byIds(ids: readonly string[]): Promise<Turn[]>;
   /**
    * A page of the records with `query.status`, oldest first, those of the same instant in the order they

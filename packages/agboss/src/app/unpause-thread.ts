@@ -12,7 +12,7 @@ import type { UnpauseExecutionOptions, UnpauseOutput } from "./interrupt-types.j
 import { unpausedQueued } from "./pause-queued.js";
 import type { TreeMoves } from "./tree-moves.js";
 import { reportedResultOf } from "./result.js";
-import { isLiveRoot, isOpenRoot, ownRecordsOf } from "./thread-roots.js";
+import { isLiveRoot, ownOpenRootsOf } from "./thread-roots.js";
 import { requeuedUnbegun } from "./unpause-unbegun.js";
 
 /**
@@ -50,16 +50,16 @@ export async function unpauseThread(
   const command = { ownerId: caller.audit, reason };
   // the roots that did not begin first (#1890): a tree that moves below may take long
   const queued = await unpausedQueued(parts, accessOf(thread, caller), command);
-  const own = await ownRecordsOf(deps, thread);
+  const open = await ownOpenRootsOf(deps, thread);
   // the newest of a root that began and is not over
-  const record = own
+  const record = open
     .filter(isLiveRoot)
     .filter(({ runId }) => !queued.executionIds.has(runId))
     .at(-1);
   if (record === undefined) {
     if (queued.output !== undefined) return queued.output;
     // one that waits in the queue has not ended, and is not paused either
-    if (own.length > 0 && !own.some(isOpenRoot))
+    if (open.length === 0 && (await hasRecord(deps, thread)))
       throw new ExecutionError.AlreadyTerminal({
         message: `thread "${threadId}" has ended: it cannot be unpaused`,
       });
@@ -80,6 +80,15 @@ export async function unpauseThread(
   return withinChange(async () =>
     reportedResultOf(await moves.unpaused(state, call, command), deps),
   );
+}
+
+/** Whether the workflow has a record on the thread, by its newest: a thread is of one workflow. */
+async function hasRecord(
+  { turns, config }: CancelThreadParts["deps"],
+  { tenantId, threadId }: { readonly tenantId: string; readonly threadId: string },
+): Promise<boolean> {
+  const [newest] = await turns.lastTurns(tenantId, threadId, 1);
+  return newest?.workflow === config.name;
 }
 
 /**

@@ -101,6 +101,7 @@ describe("#481 AC2: a broken store fails the published suite of its contract", (
   it("a record store that finds a run only among its thread's last records fails the execution record contract (#808)", () => {
     expect(namesOf(run, RECORD_WINDOW, "fail")).toEqual([
       "a run's record is found by its id, however many later records its thread has (#808)",
+      "an open root is found however many later records its thread has, until its own record ends (#1609)",
     ]);
     expect(namesOf(run, RECORD_WINDOW, "pass")).toContain(PING_CASE);
   });

@@ -23,6 +23,7 @@ import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execu
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { applicationOn } from "../infrastructure/contracts/store-kinds.js";
+import { openAmong } from "./support/open-roots.js";
 
 const T0 = new Date("2026-01-05T09:00:00.000Z").getTime();
 const clock = { at: T0, now: () => new Date(clock.at) };
@@ -50,7 +51,8 @@ function surfaceOf(records: Records) {
         const threadId = records.threadOf(root);
         return Promise.resolve(threadId === undefined ? undefined : ({ threadId } as never));
       },
-      lastTurns: (_tenant, thread) => Promise.resolve(records.turnsOf(thread) as never),
+      findOpenRootsByThread: (_tenant, thread) =>
+        Promise.resolve(openAmong(records.turnsOf(thread)) as never),
     },
     clock,
   };
