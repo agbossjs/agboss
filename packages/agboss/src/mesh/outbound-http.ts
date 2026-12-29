@@ -23,6 +23,8 @@ export function meshHttpHeaderOf(
   audience: string | undefined,
   request: OutboundHttpRequest,
   application?: ApplicationContext,
+  /** The tenant a request made outside an execution is for (#1609): a handshake of a session kept for that tenant. */
+  sessionTenantId?: string,
 ): string | undefined {
   const running = runningFrame();
   const context = running?.execution.tenant.application ?? application;
@@ -30,14 +32,14 @@ export function meshHttpHeaderOf(
   if (audience === undefined || bytes === undefined) return undefined;
   const signer = signerOf(context);
   if (signer === undefined) return undefined;
-  // a handshake or a call outside an execution has no tenant to propagate
+  // a handshake or a call outside an execution has no tenant to propagate, unless its session is one tenant's
   const propagate = signer.peers.get(audience)?.propagateTenant === true;
   return signMeshHttp(signer, {
     audience,
     method: request.method,
     url: request.url,
     body: bytes,
-    tenantId: propagate ? running?.execution.tenant.tenantId : undefined,
+    tenantId: propagate ? (running?.execution.tenant.tenantId ?? sessionTenantId) : undefined,
   });
 }
 
@@ -55,6 +57,16 @@ export function signatureTo(audience: string | undefined): MeshSignature | undef
   if (audience === undefined || signer?.keys.signingKey === undefined) return undefined;
   const hasTenant = signer.peers.get(audience)?.propagateTenant === true;
   return { application: signer.application, hasTenant };
+}
+
+/**
+ * The tenant that the running execution's requests to `audience` are signed for (a peer with `propagateTenant`); `undefined`:
+ * they name none. The receiver knows their caller by it, so one that ties a session to its caller has a session per tenant (#1609).
+ */
+export function propagatedTenantOf(audience: string | undefined): string | undefined {
+  return signatureTo(audience)?.hasTenant === true
+    ? runningFrame()?.execution.tenant.tenantId
+    : undefined;
 }
 
 const runningFrame = (): Frame | undefined => {

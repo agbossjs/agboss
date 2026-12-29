@@ -9,8 +9,8 @@ import { McpSessionLost } from "./session-lost.js";
 
 /**
  * The session of one MCP server over time (#1609): a server that restarts or lets a session idle out answers 404 to a request
- * that carries the session's id, and never knows that session again. The next call then opens a new one. One session serves all
- * the callers of the application, so it is opened, asked after and ended as the application was when it started.
+ * that carries the session's id, and never knows that session again. The next call then opens a new one. A session serves
+ * many callers of the application, so it is opened, asked after and ended as the application was when it started.
  */
 
 /** One session: its client, and the tools the server listed when it opened. */
@@ -78,10 +78,19 @@ export class McpSession {
     }
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    return this.#shut((client) => client.close());
+  }
+
+  /** Closes a session no call works in, on the server too. */
+  end(): Promise<void> {
+    return this.#shut((client) => this.#asOpener(() => endSession(client)));
+  }
+
+  async #shut(endOne: (client: Client) => Promise<void>): Promise<void> {
     this.#closing.abort();
     this.#current = undefined;
-    await Promise.all([...this.#calls.keys()].map((link) => link.client.close()));
+    await Promise.all([...this.#calls.keys()].map((link) => endOne(link.client)));
     this.#calls.clear();
     // its client is closed by the time it settles
     await this.#opening?.catch(() => undefined);
@@ -99,7 +108,7 @@ export class McpSession {
     if (this.#hasClosed()) throw new McpError.Unavailable({ isNotExecuted: true });
     const link = await this.open(this.#closing.signal);
     if (this.#hasClosed()) {
-      await link.client.close();
+      await endSession(link.client);
       throw new McpError.Unavailable({ isNotExecuted: true });
     }
     this.#calls.set(link, 0);

@@ -1,10 +1,11 @@
 /**
- * #1609 (review of the reconnect): one session of a server serves every caller of the application. It is opened as the
+ * #1609 (review of the reconnect): one session of a server serves every caller of the application whose tenant is not signed
+ * (`mcp-propagated-tenant.test.ts` has the others). It is opened as the
  * application was at its start, never as the caller whose call opens it again; a 404 that only says "not your session" to one
  * caller leaves it open for the others; and a session given up is ended on the server too.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -22,11 +23,16 @@ import { Clock, SystemClock } from "../../../src/infrastructure/clock.js";
 import { Logger, SilentLogger } from "../../../src/infrastructure/logger.js";
 import { McpEndpoint } from "../../../src/mcp/mcp-endpoint.decorator.js";
 import { mcpHttpListener } from "../../../src/mcp/mcp-http-listener.js";
-import { rememberMeshSettings } from "../../../src/mesh/mesh-settings.js";
+import {
+  rememberContextMeshSettings,
+  rememberMeshSettings,
+} from "../../../src/mesh/mesh-settings.js";
 import { connectMcpServers, mcpServer } from "../../../src/tools/index.js";
 import { defaultTransport, type TransportFactory } from "../../../src/tools/mcp/connect.js";
 import { testFrame } from "../../helpers/frame.js";
+import { MESH_DEFAULTS } from "../../helpers/mesh-settings.js";
 import { headerOf, ORIGIN, receiverOf } from "../../helpers/mesh-http-peer.js";
+import { fakeMcpServer } from "./fake-server.js";
 import { ChatStart } from "../../testing/fixtures/desk.workflow.js";
 
 /** Whom the host serves now, in a context of its own: what `getHeaders()` reads. */
@@ -248,10 +254,10 @@ describe("#1609: a 404 that only says 'not your session'", () => {
     expect(watched.count("DELETE")).toBe(0);
   });
 
-  it("a mesh peer whose tenant is signed: named and signed as its call is, it is not sent again", async () => {
+  it("a mesh peer given another tenant than its session's: named and signed as its call is, it is not sent again", async () => {
     const watched = watchedFetch();
     const { url, runs } = await agbossServer(true);
-    // as `meshHttpHeaderOf` signs for a peer with `propagateTenant`: the tenant of an execution, none at the handshake
+    // a signer that names a tenant the client does not know of: the call goes in the application's own session
     const signed: TransportFactory = (name, server, headers) =>
       defaultTransport(name, server, headers, ({ method, body }) =>
         headerOf({
@@ -382,5 +388,51 @@ describe("#1609: a session given up", () => {
       expect(watched.count("DELETE")).toBe(1);
     });
     expect(await as("alice")).toEqual(service);
+  });
+});
+
+describe("#1609: a server over stdio, declared an AGBoss application that trusts the signed tenant", () => {
+  it("has one process, whatever tenant calls: nothing is signed there", async () => {
+    const echo = {
+      name: "echo",
+      inputSchema: {},
+      outputSchema: {},
+      call: () => ({ content: [], structuredContent: { ok: true } }),
+    };
+    const waiting = [await fakeMcpServer([echo]), await fakeMcpServer([echo])];
+    const started = vi.fn<TransportFactory>(() => {
+      const next = waiting.shift();
+      if (next === undefined) throw new Error("a third process");
+      return next;
+    });
+    const local = mcpServer("local");
+    const tool = local.tool({
+      tool: "echo",
+      description: "Echoes",
+      input: z.object({}),
+      output: z.unknown(),
+    });
+    const server = {
+      transport: McpTransport.Stdio as const,
+      command: "unused",
+      target: { application: "trusting", endpoint: "local-mcp" },
+    };
+    const connections = await connectMcpServers({ local: server }, [local], [tool], {}, started);
+    closers.push(() => connections.close());
+    const frame = testFrame();
+    rememberContextMeshSettings(frame.execution.tenant.application, {
+      ...MESH_DEFAULTS,
+      application: "caller",
+      keys: { signingKey: generateKeyPairSync("ed25519").privateKey, peers: new Map() },
+      clock: new SystemClock(),
+      peers: new Map([["trusting", { allowEndpoints: undefined, propagateTenant: true }]]),
+    } as never);
+    const hop = { application: "a", start: "a-start", executionId: "e-1" };
+    const inMesh = { ...frame, execution: { ...frame.execution, mesh: { chain: [hop] } } };
+
+    const answer = await runInFrame(inMesh, () => tool.invoke({}, ctx));
+
+    expect(answer).toMatchObject({ kind: "ok" });
+    expect(started).toHaveBeenCalledTimes(1);
   });
 });

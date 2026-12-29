@@ -9,7 +9,7 @@ import type { ApplicationContext } from "../../src/flow/context/application-cont
 import { runInFrame, type FrameSpec } from "../../src/flow/context/frame.js";
 import { httpBodyHashOf } from "../../src/mesh/mesh-http.js";
 import { readJws } from "../../src/mesh/mesh-jws.js";
-import { meshHttpHeaderOf, signatureTo } from "../../src/mesh/outbound-http.js";
+import { meshHttpHeaderOf, propagatedTenantOf, signatureTo } from "../../src/mesh/outbound-http.js";
 import {
   rememberContextMeshSettings,
   rememberContextMeshSigner,
@@ -165,5 +165,36 @@ describe("#1619: how a call is signed, as its record keeps it", () => {
       undefined,
     );
     expect(await runInFrame(keyless, () => Promise.resolve(signatureTo("plain")))).toBe(undefined);
+  });
+});
+
+describe("#1609: a session kept for one tenant", () => {
+  const signedFor = (audience: string) =>
+    claimsOf(meshHttpHeaderOf(audience, request("{}"), signerContext(), "acme"));
+
+  it("its requests outside a step are signed for that tenant, to a peer that takes it only", () => {
+    expect(signedFor("trusting").tenantId).toBe("acme");
+    expect(signedFor("plain")).not.toHaveProperty("tenantId");
+  });
+
+  it("a running step's own tenant goes before it", async () => {
+    const frame = stepFrame();
+
+    const claims = await runInFrame(frame, () => Promise.resolve(signedFor("trusting")));
+
+    expect(claims.tenantId).toBe(frame.execution.tenant.tenantId);
+  });
+
+  it("the tenant is the running step's, and none where the request names none", async () => {
+    const frame = stepFrame();
+    const audiences = ["trusting", "plain", "stranger", undefined];
+
+    const tenants = await runInFrame(frame, () =>
+      Promise.resolve(audiences.map(propagatedTenantOf)),
+    );
+
+    const { tenantId } = frame.execution.tenant;
+    expect(tenants).toEqual([tenantId, undefined, undefined, undefined]);
+    expect(propagatedTenantOf("trusting")).toBeUndefined();
   });
 });

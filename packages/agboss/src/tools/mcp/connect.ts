@@ -22,7 +22,8 @@ import { outboundMeshOf, type OutboundMesh } from "../../mesh/outbound-mesh.js";
 import { takeRunReport } from "../../mesh/mesh-report.js";
 import { inCall, mcpFetchOf } from "./live-fetch.js";
 import { contractProblems, endSession, openClient } from "./open-client.js";
-import { McpSession, type AsStarted, type McpLink } from "./session.js";
+import { ServerSessions } from "./server-sessions.js";
+import type { AsStarted, McpLink, McpSession } from "./session.js";
 import { McpSessionLost } from "./session-lost.js";
 import { MAX_TIMER_DELAY } from "../../units/timer-limits.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
@@ -126,33 +127,77 @@ async function inSession<T>(
 }
 
 const callerFor =
-  (session: McpSession, audience: string | undefined): McpCaller =>
-  async (tool, input, signal) => {
-    // the wire takes plain JSON: a validated input is a DTO class instance, which the SDK's record
-    // check refuses (what is sent is what the bodyHash binds)
-    const args = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
-    const link = await session.link(signal);
-    link.check(tool, args);
-    // the arguments as sent are what the envelope's bodyHash binds (#398 PR 2), addressed to the
-    // server's application when it declares one (PR 3)
-    const mesh = outboundMeshOf(JSON.stringify(args), audience);
-    const meta = mesh === undefined ? {} : { _meta: callMetaOf(mesh) };
-    const params = { name: tool, arguments: args, ...meta };
-    const result = await withAnswerWatch(
-      audience !== undefined, // `target.application` declares the server an AGBoss application
-      () =>
-        inSession(session, link, signal, (client) =>
-          inCall(signal, () => client.callTool(params, undefined, { signal, timeout: NO_TIMEOUT })),
-        ),
-      (error, isNotExecuted) => callFailureOf(error, signal, isNotExecuted),
+  (sessions: ServerSessions, audience: string | undefined): McpCaller =>
+  (tool, input, signal) =>
+    sessions.using(signal, async (session) => {
+      // the wire takes plain JSON: a validated input is a DTO class instance, which the SDK's record
+      // check refuses (what is sent is what the bodyHash binds)
+      const args = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
+      const link = await session.link(signal);
+      link.check(tool, args);
+      // the arguments as sent are what the envelope's bodyHash binds (#398 PR 2), addressed to the
+      // server's application when it declares one (PR 3)
+      const mesh = outboundMeshOf(JSON.stringify(args), audience);
+      const meta = mesh === undefined ? {} : { _meta: callMetaOf(mesh) };
+      const params = { name: tool, arguments: args, ...meta };
+      const result = await withAnswerWatch(
+        audience !== undefined, // `target.application` declares the server an AGBoss application
+        () =>
+          inSession(session, link, signal, (client) =>
+            inCall(signal, () =>
+              client.callTool(params, undefined, { signal, timeout: NO_TIMEOUT }),
+            ),
+          ),
+        (error, isNotExecuted) => callFailureOf(error, signal, isNotExecuted),
+      );
+      const reported = resultMetaOf(result);
+      if (mesh !== undefined && typeof reported === "object" && reported !== null)
+        takeRunReport("mcp", Reflect.get(reported, MESH_REPORT_META_KEY), mesh.bodyHash);
+      // a mesh limit's facts are a verified peer's word only: a server we did not address and sign
+      // for (no `target.application`) has its error `_meta` dropped, so its text reaches nothing
+      return mesh === undefined || audience === undefined ? withoutMeshError(result) : result;
+    });
+
+/** The sessions with the server of `handle`, each checked against the facades `used` when it opens; the first is not open yet. */
+function sessionsOf(
+  handle: McpServerHandle<string>,
+  used: readonly McpFacade[],
+  server: { readonly config: McpServerConfig; readonly resolved: ResolvedMcpServer },
+  { atStart, makeTransport, identity }: Connecting,
+): ServerSessions {
+  const audience = server.config.target?.application;
+  const open = async (closing: AbortSignal, tenantId?: string): Promise<McpLink> => {
+    const transport = makeTransport(handle.name, server.resolved, handle.headers, (request) =>
+      meshHttpHeaderOf(audience, request, identity.application, tenantId),
     );
-    const reported = resultMetaOf(result);
-    if (mesh !== undefined && typeof reported === "object" && reported !== null)
-      takeRunReport("mcp", Reflect.get(reported, MESH_REPORT_META_KEY), mesh.bodyHash);
-    // a mesh limit's facts are a verified peer's word only: a server we did not address and sign
-    // for (no `target.application`) has its error `_meta` dropped, so its text reaches nothing
-    return mesh === undefined || audience === undefined ? withoutMeshError(result) : result;
+    const { client, tools } = await openClient(transport, identity, closing);
+    const problems = contractProblems(used, tools);
+    if (problems.length > 0) {
+      await endSession(client);
+      throw new McpError.Contract({ message: `MCP contract drift:\n- ${problems.join("\n- ")}` });
+    }
+    // what cannot be checked is said once, not again for every tenant
+    const log = tenantId === undefined ? identity.log : undefined;
+    return { client, tools, check: argumentsCheckOf(handle.name, tools, log) };
   };
+  const sessions: ServerSessions = new ServerSessions({
+    atStart,
+    open,
+    // over stdio nothing is signed, and a session is a process
+    signedFor: server.resolved.transport === McpTransport.Http ? audience : undefined,
+    listed: (tools) => {
+      handle.bind(callerFor(sessions, audience), tools);
+    },
+  });
+  return sessions;
+}
+
+/** What every server is connected with. */
+interface Connecting {
+  readonly atStart: AsStarted;
+  readonly makeTransport: TransportFactory;
+  readonly identity: McpIdentity;
+}
 
 /**
  * Connects every server used by a facade, checks contracts and binds the facades.
@@ -168,13 +213,13 @@ export async function connectMcpServers(
   identity: McpIdentity = { name: "agboss", version: "0.0.0" },
 ): Promise<McpConnections> {
   // sessions serve every caller: a later one is opened as the first, not as the caller whose call needs it (`getHeaders()`)
-  const atStart: AsStarted = AsyncLocalStorage.snapshot();
-  const sessions: McpSession[] = [];
+  const connecting = { atStart: AsyncLocalStorage.snapshot(), makeTransport, identity };
+  const connected: ServerSessions[] = [];
   const closeAll = async (): Promise<void> => {
     handles.forEach((handle) => {
       handle.bind(undefined);
     });
-    await Promise.all(sessions.map((session) => session.close()));
+    await Promise.all(connected.map((sessions) => sessions.close()));
   };
   try {
     for (const handle of handles) {
@@ -184,25 +229,9 @@ export async function connectMcpServers(
       // a server used by a facade and not declared: nothing to connect to
       if (config === undefined) throw new McpError.Unavailable();
       const resolved = resolvedServerOf(handle.name, config, env);
-      const open = async (closing: AbortSignal): Promise<McpLink> => {
-        const transport = makeTransport(handle.name, resolved, handle.headers, (request) =>
-          meshHttpHeaderOf(config.target?.application, request, identity.application),
-        );
-        const { client, tools } = await openClient(transport, identity, closing);
-        const problems = contractProblems(used, tools);
-        if (problems.length > 0) {
-          await endSession(client);
-          throw new McpError.Contract({
-            message: `MCP contract drift:\n- ${problems.join("\n- ")}`,
-          });
-        }
-        return { client, tools, check: argumentsCheckOf(handle.name, tools, identity.log) };
-      };
-      const session: McpSession = new McpSession(atStart, open, ({ tools }) => {
-        handle.bind(callerFor(session, config.target?.application), tools);
-      });
-      sessions.push(session);
-      await session.link();
+      const sessions = sessionsOf(handle, used, { config, resolved }, connecting);
+      connected.push(sessions);
+      await sessions.start();
     }
   } catch (error) {
     await closeAll();
