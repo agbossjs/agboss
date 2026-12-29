@@ -17,6 +17,9 @@ export default defineConfig({
       "tests/run/ledger-memory-units.test.ts",
       "tests/run/ledger-compaction.test.ts",
       "tests/run/ledger-compaction-parts.test.ts",
+      // #1661: what is due beside a turn that has not ended and a thread's limits
+      "tests/run/compaction-due.test.ts",
+      "tests/memory/kept-history.test.ts",
     ],
   },
 });

@@ -46,12 +46,9 @@ const toSummary = (row: unknown): Summary => {
 const Count = z.object({ n: z.number() });
 const Seq = z.object({ seq: z.number() });
 
-const seqOf = (db: DatabaseSync, turnId: string): number =>
-  Seq.parse(db.prepare("SELECT rowid AS seq FROM terns WHERE id = ?").get(turnId)).seq;
-
 /**
- * The position of a turn that may be gone (#1661): a single summary keeps the turn it began at, which the window of an active
- * thread may have pruned since; 0 then, as before the thread's first turn.
+ * The position of a turn, 0 for one that is gone (#1661), as before the thread's first turn: a run beside this one may have
+ * pruned it, and a single summary keeps the turn it began at.
  */
 const seqOrZero = (db: DatabaseSync, turnId: string): number => {
   const row = db.prepare("SELECT rowid AS seq FROM terns WHERE id = ?").get(turnId);
@@ -99,7 +96,7 @@ function turnReads(db: DatabaseSync): Pick<MemoryStore, "uncovered" | "before" |
            ORDER BY rowid DESC LIMIT ?) ORDER BY seq`,
           tenantId,
           threadId,
-          seqOf(db, turnId),
+          seqOrZero(db, turnId),
           limit,
         ),
       ),
@@ -108,25 +105,45 @@ function turnReads(db: DatabaseSync): Pick<MemoryStore, "uncovered" | "before" |
         Count.parse(
           db
             .prepare(`SELECT COUNT(*) AS n FROM terns WHERE ${OF_THREAD} AND rowid <= ?`)
-            .get(tenantId, threadId, seqOf(db, turnId)),
+            .get(tenantId, threadId, seqOrZero(db, turnId)),
         ).n,
       ),
   };
 }
 
 /**
+ * Whether another run was here first: a turn the summary newly covers — its last, or its first new one — is gone, or already
+ * covered by a summary of the same memory. Two runs of a thread may summarise the same turns at once; the first one counts.
+ */
+function isTaken(
+  db: DatabaseSync,
+  summary: Pick<NewSummary, "tenantId" | "threadId" | "memory">,
+  toSeq: number,
+  firstNewTurnId: string | undefined,
+): boolean {
+  const { tenantId, threadId, memory } = summary;
+  const firstSeq = firstNewTurnId === undefined ? toSeq : seqOrZero(db, firstNewTurnId);
+  const covered = lastCovered(db, tenantId, threadId, memory);
+  // a turn that is gone is at 0: never above what is covered
+  return Math.min(firstSeq, toSeq) <= covered;
+}
+
+/**
  * The summary's row in one write transaction with what it reads: the erased check of the tree that wrote it (#1471), then the
- * turns it covers — an erasure beside it takes the row with them or refuses it.
+ * turns it covers — an erasure beside it takes the row with them or refuses it. `undefined`, nothing written: `isTaken`.
  */
 function insertSummary(
   db: DatabaseSync,
   createdAt: string,
-  { rootExecutionId, ...summary }: NewSummary,
+  given: NewSummary,
   refuseErased: ErasedWriteGuard,
-): Summary {
+): Summary | undefined {
+  const { rootExecutionId, firstNewTurnId, ...summary } = given;
   return inWriteTransaction(db, () => {
     if (rootExecutionId !== undefined)
       refuseErased({ tenantId: summary.tenantId, rootExecutionId }, "addSummary");
+    const toSeq = seqOrZero(db, summary.toTurnId);
+    if (isTaken(db, summary, toSeq, firstNewTurnId)) return undefined;
     const stored: Summary = { ...summary, id: randomUUID(), createdAt };
     db.prepare("INSERT INTO summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
       stored.id,
@@ -136,7 +153,7 @@ function insertSummary(
       stored.fromTurnId,
       stored.toTurnId,
       seqOrZero(db, stored.fromTurnId),
-      seqOf(db, stored.toTurnId),
+      toSeq,
       stored.turns,
       storedTextOf(stored.text),
       stored.costUsd,

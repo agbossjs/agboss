@@ -238,12 +238,13 @@ export class HelpModelReranker {}
 ```ts file=src/desk/memories/conversation/conversation.memory.ts
 // memories/conversation/conversation.memory.ts — how long a thread is kept, what readers see of it, what happens to old turns
 import { CompactionStrategy, Memory, inline } from "@agboss/core";
-import { days } from "@agboss/core/units";
+import { days, megabytes } from "@agboss/core/units";
 
 @Memory({
  name: "conversation-memory",
  description: "Remembers a conversation for 30 days, summarising old turns",
  ttl: days(30), // required: a duration, or Ttl.Forever
+ keptHistory: { maxSize: megabytes(8), maxTurns: 1000 }, // required: a size, a number of turns or both, or KeptHistory.Unlimited
  uncompactedTurns: 8, // the last 8 turns in full (TurnLimit.All: every turn); default 5
  turnsBetweenCompactions: 5,
  compaction: {
@@ -284,11 +285,13 @@ class KnowledgeGraphService {
 ```ts file=src/desk/memories/graph-memory/graph-memory.memory.ts
 // memories/graph-memory/graph-memory.memory.ts — the facts go to a knowledge graph, its summary to readers
 import { ExecutionContext, Memory, Ttl, type CompactionInput } from "@agboss/core";
+import { megabytes } from "@agboss/core/units";
 
 @Memory({
  name: "graph-memory",
  description: "Keeps the facts of old turns in a knowledge graph",
  ttl: Ttl.Forever,
+ keptHistory: { maxSize: megabytes(8), maxTurns: 1000 },
  uncompactedTurns: 3,
  turnsBetweenCompactions: 4,
  deps: [KnowledgeGraphService, ExecutionContext], // KnowledgeGraphService in the workflow's providers

@@ -24,7 +24,7 @@ const EVOLVE = [
 const REF09 = "agboss/references/09-persistence-k8s-and-deploy.md";
 const GATES: Readonly<Record<string, readonly string[]>> = {
   G1: ["Compression.zstd()", "PayloadCompressor", 'observability: "summary"'],
-  G2: ["runTtl", "historyTtl", "maxKeptTurns", "fullPayloadGraceWindow", "Ttl.Forever"],
+  G2: ["runTtl", "historyTtl", "keptHistory", "fullPayloadGraceWindow", "Ttl.Forever"],
   G3: ["@PiiPolicy", "piiSecret"],
   G4: ["@Budget", "loopPolicy", "holdPolicy"],
   G5: ["ExecutionRole"],

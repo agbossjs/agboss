@@ -49,8 +49,8 @@ of a networked store is `npx agboss db migrate` (stop the old version first; liv
 
 ### Ask before you set a storage policy
 
-`compression`, `runTtl`, `historyTtl`, `fullPayloadGraceWindow` and a memory's `ttl` / `maxKeptTurns`
-have no safe default: ask the person (`00-quiz-protocol.md`, gates G1 and G2) unless they or the code
+`compression`, `runTtl`, `historyTtl`, `fullPayloadGraceWindow` and a memory's `ttl` / `keptHistory`
+have no silent default: ask the person (`00-quiz-protocol.md`, gates G1 and G2) unless they or the code
 already said. Ask `compression` when a run keeps ticks, feeds or arrays over 4 KB: `Compression.zstd()`,
 `Compression.gzip()`, `Compression.brotli()`, `Compression.deflate()` or your own `PayloadCompressor` on
 `@DatabaseStorage({ compression })` (it changes only data stored afterwards; already stored data stays

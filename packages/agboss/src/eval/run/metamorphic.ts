@@ -77,6 +77,7 @@ async function variantFailures(
     attempt,
     "beforeAttempt",
   );
+  const after = hooksOf(suiteParts, written, "afterAttempt");
   let found: VariantFound;
   try {
     found =
@@ -90,10 +91,15 @@ async function variantFailures(
             }),
           })
         : { failures: [`${label}: ${before.code}`], spentUsd: usd(0), spentTokens: 0 };
-  } finally {
-    await runHooks(hooksOf(suiteParts, written, "afterAttempt"), attempt, "afterAttempt");
+  } catch (error) {
+    // the variant broke for a reason of its own: the cleanup still happens, and it is the one that is thrown
+    await runHooks(after, attempt, "afterAttempt");
+    throw error;
   }
-  return found;
+  const notCleaned = await runHooks(after, attempt, "afterAttempt");
+  if (notCleaned === undefined) return found;
+  const failure = `${label}: ${notCleaned.code}: ${notCleaned.message}`;
+  return { ...found, failures: [...found.failures, failure] };
 }
 
 async function variantOn(

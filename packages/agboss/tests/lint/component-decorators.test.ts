@@ -109,7 +109,7 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
   ),
   Arbiter: statefulClass('@Arbiter({ name: "in-range-arbiter" })', "isInRange(): void"),
   Memory: statefulClass(
-    '@Memory({ name: "graph-memory", description: "d", ttl: Ttl.Forever, turnsBetweenCompactions: 5 })',
+    '@Memory({ name: "graph-memory", description: "d", ttl: Ttl.Forever, turnsBetweenCompactions: 5, keptHistory: { maxTurns: 1000 } })',
     "async compact(): Promise<void>",
   ),
   Budget: statefulClass(

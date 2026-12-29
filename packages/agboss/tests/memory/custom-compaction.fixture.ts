@@ -48,7 +48,7 @@ export class KnowledgeGraphService {
   uncompactedTurns: 1,
   turnsBetweenCompactions: 2,
   // #1661: the positions `result.compacted` reports count the turns a thread still holds: none of these few is pruned
-  maxKeptTurns: 50,
+  keptHistory: { maxTurns: 50 },
   deps: [KnowledgeGraphService, ExecutionContext],
 })
 export class GraphMemory {
@@ -71,6 +71,7 @@ export class GraphMemory {
   name: "graph-memory",
   description: "Keeps the facts of old turns in a knowledge graph",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 1,
   turnsBetweenCompactions: 2,
 })

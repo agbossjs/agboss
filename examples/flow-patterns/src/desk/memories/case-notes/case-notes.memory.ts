@@ -1,4 +1,5 @@
 import { Memory, Ttl, type CompactionInput } from "@agboss/core";
+import { megabytes } from "@agboss/core/units";
 import { CaseNotesService } from "../../services/case-notes.service.js";
 
 /**
@@ -9,6 +10,7 @@ import { CaseNotesService } from "../../services/case-notes.service.js";
   name: "case-notes-memory",
   description: "Keeps old turns as case notes",
   ttl: Ttl.Forever,
+  keptHistory: { maxSize: megabytes(8), maxTurns: 1000 },
   uncompactedTurns: 2,
   turnsBetweenCompactions: 1,
   deps: [CaseNotesService],

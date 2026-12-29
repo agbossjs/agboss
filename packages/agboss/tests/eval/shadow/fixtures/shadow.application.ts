@@ -146,7 +146,12 @@ export class ShadowAuditAction {
   }
 }
 
-@Memory({ name: "shadow-thread-memory", description: "The thread", ttl: Ttl.Forever })
+@Memory({
+  name: "shadow-thread-memory",
+  description: "The thread",
+  ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
+})
 export class ShadowThreadMemory {}
 
 @Agent({

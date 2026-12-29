@@ -15,10 +15,10 @@ before that start:
 | What is deleted | When | What keeps it |
 | --- | --- | --- |
 | a finished run older than `runTtl`, of a workflow with no `@Memory` | the first retention sweeps | `retention: { runTtl: Ttl.Forever }` on `@Application`, or a duration that is long enough |
-| the older turns of a thread with a `@Memory`, past twice the window its readers see | the next run of that thread | `maxKeptTurns: Ttl.Forever` on the `@Memory` |
+| the older turns of a thread with a `@Memory`, past the `keptHistory` you set on it | the next run of that thread | `keptHistory: KeptHistory.Unlimited` on the `@Memory` |
 
 The execution history (`retention.executionRecords`) is not touched by either. Details: [`runTtl`](#every-workflow-without-a-memory-needs-runttl),
-[`maxKeptTurns`](#an-active-thread-keeps-a-window-of-turns).
+[`keptHistory`](#every-memory-needs-kepthistory).
 
 What was removed or renamed has no alias unless this page names one.
 
@@ -46,7 +46,7 @@ The defects of 0.1.3, each with what to do after the upgrade, are on [Known issu
 - Upgrade `@agboss/core`, `@agboss/cli` and every store and channel package you use to 0.1.4 together.
 - Make the changes of [What you change in your code](#what-you-change-in-your-code) that apply to you. Do it before the
   migration: `agboss db migrate` builds your application, so an application that does not assemble cannot migrate.
-- Set `runTtl` and `maxKeptTurns` as you want them (the warning at the top).
+- Set `runTtl` and `keptHistory` as you want them (the warning at the top).
 - Run `agboss check` until it passes.
 - If you attest your builds, build and attest again ([CLI, gates and evals](#cli-gates-and-evals)). A manifest of 0.1.3 stops the start.
 - Leave `idempotencySecret` and `piiSecret` as they are. A new `idempotencySecret` goes out later, in two rollouts, once every
@@ -249,16 +249,19 @@ export class SupportApplication {}
 - Such a workflow no longer stores its start input in `Turn.task`; the text there is `start <name> [stateless]`. Code that read the
   input from it takes it from the execution history.
 
-#### An active thread keeps a window of turns
+#### Every memory needs `keptHistory`
 
-A thread with a `@Memory` now keeps twice as many finished turns as its readers see (`uncompactedTurns × 2`). Older ones are removed when
-the next run of the thread begins, those of 0.1.3 too. A turn that a compaction has not summarised yet stays. If you need them all:
+A `@Memory` must say how much of a thread it keeps (#1661). Without it the application does not assemble:
+`[memory.kept-history-required]`.
 
 ```ts no-check: a fragment
-@Memory({ ttl: days(90), maxKeptTurns: Ttl.Forever })
+@Memory({ ttl: days(90), keptHistory: { maxSize: megabytes(8), maxTurns: 1000 } }) // under about 10 MB a thread
+@Memory({ ttl: days(90), keptHistory: KeptHistory.Unlimited }) // every turn, as 0.1.3 did
 ```
 
-See [Memory Management](Memory-Management#an-active-thread-keeps-a-window-of-turns-maxkeptturns-1661).
+Give a size, a number of turns or both; with both the limit reached first applies. The size counts what is stored after compaction. The
+oldest turns past the limit are removed when the next run of the thread begins, **those of 0.1.3 too**; a memory that compacts summarises
+them first. See [Memory Management](Memory-Management#how-much-of-a-thread-is-kept-kepthistory-1661).
 
 #### `sensitive` fields of an A2A agent need a `piiSecret`
 
@@ -721,7 +724,9 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | | `hasClaimable(eligibility?, fairness?)` | whether `claimFirstByStatusQueuedOrderByDepthDesc` with the same arguments would claim a child for this instance now; a read (#1609). The roots of an instance wait only for such a child |
 | `RootExecutionQueueRepository` | `claimNextQueued(eligibility?, codecs?, fairness?, refused?)` | the new last argument names roots (`tenantId`, `executionId`) the instance cannot run: the claim skips them, and the later queued roots of their threads, and charges no one for them (#1609). A store that ignores it lets one such root stop the queue |
 | `ExecutionRecordRepository` | `appendIfRunAbsent(turn, context?)` | the record of a run is written once, however many instances try |
-| | `pruneThreadTurns(tenantId, threadId, keepLatest, …)` | removes finished turns past the window, never a running, paused, queued or pinned one, and what hangs on them |
+| | `pruneThreadTurns(tenantId, threadId, limits, compactions?, isPinned?)` | removes the summaries nobody reads and the finished turns past the limits (`turnsPastLimits`), never a running, paused, queued or pinned one, and what hangs on them ([Your own store](Your-own-store#the-limits-of-a-thread-1661)) |
+| | `addSummary(summary)` | writes nothing and answers `undefined` when a turn it newly covers is gone or already covered |
+| | `before`, `turnNumber` | answer `[]` and 0 for a turn that is gone, they do not throw |
 | | `append(turn, context?, expected?)` | refuses the write when the thread's owner is not the `expected` one |
 | | `createThread` | compares the workflow too, before it makes a swept thread again |
 | `FileRepository` | `deleteFile(file)` | removes one file of one owner; the same id of another owner stays |

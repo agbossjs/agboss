@@ -1804,7 +1804,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
 
 // @public
 export abstract class ExecutionRecordRepository {
-    abstract addSummary(summary: NewSummary): Promise<Summary>;
+    abstract addSummary(summary: NewSummary): Promise<Summary | undefined>;
     abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
     abstract appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
         readonly turn: Turn;
@@ -1831,7 +1831,7 @@ export abstract class ExecutionRecordRepository {
     abstract latestSummaries(tenantId: string, threadId: string, memory: string, limit: number): Promise<Summary[]>;
     abstract markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract ping(): Promise<void>;
-    abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[], isPinned?: PinnedRun): Promise<number>;
+    abstract pruneThreadTurns(tenantId: string, threadId: string, limits: readonly KeptHistoryLimit[], compactions?: readonly KeptSummaries[], isPinned?: PinnedRun): Promise<PrunedTurns>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     static readonly store: StoreDescriptor;
@@ -2491,6 +2491,9 @@ export const isPollDueAt: (pause: PauseRecord, at: Date) => pause is PauseRecord
 };
 
 // @public
+export const isReadableTurn: (turn: Pick<Turn, "status" | "replyWith">) => boolean;
+
+// @public
 export const isSameVisit: (one: VisitOfStep, other: VisitOfStep) => boolean;
 
 // @public
@@ -2556,11 +2559,28 @@ export interface JudgeVerdictRecord {
 }
 
 // @public
+export type KeptHistoryLimit = {
+    readonly maxSize: Bytes;
+    readonly maxTurns?: number | undefined;
+} | {
+    readonly maxTurns: number;
+    readonly maxSize?: Bytes | undefined;
+};
+
+// @public
 export interface KeptRoot {
     // (undocumented)
     readonly executionId: string;
     // (undocumented)
     readonly tenantId: string;
+}
+
+// @public
+export interface KeptSummaries {
+    // (undocumented)
+    readonly memory: string;
+    // (undocumented)
+    readonly summaries: number;
 }
 
 // @public (undocumented)
@@ -2885,6 +2905,7 @@ export interface NewStatusTransition {
 
 // @public (undocumented)
 export interface NewSummary extends Omit<Summary, "id" | "createdAt"> {
+    readonly firstNewTurnId?: string | undefined;
     readonly rootExecutionId?: string | undefined;
 }
 
@@ -3894,6 +3915,12 @@ export const probingOn: (connection: () => {
     readonly database: DatabaseSync;
     serve<T>(work: () => T): Promise<Awaited<T>>;
 }, map: DataMap) => (tree: ProbedTree) => Promise<boolean>;
+
+// @public
+export interface PrunedTurns {
+    readonly removed: number;
+    readonly unsummarised: number;
+}
 
 // @public
 export enum QueueBalancingStrategy {
@@ -5038,6 +5065,14 @@ export interface SetAsideMailbox {
 }
 
 // @public
+export interface SizedTurn {
+    readonly bytes: number;
+    readonly isReadable: boolean;
+    // (undocumented)
+    readonly status: TurnStatus;
+}
+
+// @public
 export type SkippedSlotCounts = Readonly<Partial<Record<string, number>>>;
 
 // @public
@@ -5527,6 +5562,14 @@ export const storedKeyFactsOf: (key: EffectKey) => {
 };
 
 // @public
+export const storedSummaryBytes: (summary: {
+    readonly text: string;
+}) => number;
+
+// @public
+export const storedTurnBytes: (turn: Pick<Turn, "task" | "replyWith" | "stopReason" | "route" | "steps">) => number;
+
+// @public
 export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.Unavailable | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec | StoreError.DatabaseAuthFailed | StoreError.CredentialsUnavailable;
 
 // @public
@@ -5924,6 +5967,9 @@ export interface Turn {
 
 // @public
 export type TurnOutcome = Pick<Turn, "replyWith" | "status" | "stopReason" | "route" | "steps" | "costUsd">;
+
+// @public
+export function turnsPastLimits<T extends SizedTurn>(rows: readonly T[], limits: readonly KeptHistoryLimit[], summaryBytes: number): T[];
 
 // @public
 export type TurnStatus = "running" | "answered" | "guarded" | "failed" | "stopped" | "cancelled" | "paused" | "queued" | "written";
@@ -7009,6 +7055,9 @@ export interface WrittenTree {
 // src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
 // src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
 // src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
+// src/turns/kept-history.ts - (ae-undocumented) Missing documentation for "memory".
+// src/turns/kept-history.ts - (ae-undocumented) Missing documentation for "summaries".
+// src/turns/kept-history.ts - (ae-undocumented) Missing documentation for "status".
 // src/turns/record-end.ts - (ae-undocumented) Missing documentation for "token".
 // src/turns/record-end.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".

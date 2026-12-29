@@ -289,15 +289,16 @@ describe("#1620 AC1 memory", () => {
 
   it("AC1: summaries are the overlay's; latest and count merge both sides in time order", async () => {
     await seeded();
-    const [real] = await production.lastTurns(TENANT, "t-1", 1);
+    const [real, later] = await production.lastTurns(TENANT, "t-1", 2);
     const own = await through.append(turn("run-3"));
+    const next = await through.append(turn("run-4"));
     await production.addSummary(summary("real-1", real?.id ?? ""));
     await tick();
     await through.addSummary(summary("own-1", own.id));
     await tick();
-    await production.addSummary(summary("real-2", real?.id ?? ""));
+    await production.addSummary(summary("real-2", later?.id ?? ""));
     await tick();
-    await through.addSummary(summary("own-2", own.id));
+    await through.addSummary(summary("own-2", next.id));
 
     expect((await through.latestSummaries(TENANT, "t-1", "m", 10)).map((one) => one.text)).toEqual([
       "real-1",
@@ -459,9 +460,9 @@ describe("#1620 AC1 pruning a thread's turns", () => {
     const prune = vi.spyOn(overlay, "pruneThreadTurns");
     const kept = vi.spyOn(production, "pruneThreadTurns");
 
-    const removed = await through.pruneThreadTurns(TENANT, "t-1", 1);
+    const { removed } = await through.pruneThreadTurns(TENANT, "t-1", [{ maxTurns: 1 }]);
 
-    expect(prune).toHaveBeenCalledWith(TENANT, "t-1", 1, undefined, undefined);
+    expect(prune).toHaveBeenCalledWith(TENANT, "t-1", [{ maxTurns: 1 }]);
     expect(kept).not.toHaveBeenCalled();
     expect(removed).toBe(2);
     expect(await production.lastTurns(TENANT, "t-1", 10)).toHaveLength(2);

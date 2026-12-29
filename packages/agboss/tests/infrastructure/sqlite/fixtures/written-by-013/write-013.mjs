@@ -33,6 +33,11 @@ const idOf = (paused) => {
 const published = {
   name: "published",
   setup(build) {
+    // `keptHistory` is required since 0.1.4 and unknown to 0.1.3
+    build.onLoad({ filter: /shop-013\.application\.ts$/ }, ({ path }) => ({
+      contents: readFileSync(path, "utf8").replace(/^ *keptHistory: .*\n/m, ""),
+      loader: "ts",
+    }));
     const entries = [
       [/\/src\/index\.js$/, "@agboss/core"],
       [/\/src\/dto\/index\.js$/, "@agboss/core/dto"],

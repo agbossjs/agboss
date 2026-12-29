@@ -17,6 +17,7 @@ import {
   type BuildStore,
   type NewSummary,
   type NewThread,
+  type PrunedTurns,
   type Summary,
   type Turn,
 } from "../../turns/index.js";
@@ -165,7 +166,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     return this.#records.turnNumber(tenantId, threadId, turnId);
   }
 
-  addSummary(summary: NewSummary): Promise<Summary> {
+  addSummary(summary: NewSummary): Promise<Summary | undefined> {
     return this.#records.addSummary(summary);
   }
 
@@ -183,7 +184,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   pruneThreadTurns(
     ...args: Parameters<ExecutionRecordRepository["pruneThreadTurns"]>
-  ): Promise<number> {
+  ): Promise<PrunedTurns> {
     return this.#records.pruneThreadTurns(...args);
   }
 

@@ -131,6 +131,7 @@ const violationsOf = async (application: object): Promise<string[]> => {
   name: "misnamed",
   description: "A name without its kind",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   turnsBetweenCompactions: 0,
   compaction: {
     strategy: CompactionStrategy.SummaryQueue,
@@ -145,6 +146,7 @@ class MisnamedMemory {}
   name: "odd-window-memory",
   description: "A window no memory takes",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: -1,
 })
 class OddWindowMemory {}
@@ -153,6 +155,7 @@ class OddWindowMemory {}
   name: "never-memory",
   description: "A ttl that is no duration",
   ttl: 0 as never,
+  keptHistory: { maxTurns: 1000 },
 })
 class NeverMemory {}
 
@@ -161,6 +164,7 @@ class NeverMemory {}
   name: "both-memory",
   description: "A compaction in the decorator and a compact method",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   compaction: { strategy: CompactionStrategy.SingleSummary, model: "test/compactor" },
 })
 class BothMemory {
@@ -173,6 +177,7 @@ class BothMemory {
   name: "queued-single-memory",
   description: "A single summary with a queue length",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   // @ts-expect-error -- #1303: a single summary has no queue
   compaction: {
     strategy: CompactionStrategy.SingleSummary,
@@ -183,7 +188,7 @@ class BothMemory {
 class QueuedSingleMemory {}
 
 // @ts-expect-error -- #1303: a ttl is required
-@Memory({ name: "ttl-less-memory", description: "No ttl" })
+@Memory({ name: "ttl-less-memory", description: "No ttl", keptHistory: { maxTurns: 1000 } })
 class TtlLessMemory {}
 
 @Injectable()

@@ -109,6 +109,8 @@ export type ScheduleRuleCode =
 /** The rule codes that live beside their feature, not in the one list. */
 export type ExtraRuleCode =
   | A2AEndpointRuleCode
+  // how much of a thread a memory keeps (#1661), reported at each workflow's assembly
+  | "memory.kept-history-required"
   // a dry run's `simulate` (#1620): on a read-only step, or reaching a write
   | "effect.simulate-on-read-only"
   | "effect.simulate-writes"

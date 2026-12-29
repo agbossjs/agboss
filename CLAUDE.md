@@ -1847,19 +1847,22 @@ IdempotencyRunEventOutcome` — `Ran` / `Replayed` / `Joined` / `Refused` —, `
   mask it at its boundary. Spend `memory:<name>` (category `memory`); `result.compacted` lists what
   each memory did before the execution (`memory`, `fromTurn`, `toTurn`, `summaries`,
   `summaryQueueLength` for a queue); `[memory.not-a-memory]`, `[memory.invalid-setting]`,
-  `[memory.uncompacted-turns-invalid]`, `[memory.conflicting-compaction]` at assembly; `agboss describe`:
+  `[memory.uncompacted-turns-invalid]`, `[memory.conflicting-compaction]` at assembly; `keptHistory` (`{ maxSize, maxTurns }`,
+  either or both, or `KeptHistory.Unlimited`; #1661) is required, `[memory.kept-history-required]`: the oldest turns past it go where
+  the thread's next run begins, summarised first; `agboss describe`:
   `strategy: custom (GraphMemory.compact())`, the class in `configHash`. Tests:
   `mockModel(ConversationMemory).thenReturn(replyWith("…"))` (`{ truncated: true }` = cut at the limit) —
   unscripted, a fixed summary; `testUnit(Memory)` runs one compaction on its own.
 
 ```ts
-import { Agent, Workflow, CompactionStrategy, Memory, Ttl, TurnLimit, inline } from "@agboss/core";
-import { days } from "@agboss/core/units";
+import { Agent, Workflow, CompactionStrategy, KeptHistory, Memory, Ttl, TurnLimit, inline } from "@agboss/core";
+import { days, megabytes } from "@agboss/core/units";
 
 @Memory({
   name: "conversation-memory",
   description: "Remembers 8 turns in full and summarises the older ones",
   ttl: days(30),
+  keptHistory: { maxSize: megabytes(8), maxTurns: 1000 },
   uncompactedTurns: 8,
   turnsBetweenCompactions: 5,
   compaction: {
@@ -1876,6 +1879,7 @@ export class ConversationMemory {}
   name: "archive-memory",
   description: "Every turn of the thread in full: no summaries needed",
   ttl: Ttl.Forever,
+  keptHistory: KeptHistory.Unlimited,
   uncompactedTurns: TurnLimit.All,
 })
 export class ArchiveMemory {}

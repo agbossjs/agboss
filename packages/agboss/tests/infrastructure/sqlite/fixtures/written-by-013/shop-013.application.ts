@@ -252,7 +252,14 @@ const finishOf = (name: string, output: unknown = NoteDto) => {
   return Finish;
 };
 
-@Memory({ name: "shop-memory", description: "All of it", ttl: Ttl.Forever, uncompactedTurns: 3 })
+@Memory({
+  name: "shop-memory",
+  description: "All of it",
+  ttl: Ttl.Forever,
+  uncompactedTurns: 3,
+  // since 0.1.4: `write-013.mjs` takes this line out for 0.1.3, which refuses an option it does not know
+  keptHistory: { maxTurns: 1000 },
+})
 class ShopMemory {}
 
 const settings = {

@@ -39,6 +39,7 @@ export class ContactPiiPolicy {}
   name: "queue-memory",
   description: "Summarises the help desk's old turns",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 1,
   turnsBetweenCompactions: 2,
   compaction: {
@@ -56,6 +57,7 @@ export class QueueMemory {}
   name: "note-memory",
   description: "Keeps one note of the notes desk",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 1,
   turnsBetweenCompactions: 1,
   compaction: {
@@ -71,6 +73,7 @@ export class NoteMemory {}
   name: "window-only-memory",
   description: "Shows only the window of recent turns",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 1,
 })
 export class WindowOnlyMemory {}
@@ -80,6 +83,7 @@ export class WindowOnlyMemory {}
   name: "all-turns-memory",
   description: "Shows every turn of the thread",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: TurnLimit.All,
 })
 export class AllTurnsMemory {}
@@ -247,6 +251,7 @@ export class WindowDeskApplication {}
   name: "eager-memory",
   description: "Summarises every turn before the next one",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 0,
   turnsBetweenCompactions: 1,
   compaction: {

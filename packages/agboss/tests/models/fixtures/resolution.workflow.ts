@@ -99,6 +99,7 @@ export class NowhereRouter {}
   name: "nowhere-memory",
   description: "Summarises on a model nobody serves",
   ttl: Ttl.Forever,
+  keptHistory: { maxTurns: 1000 },
   uncompactedTurns: 1,
   turnsBetweenCompactions: 2,
   compaction: {

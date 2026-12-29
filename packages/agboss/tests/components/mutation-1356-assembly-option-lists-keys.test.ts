@@ -333,7 +333,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "ttl",
       "uncompactedTurns",
       "turnsBetweenCompactions",
-      "maxKeptTurns",
+      "keptHistory",
       "compaction",
       "deps",
     ],

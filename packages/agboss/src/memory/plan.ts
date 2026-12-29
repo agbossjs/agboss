@@ -1,11 +1,12 @@
 import type { Class } from "../components/injection.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import { TurnLimit } from "../config/types.js";
-import { Ttl } from "../units/index.js";
+import type { KeptHistoryLimit } from "../turns/index.js";
 import type { AssembledMemories } from "./assembly.js";
 import {
   CUSTOM_COMPACTION,
   CompactionStrategy,
+  KeptHistory,
   type SummaryMaxTokens,
   type UncompactedTurns,
 } from "./memory.decorator.js";
@@ -169,26 +170,17 @@ export const readerOf = (plan: MemoryPlan, name: string): MemoryReader =>
   plan.readers.get(name) ?? plan.fallback;
 
 /**
- * How many finished `Turn` rows an active thread of the workflow keeps (#1661): the largest `maxKeptTurns` of
- * its memories — each left out defaulting to twice the widest window a reader sees — and never fewer than that
- * window. `undefined` keeps every turn: a workflow with no memory (its `runTtl` bounds it), a memory that sets
- * `maxKeptTurns: Ttl.Forever`, or a reader that sees every turn (`TurnLimit.All`).
+ * The limits of the workflow's threads (#1661): one per memory in use — a thread keeps a turn while any of them does, so no
+ * memory loses what it declared to keep. `undefined` keeps every turn: a workflow with no memory (its `runTtl` bounds it),
+ * or a memory with `KeptHistory.Unlimited`.
  */
-export function keptTurnsOf(
-  plan: MemoryPlan,
+export function keptHistoryOf(
   assembled: AssembledMemories | undefined,
-): number | undefined {
-  const memories = assembled?.memories ?? [];
-  if (memories.length === 0) return undefined;
-  const widest = Math.max(
-    sizeOf(plan.fallback.window),
-    ...[...plan.readers.values()].map((reader) => sizeOf(reader.window)),
-  );
-  if (!Number.isFinite(widest)) return undefined;
-  let kept = 0;
-  for (const memory of memories) {
-    if (memory.maxKeptTurns === Ttl.Forever) return undefined;
-    kept = Math.max(kept, memory.maxKeptTurns ?? widest * 2);
+): readonly KeptHistoryLimit[] | undefined {
+  const limits: KeptHistoryLimit[] = [];
+  for (const { keptHistory } of assembled?.memories ?? []) {
+    if (keptHistory === KeptHistory.Unlimited) return undefined;
+    limits.push(keptHistory);
   }
-  return Math.max(kept, widest, 1);
+  return limits.length === 0 ? undefined : limits;
 }

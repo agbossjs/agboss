@@ -4689,7 +4689,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
 
 // @public
 export abstract class ExecutionRecordRepository {
-    abstract addSummary(summary: NewSummary): Promise<Summary>;
+    abstract addSummary(summary: NewSummary): Promise<Summary | undefined>;
     abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
     abstract appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
         readonly turn: Turn;
@@ -4716,7 +4716,7 @@ export abstract class ExecutionRecordRepository {
     abstract latestSummaries(tenantId: string, threadId: string, memory: string, limit: number): Promise<Summary[]>;
     abstract markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract ping(): Promise<void>;
-    abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[], isPinned?: PinnedRun): Promise<number>;
+    abstract pruneThreadTurns(tenantId: string, threadId: string, limits: readonly KeptHistoryLimit[], compactions?: readonly KeptSummaries[], isPinned?: PinnedRun): Promise<PrunedTurns>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     static readonly store: StoreDescriptor;
@@ -5337,7 +5337,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "limits.max-takeovers-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "application.records-backend-undeclared" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | ReflectionRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "memory.kept-history-required" | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "limits.max-takeovers-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "application.records-backend-undeclared" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | ReflectionRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -7898,6 +7898,24 @@ export interface KedaWakeQueryOptions {
 }
 
 // @public
+export enum KeptHistory {
+    // (undocumented)
+    Unlimited = "unlimited"
+}
+
+// @public
+export type KeptHistoryLimit = {
+    readonly maxSize: Bytes;
+    readonly maxTurns?: number | undefined;
+} | {
+    readonly maxTurns: number;
+    readonly maxSize?: Bytes | undefined;
+};
+
+// @public
+export type KeptHistorySetting = KeptHistoryLimit | KeptHistory.Unlimited;
+
+// @public
 export interface KeptReport {
     // (undocumented)
     readonly collection: string;
@@ -7905,6 +7923,14 @@ export interface KeptReport {
     readonly store: string;
     // (undocumented)
     readonly why: string;
+}
+
+// @public
+export interface KeptSummaries {
+    // (undocumented)
+    readonly memory: string;
+    // (undocumented)
+    readonly summaries: number;
 }
 
 // @public (undocumented)
@@ -8446,7 +8472,7 @@ export function Memory<const TDeps extends readonly Token[] = []>(options: CodeM
 export interface MemoryBaseOptions {
     // (undocumented)
     readonly description: string;
-    readonly maxKeptTurns?: number | Ttl.Forever;
+    readonly keptHistory: KeptHistorySetting;
     readonly name: string;
     readonly ttl: Milliseconds | Ttl.Forever;
     readonly turnsBetweenCompactions?: number;
@@ -8461,6 +8487,8 @@ export type MemoryOptions = DeclarativeMemoryOptions | CodeMemoryOptions;
 
 // @public
 export interface MemoryOverlay {
+    // (undocumented)
+    readonly keptHistory?: KeptHistorySetting;
     // (undocumented)
     readonly ttl?: Milliseconds | Ttl.Forever;
     // (undocumented)
@@ -8985,6 +9013,7 @@ export interface NewStatusTransition {
 
 // @public (undocumented)
 export interface NewSummary extends Omit<Summary, "id" | "createdAt"> {
+    readonly firstNewTurnId?: string | undefined;
     readonly rootExecutionId?: string | undefined;
 }
 
@@ -10920,6 +10949,12 @@ export function provide<T>(token: InjectionToken<T> | Class<T>, value: T extends
 
 // @public
 export type Provider = Class | ValueProvider | ClassProvider;
+
+// @public
+export interface PrunedTurns {
+    readonly removed: number;
+    readonly unsummarised: number;
+}
 
 // @public
 export interface QueueClaimFairness {
@@ -13135,7 +13170,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext, idGenerator: IdGenerator,
     storeClock?: Pick<StoreClock, "now">);
     // (undocumented)
-    addSummary(summary: NewSummary): Promise<Summary>;
+    addSummary(summary: NewSummary): Promise<Summary | undefined>;
     readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
     // (undocumented)
     append(...call: Parameters<ExecutionRecordRepository["append"]>): Promise<Turn>;
@@ -13185,7 +13220,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
-    pruneThreadTurns(...args: Parameters<ExecutionRecordRepository["pruneThreadTurns"]>): Promise<number>;
+    pruneThreadTurns(...args: Parameters<ExecutionRecordRepository["pruneThreadTurns"]>): Promise<PrunedTurns>;
     reachOfScope(...args: Parameters<ErasureReach["reachOfScope"]>): ReturnType<ErasureReach["reachOfScope"]>;
     // (undocumented)
     savePauseAnswer(...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>): Promise<void>;
@@ -17626,6 +17661,7 @@ export interface ZlibCodecOptions {
 // src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "loggerProvider".
 // src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "forceFlush".
 // src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "shutdown".
+// src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "Unlimited".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "strategy".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "strategy".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "summaryQueueLength".
@@ -17637,6 +17673,7 @@ export interface ZlibCodecOptions {
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "ttl".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "uncompactedTurns".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "turnsBetweenCompactions".
+// src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "keptHistory".
 // src/mesh/mesh-call.ts - (ae-undocumented) Missing documentation for "application".
 // src/mesh/mesh-call.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/mesh/mesh-envelope.ts - (ae-undocumented) Missing documentation for "currency".
@@ -17920,6 +17957,8 @@ export interface ZlibCodecOptions {
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "next".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "findSnapshot".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "executionBuild".
+// src/turns/kept-history.ts - (ae-undocumented) Missing documentation for "memory".
+// src/turns/kept-history.ts - (ae-undocumented) Missing documentation for "summaries".
 // src/turns/record-end.ts - (ae-undocumented) Missing documentation for "token".
 // src/turns/record-end.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".

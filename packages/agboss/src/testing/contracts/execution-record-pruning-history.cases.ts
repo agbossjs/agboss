@@ -50,7 +50,7 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
       const before = await seqsOf(first, thread);
       expect(before).toHaveLength(100);
 
-      await second.pruneThreadTurns("default", thread, 3);
+      await second.pruneThreadTurns("default", thread, [{ maxTurns: 3 }]);
 
       // the kept records are runs 48 to 50: their rows begin at seq 95, and seq 94 is the transition into the state before them
       expect(await seqsOf(second, thread)).toEqual(before.slice(93));
@@ -62,7 +62,7 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
       const thread = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });
       await ticked(first, thread, 50, clock);
 
-      await second.pruneThreadTurns("default", thread, 1);
+      await second.pruneThreadTurns("default", thread, [{ maxTurns: 1 }]);
       expect(await seqsOf(first, thread)).toEqual([98, 99, 100]);
       await first.append(record(thread, "after", ExecutionRecordStatus.Running));
 
@@ -79,8 +79,8 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
       await ticked(first, small, 3, clock);
       await ticked(first, big, 50, clock);
 
-      await first.pruneThreadTurns("default", small, 10);
-      await first.pruneThreadTurns("default", small, 1);
+      await first.pruneThreadTurns("default", small, [{ maxTurns: 10 }]);
+      await first.pruneThreadTurns("default", small, [{ maxTurns: 1 }]);
 
       expect(await seqsOf(first, big)).toHaveLength(100);
       expect(await seqsOf(first, small)).toEqual([4, 5, 6]);

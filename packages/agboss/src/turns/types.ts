@@ -2,6 +2,7 @@ import type { FinishingLease, RecordEnd } from "./record-end.js";
 import type { DatabaseSync } from "node:sqlite";
 import { type Usd } from "../units/index.js";
 import type { BuildStore } from "./build-types.js";
+import type { KeptHistoryLimit, KeptSummaries, PrunedTurns } from "./kept-history.js";
 import type { StatusContext, ThreadStatusTransition } from "./status-transition.js";
 /** Terminology: a Turn is one question → replyWith round (one run). A thread is a client's sequence of Turns. */
 
@@ -97,6 +98,11 @@ export interface NewSummary extends Omit<Summary, "id" | "createdAt"> {
    * tree is checked.
    */
   readonly rootExecutionId?: string | undefined;
+  /**
+   * The first turn it summarises that no earlier summary covers (`fromTurnId` of a single summary is the thread's first): the
+   * store writes nothing when it is gone or already covered. Not stored. None: only `toTurnId` is checked.
+   */
+  readonly firstNewTurnId?: string | undefined;
 }
 
 /**
@@ -106,16 +112,21 @@ export interface NewSummary extends Omit<Summary, "id" | "createdAt"> {
 export interface MemoryStore {
   /** Turns of the thread after the compaction's last summary, oldest first. */
   readonly uncovered: (tenantId: string, threadId: string, memory: string) => Promise<Turn[]>;
-  /** Up to `limit` turns right before `turnId`, oldest first. */
+  /** Up to `limit` turns right before `turnId`, oldest first; none when that turn is gone. */
   readonly before: (
     tenantId: string,
     threadId: string,
     turnId: string,
     limit: number,
   ) => Promise<Turn[]>;
-  /** 1-based position of a turn in its thread. */
+  /** 1-based position of a turn among those the thread still holds: a pruned turn no longer counts, and is itself at 0. */
   readonly turnNumber: (tenantId: string, threadId: string, turnId: string) => Promise<number>;
-  readonly addSummary: (summary: NewSummary) => Promise<Summary>;
+  /**
+   * Keeps a summary; `undefined`, and nothing written, when a turn it newly covers (`toTurnId`, `firstNewTurnId`) is gone or
+   * already covered by a summary of the same memory — decided in the insert's own transaction, so two runs of a thread never
+   * store the same turns twice.
+   */
+  readonly addSummary: (summary: NewSummary) => Promise<Summary | undefined>;
   /** The compaction's latest `limit` summaries of the thread, oldest first. */
   readonly latestSummaries: (
     tenantId: string,
@@ -299,21 +310,22 @@ export interface TurnStore extends MemoryStore, BuildStore {
     isEnded: EndedRun,
   ) => Promise<number>;
   /**
-   * Removes the ended Turns (`answered`, `failed`, `cancelled`, `stopped`, `guarded`) older than the newest
-   * `keepLatest` of an active thread (#1661). `keepLatest` counts the Turns a memory reads (`answered` or `written`,
-   * with a reply) — a burst of failed runs never pushes them out; any other Turn is kept for the newest `keepLatest`
-   * of its own kind and goes with the Turns older than the window, never one that is `running`, `paused` or `queued`, and never one
-   * a compaction of `compactions` (memory names) has not summarised yet, and never one of a run `isPinned` answers
-   * `true` for (asked before the removal; a Turn that ended is final, so the answer cannot go stale the other way).
-   * The number removed.
+   * Brings an active thread within its limits (#1661): first the summaries of each of `compactions` its readers no longer see go
+   * (all but its newest `summaries`), then the ended Turns `turnsPastLimits` names, oldest first — those past every one of
+   * `limits`, a size (`storedTurnBytes` of its Turns and `storedSummaryBytes` of its summaries), a number of Turns or both.
+   * The number counts the Turns a memory reads (`isReadableTurn`); the others are kept for the newest `maxTurns` of their own
+   * kind, in the size the conversation leaves. Never removed: a Turn `running`, `paused` or `queued`, the newest one a memory
+   * reads, the newest of all, and one of a run `isPinned` answers `true` for (asked before the removal; a Turn that ended is
+   * final, so the answer cannot go stale the other way). A limit holds for a Turn no compaction has summarised yet too:
+   * those are the last to go, and `unsummarised` counts them.
    */
   readonly pruneThreadTurns: (
     tenantId: string,
     threadId: string,
-    keepLatest: number,
-    compactions?: readonly string[],
+    limits: readonly KeptHistoryLimit[],
+    compactions?: readonly KeptSummaries[],
     isPinned?: PinnedRun,
-  ) => Promise<number>;
+  ) => Promise<PrunedTurns>;
   /** The thread's status history (#1341d), oldest first: written in the transaction of each status change. */
   readonly statusHistory: (thread: {
     readonly tenantId: string;

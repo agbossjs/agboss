@@ -1,6 +1,6 @@
 import { budgetLeftOf } from "../finops/cost-report.js";
 import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
-import { keptTurnsOf, memoryPlanOf } from "../memory/plan.js";
+import { keptHistoryOf, memoryPlanOf, type MemoryPlan } from "../memory/plan.js";
 import type { SensitiveValue } from "../pii/policy-set.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { Compacted, CompactionOutcome } from "./compaction.js";
@@ -37,6 +37,36 @@ export interface MemoryOfRun extends ThreadMemory {
 }
 
 /**
+ * Brings the thread within its memories' `keptHistory` (#1661), whether or not it ever goes idle — after its compactions, so
+ * the size counts what they left and the turns they summarised go first. A turn removed before it was summarised is lost to
+ * the memory: the log says so.
+ */
+async function pruneToLimits<TName extends string>(
+  deps: AgentExecutionDeps<TName>,
+  plan: MemoryPlan,
+  run: Pick<MemoryBeforeRun, "tenantId" | "threadId" | "rootExecutionId">,
+): Promise<void> {
+  const limits = keptHistoryOf(deps.memories);
+  if (limits === undefined) return;
+  const { unsummarised } = await deps.turns.pruneThreadTurns(
+    run.tenantId,
+    run.threadId,
+    limits,
+    plan.compactions.map(({ name, summaryQueueLength }) => ({
+      memory: name,
+      summaries: summaryQueueLength,
+    })),
+    deps.isRunPinned,
+  );
+  if (unsummarised > 0)
+    deps.log?.warn(
+      "memory.unsummarised-turns-removed",
+      `${deps.config.name}: ${String(unsummarised)} turns of a thread were removed before a compaction summarised them — its keptHistory holds less than what waits to be summarised; raise it, or lower uncompactedTurns or turnsBetweenCompactions`,
+      { executionId: run.rootExecutionId, tenantId: run.tenantId },
+    );
+}
+
+/**
  * Before a new execution's first read of its thread (#120 S132): the compactions due run first —
  * lazily, so a thread that ends never pays for one after its last turn, and a finished turn's answer
  * is always kept. Their spend is recorded call by call; a `CompactionError` fails the new execution
@@ -63,15 +93,6 @@ export async function memoryBeforeRun<TName extends string>(
             : undefined,
           tokens: {},
         });
-  // an active thread keeps a window of finished turns, whether or not it ever goes idle (#1661)
-  const kept = keptTurnsOf(plan, deps.memories);
-  if (kept !== undefined)
-    await deps.turns.pruneThreadTurns(
-      run.tenantId,
-      run.threadId,
-      kept,
-      plan.compactions.map(({ name }) => name),
-      deps.isRunPinned,
-    );
+  await pruneToLimits(deps, plan, run);
   return { ...(await threadMemoryOf(deps, thread)), ...compacted };
 }

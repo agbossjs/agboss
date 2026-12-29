@@ -73,4 +73,15 @@ export {
   versionOf,
 } from "./versions.js";
 export type { StampGuards } from "./builds-stamp.js";
+export {
+  assertKeptLimits,
+  isReadableTurn,
+  storedSummaryBytes,
+  storedTurnBytes,
+  turnsPastLimits,
+  type KeptHistoryLimit,
+  type KeptSummaries,
+  type PrunedTurns,
+  type SizedTurn,
+} from "./kept-history.js";
 export { RecordEnd, type FinishingLease } from "./record-end.js";

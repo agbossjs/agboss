@@ -45,6 +45,7 @@ export class HistoryNoteAction {
   description: "The thread's turns of a week",
   uncompactedTurns: 2,
   ttl: days(7),
+  keptHistory: { maxTurns: 1000 },
 })
 export class WeekMemory {}
 

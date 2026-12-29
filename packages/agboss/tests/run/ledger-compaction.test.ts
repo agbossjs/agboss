@@ -92,7 +92,7 @@ const setup = (
     summaryCount: vi.fn(() => Promise.resolve(1)),
     addSummary: vi.fn(() => {
       calls.push("add");
-      return Promise.resolve();
+      return Promise.resolve({});
     }),
     turnNumber: vi.fn((_t: string, _th: string, id: string) =>
       Promise.resolve(Number(id.slice(1))),
@@ -218,6 +218,7 @@ describe("#1366: the compactions due before an execution", () => {
       memory: "notes",
       fromTurnId: "t1",
       toTurnId: "t2",
+      firstNewTurnId: "t1",
       turns: 2,
       text: "the summary",
       costUsd: usd(0.25),

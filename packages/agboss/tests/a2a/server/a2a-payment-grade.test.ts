@@ -459,7 +459,7 @@ describe("#808: reads repair what an update missed", () => {
     },
   );
 
-  /** More turns on the task's thread than the memory keeps (a window of 1 keeps 2): the sliding window prunes the older ones (#1661). */
+  /** More turns on the task's thread than the memory keeps (a window of 1 keeps 2): the limit prunes the older ones (#1661). */
   const laterTurns = async (app: TestApp, script: () => void, turns = 6) => {
     for (let turn = 0; turn < turns; turn += 1) {
       script();
@@ -475,7 +475,7 @@ describe("#808: reads repair what an update missed", () => {
     app.resolve(ExecutionRecordRepository).findByTenantIdAndRunId("default", taskId);
 
   one(
-    "#1661: a failed task whose update was missed stays FAILED after more than maxKeptTurns later turns, and its turn is kept until the task is settled",
+    "#1661: a failed task whose update was missed stays FAILED after more than keptHistory.maxTurns later turns, and its turn is kept until the task is settled",
     async ({ a2aServer, app, clock, mockModel }) => {
       mockModel(Clerk).thenReturn(callTool(Step, { text: "one" }));
       const { url } = await a2aServer(listener);
@@ -507,7 +507,7 @@ describe("#808: reads repair what an update missed", () => {
   );
 
   one(
-    "#1661: a completed task whose update was missed stays COMPLETED, with its output, after more than maxKeptTurns later turns",
+    "#1661: a completed task whose update was missed stays COMPLETED, with its output, after more than keptHistory.maxTurns later turns",
     async ({ a2aServer, app, clock, mockModel }) => {
       mockModel(Clerk).thenReturn(callTool(Step, { text: "one" }), done);
       const { url } = await a2aServer(listener);

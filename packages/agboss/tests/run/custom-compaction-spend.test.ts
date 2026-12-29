@@ -83,7 +83,7 @@ describe("#1366: the usage of a custom compaction's masking", () => {
       graph: { dtos: new Map() },
       turns: {
         latestSummaries: () => Promise.resolve([{ text: JSON.stringify(["old summary"]) }]),
-        addSummary: vi.fn(() => Promise.resolve()),
+        addSummary: vi.fn(() => Promise.resolve({})),
         turnNumber: () => Promise.resolve(1),
       },
       config: { name: "bundle" },
@@ -122,7 +122,7 @@ describe("spec answer r3: a key of a turn's value that holds a value", () => {
 
   function compacting(rule: PiiRule) {
     const compact = vi.fn((input: CompactionInput) => [JSON.stringify(input.turnsToCompact)]);
-    const addSummary = vi.fn((_summary: unknown) => Promise.resolve());
+    const addSummary = vi.fn((_summary: unknown) => Promise.resolve({}));
     const policy = runtimePolicyOf({
       meta: { name: "contact-pii-policy", rules: [rule], deps: [] },
       instance: {},

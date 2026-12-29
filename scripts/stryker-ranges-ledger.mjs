@@ -42,8 +42,9 @@ export function ledgerMemoryShard() {
       "src/run/compact-before-run.ts",
       "src/run/compaction-parts.ts",
       // the model call and its record, the summary asked again shorter, the stored cost and the budget
-      // left; what is due and what the model reads are not money
+      // left; what is due: a turn it misses is lost from the memory; what the model reads is not money
       "src/run/compaction.ts",
+      "src/run/compaction-due.ts",
     ],
   };
 }
@@ -129,6 +130,7 @@ export function ledgerRetentionShard() {
       "src/application/erasure-stores.ts",
       "src/application/fence-gc-blockers.ts",
       "src/turns/prune-turns.ts",
+      "src/turns/kept-history.ts",
       "src/application/retention-sources.ts",
       "src/run/append-on-thread.ts",
       "src/infrastructure/a2a-task-pin.ts",

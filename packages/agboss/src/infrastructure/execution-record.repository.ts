@@ -18,6 +18,7 @@ import {
   pauseAnswerEntryOf,
   type NewSummary,
   type NewThread,
+  type PrunedTurns,
   type RecordEnd,
   type Summary,
   type ThreadStatusTransition,
@@ -138,7 +139,7 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
     return this.store.deleteIdleThreads(cutoffs, isEnded);
   }
-  pruneThreadTurns(...args: Parameters<TurnStore["pruneThreadTurns"]>): Promise<number> {
+  pruneThreadTurns(...args: Parameters<TurnStore["pruneThreadTurns"]>): Promise<PrunedTurns> {
     return this.store.pruneThreadTurns(...args);
   }
   get builds(): BuildStore {
@@ -153,7 +154,7 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number> {
     return this.store.turnNumber(tenantId, threadId, turnId);
   }
-  addSummary(summary: NewSummary): Promise<Summary> {
+  addSummary(summary: NewSummary): Promise<Summary | undefined> {
     return this.store.addSummary(summary);
   }
   latestSummaries(...args: Parameters<TurnStore["latestSummaries"]>): Promise<Summary[]> {

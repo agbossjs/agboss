@@ -20,6 +20,7 @@ import {
   effectiveMemoryMetaOf,
   modeOf,
   windowOf,
+  type KeptHistorySetting,
   type MemoryMeta,
   type MemoryMode,
   type MemoryOverrides,
@@ -41,8 +42,8 @@ export interface LoadedMemory {
   readonly mode: MemoryMode;
   /** How long an idle thread is kept. */
   readonly ttl: Milliseconds | Ttl.Forever;
-  /** `maxKeptTurns` as declared (#1661); unset = twice the readers' largest window. */
-  readonly maxKeptTurns?: number | Ttl.Forever;
+  /** How much of a thread it keeps (#1661). */
+  readonly keptHistory: KeptHistorySetting;
   /** Its prompt, read and rendered; its strategy's built-in one when it has none ("" for code and window-only). */
   readonly prompt: string;
   /** Whether `prompt` is the class's own. */
@@ -119,7 +120,7 @@ async function loaded(
       description: meta.description,
       mode,
       ttl: meta.ttl,
-      ...(meta.maxKeptTurns === undefined ? {} : { maxKeptTurns: meta.maxKeptTurns }),
+      keptHistory: meta.keptHistory,
       prompt,
       isOwnPrompt,
     },
@@ -190,7 +191,7 @@ export async function memoryPartsOf(
   const own = owners.workflow.memory;
   // the workflow's own memory is checked even when every reader sets its own
   const checked = own === undefined ? effective.classes : [...new Set([own, ...effective.classes])];
-  throwIfViolated([...effective.violations, ...memoryViolations(checked)]);
+  throwIfViolated([...effective.violations, ...memoryViolations(checked, owners.overrides)]);
   const memories = (
     await Promise.all(effective.classes.map((cls) => loaded(cls, loader, owners.overrides)))
   ).flat();

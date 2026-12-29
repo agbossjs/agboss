@@ -5,13 +5,13 @@ import { usd } from "../../src/units/index.js";
  * of a compaction.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { keptTurnsOf, memoryPlanOf } from "../../src/memory/plan.js";
+import { keptHistoryOf, memoryPlanOf } from "../../src/memory/plan.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { compactDue } from "../../src/run/compaction.js";
 import { memoryBeforeRun } from "../../src/run/compact-before-run.js";
 import { threadMemoryOf } from "../../src/run/thread.js";
 
-vi.mock("../../src/memory/plan.js", () => ({ memoryPlanOf: vi.fn(), keptTurnsOf: vi.fn() }));
+vi.mock("../../src/memory/plan.js", () => ({ memoryPlanOf: vi.fn(), keptHistoryOf: vi.fn() }));
 vi.mock("../../src/run/compaction.js", () => ({ compactDue: vi.fn() }));
 vi.mock("../../src/run/thread.js", async (original) => ({
   ...(await original<typeof import("../../src/run/thread.js")>()),
@@ -144,7 +144,8 @@ describe("#1661: the window of an active thread, pruned before a new execution",
   } as never;
 
   it("prunes to the kept turns, past the compactions' summaries and what a task pins; a workflow that keeps all prunes nothing", async () => {
-    const pruneThreadTurns = vi.fn(() => Promise.resolve(0));
+    const pruneThreadTurns = vi.fn(() => Promise.resolve({ removed: 0, unsummarised: 0 }));
+    const limits = [{ maxTurns: 7 }];
     const isRunPinned = vi.fn(() => Promise.resolve(true));
     const deps = {
       config: { name: "c" },
@@ -153,30 +154,62 @@ describe("#1661: the window of an active thread, pruned before a new execution",
       isRunPinned,
     } as never;
     vi.mocked(memoryPlanOf).mockReturnValue({
-      compactions: [{ name: "c1" }, { name: "c2" }],
+      compactions: [
+        { name: "c1", summaryQueueLength: 3 },
+        { name: "c2", summaryQueueLength: 1 },
+      ],
     } as never);
     vi.mocked(threadMemoryOf).mockResolvedValue({ history: [], memory: {} });
     vi.mocked(compactDue).mockResolvedValue({ usage: [], compacted: [] });
-    vi.mocked(keptTurnsOf).mockReturnValue(7);
+    vi.mocked(keptHistoryOf).mockReturnValue(limits);
 
     await memoryBeforeRun(deps, run);
 
     expect(pruneThreadTurns).toHaveBeenCalledWith(
       "tenant-1",
       "thread-1",
-      7,
-      ["c1", "c2"],
+      limits,
+      [
+        { memory: "c1", summaries: 3 },
+        { memory: "c2", summaries: 1 },
+      ],
       isRunPinned,
     );
-    expect(keptTurnsOf).toHaveBeenCalledWith(
-      { compactions: [{ name: "c1" }, { name: "c2" }] },
-      { name: "k" },
-    );
-    vi.mocked(keptTurnsOf).mockReturnValue(undefined);
+    expect(keptHistoryOf).toHaveBeenCalledWith({ name: "k" });
+    vi.mocked(keptHistoryOf).mockReturnValue(undefined);
     pruneThreadTurns.mockClear();
 
     await memoryBeforeRun(deps, run);
 
     expect(pruneThreadTurns).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [0, 0],
+    [2, 1],
+  ])(
+    "tells the log of %s turns removed before they were summarised, once",
+    async (unsummarised, times) => {
+      const warn = vi.fn();
+      const deps = {
+        config: { name: "chat-workflow" },
+        memories: {},
+        turns: { pruneThreadTurns: () => Promise.resolve({ removed: 3, unsummarised }) },
+        log: { warn },
+      } as never;
+      vi.mocked(memoryPlanOf).mockReturnValue({ compactions: [] } as never);
+      vi.mocked(threadMemoryOf).mockResolvedValue({ history: [], memory: {} });
+      vi.mocked(keptHistoryOf).mockReturnValue([{ maxTurns: 1 }]);
+
+      await memoryBeforeRun(deps, run);
+
+      expect(warn).toHaveBeenCalledTimes(times);
+      if (times === 1)
+        expect(warn).toHaveBeenCalledWith(
+          "memory.unsummarised-turns-removed",
+          expect.stringContaining("chat-workflow: 2 turns of a thread were removed"),
+          { executionId: "run-1", tenantId: "tenant-1" },
+        );
+    },
+  );
 });
