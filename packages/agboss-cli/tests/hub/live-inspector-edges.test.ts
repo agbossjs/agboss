@@ -371,13 +371,13 @@ describe("what it serves (#1613)", () => {
     }
   });
 
-  it("#1609: an id or an address that cannot be read is a 500, not the end of the process", async () => {
+  it("#1609: an id or an address that cannot be read is a 400, not the end of the process", async () => {
     const inspector = await started1();
     const headers = { authorization: `Bearer ${inspector.token}` };
 
-    expect((await get(inspector, "/api/executions/%zz/stream", { headers })).status).toBe(500);
+    expect((await get(inspector, "/api/executions/%zz/stream", { headers })).status).toBe(400);
     const own = `127.0.0.1:${String(inspector.port)}`;
-    expect((await withHost(inspector, own, "//")).status).toBe(500);
+    expect((await withHost(inspector, own, "//")).status).toBe(400);
     expect((await get(inspector, "/", { headers })).status).toBe(200);
   });
 

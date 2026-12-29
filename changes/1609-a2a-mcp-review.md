@@ -15,4 +15,4 @@ issue: 1609
 
 **A deduplicated MCP call refused before any step ran may be made again** (#1609): a refusal for its budget or a stopping instance was replayed for the whole retention. A call that failed once a step ran is still replayed. No migration.
 
-**The live inspector survives a stream that fails** (#1609): an unrecognised error, or a request address it could not read, ended the process. It is answered 500, or its connection closed once the answer had begun. No migration.
+**The live inspector survives a stream that fails** (#1609): an unrecognised error, or a request address it could not read, ended the process. An address it cannot read is answered 400; another failure 500, or its connection closed once the answer had begun. No migration.
