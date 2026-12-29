@@ -29,7 +29,7 @@ import {
   type CallRun,
 } from "./outbound-call-parts.js";
 import { attemptOf, declinedBy, madeAsFound, makerOf } from "./outbound-call-maker.js";
-import { bookCallCost, releaseCallCost } from "./outbound-call-cost.js";
+import { bookReplayedCost, releaseCallCost } from "./outbound-call-cost.js";
 import { relianceFor, reliedUpon } from "./outbound-call-reliance.js";
 import {
   OutboundCallSendStatus,
@@ -238,7 +238,7 @@ export async function replayed<TRequest, TResult>(
   told(run, OutboundCallEventOutcome.Replayed, moved, { replayedFrom });
   const outcome = outcomeOf(run, OutboundCallSendStatus.Replayed, stored, found.attempt);
   const endedAt = found.endedAt === undefined ? run.parts.clock.now() : new Date(found.endedAt);
-  bookCallCost(run, found.cost, outcome.result, endedAt);
+  await bookReplayedCost(run, found.cost, outcome.result, endedAt);
   return replayedFrom === undefined ? outcome : { ...outcome, replayedFrom };
 }
 

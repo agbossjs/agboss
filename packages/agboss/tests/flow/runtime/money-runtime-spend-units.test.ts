@@ -35,7 +35,10 @@ import { reportNodeEvent } from "../../../src/flow/observers/execution-event.js"
 import { runInFrame } from "../../../src/flow/context/frame.js";
 import { LOST_SPEND_CONFIG } from "../../../src/flow/runtime/lost-spend-store.js";
 
-vi.mock("../../../src/flow/runtime/limits.js", () => ({ countedServiceSpend: vi.fn() }));
+vi.mock("../../../src/flow/runtime/limits.js", async (original) => ({
+  ...(await original<typeof import("../../../src/flow/runtime/limits.js")>()),
+  countedServiceSpend: vi.fn(),
+}));
 vi.mock("../../../src/flow/runtime/history.js", async (original) => ({
   ...(await original<typeof import("../../../src/flow/runtime/history.js")>()),
   readerMemoryOf: vi.fn(() => ({ summaries: [], history: [] })),
@@ -251,13 +254,16 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
     expect(tokens(Infinity).remainingTokens?.()).toBeUndefined();
   });
 
-  it("delegates countersNow, reserveBudget, and releaseBudgetReservation and takes lost spend from config", () => {
+  it("delegates countersNow, reserveBudget, releaseBudgetReservation and bookOnce and takes lost spend from config", async () => {
     const countersNow = vi.fn((_now?: Date) => [{ budget: "b" }]);
-    const reserve = vi.fn();
+    const undo = vi.fn();
+    const reserve = vi.fn(() => undo);
     const releaseReservation = vi.fn();
+    const booked = record(0.5, "booked");
+    const bookOnce = vi.fn(() => Promise.resolve(booked));
     const lost = record(0.75, "lost-earlier");
     const { reported, services } = reportingOf(
-      { budgets: { countersNow, reserve, releaseReservation } } as never,
+      { budgets: { countersNow, reserve, releaseReservation, bookOnce } } as never,
       node,
       [],
       { configurable: { [LOST_SPEND_CONFIG]: [lost] } } as never,
@@ -267,10 +273,12 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
     const now = new Date(1000);
     expect(services.countersNow?.(now)).toEqual([{ budget: "b" }]);
     expect(countersNow).toHaveBeenCalledWith(now);
-    services.reserveBudget?.("k-1", 2.5, [] as never);
+    expect(services.reserveBudget?.("k-1", 2.5, [])).toBe(undo);
     expect(reserve).toHaveBeenCalledWith("k-1", 2.5, []);
     services.releaseBudgetReservation?.("k-1");
     expect(releaseReservation).toHaveBeenCalledWith("k-1");
+    expect(await services.bookOnce?.(lost, [])).toBe(booked);
+    expect(bookOnce).toHaveBeenCalledWith(lost, []);
   });
 });
 

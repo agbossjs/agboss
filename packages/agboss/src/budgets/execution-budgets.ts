@@ -1,8 +1,8 @@
 import { LimitError } from "../core/error-families/limit-errors.js";
 import { usd } from "../units/index.js";
 import type { Clock } from "../infrastructure/clock.js";
-import { BudgetLedgerQueue } from "./budget-ledger-queue.js";
-import { PassSpend } from "../finops/pass-spend.js";
+import { BudgetLedgerQueue, writtenAs } from "./budget-ledger-queue.js";
+import { joinedSpend, PassSpend } from "../finops/pass-spend.js";
 import type { UsageRecord } from "../finops/usage.js";
 import {
   countersOf,
@@ -15,14 +15,14 @@ import {
   spendOf,
   type Spend,
 } from "./budget-spend.js";
-import { LedgerState } from "../finops/ledger-mark.js";
 import type {
   CostCounter,
   CostLedgerRepository,
   LedgerEntry,
 } from "../infrastructure/cost-ledger.repository.js";
 import { counterKeyOf } from "../infrastructure/cost-ledger.repository.js";
-import { ReservationHold, type OutboundReservationStore } from "./budget-reservations.js";
+import type { OutboundReservationStore } from "./budget-reservations.js";
+import { ReservationHold } from "./reservation-hold.js";
 import { checkDeadline, type ExecutionDeadline } from "./execution-deadline.js";
 import { counterOf, isRecordedHere, LedgerIds } from "./budget-check.js";
 import type { BudgetCheck, CounterSnapshot, ExecutionBudgetRecord } from "./budget-check.js";
@@ -111,18 +111,13 @@ export class BudgetMeter implements BudgetCheck {
     return this.#exhausted.signal;
   }
 
-  #inTurn(work: () => Promise<void>): Promise<void> {
-    return this.#io.inTurn(work);
+  async #flushUnwritten(): Promise<void> {
+    await this.#io.writeUnwritten(() => this.#readCounters(), this.#keepRead);
   }
 
-  async #flushUnwritten(): Promise<void> {
-    await this.#io.writeUnwritten(
-      () => this.#readCounters(),
-      (values, recorded) => {
-        this.#snapshot = { values, recorded };
-      },
-    );
-  }
+  readonly #keepRead = (values: ReadonlyMap<string, Spend>, recorded: Spend): void => {
+    this.#snapshot = { values, recorded };
+  };
 
   async #read(): Promise<ReadonlyMap<string, Spend>> {
     await this.#flushUnwritten();
@@ -139,19 +134,15 @@ export class BudgetMeter implements BudgetCheck {
   countersNow(now = this.clock.now()): readonly CostCounter[] {
     return this.records.map((record) => counterOf(record, now));
   }
-  reserve(idempotencyKey: string, costUsd: number, counters: readonly CostCounter[]): void {
-    if (!Number.isFinite(costUsd) || costUsd <= 0) return;
-    if (this.#reservations.hasActive(idempotencyKey)) return;
-    const breach = this.breachIf({ usd: costUsd, tokens: 0 });
-    if (breach !== undefined) throw breach;
-    this.#reservations.holdLocal(idempotencyKey, costUsd, counters);
+  reserve(idempotencyKey: string, costUsd: number, counters: readonly CostCounter[]): () => void {
+    return this.#reservations.reserve(idempotencyKey, costUsd, counters, (x) => this.breachIf(x));
   }
   releaseReservation(idempotencyKey: string): void {
     this.#reservations.release(idempotencyKey);
   }
 
   refresh(): Promise<void> {
-    return this.#inTurn(async () => {
+    return this.#io.inTurn(async () => {
       this.#snapshot = { values: await this.#read(), recorded: this.#io.recorded };
     });
   }
@@ -186,8 +177,10 @@ export class BudgetMeter implements BudgetCheck {
    * records, or their total (a state without spend written by an earlier pass).
    */
   check(state: number | Records, path: readonly string[], usage: Records = []): void {
-    const stateSpent = typeof state === "number" ? { usd: state, tokens: 0 } : spendOf(state);
-    const written = typeof state === "number" ? NO_SPEND : this.#io.ids.writtenBefore(state);
+    // a call replayed in an agent's loop is in its state twice, and is one spend (#1843)
+    const held = typeof state === "number" ? [] : joinedSpend(state, []);
+    const stateSpent = typeof state === "number" ? { usd: state, tokens: 0 } : spendOf(held);
+    const written = this.#io.ids.writtenBefore(held);
     const meterSpent = this.#executionSpent();
     const spent = larger(stateSpent, meterSpent);
     checkDeadline(this.deadline, this.clock.now(), { path, spentUsd: usd(spent.usd), usage });
@@ -215,24 +208,47 @@ export class BudgetMeter implements BudgetCheck {
     const own: LedgerEntry[] = [];
     const kept = records.map((record): UsageRecord => {
       if (!isRecordedHere(record)) return record;
-      const entry = this.#io.entryOf(record);
+      const entry = this.#io.countedEntryOf(record);
       own.push(entry);
-      const { ledgerId, madeAt, caller } = entry;
-      return { ...record, caller, ledger: { state: LedgerState.Written, ledgerId, madeAt } };
+      return { ...writtenAs(record, entry), caller: entry.caller };
     });
     this.#io.tallied.push(...own);
-    void this.#inTurn(() =>
+    void this.#io.inTurn(() =>
       this.#write(own).catch(() => {
         this.#io.unwritten.push(...own);
       }),
     );
+    this.#stopIfExhausted(path);
+    return kept;
+  }
+
+  #stopIfExhausted(path: readonly string[]): void {
     const breach = this.#breachOf(this.#executionSpent(), path, []);
     if (breach !== undefined) this.#exhausted.abort(breach);
+  }
+
+  /**
+   * Books `record`, spend an earlier pass or another execution may have booked under its `ledgerKey` (#1843: a completed
+   * call replayed). The ledger adds it once, and it is counted from the read after that, never tallied: a tally beside a
+   * counter that holds it already would exhaust a budget with money spent once. One the ledger refuses as too old was
+   * booked, or can be no more: final. A write that failed is made again as a tally's is.
+   */
+  async bookOnce(record: UsageRecord, counters: readonly CostCounter[]): Promise<UsageRecord> {
+    const to = counters.length > 0 ? counters : this.countersNow();
+    if (to.length === 0) return record;
+    const entry = this.#io.entryOf(record);
+    const kept = writtenAs(record, entry);
+    await this.#io.inTurn(async () => {
+      if (this.#io.ids.has(entry.ledgerId)) return;
+      if (await this.#io.isBooked(to, entry, kept))
+        await this.#takeIn([kept]).catch(() => undefined);
+      this.#stopIfExhausted([]);
+    });
     return kept;
   }
 
   settled(): Promise<void> {
-    return this.#inTurn(() => this.#flushUnwritten());
+    return this.#io.inTurn(() => this.#flushUnwritten());
   }
 
   #left(cap: "maxSpend" | "maxTokens", spent: Spend): number {
@@ -257,25 +273,19 @@ export class BudgetMeter implements BudgetCheck {
   }
 
   async #takeIn(records: readonly UsageRecord[]): Promise<void> {
-    await this.#io.takeIn(
-      records,
-      () => this.#read(),
-      (values, recorded) => {
-        this.#snapshot = { values, recorded };
-      },
-    );
+    await this.#io.takeIn(records, () => this.#read(), this.#keepRead);
   }
 
   takeRecordedElsewhere(records: readonly UsageRecord[]): Promise<void> {
     if (this.records.length === 0) return Promise.resolve();
-    return this.#inTurn(() =>
+    return this.#io.inTurn(() =>
       this.#takeIn(this.made.takenIn(this.#io.ids.uncounted(records, true))),
     );
   }
 
   record(records: readonly UsageRecord[]): Promise<void> {
     if (this.records.length === 0) return Promise.resolve();
-    return this.#inTurn(async () => {
+    return this.#io.inTurn(async () => {
       await this.#flushUnwritten();
       const own = records.filter(isRecordedHere).map((record) => this.#io.entryOf(record));
       const elsewhere = this.#io.ids.uncounted(records, false);

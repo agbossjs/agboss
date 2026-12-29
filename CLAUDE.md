@@ -2651,7 +2651,8 @@ ExecutionLeaseLostError`: `scopeKey`, `tenantId`, `leaseExecutionId`, `token`, `
   pending; also a lookup that throws or gives no verdict); `Failed` → sent again (no key-age check:
   nothing moved). Every attempt
   has an owner (`attemptOwner`, a random id per claim); a new attempt is a compare-and-set on status,
-  attempt and owner (`markPending(key, expected, claim)`, `OutboundCallState`, `OutboundCallClaim`):
+  attempt and owner (`markPending(key, expected, claim)`, `OutboundCallState`, `OutboundCallClaim`; #1843: the claim's
+  `cost` is the price declared now, reserved before the claim, `null` removes the recorded one):
   the loser sends nothing and reads again; `markCompleted` / `markFailed` end an attempt only for its owner (a compare-and-set), the owner live from before its intent is recorded, nothing sent once the step aborted — the winner's result replayed, its pending attempt
   `OutboundCallError.InFlight` (`outbound-call.in-flight`), at most three reads; an attempt answered
   after a newer one took its intent over (both reached the other system) is

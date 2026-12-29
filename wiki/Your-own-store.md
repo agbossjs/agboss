@@ -400,7 +400,9 @@ unique key and lock it (`FOR UPDATE`), never only the lease.
 - `markPending` is a compare-and-set:
   `UPDATE … SET status = 'pending', attempt = $a, attempt_owner = $o, timeout = COALESCE($t, timeout) … WHERE … AND status = $s AND attempt = $n AND attempt_owner = $p`,
   which wins only when one row changed; the claim's `timeout` and `ttl` take the place of the ones before when it
-  names them (`ttl: null` is a value: kept for good);
+  names them (`ttl: null` is a value: kept for good), and so do its `request` (#1910) and its `cost` (#1843: the price
+  of the new attempt, reserved while it is pending; `cost: null` is a value: the recorded price is removed) — a store
+  that keeps the old `cost` lets a resend pass a budget it no longer fits;
 - `markCompleted` and `markFailed` compare the attempt owner the same way;
 - `leaseStateOf` is `SELECT … FOR UPDATE` on the lease row, then the conditional close, in one
   transaction.

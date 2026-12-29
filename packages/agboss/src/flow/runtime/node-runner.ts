@@ -7,7 +7,7 @@ import type { UsageRecord } from "../../finops/usage.js";
 import type { FrameServices } from "../context/frame.js";
 import type { EndedChildRecord } from "./child-records.js";
 import type { RuntimeNode } from "./graph-model.js";
-import { countedServiceSpend, type ExecutionLimits } from "./limits.js";
+import { budgetServicesOf, countedServiceSpend, type ExecutionLimits } from "./limits.js";
 import type { ApprovalRecord } from "../../pause/index.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { CompensationEntry } from "../compensation.js";
@@ -113,25 +113,6 @@ export interface Reported {
   /** A failed child's entries its automatic undo closed (#340): kept with its error. */
   readonly compensations: CompensationEntry[];
 }
-
-const budgetServicesOf = (limits: ExecutionLimits): Partial<FrameServices> => ({
-  remainingBudget: () => {
-    const left = limits.budgets.remaining();
-    return Number.isFinite(left) ? left : undefined;
-  },
-  remainingTokens: () => {
-    const left = limits.budgets.remainingTokens();
-    return Number.isFinite(left) ? left : undefined;
-  },
-  breachIf: (extra) => limits.budgets.breachIf(extra),
-  countersNow: (now) => limits.budgets.countersNow(now),
-  reserveBudget: (idempotencyKey, costUsd, counters) => {
-    limits.budgets.reserve(idempotencyKey, costUsd, counters);
-  },
-  releaseBudgetReservation: (idempotencyKey) => {
-    limits.budgets.releaseReservation(idempotencyKey);
-  },
-});
 
 /** What a visit's code reports through its frame's services, and the services that collect it. */
 export function reportingOf(

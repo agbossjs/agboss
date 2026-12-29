@@ -84,12 +84,23 @@ export interface FrameServices extends CallRecorders {
   }) => LimitError.Budget | undefined;
   /** The budget counters of the execution at `now` (#1843). */
   readonly countersNow?: (now?: Date) => readonly CostCounter[];
-  /** Checks room and reserves `costUsd` locally under `idempotencyKey` (#1843). */
+  /**
+   * Checks room and reserves `costUsd` locally under `idempotencyKey` (#1843), in place of what is reserved there.
+   * What it returns undoes it: for a call that was not recorded after all.
+   */
   readonly reserveBudget?: (
     idempotencyKey: string,
     costUsd: number,
     counters: readonly CostCounter[],
-  ) => void;
+  ) => () => void;
   /** Releases a local or cached reservation for `idempotencyKey` (#1843). */
   readonly releaseBudgetReservation?: (idempotencyKey: string) => void;
+  /**
+   * Books spend that may be in the ledger already (#1843, a completed call replayed) under its `ledgerKey`, to `counters`:
+   * never counted a second time, not even until the ledger answers. The record to report, marked as in the ledger.
+   */
+  readonly bookOnce?: (
+    record: UsageRecord,
+    counters: readonly CostCounter[],
+  ) => Promise<UsageRecord>;
 }

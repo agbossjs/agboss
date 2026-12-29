@@ -29,17 +29,21 @@ export const isInState = (found: OutboundCallRecord, expected: OutboundCallState
 export const claimedOf = (
   found: OutboundCallRecord,
   expected: OutboundCallState,
-  claim: OutboundCallClaim,
+  { cost, ...claim }: OutboundCallClaim,
   startedAt: Date,
-): OutboundCallRecord | undefined =>
-  isInState(found, expected) && found.undoState === undefined
-    ? {
-        ...withoutEnd(found),
-        status: PENDING,
-        ...claim,
-        attemptStartedAt: startedAt.toISOString(),
-      }
-    : undefined;
+): OutboundCallRecord | undefined => {
+  if (!isInState(found, expected) || found.undoState !== undefined) return undefined;
+  const { cost: before, ...record } = withoutEnd(found);
+  // `null` is a value: the new attempt has no price (#1843)
+  const price = cost === undefined ? before : cost;
+  return {
+    ...record,
+    status: PENDING,
+    ...claim,
+    ...(price === undefined || price === null ? {} : { cost: price }),
+    attemptStartedAt: startedAt.toISOString(),
+  };
+};
 
 /** A record without its last ending (`result`, `failure`, `endedAt`, `settlement`): sent again, or ending now. */
 export function withoutEnd(found: OutboundCallRecord): OutboundCallRecord {

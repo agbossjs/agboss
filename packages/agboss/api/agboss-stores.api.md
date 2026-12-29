@@ -3011,6 +3011,7 @@ export interface OutboundCallClaim {
     readonly attempt: number;
     // (undocumented)
     readonly attemptOwner: string;
+    readonly cost?: OutboundCallCost | null;
     readonly request?: string;
     readonly timeout?: number;
     readonly ttl?: number | null;

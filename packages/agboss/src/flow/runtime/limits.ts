@@ -2,6 +2,7 @@ import { ComponentKind } from "./records.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import type { HandledErrorRecord } from "./child-records.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
+import type { FrameServices } from "../context/frame.js";
 import { totalCost, type UsageRecord } from "../../finops/usage.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
 import type { ErrorRecord } from "../../core/error-record.js";
@@ -116,6 +117,26 @@ export interface ExecutionLimits {
   readonly maxSteps: number;
   readonly budgets: BudgetMeter;
 }
+
+/** What a step's code asks of the execution's budgets, in a path or as a branch of a launch (#1843). */
+export const budgetServicesOf = (limits: ExecutionLimits): Partial<FrameServices> => ({
+  remainingBudget: () => {
+    const left = limits.budgets.remaining();
+    return Number.isFinite(left) ? left : undefined;
+  },
+  remainingTokens: () => {
+    const left = limits.budgets.remainingTokens();
+    return Number.isFinite(left) ? left : undefined;
+  },
+  breachIf: (extra) => limits.budgets.breachIf(extra),
+  countersNow: (now) => limits.budgets.countersNow(now),
+  reserveBudget: (idempotencyKey, costUsd, counters) =>
+    limits.budgets.reserve(idempotencyKey, costUsd, counters),
+  releaseBudgetReservation: (idempotencyKey) => {
+    limits.budgets.releaseReservation(idempotencyKey);
+  },
+  bookOnce: (record, counters) => limits.budgets.bookOnce(record, counters),
+});
 
 /** The kinds whose visit is a step: agents, routers, actions and external tasks (#1278, D8). */
 export const isStepKind = (node: RuntimeNode): boolean =>

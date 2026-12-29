@@ -653,7 +653,8 @@ same on every attempt, replay and holder.
   (after `notExecuted()` or a failure) is a compare-and-set — `markPending(key, expected, claim)` moves
   the intent only while its status, attempt and attempt owner are as the caller read them, in the
   fenced transaction with the caller's lease check. It takes the
-  attempt's own request with it (#1910), unless an earlier attempt may have arrived. A caller that loses it sends nothing and reads
+  attempt's own request with it (#1910), unless an earlier attempt may have arrived, and its declared price as it is
+  now (#1843), reserved before the claim: no room in a budget, nothing claimed or sent. A caller that loses it sends nothing and reads
   the intent again: completed → the winner's result (`Replayed`), pending → the winner is sending
   (`OutboundCallError.InFlight`, `outbound-call.in-flight`), at most three
   reads, then in flight. An attempt ends only for its owner: `markCompleted` / `markFailed` take the
@@ -840,7 +841,7 @@ same on every attempt, replay and holder.
 A store of another database implements `OutboundCallRepository` (fenced `findByKey` — the record
 with `readAt`, the store's time of the read —, `saveIfAbsent` — `attemptStartedAt` and
 `firstAttemptStartedAt` at the store's time —, `markPending` — the next `attemptStartedAt` at the
-store's time, the first kept, and the claim's `timeout` and `ttl` (left out: the ones before); a compare-and-set, `UPDATE … WHERE status = ? AND attempt = ? AND
+store's time, the first kept, the claim's `timeout`, `ttl`, `request` and `cost` (left out: the ones before; `cost: null`: none); a compare-and-set, `UPDATE … WHERE status = ? AND attempt = ? AND
 attempt_owner = ?` with one row changed —, `markCompleted` and `markFailed` — each a compare-and-set
 on the attempt owner, repeating the state it read in its `WHERE` and requiring one row changed —;
 the two listings — #825: `findAllByTenantIdAndStatus({ tenantId, status, limit, after? })` paged

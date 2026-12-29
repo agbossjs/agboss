@@ -172,6 +172,11 @@ export interface OutboundCallClaim {
    * Left out: the one before stays, as it must while an earlier attempt may have arrived.
    */
   readonly request?: string;
+  /**
+   * The declared price of this attempt, as `OutboundCallIntent.cost` (#1843): reserved while it is pending and booked when it is
+   * executed. `null`: it has none any more, the recorded one goes. Left out: the one before stays.
+   */
+  readonly cost?: OutboundCallCost | null;
 }
 
 /** An intent's state as a caller read it: what `markPending` compares before it moves it. */

@@ -707,6 +707,7 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | `PausePollRepository` | `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` | `seen` is required: an answer does not count when the pause was given to somebody else meanwhile |
 | `OutboundCallRepository` | `findByTenantIdAndIdempotencyKey`, `settle`, `pendingSince`, `findAllPendingByCounters` | an operator ends a call of unknown outcome; one of several settlements and attempts wins; application budgets see pending priced calls across all tenants (#1843) |
 | | `markPending` with `request` | the request of a new attempt is written over the recorded one; left out, that one stays (#1910) |
+| | `markPending` with `cost` | the declared price of a new attempt is written over the recorded one; `null` removes it; left out, that one stays (#1843) |
 | `RootExecutionQueueRepository` | `parkByTenantIdAndExecutionId`, `unparkByTenantIdAndExecutionId`, `findParked`, and `parked` in `countByStatus` | a paused root is claimed by nobody and comes back at its place in the order (#1890) |
 | `BuildStore` | `forgetExecutionBuilds(trees)` | removes the build identity of ended trees |
 | | `ensureSnapshot` | saves a snapshot that is absent, and waits for a sweep that is under way |

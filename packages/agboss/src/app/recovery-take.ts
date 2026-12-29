@@ -7,6 +7,7 @@ import { recordEndedOf, type RecoveryPass } from "./recovery-pass.js";
 import { treeOf } from "./tree-ends.js";
 import type { AdmitRecovery, TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { oweDeath } from "./takeover-owed.js";
+import { bookDepsTreePrices } from "./settle-price-booking.js";
 
 /**
  * How a recovery takes the lease of an interrupted tree: the take of its root (`Recovered`), over once the
@@ -70,7 +71,8 @@ interface AdmittedTree {
 }
 
 /**
- * This build's admission to the tree under the lease just taken, with what is read of the tree only then (#1614); a refusal,
+ * This build's admission to the tree under the lease just taken, with what is read of the tree only then (#1614), once the
+ * prices of its completed calls are booked (#1843); a refusal,
  * like a store that fails, gives the lease back and rejects. When a holder died before this one, that is written down first (#1878): the
  * next take is of a free lease, and would not know.
  */
@@ -80,9 +82,11 @@ export async function admittedUnder(
   found: AdmittedTree,
   admit: AdmitRecovery | undefined,
 ): Promise<AdmittedTree> {
-  if (admit === undefined) return found;
   const { interrupted, call, state } = found;
   try {
+    // what an instance lost between a call's end and the booking of its price (#1843)
+    await bookDepsTreePrices(deps, treeOf(state));
+    if (admit === undefined) return found;
     const { origin, contexts, ownerId } = await admit(lease);
     const own = {
       ...(origin === undefined ? {} : { origin }),

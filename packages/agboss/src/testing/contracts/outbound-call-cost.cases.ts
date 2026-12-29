@@ -143,8 +143,68 @@ const costPreservedAcrossMarkCompletedAndMarkFailed: OutboundCallCase = {
   },
 };
 
+const costOfTheAttemptClaimed: OutboundCallCase = {
+  name: "#1843 markPending writes the claim's cost over the recorded one, null takes it away, and one left out stays",
+  run: async ({ first, second }) => {
+    const key = keyOf(await leaseOf(first, "exec-cost-3", hours(1)));
+    const before = costOf(key.leaseExecutionId, key.name);
+    const next: OutboundCallCost = {
+      ...before,
+      usd: 1.25,
+      counters: before.counters.map((counter) =>
+        counter.scope === BudgetScope.Tenant ? { ...counter, period: "2026-01-02" } : counter,
+      ),
+    };
+    await recorded(first, key, { cost: before });
+    const pendingOn = async (cost: OutboundCallCost) =>
+      (await second.calls.findAllPendingByCounters(cost.counters.slice(0, 1))).filter(
+        ({ idempotencyKey }) => idempotencyKey === intentOf(key).idempotencyKey,
+      );
+
+    // a claim that is refused writes no cost
+    const attemptOwner = "owner-2";
+    const stale = { status: OutboundCallStatus.Failed, attempt: 1, attemptOwner: "owner-1" };
+    expect(
+      await first.calls.markPending(key, stale, { attempt: 2, attemptOwner, cost: next }),
+    ).toBe(false);
+    expect((await second.calls.findByKey(key))?.cost).toEqual(before);
+
+    expect(
+      await first.calls.markPending(key, PENDING, { attempt: 2, attemptOwner, cost: next }),
+    ).toBe(true);
+    expect((await sentBy(second, key))?.cost).toEqual(next);
+    await expectCostInStatusAndTree(second, key, OutboundCallStatus.Pending, next);
+    expect(await pendingOn(next)).toMatchObject([{ cost: next }]);
+    expect(await pendingOn(before)).toEqual([]);
+
+    const own = { status: OutboundCallStatus.Pending, attempt: 2, attemptOwner };
+    expect(await first.calls.markPending(key, own, { attempt: 3, attemptOwner })).toBe(true);
+    expect((await second.calls.findByKey(key))?.cost).toEqual(next);
+
+    const third = { ...own, attempt: 3 };
+    expect(
+      await first.calls.markPending(key, third, { attempt: 4, attemptOwner, cost: null }),
+    ).toBe(true);
+    const unpriced = await second.calls.findByKey(key);
+    expect(unpriced).toMatchObject({ attempt: 4 });
+    expect(unpriced?.cost).toBeUndefined();
+    expect(await pendingOn(next)).toEqual([]);
+
+    // and a call without one takes one
+    const fourth = { ...own, attempt: 4 };
+    expect(
+      await first.calls.markPending(key, fourth, { attempt: 5, attemptOwner, cost: before }),
+    ).toBe(true);
+    expect((await second.calls.findByKey(key))?.cost).toEqual(before);
+  },
+};
+
 /** The declared-price reservation cases (#1843). */
 export const outboundCostCases = (): ContractGroup<OutboundCallTarget> => ({
   title: "declared price (cost)",
-  cases: [costPreservedAcrossMovesAndSettlement, costPreservedAcrossMarkCompletedAndMarkFailed],
+  cases: [
+    costPreservedAcrossMovesAndSettlement,
+    costPreservedAcrossMarkCompletedAndMarkFailed,
+    costOfTheAttemptClaimed,
+  ],
 });
