@@ -163,11 +163,13 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    next try, by a strict read: a mark that cannot be read is unknown, never "not cancelled".
 
    A root this instance cannot run, because it cannot open the payload or does not have the workflow, is not held back: its row goes back to the
-   queue at once, so it takes no place of its tenant's cap, and this instance's claims skip it from then on (`refused`, #1609), told once
-   (`root-queue.refused`). The later roots of its thread wait behind it here, as behind an unread codec. The row says nothing of it: any instance
-   that can run the root claims it. One instance's refusal ends no root, for the instance may be the one that is configured wrong: a root nobody can run stays
-   queued until it is cancelled. A root whose tree's lease is another's goes back in the same way and is skipped for a second, or until that lease
-   is released in this process: the row must be there for whoever can take the lease (#1996).
+   queue at once, so it takes no place of its tenant's cap while it waits, and this instance's claims skip it (`refused`, #1609) for a pause that
+   doubles from 1 s to 4 min, told once (`root-queue.refused`). No skip is for good, for the cause may pass. The claims skip the later roots of
+   its thread too, but that is no guarantee of order: one may be claimed before the first refusal, or while the refused root is tried again. The
+   row says nothing of it: any instance that can run the root claims it. One instance's refusal ends no root, for the instance may be the one that is
+   configured wrong: a root nobody can run stays queued until it is cancelled. A root whose tree's lease is another's goes back in the same way and
+   is skipped for 1 s, 2 s, then 4 s at a time, or until that lease is released in this process: the row must be there for whoever can take the
+   lease (#1996). One wait serves all the skipped roots.
 
    **`onExecutionStart` is told at least once.** It is told after the record's move and before the first checkpoint, so a root
    begun again tells it again under the same `executionId`: whoever counts executions deduplicates by it.

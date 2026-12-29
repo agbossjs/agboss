@@ -8,10 +8,11 @@ import { skipsLogged, type BlockedRoots, type SkippedRoots } from "./root-skips.
 /** The refused roots wait too, and for no other build (#1609). */
 const withRefused = (
   { count, unreadSince }: SkippedRoots,
-  since: readonly number[],
+  refused: Pick<RefusedRoots, "since" | "behind">,
 ): SkippedRoots => ({
-  count: count + since.length,
-  unreadSince: [...unreadSince, ...since],
+  count: count + refused.since.length,
+  unreadSince: [...unreadSince, ...refused.since],
+  behind: (enough) => refused.behind(enough),
 });
 
 /**
@@ -24,7 +25,7 @@ const withRefused = (
 export async function claimedByLook(
   parts: RootWorkerParts,
   blocked: Pick<BlockedRoots, "look" | "told">,
-  refused: Pick<RefusedRoots, "current" | "since">,
+  refused: Pick<RefusedRoots, "current" | "since" | "behind">,
 ): Promise<QueuedRootExecution | undefined> {
   try {
     const eligibility = await parts.eligibility?.();
@@ -37,7 +38,7 @@ export async function claimedByLook(
     const isCapped = await parts.fairness?.skippedWhileWaiting("root", parts.queue);
     // with no filter of its build's the claim leaves no root to another build
     if (eligibility !== undefined && isCapped !== true)
-      await blocked.look(withRefused(skipped, refused.since));
+      await blocked.look(withRefused(skipped, refused));
     return undefined;
   } catch (error) {
     parts.log.warn("root-queue.failed", `the root queue could not be read: ${String(error)}`, {});

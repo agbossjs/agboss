@@ -451,7 +451,7 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
       expect(made.warnings).toEqual([
         [
           "root-queue.refused",
-          `${told}: root r-1 is left to an instance that can run it, and later roots of thread t-1 wait behind it; cancel it if there is none`,
+          `${told}: root r-1 is left to an instance that can run it, and tried again here less and less often; cancel it if there is none`,
           { executionId: "r-1", tenantId: "default" },
         ],
       ]);

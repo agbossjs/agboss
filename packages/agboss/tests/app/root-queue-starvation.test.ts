@@ -284,19 +284,108 @@ describe.each(["memory", "sqlite"] as const)("#1609: the root queue on %s", (kin
     });
   });
 
-  it("the later roots of a refused root's thread wait behind it until it is cancelled", async () => {
+  it.each([
+    ["queued just now", 0],
+    ["older than any wait", 11 * 60],
+  ])("a root whose payload did not open once runs a second later: %s", async (_name, age) => {
+    const clock = new VirtualClock();
+    const queues = queuesOf(kind, clock)("i1");
+    await enqueued(queues.queue, clock, ["r-1"]);
+    await passed(clock, age);
+    let tries = 0;
+    const run = () => {
+      tries += 1;
+      return Promise.resolve(tries === 1 ? ({ kind: "unreadable" } as const) : ANSWERED);
+    };
+    startedOn(queues, clock, {
+      runners: new Map([["items-workflow", run]]),
+      codec: { knownIds: [], unknownWait: minutes(10) } as never,
+    });
+
+    await passed(clock, 1);
+
+    expect(await statusesOf(queues.queue, ["r-1"])).toEqual({ answered: 1 });
+  });
+
+  it("a root that is refused for hours is still tried every four minutes", async () => {
+    const clock = new VirtualClock();
+    const queues = queuesOf(kind, clock)("i1");
+    await enqueued(queues.queue, clock, ["bad-1"]);
+    let opens = false;
+    const run = () => Promise.resolve(opens ? ANSWERED : ({ kind: "unreadable" } as const));
+    startedOn(queues, clock, { runners: new Map([["items-workflow", run]]) });
+    await passed(clock, 2 * 3600);
+    expect(await statusesOf(queues.queue, ["bad-1"])).toEqual({ queued: 1 });
+
+    opens = true;
+    await passed(clock, 4 * 60 + 1);
+
+    expect(await statusesOf(queues.queue, ["bad-1"])).toEqual({ answered: 1 });
+  });
+
+  it("300 locked roots cost no more claims than a try of each every four seconds; the root behind them runs", async () => {
+    const clock = new VirtualClock();
+    const queues = queuesOf(kind, clock)("i1");
+    await enqueued(queues.queue, clock, [...idsOf("bad", 300), "r-1"]);
+    const claims = vi.spyOn(queues.queue, "claimNextQueued");
+    const ran = startedOn(queues, clock, { bad: { kind: "locked" } });
+    await passed(clock, 20);
+    expect(ran).toEqual(["r-1"]);
+    claims.mockClear();
+
+    await passed(clock, 40);
+
+    // 300 tries every 4 s are 75 a second; a few empty claims end the looks
+    expect(claims.mock.calls.length).toBeLessThanOrEqual(40 * 85);
+    expect(claims.mock.calls.length).toBeGreaterThanOrEqual(40 * 70);
+  });
+
+  it("a root whose holder died is taken over within four seconds of its lease's end", async () => {
+    const clock = new VirtualClock();
+    const queues = queuesOf(kind, clock)("i1");
+    await enqueued(queues.queue, clock, ["r-1"]);
+    const start = clock.now().getTime();
+    const ranAt: number[] = [];
+    const run = () => {
+      const after = clock.now().getTime() - start;
+      if (after < 30_000) return Promise.resolve({ kind: "locked" } as const);
+      ranAt.push(after);
+      return Promise.resolve(ANSWERED);
+    };
+    startedOn(queues, clock, { runners: new Map([["items-workflow", run]]) });
+
+    await passed(clock, 34);
+
+    expect(ranAt).toHaveLength(1);
+    expect(await statusesOf(queues.queue, ["r-1"])).toEqual({ answered: 1 });
+  });
+
+  it("the roots of a refused root's thread are no build's: only others are told of as waiting for one", async () => {
     const clock = new VirtualClock();
     const { queue, childQueue } = queuesOf(kind, clock)("i1");
-    for (const id of ["bad-1", "r-1"])
-      await queue.enqueue(queuedRoot(id, { threadId: "t", queuedAt: clock.now() }));
-    const ran = startedOn({ queue, childQueue }, clock, { bad: { kind: "unreadable" } });
-    await passed(clock, 60);
-    expect(ran).toEqual([]);
+    await enqueued(queue, clock, ["bad-1"]);
+    const told: string[] = [];
+    const newer = { buildId: "v9", snapshotHash: "h9", buildSequence: 9 };
+    startedOn({ queue, childQueue }, clock, {
+      bad: { kind: "unreadable" },
+      eligibility: () => Promise.resolve({ buildSequence: 3, entries: [] }),
+      // the later roots are of a newer build, so that none is claimed while the first is tried again
+      log: {
+        info: () => undefined,
+        warn: (code, text) => told.push(`${code} ${text.slice(0, 2)}`),
+        error: () => undefined,
+      },
+    });
+    await passed(clock, 300);
+    for (const id of ["r-1", "r-2"])
+      await queue.enqueue(queuedRoot(id, { threadId: "bad-1", queuedAt: clock.now(), ...newer }));
+    await passed(clock, 900);
+    expect(told.filter((line) => line.startsWith("root-queue.build-blocked"))).toEqual([]);
 
-    await queue.withdrawQueuedByExecutionId("default", "bad-1");
-    await passed(clock, 31);
+    await queue.enqueue(queuedRoot("r-3", { threadId: "other", queuedAt: clock.now(), ...newer }));
+    await passed(clock, 1500);
 
-    expect(ran).toEqual(["r-1"]);
+    expect(told).toContain("root-queue.build-blocked 1 ");
   });
 
   it.each([
@@ -336,23 +425,21 @@ describe.each(["memory", "sqlite"] as const)("#1609: the root queue on %s", (kin
     },
   );
 
-  it("a locked root is tried again once a second, not at its own return", async () => {
+  it("a locked root is tried again after 1, 2 and then every 4 seconds, not at its own return", async () => {
     const clock = new VirtualClock();
     const queues = queuesOf(kind, clock)("i1");
     await enqueued(queues.queue, clock, ["r-1"]);
-    let tries = 0;
-    const back: QueuedRootEnd = { kind: "locked" };
+    const start = clock.now().getTime();
+    const tries: number[] = [];
     const run = () => {
-      tries += 1;
-      return Promise.resolve(tries <= 20 ? back : ANSWERED);
+      tries.push((clock.now().getTime() - start) / 1000);
+      return Promise.resolve(tries.length <= 5 ? ({ kind: "locked" } as const) : ANSWERED);
     };
     startedOn(queues, clock, { runners: new Map([["items-workflow", run]]) });
 
-    await passed(clock, 19);
-    expect(tries).toBe(20);
-    await passed(clock, 1);
+    await passed(clock, 20);
 
-    expect(tries).toBe(21);
+    expect(tries).toEqual([0, 1, 3, 7, 11, 15]);
     expect(await statusesOf(queues.queue, ["r-1"])).toEqual({ answered: 1 });
   });
 });

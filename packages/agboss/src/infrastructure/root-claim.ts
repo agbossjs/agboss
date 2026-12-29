@@ -99,8 +99,8 @@ export interface RootClaimCodecs {
 }
 
 /**
- * A queued root the claiming instance found that it cannot run (#1609): its claims skip it, and every later `Queued` root of its thread, which
- * waits behind it as behind an unread codec. The row itself says nothing of it: another instance's claim takes it.
+ * A queued root the claiming instance found that it cannot run now (#1609): this claim skips it, and every later `Queued` root of its thread, as
+ * behind an unread codec. The row itself says nothing of it: another instance's claim takes it, and so does this one's when it is named no more.
  */
 export interface RefusedRoot {
   readonly tenantId: string;

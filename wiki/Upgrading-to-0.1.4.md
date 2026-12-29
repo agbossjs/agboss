@@ -342,8 +342,9 @@ await erasing;
 
 With a `piiSecret` a worker opens only sealed payloads: a root that `app.enqueue` queued before there was a secret is not run any more, and a worker
 that has no secret yet, or another one, cannot open the roots queued under it (#1609). Such a root stays queued. The worker says so once
-(`root-queue.refused`), leaves it to an instance that can open it and claims the roots of the other threads; the later roots of its thread wait
-behind it. It is not ended `failed`, however long it waits, for the worker with the wrong secret may be the only one that cannot open it.
+(`root-queue.refused`), leaves it to an instance that can open it, claims the other roots and tries it again now and then, at least every four
+minutes. Later roots of its thread may run before it. It is not ended `failed`, however long it waits, for the worker with the wrong secret may be
+the only one that cannot open it.
 
 So, to add a first `piiSecret` to an application that queues roots:
 
@@ -351,7 +352,7 @@ So, to add a first `piiSecret` to an application that queues roots:
 2. Stop every instance, then start all of them with the secret.
 3. Let the callers in again.
 
-If plain roots were left in the queue, the first of each thread is named by a `root-queue.refused` warning: cancel it, and queue it again under a new
+If plain roots were left in the queue, a `root-queue.refused` warning names each one a worker met: cancel it, and queue it again under a new
 `idempotencyKey`. Or start an instance without the secret until it has run them; it cannot open the sealed ones and leaves them to the others.
 
 To replace a secret, name the old one in `previousPiiSecret`: the queued roots still open. Give both to every worker before an instance queues

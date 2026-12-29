@@ -1019,7 +1019,8 @@ wait while it answers `true`, so a `true` for a child the instance may not claim
 `tenantId` and `executionId`. In the same atomic claim, live and shadow, fair or not, skip each of them and every later `queued` root of its
 thread (by `queuedAt`, then `executionId`), as for a codec in `codecs`. Skip only while the named root is itself `queued`, charge no tenant for a
 skipped row, and write nothing: another instance's claim, which does not name the root, takes it. An empty list is no filter. The list has no fixed
-length, so pass it as one value (a JSON or array parameter), not as one placeholder a root. The worker puts a refused row back at once and looks
+length, so pass it as one value (a JSON or array parameter), not as one placeholder a root. It holds for one claim: the worker names a root for a
+pause and then leaves it out, to try it again, so the skipping promises no order within a thread. The worker puts a refused row back at once and looks
 again, so a claim that ignores `refused` returns the same root for ever and nothing behind it runs. `rootExecutionQueueContract` and
 `rootQueueFairnessContract` have the cases.
 

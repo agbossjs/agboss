@@ -8,6 +8,20 @@
 /** The wait between two tries of a waiting call, ended early through its signal. */
 export type RetryWait = (signal: AbortSignal) => Promise<void>;
 
+/** The wait of a call that has no next try of its own: a release or its signal alone ends it. */
+export const untilAborted: RetryWait = (signal) =>
+  new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    else
+      signal.addEventListener(
+        "abort",
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
+  });
+
 /** A call's watch on one tree, opened before it tries the lease so no release is missed. */
 export interface ReleaseWatch {
   /** Until `retry` ends, a release of the tree here, or `signal` aborts. */

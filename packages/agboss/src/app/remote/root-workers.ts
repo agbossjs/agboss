@@ -189,6 +189,7 @@ class Workers implements RootWorkers {
     switch (end.kind) {
       case "ended":
         this.#heldBack.forget(key);
+        this.#refused.forget(key);
         await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
         if (end.unrecorded !== undefined)
           this.#warn(
@@ -212,7 +213,7 @@ class Workers implements RootWorkers {
     }
   }
 
-  /** Puts back a root that is not to run now, skipped here for a second, or until `onQueued` has changed it. */
+  /** Puts back a root that is not to run now, skipped here for a short pause, or until `onQueued` has changed it. */
   async #skipped(row: QueuedRootExecution, onQueued?: () => Promise<boolean>): Promise<void> {
     const unlock = this.#refused.lock(row);
     await this.#requeue(row);

@@ -20,7 +20,7 @@ export type QueuedRootEnd =
       readonly unrecorded?: string;
     }
   /**
-   * The tree's lease is another's, or the row is not to run as it is: it goes back to the queue, and this instance skips it for a second.
+   * The tree's lease is another's, or the row is not to run as it is: it goes back to the queue, and this instance skips it for a short pause.
    * `onQueued` changes the row once it is back, and says whether it did: the skip is over then. Without a skip meanwhile this instance,
    * woken by the row's return, would claim it unchanged again and again.
    */
