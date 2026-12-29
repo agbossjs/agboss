@@ -74,6 +74,7 @@ function isDefaultExported(project: SourceProject, target: ComponentTarget): boo
   const modifiers = ts.getCombinedModifierFlags(target.declaration);
   if (modifiers & ts.ModifierFlags.Default) return true;
   const source = project.sourceFile(target.file);
+  // Stryker disable next-line BooleanLiteral: when sourceFile(target.file) is undefined, pathOf(resolvedFile) === target.file never holds so hasDefault is unread
   if (source === undefined) return false;
   return source.statements.some(
     (stmt) =>

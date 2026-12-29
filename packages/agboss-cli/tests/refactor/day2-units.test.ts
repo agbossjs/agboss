@@ -463,6 +463,77 @@ describe("symbol-refs", () => {
     expect(findTargetReferences(project, ws, unrenameableTarget)).toEqual([]);
   });
 
+  it("findTargetReferences guards workspace prefix and passes host directory callbacks", () => {
+    const outer = freshRoot("sym-refs-host");
+    const root = join(outer, "proj");
+    mkdirSync(join(root, "custom-types"), { recursive: true });
+    writeFiles(outer, {
+      "proj-other/mod.ts": "export const other = 1;\n",
+      "proj/tsconfig.json": LEAN_TSCONFIG,
+      "proj/src/a/shared.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "shared-agent", description: "a" })',
+        "export class SharedAgent {}",
+        "",
+      ].join("\n"),
+      "proj/src/a/use.ts": [
+        'import { SharedAgent } from "./shared.agent.js";',
+        'import { other } from "../../../proj-other/mod.js";',
+        "export const first = [SharedAgent, other];",
+        "",
+      ].join("\n"),
+      "proj/src/a/from-paths.ts": [
+        'import { SharedAgent } from "#p";',
+        "export const viaPaths = SharedAgent;",
+        "",
+      ].join("\n"),
+    });
+    const project = openProjectSource({
+      root,
+      files: ["src/a/shared.agent.ts", "src/a/use.ts", "src/a/from-paths.ts"],
+    });
+    const target = targetsOf(project).find((one) => one.file === "src/a/shared.agent.ts");
+    expect(target).toBeDefined();
+    if (target === undefined) return;
+
+    const ws = new VirtualWorkspace(root);
+    ws.write("other/mod.ts", "export const other = 2;\n");
+    const readSpy = vi.spyOn(ws, "read");
+    const refs = findTargetReferences(project, ws, target);
+    expect(readSpy.mock.calls.map(([path]) => path)).not.toContain("other/mod.ts");
+    expect(refs.map((one) => one.file)).toContain("src/a/shared.agent.ts");
+
+    const pathsRefs = findTargetReferences(
+      {
+        ...project,
+        options: {
+          ...project.options,
+          configFilePath: undefined,
+          baseUrl: undefined,
+          pathsBasePath: undefined,
+          paths: { "#p": ["./src/a/shared.agent.ts"] },
+        },
+      },
+      ws,
+      target,
+    );
+    expect(pathsRefs.map((one) => one.file)).toContain("src/a/from-paths.ts");
+
+    const dirsRefs = findTargetReferences(
+      {
+        ...project,
+        options: {
+          ...project.options,
+          types: undefined,
+          typeRoots: [join(root, "custom-types")],
+        },
+      },
+      ws,
+      target,
+    );
+    expect(dirsRefs.map((one) => one.file)).toContain("src/a/shared.agent.ts");
+  });
+
   it("findAliasedImports detects aliased named, default clause, and default-as imports only when applicable", () => {
     const { root, project } = projectOf("sym-alias", {
       "src/named.agent.ts": [
@@ -551,8 +622,45 @@ describe("symbol-refs", () => {
       "src/a-default-as.ts",
       "src/z-default-use.ts",
     ]);
+    expect(
+      def &&
+        findAliasedImports({ ...strictProject, files: [...strictProject.files].reverse() }, def),
+    ).toEqual(["src/a-default-as.ts", "src/z-default-use.ts"]);
     expect(otherDef && findAliasedImports(strictProject, otherDef)).toEqual([]);
     expect(assign && findAliasedImports(strictProject, assign)).toEqual(["src/assign-use.ts"]);
+  });
+
+  it("findAliasedImports ignores non-string module specifiers and sibling directories sharing root prefix", () => {
+    const outer = freshRoot("sym-alias-boundary");
+    const root = join(outer, "proj");
+    const pathsConfig = JSON.stringify({
+      ...(JSON.parse(LEAN_TSCONFIG) as { compilerOptions: object }),
+      compilerOptions: {
+        ...(JSON.parse(LEAN_TSCONFIG) as { compilerOptions: object }).compilerOptions,
+        paths: { "123": ["./src/default-export.agent.ts"] },
+      },
+    });
+    writeFiles(outer, {
+      "proj-src/default-export.agent.ts": "export default class DefaultAgent {}\n",
+      "proj/tsconfig.json": pathsConfig,
+      "proj/src/default-export.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        '@Agent({ name: "default-agent", description: "d" })',
+        "export default class DefaultAgent {}",
+        "",
+      ].join("\n"),
+      "proj/src/bad-import.ts": "import x from 123;\nexport const y = x;\n",
+      "proj/src/import-sibling.ts":
+        'import D from "../../proj-src/default-export.agent.js";\nexport const d = D;\n',
+    });
+    const project = openProjectSource({
+      root,
+      files: ["src/default-export.agent.ts", "src/bad-import.ts", "src/import-sibling.ts"],
+    });
+    const def = targetsOf(project).find((one) => one.file === "src/default-export.agent.ts");
+    expect(def).toBeDefined();
+    if (def === undefined) return;
+    expect(findAliasedImports(project, def)).toEqual([]);
   });
 
   it("referencesOtherFiles ignores bare imports and detects direct and aliased references", () => {
@@ -655,7 +763,21 @@ describe("workflowScopeOf / targetsInWorkflow", () => {
       className: "GhostWf",
       file: "src/missing.ts",
     };
-    const missingScope = workflowScopeOf(project, [...all, ghost], "ghost-wf", "workflow.missing");
+    let checkerReads = 0;
+    const spiedProject = {
+      ...project,
+      get checker() {
+        checkerReads += 1;
+        return project.checker;
+      },
+    };
+    const missingScope = workflowScopeOf(
+      spiedProject,
+      [...all, ghost],
+      "ghost-wf",
+      "workflow.missing",
+    );
+    expect(checkerReads).toBe(0);
     expect([...missingScope.files]).toEqual(["src/missing.ts"]);
     expect(missingScope.targets).toEqual([ghost]);
 

@@ -2,11 +2,12 @@
  * #1615 AC4: `/control/v1/schedules` — read by every role, changed by an operator, and only in the tenants the token reaches: the
  * application's calls reach every tenant's schedules. A refusal says that nothing was changed; what came after a run was queued never does.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { duringChange } from "../../../src/core/made-change.js";
 import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import type { ScheduleStatusRecord } from "../../../src/index.js";
 import { IdempotencyError, ScheduleError } from "../../../src/index.js";
+import { LogPipeline } from "../../../src/logging/log-pipeline.js";
 import {
   fakeApp,
   get,
@@ -214,6 +215,8 @@ describe("#1615 AC4: a change of a schedule", () => {
       expect(answer.status).toBe(status);
       expect(answer.body.error).toMatchObject({ code: error.code });
       expect(answer.body.error).not.toHaveProperty("mayHaveRun");
+      // wait for the outcome audit so a broken result() fails here instead of rejecting after the test
+      await expect.poll(() => audits().length).toBe(2);
     },
   );
 
@@ -226,6 +229,7 @@ describe("#1615 AC4: a change of a schedule", () => {
     expect([answer.status, answer.body.error]).toMatchObject([
       ...[500, { code: "execution.already-terminal", mayHaveRun: true }],
     ]);
+    await expect.poll(() => audits().length).toBe(2);
   });
 
   it("is audited twice, with the schedule and the run it started, never with a key or a reason", async () => {
@@ -256,10 +260,14 @@ describe("#1615 AC4: a change of a schedule", () => {
   it.each(["pause", "resume", "trigger"])(
     "%s does not run when it cannot be audited",
     async (action) => {
+      const taken = vi.spyOn(fake.app.resolve(LogPipeline), "taken");
       fake.refuseLogs(true);
       const answer = await post(served, at(`/house-schedule/${action}`), TOKENS.operator);
       expect([answer.status, answer.body.error?.code]).toEqual([503, "control.audit-unavailable"]);
       expect(changes()).toEqual([]);
+      await expect
+        .poll(() => taken.mock.calls.map(([call]) => call.own?.phase))
+        .toEqual(["attempted", "outcome"]);
     },
   );
 });
