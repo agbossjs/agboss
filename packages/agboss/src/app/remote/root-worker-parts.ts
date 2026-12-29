@@ -1,4 +1,3 @@
-import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { RootClaimEligibility } from "../../infrastructure/root-claim.js";
@@ -10,6 +9,7 @@ import type { WakeRefusalReason } from "../../infrastructure/wake-refusals.js";
 import type { PayloadCodec } from "../../storage/payload-codec.js";
 import type { RunQueuedRoot } from "../run-queued-root.js";
 import type { StepCapacity } from "../step-slots.js";
+import type { ChildrenWaitParts } from "./children-wait.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 import type { HoldBackParts } from "./root-hold-back.js";
 import type { LeftoverParts } from "./root-leftovers.js";
@@ -18,10 +18,8 @@ import type { StuckRootParts } from "./root-stuck.js";
 
 /** What the root workers of one instance claim with, run and tell (`root-workers.ts`). */
 export interface RootWorkerParts
-  extends Pick<HoldBackParts, "heldRoots">, Pick<StuckRootParts, "leases"> {
+  extends ChildrenWaitParts, Pick<HoldBackParts, "heldRoots">, Pick<StuckRootParts, "leases"> {
   readonly queue: RootExecutionQueueRepository;
-  /** Where the children wait: a root is claimed only while none waits that may run now (#1616: a cap holds the others). */
-  readonly childQueue: Pick<ChildExecutionQueueRepository, "countByStatus" | "hasQueuedUnderCap">;
   /** Where a root's record is: the look at a stuck `Running` row reads it, the look at the leftovers ends it. */
   readonly records: StuckRootParts["records"] & LeftoverParts["records"];
   /** The leases of the roots' trees: a claimed shadow no one holds is over. */

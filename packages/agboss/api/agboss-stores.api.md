@@ -618,6 +618,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
+    abstract hasClaimable(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<boolean>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
     listActiveTenants?(page: {
         readonly limit: number;

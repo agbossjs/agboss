@@ -15,6 +15,12 @@ function temporaryDatabasePathOf(assembled: AssembledApplication): string | unde
   return typeof settings.path === "string" ? settings.path : undefined;
 }
 
+/** Whether the instance runs `IsolatedWorker` children: in processes it starts, or in place in an eval attempt (#884). */
+export const runsIsolatedChildren = (
+  assembled: Pick<AssembledApplication, "isolatedWorker">,
+  { isolated }: Pick<WorkerParts, "isolated">,
+): boolean => assembled.isolatedWorker?.entry !== undefined || isolated?.isVirtual === true;
+
 /**
  * The instance's supervisor of isolated workers (#1286b): only when the application sets
  * `isolatedWorker`, and never in a fork — a fork runs its one child and starts nothing.

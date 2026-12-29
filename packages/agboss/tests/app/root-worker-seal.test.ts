@@ -9,9 +9,12 @@ import { ExecutionRole } from "../../src/app/execution-role.js";
 import { openedQueuedPayload } from "../../src/app/root-queue-payload.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import type { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
-import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import {
+  ExecutionRecordRepository,
+  ExecutionRecordStatus,
+} from "../../src/infrastructure/execution-record.repository.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
-import { seconds } from "../../src/units/index.js";
+import { minutes, seconds } from "../../src/units/index.js";
 import {
   SEALED_ROOT_IDEMPOTENCY_VARIABLE,
   SEALED_ROOT_PII_VARIABLE,
@@ -56,6 +59,24 @@ const editedIn = {
     if (changes !== 1) throw new Error(`${id} has no row`);
   },
 };
+
+/** Every root of `ids` ends failed, and its record says that its payload was not opened. */
+async function endedUnopened(
+  queue: RootExecutionQueueRepository,
+  records: ExecutionRecordRepository,
+  ids: readonly string[],
+): Promise<void> {
+  const failed = ExecutionRecordStatus.Failed;
+  for (const id of ids)
+    await expect
+      .poll(async () => (await queue.findByTenantIdAndExecutionId("default", id))?.status, {
+        timeout: 8000,
+      })
+      .toBe(failed);
+  const copied = await records.findByTenantIdAndRunId("default", ids[1] ?? "");
+  expect(copied).toMatchObject({ status: failed });
+  expect(copied?.stopReason).toContain("queue.payload-unreadable");
+}
 
 for (const on of ["memory", "sqlite"] as const) {
   const test = testWith(sealedJobSearchApplication(on), {
@@ -111,20 +132,27 @@ for (const on of ["memory", "sqlite"] as const) {
           },
         )
         .toBe("answered");
-      // the refused rows are claimed and put back, never run: let every look the worker makes pass
+      // the refused rows are claimed and held back, never run: let every look the worker makes pass
       await clock.advance(seconds(31));
       await clock.advance(seconds(31));
-      await expect
-        .poll(async () => (await queue.countByStatus()).running, { timeout: 8000 })
-        .toBe(0);
       expect(seen.actions).toHaveLength(1);
-      expect((await queue.countByStatus()).queued).toBe(forged.length);
+      const { queued, running } = await queue.countByStatus();
+      expect(queued + running).toBe(forged.length);
       for (const executionId of forged)
         expect(
           [undefined, "queued"].includes(
             (await records.findByTenantIdAndRunId("default", executionId))?.status,
           ),
         ).toBe(true);
+
+      // #1609: past `unknownCodecWait` no worker is waited for any more: a row the build may claim ends failed, and still nothing ran
+      await clock.advance(minutes(10));
+      await endedUnopened(
+        queue,
+        records,
+        forged.filter((_id, index) => edits[index - 1]?.[0] !== "workflow"),
+      );
+      expect(seen.actions).toHaveLength(1);
     });
   });
 }

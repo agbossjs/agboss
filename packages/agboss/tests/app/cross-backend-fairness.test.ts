@@ -2,6 +2,7 @@
  * #1616: focused unit tests for `cross-backend-fairness`, `queue-fairness-wiring`, `lease-place`,
  * and `waiting-mark` edge cases (startup refusals, skip scoping, pass-over, undo/abort guards).
  */
+import { childrenWait } from "../../src/app/remote/children-wait.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   assertCrossBackendFairness,
@@ -12,7 +13,6 @@ import {
 } from "../../src/app/remote/cross-backend-fairness.js";
 import {
   QueueFairnessWiring,
-  childrenWait,
   fairnessWiringOf,
 } from "../../src/app/remote/queue-fairness-wiring.js";
 import { WaitingMark } from "../../src/app/waiting-mark.js";
@@ -491,29 +491,40 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
     expect(underCapSpy).not.toHaveBeenCalled();
   });
 
-  it("childrenWait checks hasQueuedUnderCap only when capped and returns true otherwise when queued > 0", async () => {
-    const queue = {
-      countByStatus: () => Promise.resolve({ queued: 2 }),
-      hasQueuedUnderCap: vi.fn(() => Promise.resolve(true)),
+  it("childrenWait asks with the build's filter and the tenants' share, capped or not, and for isolated children only where they run", async () => {
+    const childQueue = {
+      countByStatus: vi.fn(() =>
+        Promise.resolve({ queued: 2, running: 0, oldestQueuedAt: undefined }),
+      ),
+      hasClaimable: vi.fn(() => Promise.resolve(true)),
+      findQueuedIsolatedWorkerChildren: vi.fn(() => Promise.resolve([{} as never])),
     };
-    const capped = new QueueFairnessWiring({
+    const build = { buildSequence: 1, entries: [] };
+    const childEligibility = () => Promise.resolve(build);
+    const fairness = new QueueFairnessWiring({
       balancing: TenantRoundRobin,
       maxConcurrentPerTenant: 1,
     });
-    const askedSpy = vi.spyOn(capped, "askedFor");
-    expect(await childrenWait(queue, capped)).toBe(true);
-    expect(askedSpy).toHaveBeenCalledWith("child");
-    expect(queue.hasQueuedUnderCap).toHaveBeenCalledWith({
-      strategy: TenantRoundRobin,
-      maxConcurrentPerTenant: 1,
-    });
-    askedSpy.mockResolvedValueOnce(undefined);
-    expect(await childrenWait(queue, capped)).toBe(true);
-    expect(queue.hasQueuedUnderCap).toHaveBeenCalledTimes(1);
-    expect(await childrenWait(queue, undefined)).toBe(true);
-    expect(
-      await childrenWait({ countByStatus: () => Promise.resolve({ queued: 1 }) }, capped),
-    ).toBe(true);
+    const share = { strategy: TenantRoundRobin, maxConcurrentPerTenant: 1 };
+
+    expect(await childrenWait({ childQueue, childEligibility, fairness })).toBe(true);
+    expect(childQueue.hasClaimable).toHaveBeenLastCalledWith(build, share);
+    expect(await childrenWait({ childQueue })).toBe(true);
+    expect(childQueue.hasClaimable).toHaveBeenLastCalledWith(undefined, undefined);
+
+    childQueue.hasClaimable.mockResolvedValue(false);
+    expect(await childrenWait({ childQueue, childEligibility, fairness })).toBe(false);
+    expect(childQueue.findQueuedIsolatedWorkerChildren).not.toHaveBeenCalled();
+    const isolating = { childQueue, childEligibility, fairness, runsIsolated: true };
+    expect(await childrenWait(isolating)).toBe(true);
+    expect(childQueue.findQueuedIsolatedWorkerChildren).toHaveBeenCalledWith(1, build, share);
+    childQueue.findQueuedIsolatedWorkerChildren.mockResolvedValue([]);
+    expect(await childrenWait(isolating)).toBe(false);
+
+    childQueue.countByStatus.mockClear();
+    childQueue.hasClaimable.mockResolvedValue(true);
+    expect(await childrenWait({ childQueue, runsChildren: false })).toBe(false);
+    expect(childQueue.countByStatus).not.toHaveBeenCalled();
   });
 });
 

@@ -9,7 +9,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { childrenWait, fairnessWiringOf } from "../../src/app/remote/queue-fairness-wiring.js";
+import { childrenWait } from "../../src/app/remote/children-wait.js";
+import { fairnessWiringOf } from "../../src/app/remote/queue-fairness-wiring.js";
 import { clusterDemandOf } from "../../src/application/cluster-demand.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { randomIdGenerator } from "../../src/infrastructure/clock.js";
@@ -188,7 +189,7 @@ describe("#786 split queues: further regressions", () => {
         clock,
       },
     );
-    expect(await childrenWait(stores.childQueue, fairness)).toBe(false);
+    expect(await childrenWait({ childQueue: stores.childQueue, fairness })).toBe(false);
     expect(rootSpy).not.toHaveBeenCalled();
   });
 });

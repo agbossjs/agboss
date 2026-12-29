@@ -19,11 +19,11 @@ export type QueuedRootEnd =
       readonly status: ExecutionRecordStatus;
       readonly unrecorded?: string;
     }
-  /** The tree's lease is another's: the row goes back to the queue. */
+  /** The tree's lease is another's: the row goes back to the queue after a pause. */
   | { readonly kind: "locked" }
-  /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
+  /** A store did not answer before the root began: no step ran, the row goes back to the queue after a pause (#1609). */
   | { readonly kind: "unstarted" }
-  /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
+  /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue after a pause. */
   | { readonly kind: "unreadable" }
   /** Its variant's profile cannot be built here (#1665): the row goes back, this instance's claims pass it by, and nothing waits for it. */
   | { readonly kind: "left" };

@@ -2,6 +2,7 @@ import type { BuiltApp } from "../app/create-app.js";
 import { executionLeasesOf } from "../app/execution-leases.js";
 import { leasingOf } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { ChildrenWaitParts } from "../app/remote/children-wait.js";
 import type { QueueFairnessWiring } from "../app/remote/queue-fairness-wiring.js";
 import { releasedOfAborted } from "./aborted-rows.js";
 import { claimsOf } from "./instance-claims.js";
@@ -21,13 +22,14 @@ const NONE: RootWorkersHandle = { ...STOPPED, startFailure: () => undefined };
 /**
  * The instance's claims of queued roots (#1614, ADR-0045): every workflow of the instance runs the roots queued for it, and
  * nothing is claimed in the fork of an isolated worker, which runs its one child. Loaded and started with the child workers,
- * for the roles that run the background.
+ * for the roles that run the background. `children`: which queued children this instance runs, for its roots wait for no other.
  */
 export function rootWorkersOf(
   workflows: readonly BuiltApp[],
   parts: WorkerParts,
   interruption: AbortSignal,
   fairness?: QueueFairnessWiring,
+  children: Pick<ChildrenWaitParts, "runsChildren" | "runsIsolated"> = {},
 ): RootWorkersHandle {
   if (parts.isolated?.child !== undefined || workflows.length === 0) return NONE;
   const { infrastructure, log } = parts;
@@ -36,11 +38,14 @@ export function rootWorkersOf(
   const started = Promise.all([
     lazyLoad(import("../app/remote/root-workers.js")),
     lazyLoad(import("../app/remote/root-eligibility.js")),
+    lazyLoad(import("../app/remote/child-eligibility.js")),
   ])
-    .then(([workers, eligible]) =>
+    .then(([workers, eligible, ofChildren]) =>
       workers.startRootWorkers({
         queue: infrastructure.rootQueue,
         childQueue: infrastructure.childQueue,
+        childEligibility: ofChildren.eligibilityOf(parts.ownBuild, claimsOf(parts)),
+        ...children,
         records: infrastructure.records,
         leases: {
           // only shadows are probed here (`root-stuck.ts`, #1665): a shadow has no record or undoable steps

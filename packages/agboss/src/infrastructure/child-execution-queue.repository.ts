@@ -68,6 +68,16 @@ export abstract class ChildExecutionQueueRepository {
     fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined>;
   /**
+   * Whether `claimFirstByStatusQueuedOrderByDepthDesc` with the same arguments would claim a child now, for this instance: the same
+   * `excludeInstanceId`, `placement`, `eligibility` and `fairness` filters, of one and the same row. A read: nothing is claimed and no
+   * tenant is charged, and the order does not matter. A root is claimed only while there is none (#1609), so a `true` for a row the
+   * claim skips stops the roots of every tenant, and a `false` for one it takes lets a root go before the child of a waiting parent.
+   */
+  abstract hasClaimable(
+    eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
+  ): Promise<boolean>;
+  /**
    * The `Queued` children with `placement` `IsolatedWorker`, the deepest first, then the longest
    * waiting, at most `limit` (#1286b): what an instance's supervisor forks a process for. A read —
    * nothing is claimed. With `fairness` (#1616) only those that may run now — no more of a tenant than it has places under
@@ -231,8 +241,8 @@ export abstract class ChildExecutionQueueRepository {
     leaseToken: number,
   ): Promise<boolean>;
   /**
-   * Whether a `Queued` child of any placement waits that may run now under `fairness` (#1616), its tenant having room: a read,
-   * nothing is claimed. A root is claimed only while there is none. Needed by a store that `claimsFairly`.
+   * Whether a `Queued` child of any placement and any build waits whose tenant has room under `fairness` (#1616): a read, nothing is
+   * claimed. It tells a look that a cap holds every row from one whose rows are another worker's. Needed by a store that `claimsFairly`.
    */
   hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
 }

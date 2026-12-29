@@ -49,6 +49,8 @@ export default defineConfig({
       "tests/app/root-queue-retention.test.ts",
       "tests/app/root-queue-search.test.ts",
       "tests/app/root-skips.test.ts",
+      "tests/app/root-queue-starvation.test.ts",
+      "tests/app/root-unknown-workflow.test.ts",
       "tests/app/root-start-slow-store.test.ts",
       "tests/app/root-start-spend.test.ts",
       "tests/app/root-worker*.test.ts",

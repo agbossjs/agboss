@@ -20,10 +20,11 @@ import {
   type WithdrawalLease,
 } from "../child-execution-queue.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import { claimedChildOf } from "./sqlite-child-queue-claim.js";
+import { claimedChildOf, hasClaimableChild, type ChildClaim } from "./sqlite-child-queue-claim.js";
 import { hasRowUnderCap } from "./sqlite-fair-claim.js";
 import * as state from "./sqlite-tenant-queue-state.js";
 import { activeTenantCount, markedWaiting } from "./sqlite-waiting-mark.js";
+import type { ChildClaimEligibility } from "../child-claim.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
 import { childDemandByRootOf, childDemandOf } from "./sqlite-wake-demand.js";
 import type {
@@ -58,6 +59,10 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     super();
   }
 
+  #claimOf(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): ChildClaim {
+    const { instanceId } = this.applicationContext;
+    return { eligibility, fairness, at: this.clock.now().getTime(), instanceId };
+  }
   ping(): Promise<void> {
     return this.connection.ping();
   }
@@ -75,15 +80,15 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   claimFirstByStatusQueuedOrderByDepthDesc(
     ...args: Parameters<ChildExecutionQueueRepository["claimFirstByStatusQueuedOrderByDepthDesc"]>
   ): Promise<QueuedChildExecution | undefined> {
-    const claim = {
-      eligibility: args[0],
-      fairness: args[1],
-      at: this.clock.now().getTime(),
-      instanceId: this.applicationContext.instanceId,
-    };
+    const claim = this.#claimOf(...args);
     return Promise.resolve(
       this.connection.transaction(() => claimedChildOf(this.connection.database, claim)),
     );
+  }
+  hasClaimable(
+    ...args: Parameters<ChildExecutionQueueRepository["hasClaimable"]>
+  ): Promise<boolean> {
+    return stepOf(() => hasClaimableChild(this.connection.database, this.#claimOf(...args)));
   }
   findQueuedIsolatedWorkerChildren(
     ...args: Parameters<ChildExecutionQueueRepository["findQueuedIsolatedWorkerChildren"]>
@@ -99,14 +104,9 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     const claim = {
       tenantId: args[0],
       executionId: args[1],
-      instanceId: this.applicationContext.instanceId,
-      at: this.clock.now().getTime(),
-      eligibility: args[2],
-      fairness: args[3],
+      ...this.#claimOf(args[2], args[3]),
     };
-    return Promise.resolve(
-      this.connection.transaction(() => isolatedClaimOf(this.connection, claim)),
-    );
+    return stepOf(() => this.connection.transaction(() => isolatedClaimOf(this.connection, claim)));
   }
   completeByTenantIdAndExecutionId(
     ...args: Parameters<ChildExecutionQueueRepository["completeByTenantIdAndExecutionId"]>

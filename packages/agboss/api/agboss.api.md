@@ -1912,6 +1912,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
+    abstract hasClaimable(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<boolean>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
     listActiveTenants?(page: {
         readonly limit: number;
@@ -12963,6 +12964,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     findQueuedIsolatedWorkerChildren(...args: Parameters<ChildExecutionQueueRepository["findQueuedIsolatedWorkerChildren"]>): Promise<readonly QueuedChildExecution[]>;
     // (undocumented)
+    hasClaimable(...args: Parameters<ChildExecutionQueueRepository["hasClaimable"]>): Promise<boolean>;
+    // (undocumented)
     hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
@@ -17314,6 +17317,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimFirstByStatusQueuedOrderByDepthDesc".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "hasClaimable".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findQueuedIsolatedWorkerChildren".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimIsolatedWorkerByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".

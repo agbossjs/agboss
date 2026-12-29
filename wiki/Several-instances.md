@@ -2101,9 +2101,14 @@ root into the `RootExecutionQueueRepository` (`@DatabaseStorage`: `InMemoryRootE
 contract suite `rootExecutionQueueContract` is in `@agboss/core/testing/contracts`), and the thread's first record in the status `queued`. With
 `piiSecret` the payload is sealed for exactly its row. A worker claims it (woken by the store's push, else at the next sweep), takes the tree
 lease at token 1, moves the record `queued → running`, emits `onExecutionStart` and runs it — once, even when two workers race or one dies
-between the claim and the start (its row is requeued after the lease). Queued children are always claimed before queued roots, so a parent
-waiting for `AnyWorker` children never deadlocks behind roots.
+between the claim and the start (its row is requeued after the lease). An instance claims the queued children it may run before any queued root, so
+a parent waiting for `AnyWorker` children never deadlocks behind roots. A child it may not claim (of another build, for another instance, of a
+process it does not start) holds back none of its roots (#1609).
 
+- **A root an instance cannot run holds up nobody** (#1609): one whose payload it cannot open (another `piiSecret`, or none), or of a workflow it
+  does not have, is left to the other instances (one warning, `root-queue.refused`), and the roots behind it are claimed meanwhile. It
+  ends `failed` when nobody could run it for `@DatabaseStorage({ unknownCodecWait })` (default ten minutes from `app.enqueue`), an unopened payload
+  with `queue.payload-unreadable`.
 - **A business key** (`idempotencyKey`, `idempotencyTtl`, default 24 h, or `Ttl.Forever`): a retry of the same input under the same
   `(tenant, key)` answers the first root's ids with `deduplicated: true` and **its status as it is now** (`cancelled` after a cancel, `running`,
   `answered` …) — it never queues a second root, reopens a cancelled one or leaves its uploaded files behind. Another input is
@@ -2236,8 +2241,9 @@ class Orders {}
   not at work, and holds no place, while it only waits for its remote children, once its worker's lease ran out (30 s after a `SIGKILL`),
   or while its tree is under a hold of the framework. So a run nobody can continue, such as one of a build that is gone, blocks nothing.
 - **Children are capped like roots.** A root that fans out to 100 `AnyWorker` children under a cap of 2 runs two of them at a time; the
-  other slots of the cluster take other tenants' roots and children. A root waits only for children that may run now, never for those a
-  cap holds. Without a cap every queued child goes before any root, so one tenant's fan-out delays the roots of all: set one to prevent it.
+  other slots of the cluster take other tenants' roots and children. A root waits only for children that may run now on its instance, never for
+  those a cap holds. Without a cap every child the instance may run goes before any root, so one tenant's fan-out delays the roots of all: set one to
+  prevent it.
 - **A cap never deadlocks a tree**, at any cap and depth: a parent that waits leaves its place to its child. When its children ended it goes
   on at once, without a new claim, so for a moment a tenant may have more at work than its cap: as many more as it has parents that go on.
 - **A resumed run is never held back.** A paused root that is answered continues at once, whatever the cap. It counts as at work, so the

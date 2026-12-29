@@ -4,8 +4,10 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import * as executionLeasesModule from "../../src/app/execution-leases.js";
+import * as childEligibilityModule from "../../src/app/remote/child-eligibility.js";
 import * as rootWorkersModule from "../../src/app/remote/root-workers.js";
 import * as abortedRowsModule from "../../src/application/aborted-rows.js";
+import { runsIsolatedChildren } from "../../src/application/isolated-supervisor-of.js";
 import { rootWorkersOf } from "../../src/application/root-worker-start.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds } from "../../src/units/index.js";
@@ -94,6 +96,45 @@ describe("#1614 AC3: where the root claims start", () => {
       expect(made.queue.claimNextQueued).toHaveBeenCalled();
     });
     await workers.stop();
+  });
+
+  it("#1609: the workers are told which children the instance runs, and claim with the build's filter of a child", async () => {
+    const made = parts();
+    const stop = vi.fn(() => Promise.resolve());
+    const eligibility = () => Promise.resolve(undefined);
+    const ofChildren = vi
+      .spyOn(childEligibilityModule, "eligibilityOf")
+      .mockReturnValue(eligibility as never);
+    const startSpy = vi.spyOn(rootWorkersModule, "startRootWorkers").mockReturnValue({ stop });
+    try {
+      const signal = new AbortController().signal;
+      const workers = rootWorkersOf([workflow as never], made.worker as never, signal, undefined, {
+        runsChildren: false,
+        runsIsolated: true,
+      });
+      await vi.waitFor(() => {
+        expect(startSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(startSpy.mock.calls[0]?.[0]).toMatchObject({
+        runsChildren: false,
+        runsIsolated: true,
+        childEligibility: eligibility,
+      });
+      await workers.stop();
+    } finally {
+      ofChildren.mockRestore();
+      startSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    [{ isolatedWorker: { entry: "x.js" } }, {}, true],
+    [{}, { isolated: { isVirtual: true } }, true],
+    [{}, { isolated: {} }, false],
+    [{ isolatedWorker: {} }, {}, false],
+    [{}, {}, false],
+  ])("#1609: an instance of %j with %j runs isolated children: %s", (assembled, worker, runs) => {
+    expect(runsIsolatedChildren(assembled as never, worker as never)).toBe(runs);
   });
 
   it("wires leases.onLost to a resolved promise and releaseAborted to releasedOfAborted", async () => {

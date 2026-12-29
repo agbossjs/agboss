@@ -1,0 +1,6 @@
+---
+section: Fixed
+issue: 1609
+---
+
+**A child nobody can claim, or a root an instance cannot run, no longer stops the root queue** (#1609, review 0.1.4). A queued child that no live instance could claim (of a build that is gone, for another worker than the only one left, of a process nobody starts) held back the roots of every tenant without a time limit: an instance now yields only to a child it could claim itself. A root whose payload the instance cannot open, or whose workflow it does not have, was put back at once and claimed again every second, and nothing behind it ran: it is now held back for a pause of 1 s, doubled up to 16 s, told once (`root-queue.refused`), and the roots behind it run. A root that nobody could run ends `failed` once it has waited `@DatabaseStorage({ unknownCodecWait })` (default ten minutes from `app.enqueue`); an unopened payload is the new `queue.payload-unreadable`. **Empty the root queue before you add a first `piiSecret`**: roots queued without one end that way (see the upgrade notes of 0.1.4). For store authors: `ChildExecutionQueueRepository.hasClaimable(eligibility?, fairness?)` is a new required method, whether the general claim with the same arguments would take a child now; `childExecutionQueueContract` and `childQueueFairnessContract` have its cases.

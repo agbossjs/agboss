@@ -838,7 +838,7 @@ When the root queue and child queue may be on different backends (`static store 
   - `listDemandByRoot(query, page)`: `query: Pick<DemandQuery, "buildId" | "primaryBuildId">`, `page: { limit, after?, maxRunningIds? }`. Return only roots with `queued > 0` or non-empty `runningExecutionIds`, omitting queued children wake-refused for `query`, in stable cursor order by `(tenantId, rootExecutionId)` backed by an index (no `KEYS`/`SCAN`), omitting `nextCursor` on the final page. A queue that sees leases omits running children known to be live (non-mirrored); one that does not returns all running children's IDs. Cap total `runningExecutionIds` per page at `maxRunningIds` and set `isTruncated: true` when hit.
   - `activeCountsByTenant(options?)`: return a `ReadonlyMap<string, number>` with non-zero counts of currently-at-work, non-waiting rows in this queue only (no `KEYS`/`SCAN`). When `options.areLeasesElsewhere` is `true`, running rows with no local lease row count until they end.
   - `listActiveTenants(page)`: return distinct tenants with a `Queued` or `Running` row in this queue, sorted by `tenantId` backed by an index (no `KEYS`/`SCAN`), omitting `nextCursor` on the final page.
-  - Honor `QueueClaimFairness.externalActiveByTenant` inside atomic claims, `findQueuedIsolatedWorkerChildren`, `claimIsolatedWorkerByTenantIdAndExecutionId`, `hasQueuedUnderCap`, and `TenantLeastInFlight`.
+  - Honor `QueueClaimFairness.externalActiveByTenant` inside atomic claims, `findQueuedIsolatedWorkerChildren`, `claimIsolatedWorkerByTenantIdAndExecutionId`, `hasClaimable`, `hasQueuedUnderCap`, and `TenantLeastInFlight`.
 - **Root queue (`RootExecutionQueueRepository`)**:
   - `activeCountsByTenant(options?)` and `listActiveTenants(page)` with the same contracts as above (for the root queue only).
   - Honor `QueueClaimFairness.externalActiveByTenant` inside `claimNextQueued`, `hasQueuedUnderCap`, and `TenantLeastInFlight`.
@@ -1009,6 +1009,11 @@ itself (`CLUSTER_LEASE_EXPIRY`): a dead worker's place is free when another inst
 claims nothing when the tenant is excluded or at its cap, else it charges the tenant (4.), in one transaction and under the same lock, and moves `V` (5.).
 `findQueuedIsolatedWorkerChildren` takes it to name only the children that may run now: of each tenant as many as it has places, by depth,
 then in the order claims one after another would take them. It charges no one.
+
+**`hasClaimable(eligibility?, fairness?)`** of the child queue, required of every store (#1609): whether the general claim with the same arguments would
+take a row for this instance now. One and the same row has to pass all of it: `queued`, not `IsolatedWorker`, its `excludeInstanceId` not this
+instance, the build's gate, the tenant not excluded and under its cap. It is a read: it charges no one and moves no `V`. The roots of an instance
+wait while it answers `true`, so a `true` for a child the instance may not claim stops them.
 
 **Two more methods**, optional on the contract and needed with `claimsFairly`: `markWaitingForChildren(tenantId, executionId, isWaiting, leaseToken)`,
 on a `running` or `paused` row, and `hasQueuedUnderCap(fairness)`. A store with `watchQueued` wakes the claimers when a row starts to wait as when

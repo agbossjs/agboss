@@ -4,6 +4,7 @@ import type { ChildExecutionQueueRepository } from "../../infrastructure/child-e
 import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { childDepthFairnessCases } from "./child-execution-queue-depth-fairness.cases.js";
+import { CLAIMABLE_FAIRNESS_CASES } from "./child-execution-queue-claimable.cases.js";
 import { ISOLATED_FAIRNESS_CASES } from "./child-queue-isolated-fairness.cases.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
@@ -216,6 +217,7 @@ const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>
 /** Every case of the suite below. */
 export const CHILD_FAIRNESS_GROUPS = queueFairnessGroups(CHILDREN, [
   ...CHILD_FAIRNESS_CASES,
+  ...CLAIMABLE_FAIRNESS_CASES,
   ...ISOLATED_FAIRNESS_CASES,
 ]);
 
