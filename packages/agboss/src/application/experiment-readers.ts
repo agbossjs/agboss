@@ -11,6 +11,8 @@ import {
   type HeldTreePage,
 } from "../infrastructure/execution-hold.js";
 import { applicationDeclarationOf } from "./application.js";
+import type { ReflectionSettings } from "../reflection/run-facts.js";
+import { ms } from "../units/index.js";
 import type { AssembledApplication } from "./assemble.js";
 import { resolvedHoldPolicy, type HoldPolicy } from "./hold-policy.js";
 import { holdPolicyOf } from "./hold-policy-wiring.js";
@@ -103,25 +105,30 @@ export function experimentReadersOf(
   infrastructure: Infrastructure,
   {
     ownBuild,
-    bucketWidthMs,
+    reflection,
     now,
     assembled,
   }: {
     /** Where the hold policies are declared. */
     readonly assembled: HoldPolicies;
     readonly ownBuild: OwnBuild | undefined;
-    /** The width of the application's rollups; `undefined` when it records none. */
-    readonly bucketWidthMs: number | undefined;
+    /** How the application's rollups count; `undefined` when it records none. */
+    readonly reflection:
+      Pick<ReflectionSettings, "bucketWidthMs" | "stalledPauseAfterMs"> | undefined;
     readonly now: () => Date;
   },
-): Pick<ExperimentMonitorDeps, "readHours" | "readSpend" | "readHolds" | "hasLiveWorker"> {
+): Pick<
+  ExperimentMonitorDeps,
+  "readHours" | "stalledPauseAfter" | "readSpend" | "readHolds" | "hasLiveWorker"
+> {
   const { reflectionRollups: rollups, rootQueue, costLedger } = infrastructure;
   return {
     // without rollups nothing is known of how runs went: no hour, and no verdict but a counted one
     readHours:
-      bucketWidthMs === undefined
+      reflection === undefined
         ? () => Promise.resolve([])
-        : hoursOfRollups({ rollups, rootQueue, widthMs: bucketWidthMs }),
+        : hoursOfRollups({ rollups, rootQueue, widthMs: reflection.bucketWidthMs }),
+    stalledPauseAfter: ms(reflection?.stalledPauseAfterMs ?? 0),
     readSpend: async (experimentId, variantId) =>
       (
         await costLedger.findUsageByCounter(

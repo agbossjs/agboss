@@ -181,15 +181,19 @@ export function abortedRecord(
 
 /**
  * One variant promoted, the other open ones aborted. Of a split it has the whole ring from now on, until the experiment is closed;
- * of a shadow mirror the decision is recorded and the experiment is over: a shadow serves nobody.
+ * of a shadow mirror the decision is recorded and the experiment is over: a shadow serves nobody. With `fromBps`, only while the
+ * variant has that weight — else the record as it is: what was judged at one weight says nothing of another.
  */
 export function promotedRecord(
   record: ExperimentRecord,
   variantId: string,
   now: Date,
+  fromBps?: number,
 ): ExperimentRecord {
   assertRunning(record);
-  if (!isOpen(variantOf(record, variantId)))
+  const promotable = variantOf(record, variantId);
+  if (fromBps !== undefined && promotable.weightBps !== fromBps) return record;
+  if (!isOpen(promotable))
     throw new ExperimentStateError({
       message: `[experiment.state] variant ${variantId} cannot be promoted`,
     });

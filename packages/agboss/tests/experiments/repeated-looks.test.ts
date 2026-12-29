@@ -3,15 +3,22 @@
  * default guardrail on; a variant that is truly bad is stopped in hours. A small seeded run of what ADR-0048 reports from a large one.
  */
 import { describe, expect, it } from "vitest";
+import { evaluateVariants } from "../../src/experiments/evaluator.js";
+import type { ObservedHour } from "../../src/experiments/observation.js";
+import { hours } from "../../src/units/index.js";
 import {
+  HOUR_MS,
+  LOOKS,
   rolledBackAt,
   simulated,
   simulatedExperiment,
   stoppedBy,
   firstRollbackOf,
+  START_MS,
+  type Rates,
   type Traffic,
 } from "./simulated-experiments.js";
-import { seededRandom } from "./seeded-random.js";
+import { eventsOf, seededRandom } from "./seeded-random.js";
 
 const SPARSE: Traffic = { control: 95, variant: 5, variants: 1 };
 const DENSE: Traffic = { control: 200, variant: 200, variants: 1 };
@@ -73,6 +80,59 @@ describe("336 hourly looks at a variant identical to control (#1665 B1, B2)", ()
     expect(first).toBeGreaterThan(0);
     expect(looks.slice(first - 1).every((ids) => ids.length > 0)).toBe(true);
     expect(firstRollbackOf(experiment, "v0")).toBe(first);
+  });
+});
+
+describe("two weeks of runs left waiting, a day old when they are counted (#1665)", () => {
+  /** 200 runs an hour, `rate` of them with a pause nobody answers; the variant's share changes from `before` to `after` at hour 100. */
+  const verdictOf = (random: () => number, share: readonly [number, number], rates: Rates) => {
+    const side = (runsAt: (hour: number) => number, rate: number): ObservedHour[] =>
+      Array.from({ length: LOOKS }, (_, hour) => {
+        const runs = runsAt(hour);
+        const stalled = eventsOf(random, runs, rate);
+        return {
+          ...{ bucketStartMs: START_MS + hour * HOUR_MS, totalRuns: runs - stalled, failedRuns: 0 },
+          ...{ toolSpinRuns: 0, guardrailBlockedRuns: 0, stalledPauseRuns: stalled },
+          ...{ pauseCohortRuns: runs, pausesOpened: runs, pausesClosed: runs - stalled },
+          ...{ totalSpendMicros: runs, durationBuckets: [runs - stalled] },
+        };
+      });
+    const variant = (hour: number): number => 200 * share[hour < 100 ? 0 : 1];
+    return evaluateVariants({
+      ...{ nowMs: START_MS + (LOOKS + 24) * HOUR_MS, startedAtMs: START_MS },
+      ...{ guardrails: {}, criteria: {}, stalledPauseAfter: hours(24) },
+      control: side((hour) => 200 - variant(hour), rates.control),
+      variants: { v: { hours: side(variant, rates.variant) } },
+    }).v;
+  };
+
+  it.each([
+    [[0.3, 0.05], 0.05],
+    [[0.3, 0.05], 0.3],
+    [[0.05, 0.3], 0.3],
+  ] as const)(
+    "the shares %j, %f on both sides: at most 5 %% are rolled back",
+    async (share, rate) => {
+      const random = seededRandom(1_665);
+      let rolledBack = 0;
+      for (let one = 0; one < 100; one += 1) {
+        const verdict = verdictOf(random, share, { control: rate, variant: rate });
+        if (verdict?.kind === "rollback") rolledBack += 1;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+
+      expect(rolledBack).toBeLessThanOrEqual(5);
+    },
+  );
+
+  it("a variant that leaves a third of its runs waiting against a twentieth is stopped", () => {
+    const random = seededRandom(7);
+    const rates = { control: 0.05, variant: 0.33 };
+
+    for (let one = 0; one < 10; one += 1)
+      expect(verdictOf(random, [0.05, 0.05], rates)?.reasons.map(({ code }) => code)).toEqual([
+        "stalled_pause",
+      ]);
   });
 });
 

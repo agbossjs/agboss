@@ -56,6 +56,36 @@ describe("#1665: app.experiments", () => {
     expect((await app.experiments.status(experimentId)).isStale).toBe(true);
   });
 
+  test("create names the older split that takes the roots a new one asks for", async ({
+    app,
+    clock,
+  }) => {
+    const { experiment } = await app.experiments.create(split());
+    await clock.advance(minutes(1));
+
+    const second = await app.experiments.create(split({ tenantScope: "acme" }));
+    await clock.advance(minutes(1));
+    const third = await app.experiments.create(split());
+    const elsewhere = await app.experiments.create(split({ mode: ExperimentMode.ShadowMirror }));
+
+    const taken = expect.stringContaining(
+      `experiment ${experiment.experimentId} is older and takes every root of variant-workflow`,
+    ) as string;
+    for (const { warnings } of [second, third]) expect(warnings).toContainEqual(taken);
+    expect(elsewhere.warnings).not.toContainEqual(taken);
+  });
+
+  test("create of every tenant's names the older split of one tenant", async ({ app, clock }) => {
+    const { experiment } = await app.experiments.create(split({ tenantScope: "acme" }));
+    await clock.advance(minutes(1));
+
+    expect((await app.experiments.create(split())).warnings).toContainEqual(
+      `experiment ${experiment.experimentId} is older and takes the roots of variant-workflow of tenant acme: this one gets none of them until that one has ended`,
+    );
+    const other = await app.experiments.create(split({ tenantScope: "other" }));
+    expect(other.warnings.filter((one) => one.includes(experiment.experimentId))).toEqual([]);
+  });
+
   test("gate holds until the experiment decides, promotes the winner and rolls back what was aborted", async ({
     app,
   }) => {

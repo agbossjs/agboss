@@ -95,6 +95,8 @@ function metricsOf(facts: EndedRunFacts): ReflectionBucketMetrics | { readonly r
   return {
     ...NO_METRICS,
     totalRuns: 1,
+    // a run that asked pauses is counted in the hours it asked them
+    pauseCohortRuns: oneIf((facts.pauseMoments ?? []).length === 0),
     ...(counter === undefined ? {} : { [counter]: 1 }),
     ...limitsHitBy(facts),
     ...judgingOf(facts),

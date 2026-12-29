@@ -599,8 +599,10 @@ a duration histogram and the error codes, and per node its visits, errors, judge
 blocks, the pauses it opened, the ones nobody answered (their deadline passed, or the run ended while they waited) and the tool approvals a
 person declined or edited. A node's pauses are counted once the run has ended; a child workflow's count at the node that launched it, and the
 time they waited is not in the run's duration. The bucket's own pause counters move while the runs wait: `pausesOpened` in the hour a pause
-was asked, `pausesClosed` in the hour it closed, so over a window that holds both their difference is what waits now; and `stalledPauseRuns`
-once per pause that waited longer than its reminder or, without a reminder, than `stalledPauseAfter`. Beside them it keeps a few **samples** of the runs that went wrong (a tool spin, a saturated cycle, an incident, a pause nobody
+was asked, `pausesClosed` in the hour it closed, so over a window that holds both their difference is what waits now. `stalledPauseRuns`
+counts a run once when a pause of it waited longer than its reminder or, without a reminder, than `stalledPauseAfter`, in the hour that pause
+was asked; `pauseCohortRuns` counts the runs it is a part of: those that asked a pause in the hour, each once, and those that ended in it
+and never asked one. A `stalledPauseAfter` that is not shorter than `rollupTtl` counts nothing: the hour is gone by then. Beside them it keeps a few **samples** of the runs that went wrong (a tool spin, a saturated cycle, an incident, a pause nobody
 answered, a declined or edited tool approval, a negative feedback, a judge a person disagreed with): the names on the run's path, its status and its codes — no input, no answer, no free text.
 
 It is on by default. `@Application({ reflection })` changes or stops it:

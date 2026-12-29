@@ -4231,6 +4231,7 @@ export interface ReflectionBucketMetrics extends JudgeSpendMetrics {
     readonly judgeHumanDisagreements: number;
     readonly judgePassedRuns: number;
     readonly nodes: Readonly<Record<string, NodeRollupMetrics>>;
+    readonly pauseCohortRuns: number;
     readonly pausesClosed: number;
     readonly pausesOpened: number;
     readonly queueWaitBuckets: LatencyBuckets;
@@ -4288,7 +4289,7 @@ export interface ReflectionFeedbackDelta extends ReflectionBucketKey {
 export const reflectionMetricsOfText: (text: string, ids: Readonly<Record<string, string>>) => ReflectionBucketMetrics;
 
 // @public
-export type ReflectionPausePhase = "pause-opened" | "pause-stalled" | "pause-closed";
+export type ReflectionPausePhase = "pause-opened" | "pause-cohort" | "pause-stalled" | "pause-closed";
 
 // @public
 export interface ReflectionQueryFilter {

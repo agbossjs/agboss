@@ -51,12 +51,27 @@ async function countOf(
     { config: { name: "variant-workflow" }, graph: { type: VariantWorkflow } },
   ]);
   const { readHolds } = experimentReadersOf(infrastructure, {
-    ...{ ownBuild: undefined, bucketWidthMs: undefined, now: () => new Date(0) },
+    ...{ ownBuild: undefined, reflection: undefined, now: () => new Date(0) },
     assembled: { application, workflows },
   });
   const record = asFixture<ExperimentRecord>({ experimentId: "e-1", workflow: "variant-workflow" });
   return (await readHolds())(record, "v1");
 }
+
+describe("when a pause counts as stalled", () => {
+  const readersOf = (reflection?: { bucketWidthMs: number; stalledPauseAfterMs: number }) =>
+    experimentReadersOf(asFixture<Infrastructure>({}), {
+      ...{ ownBuild: undefined, reflection, now: () => new Date(0) },
+      assembled: { application: Object, workflows: [] },
+    });
+
+  it("is the application's to say, and nothing where no rollup is recorded", () => {
+    const recorded = { bucketWidthMs: 3_600_000, stalledPauseAfterMs: 7_200_000 };
+
+    expect(readersOf(recorded).stalledPauseAfter).toBe(7_200_000);
+    expect(readersOf().stalledPauseAfter).toBe(0);
+  });
+});
 
 describe("a held execution", () => {
   it("the framework lifts by itself is not counted", async () => {

@@ -113,10 +113,15 @@ export interface ReflectionBucketMetrics extends JudgeSpendMetrics {
   /** The pauses that closed in the bucket's hour: answered, expired, handed to another, or left waiting when their run ended. */
   readonly pausesClosed: number;
   /**
-   * The pauses found open for longer than their reminder, or without one than the policy's threshold, each counted once: a count
-   * that only grows, not the pauses stalled now.
+   * The runs with a pause found open for longer than its reminder, or without one than the policy's threshold, each run counted once
+   * in the hour that pause was asked: a count that only grows, not the runs that wait now.
    */
   readonly stalledPauseRuns: number;
+  /**
+   * The runs `stalledPauseRuns` is a part of: a run counts in each hour it asked a pause in, once however many, and one that never
+   * asked any in the hour it ended.
+   */
+  readonly pauseCohortRuns: number;
   /** By node name: a bucket's first 200 names, every later one added under `other`. */
   readonly nodes: Readonly<Record<string, NodeRollupMetrics>>;
   /** By error code: a bucket's first 200 codes, every later one added under `other`. */
@@ -140,12 +145,13 @@ export interface ReflectionBucketDelta extends ReflectionBucketKey {
   readonly anomalyReservoirPerBucket: number;
 }
 
-/** What a pause of a run is counted for: that it opened, that it was found open for too long, and that it closed. */
-export type ReflectionPausePhase = "pause-opened" | "pause-stalled" | "pause-closed";
+/** What a pause of a run is counted for: that it opened, that its run asked one in an hour, that its run was found to wait for too long, and that it closed. */
+export type ReflectionPausePhase =
+  "pause-opened" | "pause-cohort" | "pause-stalled" | "pause-closed";
 
 /**
  * What a run is counted for: that it rested held at a pause, that it ended, and what became of each of its pauses — the phase and
- * the pause's name after a colon, at most 80 characters.
+ * the pause's name — or that of the hour, or of the run itself, for what counts once in them — after a colon, at most 80 characters.
  */
 export type ReflectionRunPhase = "held" | "ended" | `${ReflectionPausePhase}:${string}`;
 

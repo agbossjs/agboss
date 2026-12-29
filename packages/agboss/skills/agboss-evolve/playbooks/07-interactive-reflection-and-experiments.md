@@ -112,12 +112,15 @@ for developer approval before moving live traffic):
   ```
 
   `gate` reports its verdict by exit code: `0` ready to promote (or promoted), `5` rolled back by a
-  guardrail or operator, `8` hold (not decided yet or inconclusive).
+  guardrail or operator, `8` hold (not decided yet or inconclusive). `create` prints warnings: tell the
+  developer each one. An older split of the same workflow and tenants takes the shared roots, and the new
+  one gets none until it has ended.
 
 - **Stage 3 — Stepped ramp, promote, abort, and close.** Once `gate` returns `0` and the developer
   approves, advance the variant's traffic share (`step` or `reweight`), promote the winner, or abort a
   regression (queued roots return to control; running shadows stop). After deploying the promoted winner
-  as the code's default, close the experiment:
+  as the code's default, close the experiment. Every new weight starts the proof again: `gate` answers `8`
+  until the variant has enough runs at that weight, and weight `0` is never advanced:
 
   ```bash
   npx agboss experiments step --id exp-1 --variant v1 --yes --json

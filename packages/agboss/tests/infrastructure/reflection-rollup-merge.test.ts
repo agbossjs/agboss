@@ -67,6 +67,7 @@ describe("reflection rollup merge (#1664)", () => {
       pausesOpened: 18,
       pausesClosed: 21,
       stalledPauseRuns: 19,
+      pauseCohortRuns: 28,
       nodes: {
         n: {
           visits: 1,
@@ -117,6 +118,7 @@ describe("reflection rollup merge (#1664)", () => {
     expect(twice.pausesOpened).toBe(36);
     expect(twice.pausesClosed).toBe(42);
     expect(twice.stalledPauseRuns).toBe(38);
+    expect(twice.pauseCohortRuns).toBe(56);
     expect(twice.errorCodeCounts).toEqual({ e: 40 });
     expect(twice.nodes.n).toEqual({
       visits: 2,

@@ -362,6 +362,23 @@ describe("abortVariant (#1665 AC4)", () => {
 });
 
 describe("promote", () => {
+  it("from a weight the variant no longer has, promotes and marks nothing: the record stands, no root is released (#1665)", async () => {
+    const w = world();
+    await w.service.create(profiles({ a: 100, b: 200 }));
+    const stands = await w.repository.find("exp-1");
+
+    expect(await w.service.promote("exp-1", "b", 199)).toEqual(stands);
+    expect(await w.service.markReady("exp-1", "b", 201)).toEqual(stands);
+    expect(await w.repository.find("exp-1")).toEqual(stands);
+    expect(w.released).toEqual([]);
+
+    expect((await w.service.markReady("exp-1", "b", 200)).variants[1]?.status).toBe(
+      "ready-to-promote",
+    );
+    expect((await w.service.promote("exp-1", "b", 200)).status).toBe("promoted");
+    expect(w.released).toEqual([["exp-1", "a"]]);
+  });
+
   it("promotes one variant to the whole ring and aborts the others; it serves until it is closed", async () => {
     await w.service.create(profiles({ a: 1_000, b: 1_000 }));
 

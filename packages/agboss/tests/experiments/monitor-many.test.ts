@@ -29,6 +29,7 @@ const hours = (count: number, runs: number, failed: number): ObservedHour[] =>
     toolSpinRuns: 0,
     guardrailBlockedRuns: 0,
     stalledPauseRuns: 0,
+    pauseCohortRuns: runs,
     pausesOpened: 0,
     pausesClosed: 0,
     totalSpendMicros: runs * 10_000,
@@ -70,7 +71,7 @@ function setup() {
   const spent = new Map<string, number>();
   const held = new Map<string, number>();
   const monitor = new ExperimentMonitor({
-    ...{ repository, service, now },
+    ...{ repository, service, now, stalledPauseAfter: hoursOf(24) },
     readSpend: (experimentId, variantId) => {
       const key = `${experimentId}/${variantId}`;
       return unreadable.has(`${key}/spend`)
@@ -181,6 +182,7 @@ describe("many experiments (review M2)", () => {
         step: () => Promise.reject(new Error("unused")),
       },
       now: () => new Date(w.clock.ms),
+      stalledPauseAfter: hoursOf(24),
       readSpend: () => Promise.resolve(0),
       readHolds: () => Promise.resolve(() => 0),
       readHours: (_, arm) => Promise.resolve(w.data.get(arm) ?? []),
@@ -318,6 +320,7 @@ describe("AutoProgressive goes through stepsBps (review M3)", () => {
     await w.service.reweight("exp-1", { weights: { a: 1_000 } });
 
     expect(await w.stateOf()).toEqual(["active", "a active 1000"]);
+    w.data.set("control", hours(48, 2_000, 40)).set("a", hours(48, 2_000, 40));
     w.clock.ms += 23 * HOUR;
     expect((await w.monitor.tick()).ready).toEqual([]);
     w.clock.ms += HOUR;

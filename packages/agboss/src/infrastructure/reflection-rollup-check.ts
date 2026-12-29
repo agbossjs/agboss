@@ -137,7 +137,7 @@ function invalidSample(
 }
 
 /** The phases a run is counted in, and those of its pauses, each with the pause's name. */
-const RUN_PHASE = /^(?:held|ended|pause-(?:opened|stalled|closed):[\w-]{1,64})$/;
+const RUN_PHASE = /^(?:held|ended|pause-(?:opened|cohort|stalled|closed):[\w-]{1,64})$/;
 
 /** What counts a run once: its phase and until when. */
 function invalidOnce(delta: ReflectionRollupDelta): string | undefined {

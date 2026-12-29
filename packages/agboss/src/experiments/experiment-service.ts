@@ -122,9 +122,11 @@ export class ExperimentService {
     return record;
   }
 
-  /** Marks a variant fit to promote, for an operator's gate; nothing is written when it is already marked. */
-  markReady(experimentId: string, variantId: string): Promise<ExperimentRecord> {
-    return this.#changed(experimentId, (current) => markedRecord(current, variantId, true));
+  /** Marks a variant fit to promote, for an operator's gate; nothing is written when it is already marked, or has another weight than `fromBps`. */
+  markReady(experimentId: string, variantId: string, fromBps: number): Promise<ExperimentRecord> {
+    return this.#changed(experimentId, (current) =>
+      markedRecord(current, variantId, true, fromBps),
+    );
   }
 
   /** Takes the mark back: the figures do not carry it any more. */
@@ -149,12 +151,18 @@ export class ExperimentService {
 
   /**
    * Promotes one variant: every root goes to it until the experiment is closed, the others are aborted and their queued roots
-   * released. Of a shadow mirror only the decision is kept, and whatever is still queued for it is dropped.
+   * released. Of a shadow mirror only the decision is kept, and whatever is still queued for it is dropped. With `fromBps`, only
+   * while the variant still has that weight: else nothing is written or released, and the record that stands is answered.
    */
-  async promote(experimentId: string, variantId: string): Promise<ExperimentRecord> {
+  async promote(
+    experimentId: string,
+    variantId: string,
+    fromBps?: number,
+  ): Promise<ExperimentRecord> {
     const record = await this.#changed(experimentId, (current) =>
-      promotedRecord(current, variantId, this.deps.now()),
+      promotedRecord(current, variantId, this.deps.now(), fromBps),
     );
+    if (record.status !== "promoted") return record;
     await withinChange(async () => {
       if (isEnded(record)) await this.deps.release(experimentId);
       else

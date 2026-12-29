@@ -25,6 +25,7 @@ const arm = (
     toolSpinRuns: 0,
     guardrailBlockedRuns: 0,
     stalledPauseRuns: 0,
+    pauseCohortRuns: runs,
     pausesOpened: 0,
     pausesClosed: 0,
     totalSpendMicros: runs * 10_000,
@@ -424,6 +425,133 @@ describe("evaluateVariants: collecting, promote, inconclusive (#1665 AC5)", () =
     const verdicts = evaluateVariants(input(variants));
 
     expect(verdicts.a?.kind).not.toBe("rollback");
+  });
+});
+
+describe("evaluateVariants: the hours at the weight the variant has (#1665)", () => {
+  const seen = (hours: ObservedHour[], weightedAtMs: number, over: Partial<EvaluationInput> = {}) =>
+    evaluateVariants(promotable({ variants: { v: { hours, weightedAtMs } }, ...over })).v;
+
+  it("minRunsPerVariant counts the runs of the hours that began then or later", () => {
+    const kindAt = (minRunsPerVariant: number, weightedAtMs: number) =>
+      seen(arm(24, 1_000), weightedAtMs, { criteria: { minRunsPerVariant } });
+
+    expect(kindAt(20_000, START + 4 * HOUR)?.kind).toBe("promote");
+    expect(kindAt(20_001, START + 4 * HOUR)).toMatchObject({
+      kind: "collecting",
+      reasons: [
+        {
+          code: "collecting-runs",
+          message: "20000 of 20001 runs at the weight it has, in hours control ran too",
+        },
+      ],
+    });
+    // the hour the weight changed in is of both weights
+    expect(kindAt(19_000, START + 4 * HOUR + 1)?.kind).toBe("promote");
+    expect(kindAt(19_001, START + 4 * HOUR + 1)?.kind).toBe("collecting");
+  });
+
+  it("what it showed before promotes nothing, and what it cost before keeps nothing back", () => {
+    // as good as control for 20 hours, then 7 % against 5 %, on too few runs to be sure that it is worse
+    const few = {
+      ...{ totalRuns: 100, failedRuns: 7, totalSpendMicros: 1_000_000 },
+      durationBuckets: [0, 0, 100],
+    };
+    const worse = arm(24, 1_000, (hour) => (hour < 20 ? {} : few));
+    expect(seen(worse, START)?.kind).toBe("promote");
+    expect(seen(worse, START + 20 * HOUR)?.reasons.map(({ code }) => code)).toEqual([
+      "not-non-inferior",
+    ]);
+
+    const dear = arm(24, 1_000, (hour) => (hour < 4 ? { totalSpendMicros: 9e9 } : {}));
+    expect(seen(dear, START)?.reasons.map(({ code }) => code)).toEqual(["cost"]);
+    expect(seen(dear, START + 4 * HOUR)?.kind).toBe("promote");
+  });
+
+  it("runs nobody counted keep it from a promotion only in those hours, and are told of all", () => {
+    const lost = arm(24, 1_000, (hour) => (hour < 4 ? { endedRuns: 1_500 } : {}));
+
+    expect(seen(lost, START)?.reasons.map(({ code }) => code)).toEqual([
+      "not-non-inferior",
+      "missing-rollups",
+    ]);
+    expect(seen(lost, START + 4 * HOUR)).toMatchObject({ kind: "promote", missingRuns: 2_000 });
+  });
+
+  it("every hour rolls it back, whatever weight it had then", () => {
+    const failing = arm(24, 1_000, (hour) => (hour < 4 ? { failedRuns: 300 } : {}));
+
+    expect(seen(failing, START + 4 * HOUR)?.kind).toBe("rollback");
+  });
+});
+
+describe("evaluateVariants: the runs left waiting (#1665)", () => {
+  /** An hour in which `asked` runs asked a pause, `stalled` of them for good, and `ended` ended with none asked. */
+  const paused = (asked: number, stalled: number, ended = 0): Partial<ObservedHour> => ({
+    ...{ totalRuns: ended, failedRuns: 0, pausesOpened: asked },
+    ...{ pauseCohortRuns: asked + ended, stalledPauseRuns: stalled },
+    durationBuckets: [0, 0, ended],
+  });
+  const seen = (
+    control: readonly ObservedHour[],
+    variant: readonly ObservedHour[],
+    over: Partial<EvaluationInput> = {},
+  ) =>
+    evaluateVariants(
+      input({ v: { hours: variant } }, { control, stalledPauseAfter: hoursOf(24), ...over }),
+    ).v;
+
+  it("a variant whose every run hangs is rolled back, though none of its runs ever ends", () => {
+    const at = (nowMs: number, control = arm(24, 100)) =>
+      seen(control, arm(24, 0, paused(100, 100)), { nowMs });
+
+    expect(at(START + 25 * HOUR)).toMatchObject({
+      kind: "rollback",
+      reasons: [
+        {
+          code: "stalled_pause",
+          message: expect.stringMatching(
+            /^its stalled_pause rate is 100\.0 % above control's, at least \d+\.\d % beyond chance, over 10\.0 %$/,
+          ) as string,
+        },
+      ],
+    });
+    // until its pauses are old enough to stall, an hour says nothing of them
+    expect(at(START + 25 * HOUR - 1)?.kind).toBe("collecting");
+    expect(at(START + 30 * HOUR, [])?.kind).toBe("collecting");
+  });
+
+  it("an hour waits for the settling too, and the pauses open at its end hold back nothing more", () => {
+    const at = (nowMs: number) =>
+      seen(arm(1, 100), arm(1, 0, paused(100, 100)), { nowMs, settling: minutes(15) })?.kind;
+
+    expect(at(START + 25 * HOUR + minutes(15) - 1)).toBe("collecting");
+    expect(at(START + 25 * HOUR + minutes(15))).toBe("rollback");
+  });
+
+  it("guardrailMinRuns counts the runs that asked or ended, in hours control had some", () => {
+    const of = (runs: number) =>
+      seen(arm(1, 1_000, paused(0, 0, 1_000)), arm(1, 0, paused(runs, runs)))?.kind;
+
+    expect(of(19)).toBe("collecting");
+    expect(of(20)).toBe("rollback");
+  });
+
+  it("a variant that hangs as often as control stays, through a change of the weights and whatever it is behind with", () => {
+    // 40 % of the runs hang; the variant's share goes from 30 % to 5 % at hour 48, or the other way
+    const change = (before: number, after: number) => {
+      const of = (hour: number) => (hour < 48 ? before : after);
+      const side = (runs: (hour: number) => number) =>
+        arm(120, 0, (hour) => paused(runs(hour), 0.4 * runs(hour)));
+      return seen(
+        side((hour) => 1_000 - of(hour)),
+        side(of),
+        { nowMs: START + 150 * HOUR },
+      )?.kind;
+    };
+
+    expect(change(300, 50)).toBe("collecting");
+    expect(change(50, 300)).toBe("collecting");
   });
 });
 

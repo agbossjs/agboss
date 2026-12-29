@@ -9,13 +9,14 @@ import {
   type Arms,
   type ObservedHour,
 } from "./observation.js";
-import { stratifiedDifference, type Stratum } from "./statistics.js";
+import { matchedRunsOf, stratifiedDifference, type Stratum } from "./statistics.js";
 import { reasonOf, type VerdictReason } from "./verdict.js";
 import { hours } from "../units/index.js";
 
 /**
  * The comparisons of a variant with control (#1665, ADR-0048), each always valid (`evidence.ts`). The error a whole experiment may
- * make is split over them and over its variants: `SHARE` of it for each test, divided by the number of variants (Bonferroni).
+ * make is split over them and over its variants: `SHARE` of it for each test, divided by the number of variants (Bonferroni). It
+ * holds for the variants an experiment begins with; `evaluateVariants` says what one added later adds.
  */
 
 /** What part of the family-wise error each test may use: they add up to 1. */
@@ -62,31 +63,54 @@ export function errorReasons(
   return found;
 }
 
+/** The rate `code` when it is over `limit` beyond chance. */
+const overLimit = (
+  code: VerdictReason["code"],
+  strata: readonly Stratum[],
+  limit: number,
+  alpha: number,
+): VerdictReason[] =>
+  evidenceOver(strata, limit) < 1 / alpha
+    ? []
+    : [reasonOf(code, `its ${code} rate is ${seen(strata, alpha)}, over ${percent(limit)}`)];
+
 /** The other counters and the limit each has over control. */
 const RATES = [
   ["spin", countsOf.spin, "maxSpinRateDelta"],
   ["guardrail_block", countsOf.guardrailBlocked, "maxGuardrailBlockDelta"],
-  ["stalled_pause", countsOf.stalledPause, "maxStalledPauseDelta"],
 ] as const;
 
-/** The spin, guardrail-block and stalled-pause rates over their limits. `alphaOf` is the error a share of the family has. */
+/** The spin and guardrail-block rates over their limits. `alphaOf` is the error a share of the family has. */
 export function rateReasons(
   arms: Arms,
   guardrails: ResolvedGuardrails,
   alphaOf: (share: number) => number,
 ): VerdictReason[] {
-  return RATES.flatMap(([code, count, limit]) => {
-    const strata = strataOf(arms.control, arms.variant, count);
-    const alpha = alphaOf(SHARE[code]);
-    return evidenceOver(strata, guardrails[limit]) < 1 / alpha
-      ? []
-      : [
-          reasonOf(
-            code,
-            `its ${code} rate is ${seen(strata, alpha)}, over ${percent(guardrails[limit])}`,
-          ),
-        ];
-  });
+  return RATES.flatMap(([code, count, limit]) =>
+    overLimit(
+      code,
+      strataOf(arms.control, arms.variant, count),
+      guardrails[limit],
+      alphaOf(SHARE[code]),
+    ),
+  );
+}
+
+/**
+ * The stalled pauses over `maxStalledPauseDelta`: of the runs that came to a rest in an hour — asked a pause, or ended with none
+ * asked — how many were left waiting too long. Both are of the hour of the asking, so a change of weights since moves neither
+ * against the other, and a variant whose every run hangs, of which no run ever ends, has runs here. It takes `guardrailMinRuns` of
+ * them in hours control had some too. `arms` holds only the hours whose pauses are old enough to have stalled.
+ */
+export function stalledReasons(
+  arms: Arms,
+  guardrails: ResolvedGuardrails,
+  alpha: number,
+): VerdictReason[] {
+  const strata = strataOf(arms.control, arms.variant, countsOf.stalledPause, countsOf.pauseCohort);
+  return matchedRunsOf(strata) < guardrails.guardrailMinRuns
+    ? []
+    : overLimit("stalled_pause", strata, guardrails.maxStalledPauseDelta, alpha);
 }
 
 /** A twentieth of the runs is above the p95: a variant with more than that above the limit, beyond control's own share, is slower. */

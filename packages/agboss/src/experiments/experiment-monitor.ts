@@ -5,7 +5,8 @@ import {
   type VariantVerdict,
 } from "./evaluator.js";
 import type { ExperimentRepository } from "../infrastructure/experiment.repository.js";
-import { isEnded, isOpen, isServing, isSplit, nextStepOf } from "./experiment-changes.js";
+import { advanced, type AdvanceService } from "./advance.js";
+import { isEnded, isOpen, isServing, isSplit, weightedSince } from "./experiment-changes.js";
 import type { ExperimentService } from "./experiment-service.js";
 import {
   emptyReport,
@@ -19,7 +20,7 @@ import type { ObservedHour } from "./observation.js";
 import { fallenOf, isSettled } from "./readiness.js";
 import { overspentOf, type SpendDeps } from "./spend-watch.js";
 import type { ExperimentRecord, ExperimentVariantRecord } from "./record.js";
-import { CONTROL, PromotionMode } from "./types.js";
+import { CONTROL } from "./types.js";
 import { RunnableWatch, type RunnableDeps } from "./runnable-watch.js";
 import { minutes, type Milliseconds } from "../units/index.js";
 
@@ -30,16 +31,15 @@ export type HeldCount = (record: ExperimentRecord, variantId: string) => number;
 
 export interface ExperimentMonitorDeps extends RunnableDeps, SpendDeps {
   readonly repository: Pick<ExperimentRepository, "list">;
-  readonly service: Pick<
-    ExperimentService,
-    "abortVariant" | "markReady" | "promote" | "step" | "withdrawReady"
-  >;
+  readonly service: AdvanceService & Pick<ExperimentService, "abortVariant" | "withdrawReady">;
   /** The arm's runs by hour from the reflection rollups (#1664): `"control"` or a variant id; the hours of one arm merged. */
   readonly readHours: (record: ExperimentRecord, arm: string) => Promise<readonly ObservedHour[]>;
   /** The executions the framework holds now, read once a look: how many of them count against a variant (`maxHoldCount`). */
   readonly readHolds: () => Promise<HeldCount>;
   /** How long after its end an hour may still get a run: longer than the rollups' own repeat waits; default 15 min. */
   readonly settling?: Milliseconds | undefined;
+  /** When the application's rollups count an open pause as stalled (`stalledPauseAfter`): until then an hour says nothing of its pauses. */
+  readonly stalledPauseAfter: Milliseconds;
 }
 
 /** One pass: what it found, and the holds it saw. */
@@ -58,7 +58,7 @@ const PAGE = 100;
  * The always-on rollback of online experiments (#1665 AC4): each pass evaluates every variant of every active experiment
  * against control and aborts, alone, the variant that crossed a guardrail, whose build has had no live worker for
  * `targetBuildOfflineGrace`, or whose profile no worker can build — its queued roots go back to control, its siblings run on. A
- * variant that is fit to promote, on a weight it has had for the observation window, is marked `ready-to-promote` (`ManualGate`), or
+ * variant that is fit to promote by what it did at the weight it has, had for the observation window and over 0, is marked `ready-to-promote` (`ManualGate`), or
  * goes to its next step and, after the last, is promoted (`AutoProgressive`); a shadow variant is never promoted. A winner that
  * serves until its experiment is closed is still aborted when nobody can run it: its roots would wait for ever. An experiment that
  * cannot be read or changed is reported and stops no other.
@@ -139,6 +139,7 @@ export class ExperimentMonitor {
       criteria: record.criteria ?? {},
       variantCount: record.variants.length,
       settling: this.deps.settling ?? SETTLING_DEFAULT,
+      stalledPauseAfter: this.deps.stalledPauseAfter,
       control,
       variants,
     });
@@ -179,13 +180,17 @@ export class ExperimentMonitor {
       report.failed.push({ experimentId, message: messageOf(error) });
       return undefined;
     });
-    for (const { variantId } of open)
+    for (const variant of open) {
+      const { variantId } = variant;
       try {
         const heldRuns = held?.(record, variantId) ?? "unknown";
-        variants[variantId] = { hours: await this.deps.readHours(record, variantId), heldRuns };
+        const hours = await this.deps.readHours(record, variantId);
+        const weightedAtMs = weightedSince(record, variant).getTime();
+        variants[variantId] = { hours, heldRuns, weightedAtMs };
       } catch (error) {
         report.failed.push({ experimentId, variantId, message: messageOf(error) });
       }
+    }
     return variants;
   }
 
@@ -206,31 +211,8 @@ export class ExperimentMonitor {
       return false;
     }
     return isSplit(record) && isSettled(record, variant, this.deps.now())
-      ? this.#advanced(record, variant, report)
+      ? advanced(this.deps.service, record, variant, report)
       : false;
-  }
-
-  async #advanced(
-    record: ExperimentRecord,
-    variant: ExperimentVariantRecord,
-    report: ReportParts,
-  ): Promise<boolean> {
-    const at = idOf(record, variant);
-    const { service } = this.deps;
-    if (record.promotionMode !== PromotionMode.AutoProgressive) {
-      if (variant.status !== "active") return false;
-      await service.markReady(at.experimentId, at.variantId);
-      report.ready.push(at);
-      return false;
-    }
-    if (nextStepOf(variant) !== undefined) {
-      await service.step(at.experimentId, at.variantId, variant.weightBps);
-      report.stepped.push(at);
-      return false;
-    }
-    await service.promote(at.experimentId, at.variantId);
-    report.promoted.push(at);
-    return true;
   }
 
   async #aborted(

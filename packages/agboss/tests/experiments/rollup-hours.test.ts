@@ -14,7 +14,13 @@ import { days, hours } from "../../src/units/index.js";
 const bucket = (hour: number, totalRuns: number): RollupHour => ({
   ...{ bucketStartMs: hour * hours(1), bucketWidthMs: hours(1), totalRuns },
   ...{ failedRuns: 1, toolSpinRuns: 2, guardrailBlockedRuns: 3, stalledPauseRuns: 5 },
-  ...{ pausesOpened: 6, pausesClosed: 7, totalSpendMicros: 8, durationBuckets: [1, 0, 2] },
+  ...{
+    pauseCohortRuns: 9,
+    pausesOpened: 6,
+    pausesClosed: 7,
+    totalSpendMicros: 8,
+    durationBuckets: [1, 0, 2],
+  },
 });
 const ended = (variantId: string, hour: number, count: number): EndedOfVariant => ({
   ...{ variantId, hourStartMs: hour * hours(1), ended: count },
@@ -56,7 +62,13 @@ describe("#1665: the hours of an arm", () => {
     ]);
     expect(observed[1]).toMatchObject({
       ...{ failedRuns: 2, toolSpinRuns: 4, guardrailBlockedRuns: 6 },
-      ...{ stalledPauseRuns: 10, pausesOpened: 12, pausesClosed: 14, totalSpendMicros: 16 },
+      ...{
+        stalledPauseRuns: 10,
+        pauseCohortRuns: 18,
+        pausesOpened: 12,
+        pausesClosed: 14,
+        totalSpendMicros: 16,
+      },
       durationBuckets: [2, 0, 4],
     });
   });
