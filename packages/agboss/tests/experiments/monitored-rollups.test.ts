@@ -145,6 +145,13 @@ describe("#1665: the rollups of an experiment in a running application", () => {
     const { experimentId } = (await first.experiments.create(experiment())).experiment;
     broken.isOn = true;
     await ranRoots(apps, 60);
+    // a root's end is counted after its row says ended: the monitor's turn must find all sixty
+    const counted = async () =>
+      Object.values(await armsOf(first, experimentId, "include-canaries")).reduce(
+        (all, runs) => all + runs,
+        0,
+      );
+    await expect.poll(counted).toBe(60);
 
     await clock.advance(minutes(80));
 

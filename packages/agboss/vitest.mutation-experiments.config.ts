@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 /**
  * The tests Stryker runs on the online experiments (#1665, shard `experiments` of `stryker.config.mjs`): the experiment store
@@ -20,6 +20,12 @@ export default defineConfig({
       "tests/application/{canary-instance,experiment-watch,left-trees}.test.ts",
       "tests/resume/pinned-tree-builds.test.ts",
       "tests/models/shadow-shedding.test.ts",
+    ],
+    // statistical simulations of thousands of looks: under instrumentation one outlasts testTimeout; unit CI runs them
+    exclude: [
+      ...configDefaults.exclude,
+      "tests/experiments/repeated-looks.test.ts",
+      "tests/experiments/evidence-exhaustive.test.ts",
     ],
   },
 });

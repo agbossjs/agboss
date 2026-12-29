@@ -130,7 +130,7 @@ describe("many experiments (review M2)", () => {
     await w.service.create(split([a]));
     await w.service.create(split([b]));
     w.unreadable.add("exp-1/control");
-    w.clock.ms += 30 * HOUR;
+    w.clock.ms += 2 * HOUR;
 
     const report = await w.monitor.tick();
 
@@ -155,7 +155,7 @@ describe("many experiments (review M2)", () => {
   it("a variant that cannot be read stops no sibling", async () => {
     await w.service.create(split([a, b]));
     w.unreadable.add("exp-1/a");
-    w.clock.ms += 30 * HOUR;
+    w.clock.ms += 2 * HOUR;
 
     const report = await w.monitor.tick();
 
@@ -186,7 +186,7 @@ describe("many experiments (review M2)", () => {
       readHours: (_, arm) => Promise.resolve(w.data.get(arm) ?? []),
       hasLiveWorker: () => Promise.resolve(true),
     });
-    w.clock.ms += 30 * HOUR;
+    w.clock.ms += 2 * HOUR;
 
     const report = await failing.tick();
 
@@ -196,7 +196,7 @@ describe("many experiments (review M2)", () => {
 
   it("every active experiment is judged, however many there are", async () => {
     for (let at = 0; at < 230; at += 1) await w.service.create(split([b]));
-    w.clock.ms += 30 * HOUR;
+    w.clock.ms += 2 * HOUR;
 
     const report = await w.monitor.tick();
 
