@@ -62,7 +62,11 @@ async function endedPart(
   const { entries } = stored;
   const keys = new Set(mark.entries);
   const { reason } = mark;
-  const { sites, record, tally } = await treeSitesOf(deps, state, { ...call, reason, stored });
+  const { sites, record, tally, prices } = await treeSitesOf(deps, state, {
+    ...call,
+    reason,
+    stored,
+  });
   const marks = marksOf(deps, state);
   const beginning = { undo, lease: call.lease, cause: mark.failure, reason };
   const done = await unwound({
@@ -79,6 +83,7 @@ async function endedPart(
     isSealing: false,
     record,
     tally,
+    prices,
     onUndone: (entry) => markUndone(marks, entry),
   });
   await record(done.usage);

@@ -38,6 +38,7 @@ export function moneyRuntimeShard() {
 
 /** The limits a visit checks, a child's own spend and a router's spend counted at the call. */
 const limitsChildAndRouterSpend = () => [
+  "src/flow/runtime/budget-services.ts",
   "src/flow/runtime/limits.ts",
   "src/flow/runtime/child-exit.ts",
   "src/flow/runtime/child-own.ts",

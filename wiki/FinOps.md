@@ -326,6 +326,11 @@ on its cost, its tenant's and the application's. All violations at once, before 
   record is `CompensationReason.SidePath`, `Compensated` — `Failed` only with the undo's own error,
   never because the budget is exhausted.
 
+  A call one of them makes is not refused either. A declared price (`costPerCall`) is reserved for everybody else while the
+  call's outcome is unknown and booked once when it was carried out, as any other call's; what an undo spends counts at once,
+  while it is still at work. An embeddings batch is sent without the check of its worst case, and a remote call's envelope
+  claims no budget.
+
 - **A call that exhausts a budget** runs none of the tools its move asks for: the agent fails with
   `LimitError.Budget`, the call's cost in its spend. An answer it gave is kept — the next step or
   call stops.
@@ -342,6 +347,9 @@ on its cost, its tenant's and the application's. All violations at once, before 
   (`[graph.limit-handler-uses-model]`), else the execution fails. A branch that started after the
   budget was exhausted is not aborted: it stops at its own check before it runs — an action's branch
   too (#634), so a branch listed after the one that spent the last of the budget never runs.
+  Of two calls with a declared price (`costPerCall`) the budget has room for one, the second is refused
+  with `LimitError.Budget` before it is sent. Only money spent aborts the calls in flight: a price that is
+  still reserved aborts none (#1609).
 
 ```ts no-check: a fragment of a flow
 onStart(ReviewWorkflowStart)

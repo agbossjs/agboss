@@ -16,6 +16,7 @@ import type { UndoBeginning } from "./begun-undo.js";
 import { keepMixed, keepMixedOnThrow, type MixedEntry } from "./mixed-steps.js";
 import type { CompensationParts } from "./registry.js";
 import type { UndoSite } from "./undo.js";
+import type { PriceHolds } from "../budget-services.js";
 
 /** What one unwind covers and where it undoes. */
 export interface UnwindSite {
@@ -48,6 +49,11 @@ export interface UnwindSite {
    * cut the visit off before its update, and nobody else records what its undo cost.
    */
   readonly budgets?: Pick<BudgetMeter, "tally" | "settled"> | undefined;
+  /**
+   * The budgets the undos' calls reserve their declared prices in (#1609): without them a call of unknown outcome is
+   * reserved nowhere, and its price is lost when an operator or the tree's end finds it carried out.
+   */
+  readonly prices?: PriceHolds | undefined;
   /** Aborted once the lease is lost: the wait for `onInterrupted` cleanups ends at once (#1341b). */
   readonly lost?: AbortSignal | undefined;
   /** Shared start timestamp so `PassWait`, `bodiesSettled` and `passEnded` share one bound. */

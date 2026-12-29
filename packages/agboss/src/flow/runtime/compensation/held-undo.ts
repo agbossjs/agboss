@@ -102,6 +102,7 @@ export async function heldUndoOf(site: HeldVisitSite): Promise<HeldUndo> {
     timeout,
     isSealing: false,
     budgets: deps.limits.budgets,
+    prices: deps.limits.budgets,
     record: (spent: readonly UsageRecord[]) => deps.limits.budgets.record(spent),
     tally: (spent: readonly UsageRecord[]) => deps.limits.budgets.tally(spent),
     onUndone: (entry) => markUndone(marks, entry),

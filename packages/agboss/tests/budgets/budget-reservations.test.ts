@@ -24,6 +24,9 @@ import {
   OutboundCallStatus,
   type OutboundCallRecord,
 } from "../../src/infrastructure/outbound-call.repository.js";
+import { serviceUsageOf } from "../../src/components/spend-recorder.js";
+import type { UsageRecord } from "../../src/finops/usage.js";
+import { usd } from "../../src/units/index.js";
 import { VirtualClock } from "../../src/testing/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
@@ -616,6 +619,75 @@ describe("BudgetMeter reservations and countersNow", () => {
     undo();
 
     expect(meter.remaining()).toBe(10);
+  });
+
+  it("hold reserves past the cap for a call no budget refuses, and gives back what undoes it (#1609)", () => {
+    const { meter } = makeMeter([budgetRecord(BudgetScope.Tenant, "t-1", 10)]);
+    const c = meter.countersNow(NOW);
+
+    for (const amount of [0, -2, Number.NaN, Number.POSITIVE_INFINITY])
+      meter.hold("k-1", amount, c);
+    expect(meter.remaining()).toBe(10);
+    meter.hold("k-1", 6, c);
+    meter.hold("k-1", 1, c);
+    expect(meter.remaining()).toBe(4);
+    const undo = meter.hold("k-2", 6, c);
+    expect(meter.breachIf({ usd: 0, tokens: 0 })).toBeInstanceOf(LimitError.Budget);
+
+    undo();
+    expect(meter.remaining()).toBe(4);
+    meter.releaseReservation("k-1");
+    expect(meter.remaining()).toBe(10);
+  });
+
+  const price = (id: string, costUsd: number): UsageRecord => ({
+    ...serviceUsageOf({ service: "bank", cost: usd(costUsd) }),
+    ledgerKey: { id, madeAt: NOW },
+  });
+
+  it("only money spent stops the calls in flight: a price still reserved does not (#1609)", async () => {
+    const { meter } = makeMeter([budgetRecord(BudgetScope.Tenant, "t-1", 10)]);
+    meter.reserve("sibling", 6, meter.countersNow(NOW));
+
+    meter.tally([price("own", 5)]);
+    await meter.settled();
+    expect(meter.exhausted.aborted).toBe(false);
+    expect(meter.breachIf({ usd: 0, tokens: 0 })).toBeInstanceOf(LimitError.Budget);
+
+    meter.tally([price("model", 5)]);
+    expect(meter.exhausted.aborted).toBe(true);
+    expect(meter.exhausted.reason).toBeInstanceOf(LimitError.Budget);
+  });
+
+  it("a replayed price stops the calls in flight once it is written, and none while its write fails (#1609)", async () => {
+    const { ledger, meter } = makeMeter([budgetRecord(BudgetScope.Tenant, "t-1", 10)]);
+    const c = meter.countersNow(NOW);
+    meter.hold("k-1", 10, c);
+    const failing = vi.spyOn(ledger, "saveAll").mockRejectedValue(new Error("store down"));
+
+    await meter.bookOnce(price("p", 10), c, "k-1");
+    expect(meter.exhausted.aborted).toBe(false);
+    // not booked, so still reserved: nothing new is let through
+    expect(meter.breachIf({ usd: 0, tokens: 0 })).toBeInstanceOf(LimitError.Budget);
+
+    failing.mockRestore();
+    await meter.bookOnce(price("p", 10), c, "k-1");
+    expect(meter.exhausted.aborted).toBe(true);
+  });
+
+  it("another execution's spend read back by a write stops nothing in flight: the next check does (#1609)", async () => {
+    const { ledger, clock, meter } = makeMeter([budgetRecord(BudgetScope.Tenant, "t-1", 10)]);
+    const other = new BudgetMeter(meter.records, ledger, clock, 0);
+    other.tally([price("other", 9)]);
+    await other.settled();
+
+    meter.tally([price("own", 2)]);
+    await meter.settled();
+
+    expect(meter.exhausted.aborted).toBe(false);
+    expect(() => {
+      meter.check(0, []);
+    }).toThrow(LimitError.Budget);
   });
 
   it("adds stored reservations to ledger spend when checking remaining", async () => {

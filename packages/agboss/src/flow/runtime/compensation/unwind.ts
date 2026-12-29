@@ -113,14 +113,13 @@ function undoneOnce(
   const undo = async (): Promise<UndoEnd> => {
     const ran = await undoneOrLeft(site, entry, site.beginning, cut);
     if (!("record" in ran)) return ran;
-    const usage = site.tally(ran.usage);
     registry?.write(site.tree, [ran.entry]);
     await site.onUndone?.(ran.entry);
     // a write that failed twice stays with the meter, which refuses the next checkpoint; the undo is done all the same
     await site.budgets?.settled().catch((error: unknown) => {
       if (isHandedOver(error)) throw error;
     });
-    return { ...ran, usage };
+    return ran;
   };
   return registry === undefined ? undo() : registry.undoOnce(site.tree, entry.key, undo);
 }
@@ -149,8 +148,8 @@ async function runEntry(
 }
 
 /**
- * Undoes the open entries the unwind covers, newest first (see above). What an undo spent is counted as it ends (#1872): one
- * after it may meet a hold or a hand-over, and then nothing is returned.
+ * Undoes the open entries the unwind covers, newest first (see above). What an undo spent is counted as it is reported (#1872, #1609):
+ * it, or one after it, may meet a hold or a hand-over, and then nothing is returned.
  */
 export async function unwound(site: UnwindSite): Promise<Unwound> {
   const finish = (): Promise<void> => Promise.resolve();
@@ -163,7 +162,7 @@ export async function unwound(site: UnwindSite): Promise<Unwound> {
   let known = site.known;
   let lookedAfter = false;
   const count = (spent: readonly UsageRecord[]): void => {
-    acc.usage.push(...site.tally(spent));
+    acc.usage.push(...spent);
   };
   const lookAgain = async (): Promise<void> => {
     if (lookedAfter || site.afterLoop === undefined) return;

@@ -14,7 +14,12 @@ const undoSiteIn = (
   site: UnwindSite,
   entry: CompensationEntry,
   { undo }: UndoBeginning,
-): UndoSite => ({ ...site.undoSiteOf(entry), undoId: undo.undoId });
+): UndoSite => ({
+  ...site.undoSiteOf(entry),
+  undoId: undo.undoId,
+  prices: site.prices,
+  tally: site.tally,
+});
 
 /** The entry undone; or left to a person: what its undo would reach is not the step's own, or nobody can say (#1621). */
 export async function undoneOrLeft(

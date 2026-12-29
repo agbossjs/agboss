@@ -18,7 +18,7 @@ import {
 import { NO_SPEND, plus, spendOf, type Spend } from "./budget-spend.js";
 
 /** `record` marked as in the ledger under the id of `entry`. */
-export const writtenAs = (
+const writtenAs = (
   record: UsageRecord,
   { ledgerId, madeAt }: Pick<LedgerEntry, "ledgerId" | "madeAt">,
 ): UsageRecord => ({ ...record, ledger: { state: LedgerState.Written, ledgerId, madeAt } });
@@ -64,8 +64,24 @@ export class BudgetLedgerQueue {
     return ledgerEntryOf(record, this.ids.mint(), this.clock.now());
   }
 
+  /** Counts the `records` made here as tallied: their entries, and all of `records` with those marked as in the ledger. */
+  tally(records: readonly UsageRecord[]): {
+    readonly own: readonly LedgerEntry[];
+    readonly kept: readonly UsageRecord[];
+  } {
+    const own: LedgerEntry[] = [];
+    const kept = records.map((record): UsageRecord => {
+      if (!isRecordedHere(record)) return record;
+      const entry = this.#countedEntryOf(record);
+      own.push(entry);
+      return { ...writtenAs(record, entry), caller: entry.caller };
+    });
+    this.tallied.push(...own);
+    return { own, kept };
+  }
+
   /** `entryOf` of spend this pass counts as it is made: its own id counts too (#1843), so the same spend booked again is known. */
-  countedEntryOf(record: UsageRecord): LedgerEntry {
+  #countedEntryOf(record: UsageRecord): LedgerEntry {
     const entry = this.entryOf(record);
     this.ids.count([writtenAs(record, entry)]);
     return entry;

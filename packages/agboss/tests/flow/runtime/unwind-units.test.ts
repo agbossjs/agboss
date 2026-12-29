@@ -22,7 +22,7 @@ import {
 import { BeginUndoAnswer, UndoScope } from "../../../src/infrastructure/execution-undo.js";
 import { UndoStoppedError } from "../../../src/flow/runtime/compensation/stopped-tree.js";
 import { damagedCall } from "../../../src/app/hold-reason.js";
-import type { CutUndoSpend } from "../../../src/flow/runtime/compensation/undo.js";
+import type { CutUndoSpend, UndoSite } from "../../../src/flow/runtime/compensation/undo.js";
 import { recordToolCost, type UsageRecord } from "../../../src/finops/usage.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
@@ -181,12 +181,14 @@ describe("#633: the undos", () => {
     const held = damagedCall(new Error("the row is damaged"));
     const cutUsage = recordToolCost("release-room-action", 0.5);
     mocks.undone
-      .mockImplementationOnce((entry: CompensationEntry) =>
-        Promise.resolve({ entry: closedOf(entry), record: undoOf(entry), usage: [USAGE] }),
-      )
+      // each is tallied as the undo's action reports it, by the tally its site was given (#1609)
+      .mockImplementationOnce((entry: CompensationEntry, undoSite: UndoSite) => {
+        const usage = undoSite.tally?.([USAGE]) ?? [];
+        return Promise.resolve({ entry: closedOf(entry), record: undoOf(entry), usage });
+      })
       .mockImplementationOnce(
-        (_entry: unknown, _site: unknown, _asks: unknown, cut: CutUndoSpend) => {
-          void cut([cutUsage]);
+        (_entry: unknown, undoSite: UndoSite, _asks: unknown, cut: CutUndoSpend) => {
+          void cut(undoSite.tally?.([cutUsage]) ?? []);
           return Promise.reject(held);
         },
       );

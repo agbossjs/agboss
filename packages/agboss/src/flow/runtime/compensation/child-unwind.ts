@@ -239,6 +239,7 @@ async function undoneChild(site: ChildUnwindSite, thrown: unknown): Promise<Chil
     // a cancel of the whole tree ends its other executions too; whatever else ends the child does not (#1621)
     isWholeRoot: async () => (await deps.compensation?.isCancelled?.(where)) === true,
     isStopped: thrown instanceof ExecutionStoppedError,
+    prices: site.budgets,
     record,
     tally: (usage) => site.budgets?.tallyForLedger(usage) ?? usage,
     onUndone: (entry) => markUndone(marks, entry),
