@@ -55,7 +55,8 @@ const endedUnionOf = <TChild extends z.ZodType, TExtra extends z.ZodRawShape>(
       ...base,
       status: z.literal(ChildExecutionStatus.Finished),
       finish: StoredComponent,
-      output: z.unknown(),
+      // read with none, as 0.1.3 read it (#1609)
+      output: z.unknown().default(undefined),
     }),
     z.object({
       ...base,

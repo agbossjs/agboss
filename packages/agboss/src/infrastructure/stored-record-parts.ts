@@ -14,7 +14,8 @@ import type {
 } from "../flow/runtime/step-records.js";
 import type { StepRecord } from "../flow/context/execution-context.js";
 import { storedUsd } from "../finops/cost-report.js";
-import { CostCategory, CostSource, type CostReport } from "../finops/usage.js";
+import { CostCategory, NO_COST_BY_CATEGORY } from "../finops/cost-category.js";
+import { CostSource, type CostReport } from "../finops/usage.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
 import { StoredAnswerSchema } from "../llm/decision-response.js";
 import { StoredComponent } from "./stored-step.js";
@@ -83,6 +84,11 @@ const StoredCostLine = z.object({
   ...tokens,
 });
 
+/** The sums by category; one the version that wrote the record did not know (`shadow-experiment` in 0.1.3) is 0 (#1609). */
+const StoredCostByCategory = z
+  .partialRecord(z.enum(CostCategory), storedUsd)
+  .transform((kept): CostReport["byCategory"] => ({ ...NO_COST_BY_CATEGORY, ...kept }));
+
 /** What a run cost: every sum and token count of `CostReport`. */
 export const StoredCostReport: z.ZodType<CostReport> = z.object({
   totalUsd: storedUsd,
@@ -94,7 +100,7 @@ export const StoredCostReport: z.ZodType<CostReport> = z.object({
   cacheWriteTokens: count,
   totalTokens: count,
   byCaller: z.record(text, storedUsd),
-  byCategory: z.record(z.enum(CostCategory), storedUsd),
+  byCategory: StoredCostByCategory,
   byModel: z.record(text, storedUsd),
   byProvider: z.record(text, storedUsd),
   trace: z.array(StoredCostLine),
