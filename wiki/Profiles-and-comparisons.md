@@ -30,7 +30,7 @@ prompts:
 
 - Overridable: `defaults` (`uncompactedTurns` among them), `compactions.<name>` (its model,
   `turnsBetweenCompactions`, `summaryQueueLength`), `agents.*` (any field, any depth), `prompts`. The flow,
-  its routers and the limits are code (`@Workflow({ flow, maxSteps })`, the application's
+  its routers and the limits are code (`@Workflow({ flow, executionLimits: { maxSteps } })`, the application's
   `@Budget`s) — not profile keys (#116).
 - Objects merge key by key; arrays and scalars replace. The merged config is validated again.
 - Typos and unknown agents fail with the file and the key (`profiles/…yaml: agents.coder.thinkin: …`).

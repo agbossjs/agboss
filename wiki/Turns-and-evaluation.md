@@ -23,14 +23,12 @@ What is my name?
 
 ## Conversation memory (compaction)
 
-A `@Compaction` (#120 PR 3) summarises the turns older than the smallest window among the agents
-and routers that use it — `CompactionStrategy.SummaryQueue` (self-contained summaries in a FIFO
-queue of `summaryQueueLength`, each reading its turns plus the raw turns just before them as
-context: nothing is re-compacted or blurred), `SingleSummary` (one summary rewritten every time) or
-`None`. Older summaries leave the context but stay in the database (`summaries` table, by
-compaction). Under the answer: `memory: conversation-compaction turns 1–5 → summary 1/10`. A summary
-that does not fit `summaryMaxTokens` after one "shorter" retry fails the execution with
-`CompactionError`. Details: [Memory Management](Memory-Management); the queue's origin:
+A `@Memory({ compaction: { strategy, … } })` summarises the turns older than the smallest window
+among the agents and routers that use it — `CompactionStrategy.SummaryQueue` (self-contained
+summaries, the latest `summaryQueueLength` kept) or `CompactionStrategy.SingleSummary` (one summary
+rewritten at every compaction). A `@Memory` without `compaction` keeps the window only, unless its
+class compacts in code (`compact(input)`). A failed compaction fails the execution with
+`StepError.Memory`. Details: [Memory Management](Memory-Management); the queue's origin:
 [ADR-0007](ADR-0007-Conversation-memory-as-a-FIFO-queue-of-summaries).
 
 ## What a Turn stores
@@ -41,11 +39,10 @@ task · answer · status (`answered` | `guarded` | `failed` | `paused`) · stop 
 - Every run writes a Turn — answered or failed.
 - `prompt_version` / `model_version` = short sha256 of all agent and router prompts / of the resolved
   model settings. Same config → same versions; change a prompt → a new `prompt_version`.
-- Storage: the application's `ExecutionRecordRepository` (#261) — listed in
-  `@Application({ providers })`, else the built-in one: an in-memory database of the instance
-  (built-in `node:sqlite`, `:memory:`), gone on restart; nothing is written to the home folder any
-  more, so `agboss eval mine-traces` sees the records of its own process only until the SQLite
-  repository (#265) is listed. Schema migrations are versioned with `PRAGMA user_version`.
+- Storage: the application's `ExecutionRecordRepository` (#261), created by the driver of its
+  `@DatabaseStorage` (`@Application({ storage })`, [App](App)). With no `storage` it is an in-memory
+  database of the instance, gone on restart, so `agboss eval mine-traces` sees the records of its own
+  process only.
 - Module `src/turns` depends on nothing else in `src` (ESLint).
 
 ## Judging quality

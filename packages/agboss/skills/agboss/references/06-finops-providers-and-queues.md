@@ -132,7 +132,9 @@ export class InvoiceExecutionBudget implements BudgetHandler {
   `maxSpend`, `spent`) — into `.onError(LimitError.Budget, …)` if the step has one (actions and
   finishes only, `[graph.limit-handler-uses-model]`), else the execution fails. In a parallel launch the
   call that exhausts a budget aborts the calls in flight of every branch of the tree.
-- **Nothing is reserved**: a budget is exceeded by at most the calls in flight when it was exhausted,
+- **Model calls are not reserved** (an outbound call that declares `costPerCall` —
+  `Idempotency.sendOnce`, `@A2AAgent` — has that price reserved until it is booked or released): a
+  budget is exceeded by at most the calls in flight when it was exhausted,
   plus the spend of the steps it never holds back (the undos, automatic or a side path's; the
   actions of the side path that took a limit, step by step — a paid notice there overruns by what it
   costs), plus, across instances, what the steps spend — other trees' and the tree's own on another
@@ -543,7 +545,7 @@ answers an open or half-open breaker and a call that failed after its retries (t
 broken connection, refused key, unknown model, used-up quota) — never a caller's cancel, an input the
 model cannot take, or a request refused as wrong (400, 422). Each hop is asked for the model its
 `models` entry names, else the same role of its own `models`, else the same name; it serves its own
-model strings and prices (`model.fallback-unmapped` when it does not serve it, `model.fallback-no-price`,
+model strings and prices (`model.fallback-no-price`,
 `model.unknown-model`) — checked at start and by `npx agboss gate check --models`. The call is recorded under
 the provider that answered.
 

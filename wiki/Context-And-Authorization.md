@@ -396,6 +396,23 @@ token. An OIDC token is checked for `iss`, `aud`, `exp` (required), `nbf`, withi
 only asymmetric algorithms verify (RS256/384/512, PS256, ES256/384, EdDSA). The issuer's keys are cached for 15 minutes (`jwksCacheTtl`, at most 24 hours) and renewed
 at most once in ten seconds when a token names a key they do not hold; an issuer that cannot be read answers `500`, not `401`.
 
+The OIDC authenticator's other options:
+
+| Option                  | What it does                                                                                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `roleMap`               | the issuer's role names as control-plane roles. **Required**, unless `trustRawRoleNames: true`; the two exclude each other (`[control.oidc-invalid]` at the start)                          |
+| `trustRawRoleNames`     | `true` reads the role claim's own values (`"admin"`, `"operator"`, …) as control-plane roles: in a shared identity provider a generic name is often granted for other reasons              |
+| `authorizedParty`       | the `azp` claim a token must have (the client it was issued to). **Not checked when left out**                                                                                             |
+| `tokenType`             | the `typ` header a token must have (`"at+jwt"`, RFC 9068), compared without case. **Not checked when left out**                                                                           |
+| `actorIdClaim`          | the claim of the actor's id; default `"sub"`                                                                                                                                              |
+| `orgIdClaim`            | the claim of the actor's `orgId`; none by default                                                                                                                                         |
+| `defaultAllowedTenants` | `"all"` or a list: the tenants of a token whose tenants claim is absent; with neither, such a token is `403`                                                                              |
+
+With `rateLimit`, two options of `controlPlaneHttpListener` say what a try is counted against: `clientAddress(req)`
+(default: the socket's address — behind a proxy every caller shares it) and `credentialKey(req)` (default: the
+`Authorization` header — an authenticator of your own that reads another field must name it). The listener warns at
+the start when a default may be wrong.
+
 ### Serving it
 
 `controlPlaneHttpListener(app, { authenticator })` is the listener: a `(req, res)` function for any `node:http` server, serving only

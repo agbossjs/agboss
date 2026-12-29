@@ -36,7 +36,7 @@ It governs **interactive** work with a person. It never blocks a headless run: `
   unmasked: prices, order sizes, instrument ids, open volumes. Masking a figure the next node needs
   breaks the workflow; leaving a personal field unmasked breaks the law.
 - **G4 — Money and safety bounds.** Ask the ceiling per execution, per tenant and per day (`@Budget`),
-  what stops an agent that keeps calling itself (`@Agent({ loopPolicy })`), and who is told, and how,
+  what stops an agent that keeps calling itself (`@Agent({ executionLimits: { loopPolicy } })`), and who is told, and how,
   when an execution is held or paused (`holdPolicy`, a channel).
 - **G5 — Where it runs.** Only when the target is a cloud: one process (`ExecutionRole.All`), or the
   front door apart from the workers (`ExecutionRole.Ingress` with `ExecutionRole.Worker`, or

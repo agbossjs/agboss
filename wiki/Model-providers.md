@@ -511,7 +511,7 @@ export class EmbeddingsModelProvider {}
 ```
 
 - **No stream, no output.** An embeddings provider takes no `maxStreamDuration` and its uses no `maxTokens`
-  (`[limits.max-stream-duration-required]` and `[limits.max-tokens-required]` do not apply); `timeout` bounds the
+  (`[limits.max-tokens-required]` does not apply); `timeout` bounds the
   whole call, and the worst case of a use is its timeout times its attempts with 0 output tokens. It has no
   `fallback` (`[model.incompatible-fallback-provider]`): another model's vectors do not match the index.
 - **Which provider.** A use names its model; the provider is the one `ModelKind.Embeddings` provider of the

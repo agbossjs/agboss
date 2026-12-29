@@ -32,8 +32,8 @@ npm install
 - `npx --yes --package=@agboss/cli@0.1.3 agboss create my-app` is the same command through `npx`.
 - `npm install` runs the project's `"postinstall": "agboss check --sync-only"`, which writes
   `.agboss/types.d.ts` and unpacks the version-matched skills into `.agents/skills/` for your AI coding
-  agent: the `agboss` skill is `SKILL.md` plus 13 reference guides
-  ([`references/01..13`](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/skills/agboss/references)),
+  agent: the `agboss` skill is `SKILL.md` plus 14 reference guides
+  ([`references/00..13`](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/skills/agboss/references)),
   linked as `.claude/skills/agboss`.
 
 ### How do I add @agboss/cli to an existing project?
@@ -67,7 +67,7 @@ and local UIs. The table lists the main ones; `agboss help` lists every command 
 
 | Command                                                       | Description                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agboss create <name>` (`agboss c`)                           | Scaffold a new AGBoss project with `@Application`, workflow, `src/config/app.env.ts` (`defineEnv`) with a test profile, `.agboss/types.d.ts`, the bundled AI skills (`agboss` with its 13 references, `agboss-pipeline`, `agboss-evolve`), and Vitest tests                                                                                                                                                         |
+| `agboss create <name>` (`agboss c`)                           | Scaffold a new AGBoss project with `@Application`, workflow, `src/config/app.env.ts` (`defineEnv`) with a test profile, `.agboss/types.d.ts`, the bundled AI skills (`agboss` with its 14 references, `agboss-pipeline`, `agboss-evolve`), and Vitest tests                                                                                                                                                         |
 | `agboss generate <kind> <name>` (`agboss g`)                  | Generate and wire a `workflow`, `agent`, `router`, `arbiter`, `tool`, `action`, `service`, `channel`, `guardrail`, `pii-policy`, `judge`, `eval-suite`, `mcp`, `rag`, `openapi` client or `eval-case` (`--from-execution <id>`) by full name; `agboss generate test (<src-file>… \| --missing)` drafts tests for components that have none                                                                          |
 | `agboss check`                                                | Generate `.agboss/types.d.ts`, sync `.agents/skills/agboss/` (and the `.claude/skills/agboss` link), and statically verify all Flow DSL paths, DTO slots, and assembly rules without calling models; `--sync-only` writes the skills and the types and checks nothing                                                                                                                                               |
 | `agboss gate check <trigger>` / `gate run <trigger>`          | The project gate: the process's variables and stale VCR cassettes (`gate check`, plus `--models` to verify models against `@ModelProvider`), or every stage a trigger declares in `gates.yaml` (`gate run`, including the `model-switch` comparison of two profiles); a warning fails it only where the policy says `language: { warnings: error }`                                                                 |
@@ -88,12 +88,12 @@ and local UIs. The table lists the main ones; `agboss help` lists every command 
 | `agboss executions export`                                    | Export stored `ExecutionRecord`s (`ExecutionHistoryRepository`) for `--tenant <id>` or `--all-tenants` to `--out <file.jsonl>` (`--since`, `--until`)                                                                                                                                                                                                                                                               |
 | `agboss hub show <path...> [--html <file>]` / `agboss hub ui` | Stitch `describe --json` snapshots and `.jsonl` execution records into a global Agent Mesh graph, cross-service execution trees, Progressive Crystallization Radar, and Blast Radius                                                                                                                                                                                                                                |
 | `agboss rag index`                                            | Build or update `@Rag` knowledge-base indexes (`--rag <name>`): a `Shared` base is built once; any other scope needs `--tenant <id>` (`rag.tenant-required`), and an `Owner` or `Custom` one also `--scope <id>` (`rag.scope-required`); without them it exits 2 and builds nothing                                                                                                                                 |
-| `agboss migrate imports` / `agboss migrate db`                | Rewrite imports of removed entries and renamed names to the current `@agboss/core` entries (`imports`), or move a database to the current store schema (`db`)                                                                                                                                                                                                                                                       |
+| `agboss migrate imports` / `agboss db migrate`                | Rewrite imports of removed entries and renamed names to the current `@agboss/core` entries (`imports`), or move a database to the current store schema (`db`)                                                                                                                                                                                                                                                       |
 
 ## What do the agboss exit codes mean?
 
-Every `agboss` command of `@agboss/cli` 0.1.3 ends with one of nine exit codes, defined in
-[`src/cli/errors.ts`](https://github.com/agbossjs/agboss/blob/v0.1.3/packages/agboss-cli/src/cli/errors.ts),
+Every `agboss` command of `@agboss/cli` ends with one of eleven exit codes, defined in
+[`src/cli/command-spec.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss-cli/src/cli/command-spec.ts),
 so a script or a coding agent can act on the outcome without reading prose. `agboss explain --list --json`
 lists every failure code with its exit code.
 
@@ -108,6 +108,8 @@ lists every failure code with its exit code.
 | 6    | Compatibility: `agboss check --against` found a contract mismatch                              |
 | 7    | Project gate: `agboss gate check` / `gate run` failed                                          |
 | 8    | Eval blocked: a judge, a budget, a holdout or a simulator stopped the eval before it could say |
+| 9    | Outcome unknown: the answer to a `--remote` change was lost, it may have run; read the state   |
+| 10   | Unverified: no rule is broken, but the manifests leave one open (`deploy check`)               |
 
 ## Where is the agboss CLI documented?
 

@@ -27,7 +27,7 @@ import { defineEnv, env, secret } from "@agboss/core";
 
 export const auditEnv = defineEnv({
   auditUrl: env("AUDIT_URL"), // a string from a process variable, read when the app starts
-  databaseUrl: secret("DATABASE_URL"), // a Secret: only from a process variable, no default
+  databaseUrl: secret("DATABASE_URL"), // a Secret: no default
   port: env.integer("PORT", { default: 8080 }),
   debug: env.boolean("DEBUG", { default: false }), // true / false / 1 / 0
 });
@@ -148,16 +148,18 @@ auditUrl: "http://audit.test" }) })`. The option takes only `configureEnv(...)` 
 ## Secrets
 
 - A secret is a `secret("DATABASE_URL")` reference that resolves to a `Secret`; its value comes
-  **only** from a process variable, with no default. A literal where a secret is expected does not
+  from a process variable, or from a [cloud secret store](#secrets-a-cloud-store-holds-rotating-while-the-application-runs-1619)
+  bound to it, with no default. A literal where a secret is expected does not
   compile, and a `Secret` passed where a `string` is expected does not compile — so a secret is never
   hardcoded.
 - A `Secret` prints as `***` everywhere it could be printed — `String(…)`, template strings, logs
   (`util.inspect`), JSON (traces), `agboss describe`, error messages; only an explicit `.reveal()`
   gives the value.
-- **Secrets are process variables, and only that.** In Cloud Run a Secret Manager secret is bound to
+- **By default a secret is a process variable.** In Cloud Run a Secret Manager secret is bound to
   the variable at deploy (`gcloud run deploy … --set-secrets=DATABASE_URL=database-url:3`) and
-  resolved when the instance starts; the framework calls no cloud SDK and nothing over the network
-  for this — the same code runs locally (`.env`), in CI, Cloud Run and Kubernetes.
+  resolved when the instance starts, and the same code runs locally (`.env`), in CI, Cloud Run and
+  Kubernetes. A secret that a profile (`configureSecrets`) or `secret.from(…)` binds to a cloud
+  store is fetched from it over the network; no vendor SDK is used.
 - **Model provider keys are secrets of the driver, not keys of the application's `defineEnv`** (#1313): a
   `@ModelProvider`'s driver reads its key and base URL as references — `OpenRouterDriver({ apiKey:
 secret("OPENROUTER_API_KEY"), baseUrl: env("OPENROUTER_BASE_URL", { default: "…" }) })` — from the

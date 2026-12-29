@@ -374,6 +374,10 @@ const forked = await app.fork({
 - **`fromStep`** is `<nodeId>` or `<nodeId>:<visit>`; the visit is needed when the node ran more than once
   (`fork.ambiguous-visit` lists them). The step a paused, failed or stopped execution rested before counts too. A step inside a
   parallel launch is none: fork from the step that launches it.
+- **What else refuses any fork**, a dry run too: `fork.unknown-step` (the step is no visit the source can be forked
+  from), `fork.parallel-branch-step`, `fork.payload-compacted` (the record has no steps left),
+  `fork.checkpoint-unreadable`, `fork.running-header` (the source is still running), `fork.missing-input` (fork from
+  the step that gives the required input), `fork.unknown-override-target` and `fork.invalid-record` (export again).
 - **The source** is, in this order, the checkpoint of an execution that rests paused or held, the kept record, or — for one this
   application no longer keeps — a record you pass (`records`, `--records <export.jsonl>`). Only the kept record needs
   `retention.executionRecords`.

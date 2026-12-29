@@ -356,7 +356,9 @@ onStart(ReviewWorkflowStart)
   .toFinish(ReviewWorkflowFinish);
 ```
 
-- **Nothing is reserved**: a budget protects from draining money, it is not exact accounting —
+- **Model calls are not reserved** (their cost is known only afterwards; an outbound call that
+  declares `costPerCall` — `Idempotency.sendOnce`, `@A2AAgent` — has that price reserved until it is
+  booked or released, [Held executions](Held-executions)): a budget protects from draining money, it is not exact accounting —
   parallel executions of one tenant may overrun it a little (each sees the others' calls once they
   are in the ledger — one write after they were made — and its counters read). A budget is
   exceeded by at most (#664, #727):
@@ -367,10 +369,10 @@ onStart(ReviewWorkflowStart)
   | the steps it never holds back (above, "Which steps are held back") | everything they spend | an undo gives money back, automatic or a side path's (a held-back undo's too, #675); the actions of the side path that took a limit are the application's reaction, step by step — `.onError(LimitError.Budget, toAction(NotifyAction).toAction(ArchiveAction)…)` overruns by what `NotifyAction` and `ArchiveAction` cost, however much that is |
   | across instances, per step and instance: the steps that read the counters before that spend was in the ledger | what those steps spend | a spend is in the ledger one write after it was made (#727, #732) — for another trees' steps and for the tree's own steps on another instance alike; a step on another instance that read the counters before that write landed, or checks only before its next step, runs as a call in flight does. An action that records a large spend and then works on no longer leaves the other steps passing their checks while it works: the one in flight at that moment is the bound, never the steps started after it |
 
-  Nothing is reserved because a step's cost is known
+  A model call reserves nothing because its cost is known
   only after it (a call is not pre-checked by its `maxTokens`, which
   bounds one call (with its reasoning budget); an action's service reports what it charged) — reserving money for
-  parallel executions was rejected (#261, S76 f).
+  parallel executions was rejected for them (#261, S76 f).
 
 ```text
 LimitError.Budget {

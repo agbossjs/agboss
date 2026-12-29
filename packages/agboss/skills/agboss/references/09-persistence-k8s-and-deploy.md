@@ -44,7 +44,7 @@ The SQLite driver shares **one file** over one `node:sqlite` connection per inst
 `BEGIN IMMEDIATE`, every time value comes from the application's `Clock`. SQLite shares state
 between **processes on one machine** (one volume). Several machines need a networked database:
 `PostgresDriver` or `MongoDriver` for the rows, `RedisDriver` as the `@ClusterStorage`. A schema change
-of a networked store is `npx agboss migrate db` (stop the old version first; live leases refuse it unless
+of a networked store is `npx agboss db migrate` (stop the old version first; live leases refuse it unless
 `--allow-live-leases`); SQLite creates its schema when it opens the file.
 
 ### Ask before you set a storage policy
@@ -692,7 +692,7 @@ and a write transaction stays synchronous: an async driver over `DatabaseSync`
 A store of your own is a **storage driver**: `defineStorageDriver({ role, backend, describes, settings,
 providers, … })` (of `@agboss/core/stores`) returns what `@DatabaseStorage({ driver })` takes, with the
 store classes — each `extends` its contract — in its `providers`, as `PostgresDriver`, `MongoDriver` and
-`RedisDriver` do; a driver with a `migrate` is what `npx agboss migrate db` runs. A test replaces one
+`RedisDriver` do; a driver with a `migrate` is what `npx agboss db migrate` runs. A test replaces one
 store of an application with `testWith(App, { services: [MyLeaseRepository] })`. A SQLite-based store takes
 its base's `deps` first — `SqliteConnection`, `Clock`, `ApplicationContext` (and `IdGenerator` for the records) —
 and a lease store hands back an `ExecutionLease`.

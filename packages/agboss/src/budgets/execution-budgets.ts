@@ -40,7 +40,7 @@ export { meterOf } from "./budget-meter-factory.js";
  * `maxSpend()` read once, at its start, and kept for the whole execution (in its state, so a resume
  * or a recovery keeps them), the ledger checked before the first step (any exhausted → the
  * execution is rejected) and every model call's cost counted in all of them, the first exhausted
- * stopping the execution with `LimitError.Budget`. Nothing is reserved: parallel executions of one
+ * stopping the execution with `LimitError.Budget`. Model calls are not reserved: runs of one
  * tenant may overrun a little on a race, and a budget may be exceeded by at most the calls in flight
  * when it was exhausted (#338: the pass's live tally aborts them), plus (#664) the spend of the steps
  * it never holds back (the undos, automatic or a side path's; the actions of the side path that took
