@@ -32,7 +32,7 @@ async function watchOf(
   const { ownBuild } = host.base.own;
   const readers = experimentReadersOf(infrastructure, {
     ...{ ownBuild, now, assembled: host.assembled },
-    bucketWidthMs: host.assembled.reflection?.bucketWidthMs,
+    reflection: host.assembled.reflection,
   });
   const monitor = new ExperimentMonitor({
     ...{ repository, service, now, ...readers },

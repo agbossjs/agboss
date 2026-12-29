@@ -664,6 +664,41 @@ describe("AC6: the folder a call is confined to", () => {
     expect(refused("agboss_run", { input: '{"path":"/etc"}', owner: "/x" })).toBe(0);
   });
 
+  it("an option that takes <name>=<file> is confined by what follows the first equals sign", () => {
+    const root = realRoot(tmp());
+    const pairs = toolEntriesOf(COMMANDS).flatMap((entry) =>
+      entry.spec.options
+        .filter(({ value }) => value?.includes("=") === true && value.includes("file"))
+        .map((option) => ({ entry, option })),
+    );
+
+    expect([...new Set(pairs.map(({ option }) => String(option.value)))].sort()).toStrictEqual([
+      "<agent=file>",
+      "<agent[.op]=json|@file>",
+      "<name=json|@file>",
+      "<server__tool=json|@file>",
+    ]);
+    for (const { entry, option } of pairs) {
+      const at = option.value?.includes("@file") === true ? "@" : "";
+      const found = (path: string): string[] =>
+        escapes(root, root, entry, { [option.name]: `a=${at}${path}` });
+      for (const path of ["/etc/passwd", "../x", "b=/../../x"])
+        expect(found(path), `${entry.tool.name} ${option.name} ${path}`).toStrictEqual([
+          `${option.name}: a=${at}${path} is outside the server's folder`,
+        ]);
+      expect(found("sub/file.md"), `${entry.tool.name} ${option.name}`).toStrictEqual([]);
+    }
+  });
+
+  it("a <name>=<file> value with no equals sign is checked whole", () => {
+    const root = realRoot(tmp());
+    const entry = toolEntriesOf(COMMANDS).find((one) => one.tool.name === "agboss_executions_fork");
+
+    expect(entry && escapes(root, root, entry, { "prompt-file": "/etc/passwd" })).toStrictEqual([
+      "prompt-file: /etc/passwd is outside the server's folder",
+    ]);
+  });
+
   it("a placeholder nobody has looked at is taken for a path", () => {
     const unknown = { name: "x", type: "string", value: "<thing>", help: "x" } as const;
 

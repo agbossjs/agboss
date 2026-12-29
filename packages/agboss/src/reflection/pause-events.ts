@@ -11,8 +11,10 @@ import { COUNTED_FOR } from "./run-delta.js";
 import type { ReflectionSettings } from "./run-facts.js";
 
 /**
- * A pause as its bucket counts it (#1664): when it opens, when it is found open too long and when it closes, each once and in the
- * hour it happened. Whoever tells of a pause tells all that is known of it, so an event that was lost is counted with the next.
+ * A pause as its bucket counts it (#1664): when it opens and when it closes, each once and in the hour it happened. Its run is counted
+ * as one that asked in the hour, once however many it asked, and as stalled, once however many wait too long, in the hour the stalled
+ * one was asked: so the stalled runs of an hour are a part of those that asked in it (#1665). Whoever tells of a pause tells all that is
+ * known of it, so an event that was lost is counted with the next.
  */
 
 /** What is known of one pause. */
@@ -30,6 +32,7 @@ export interface PauseMoments {
 
 const ADDS: Readonly<Record<ReflectionPausePhase, Partial<ReflectionBucketMetrics>>> = {
   "pause-opened": { pausesOpened: 1 },
+  "pause-cohort": { pauseCohortRuns: 1 },
   "pause-stalled": { stalledPauseRuns: 1 },
   "pause-closed": { pausesClosed: 1 },
 };
@@ -50,13 +53,15 @@ export function pauseDeltasOf(
 ): { readonly deltas: readonly ReflectionRollupDelta[] } | { readonly refused: string } {
   const { rootExecutionId } = pause;
   const name = nameOfPause(pause.pauseId);
-  const events: readonly (readonly [ReflectionPausePhase, Date | undefined])[] = [
-    ["pause-opened", pause.askedAt],
-    ["pause-stalled", pause.stalledAt],
-    ["pause-closed", pause.closedAt],
+  const askedIn = String(Math.floor(pause.askedAt.getTime() / settings.bucketWidthMs));
+  const events: readonly (readonly [ReflectionPausePhase, string, Date | undefined])[] = [
+    ["pause-opened", name, pause.askedAt],
+    ["pause-cohort", askedIn, pause.askedAt],
+    ["pause-stalled", "run", pause.stalledAt === undefined ? undefined : pause.askedAt],
+    ["pause-closed", name, pause.closedAt],
   ];
   const deltas: ReflectionRollupDelta[] = [];
-  for (const [phase, at] of events) {
+  for (const [phase, once, at] of events) {
     if (at === undefined) continue;
     const expiresMs = at.getTime() + settings.rollupTtlMs;
     if (expiresMs <= now.getTime()) continue;
@@ -65,7 +70,7 @@ export function pauseDeltasOf(
     deltas.push({
       ...key,
       rootExecutionId,
-      runPhase: `${phase}:${name}`,
+      runPhase: `${phase}:${once}`,
       countedUntil: new Date(expiresMs + COUNTED_FOR),
       metrics: { ...NO_METRICS, ...ADDS[phase] },
       expiresAt: new Date(expiresMs),

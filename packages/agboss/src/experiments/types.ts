@@ -78,7 +78,10 @@ export interface ExperimentGuardrails {
   readonly maxSpinRateDelta?: number | undefined;
   /** Default `0.10`. */
   readonly maxGuardrailBlockDelta?: number | undefined;
-  /** Default `0.10`: the runs with a pause that waited longer than the `stalledPauseAfter` of the application's `reflection` (#1664). */
+  /**
+   * Default `0.10`: of the runs that asked a pause in an hour, or ended in it with none asked, those with a pause of it that waited
+   * longer than its reminder or the `stalledPauseAfter` of the application's `reflection` (#1664). An hour is judged once that has passed.
+   */
   readonly maxStalledPauseDelta?: number | undefined;
   /** On the pure execution duration (a cold start's queue wait excluded); default `2.0`. */
   readonly maxP95ExecutionLatencyFactor?: number | undefined;

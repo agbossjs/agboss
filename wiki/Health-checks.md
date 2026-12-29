@@ -2,8 +2,8 @@
 
 An orchestrator (Kubernetes, Cloud Run, a load balancer) asks each instance two questions: is the
 process alive — restart it otherwise — and may it take traffic. An application instance answers
-both (#300): `app.checkLiveness()` and `app.checkReadiness()`. The framework opens no port and no
-endpoint: the project's own server exposes the two methods.
+both (#300): `app.checkLiveness()` and `app.checkReadiness()`. By default nothing is opened:
+expose the two methods from your own server, or use `serveAppHttp(app)` from `@agboss/core/http`.
 
 | Probe                  | What it checks                                                                                                                                                                                                                                                                                     | I/O                                                                                                    |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -17,7 +17,7 @@ message or `timed out after 2 s`. No check calls a model: a provider's breaker i
 `RateLimitRepository`, where every instance keeps it ([Model providers](Model-providers#retry-rate-limit-and-circuit-breaker)).
 
 Probes say whether an instance can serve. How full it is — every step slot of
-`@Application({ maxConcurrentSteps })` taken — is no component: it is `isBusy` on the report
+`@Application({ executionLimits: { maxConcurrentSteps } })` taken — is no component: it is `isBusy` on the report
 (below), and the numbers (step slots, held leases, the queued work of the whole application) are its
 [metrics](Metrics) (#485).
 
@@ -50,7 +50,7 @@ Probes say whether an instance can serve. How full it is — every step slot of
 - `HealthReport { status, components, isBusy, isAlive, isReady }` — `status` is the worst
   component's: `HealthStatus.Healthy` < `Degraded` < `Unhealthy`. `isAlive` is `status` not
   `Unhealthy`; `isBusy` is `true` while every step slot of the instance is taken (#332, only with
-  `@Application({ maxConcurrentSteps })`; never `true` without a cap) — orthogonal to `status`, so
+  `@Application({ executionLimits: { maxConcurrentSteps } })`; never `true` without a cap) — orthogonal to `status`, so
   a full queue never hides a `Degraded` component; `isReady` is alive and not busy
   ([Several instances](Several-instances#an-instances-cap-on-steps-332)). Both probes carry them.
 - `HealthComponentReport { name, kind, status, reason?, duration }` — `kind` a
@@ -122,7 +122,7 @@ frozen pod's takeover: [Deploying on Kubernetes](Deploying-on-Kubernetes).
 name of a store (a probe may be reached by anyone). `detailedHealthPath: "/internal/health"` serves the whole report, `503` while not ready, on a
 path the host names and keeps to its own network. A probe that answers `503` for an unhealthy component writes the unhealthy ones (name, kind, status) to the log at `warn` and gives `onError` the whole report (`error.report`) — its reasons may carry raw dependency text, so the host keeps them out of its logs. It does so once until what is unhealthy changes, however often the probe is asked; a `503` of an instance that is only busy, or stopping, is told to nobody. Liveness is `503` once the instance
 is `Unhealthy`; readiness is `503` when it is not `isReady` — `Unhealthy`, **or busy**: while every step slot
-of `@Application({ maxConcurrentSteps })` is taken `/readyz` answers `503` with `"isBusy": true`, so the load
+of `@Application({ executionLimits: { maxConcurrentSteps } })` is taken `/readyz` answers `503` with `"isBusy": true`, so the load
 balancer sends the next request to another instance (`readyWhenBusy: true` keeps a busy instance in rotation).
 A `Degraded` instance is ready: its fallback provider answers, or its calls fail fast while the breaker is open.
 

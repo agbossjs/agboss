@@ -1,6 +1,6 @@
 import { inputKindOfMediaType, partOfBlock, type ModelBlobPart } from "../content.js";
 import { ModelProviderInputError } from "../transport/input-error.js";
-import type { WireBlock } from "./bedrock-types.js";
+import { isRecord, type WireBlock, type WireMessage } from "./bedrock-types.js";
 
 /** The formats Converse reads, by media type. */
 const IMAGE_FORMATS: Readonly<Record<string, string>> = {
@@ -67,6 +67,34 @@ export function wireBlockOfPart(part: ModelBlobPart): WireBlock {
     kind: inputKindOfMediaType(part.mediaType),
     mediaType: part.mediaType,
   });
+}
+
+/** `name`, or with the first number from 2 that makes it none of `taken`: `report`, `report (2)`, `report (3)`. */
+function freeName(name: string, taken: ReadonlySet<string>): string {
+  let free = name;
+  for (let number = 2; taken.has(free); number += 1) free = `${name} (${String(number)})`;
+  return free;
+}
+
+/**
+ * `messages` with no two documents of one name: Converse refuses a request that has them. A document is named after
+ * those before it alone, so a conversation that goes on sends the same bytes for what it already sent and its cached
+ * prefix holds. A tool result's documents are named too.
+ */
+export function withUniqueDocuments(messages: readonly WireMessage[]): WireMessage[] {
+  const taken = new Set<string>();
+  const named = (block: WireBlock): WireBlock => {
+    const { document, toolResult } = block;
+    if (isRecord(toolResult) && Array.isArray(toolResult.content))
+      return {
+        toolResult: { ...toolResult, content: (toolResult.content as WireBlock[]).map(named) },
+      };
+    if (!isRecord(document)) return block;
+    const name = freeName(String(document.name), taken);
+    taken.add(name);
+    return { document: { ...document, name } };
+  };
+  return messages.map((message) => ({ ...message, content: message.content.map(named) }));
 }
 
 /** The block an `agboss_part` content block is, or `undefined` for any other block. */

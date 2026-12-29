@@ -20,6 +20,7 @@ const FINISH_REASONS: ReadonlyMap<unknown, FinishReason> = new Map([
 export interface AnswerMetadata {
   readonly model_name: string;
   readonly model: string;
+  readonly cache_write_1h_input_tokens: number;
   readonly stop_reason?: string;
   readonly finish_reason?: FinishReason;
   readonly [field: string]: unknown;
@@ -28,11 +29,14 @@ export interface AnswerMetadata {
 export function metadataOf(served: {
   readonly model: string;
   readonly stop: unknown;
+  readonly hourWrites: number;
 }): AnswerMetadata {
   const reason = FINISH_REASONS.get(served.stop);
   return {
     model_name: served.model,
     model: served.model,
+    // the chunks of a stream merge their token details by name, and this one is not LangChain's: the metadata keeps it
+    cache_write_1h_input_tokens: served.hourWrites,
     ...(typeof served.stop === "string" ? { stop_reason: served.stop } : {}),
     ...(reason === undefined ? {} : { finish_reason: reason }),
   };
@@ -88,9 +92,13 @@ function blocksOf(content: unknown, provider: string): Parsed {
 }
 
 /** What an answer that is no message was billed, as it reported it. @throws ConfigError.ModelProvider when it reported none. */
-export const spentOfResponse = (body: unknown, provider: string): PartialSpend => ({
-  usage: callUsageOf(isRecord(body) ? body.usage : undefined, provider),
-});
+export const spentOfResponse = (body: unknown, provider: string): PartialSpend => {
+  const { cacheWrite1hTokens, ...usage } = callUsageOf(
+    isRecord(body) ? body.usage : undefined,
+    provider,
+  );
+  return { usage, cacheWrite1hTokens };
+};
 
 /** Usage of a message, and the message itself: the call's answer as the agent loop reads it. */
 export function messageOfResponse(
@@ -111,7 +119,11 @@ export function messageOfResponse(
     content,
     tool_calls: calls,
     usage_metadata: usageMetadataOf(usage),
-    response_metadata: metadataOf({ model, stop: body.stopReason }),
+    response_metadata: metadataOf({
+      model,
+      stop: body.stopReason,
+      hourWrites: usage.cacheWrite1hTokens,
+    }),
   });
   return { message, usage };
 }

@@ -279,7 +279,7 @@ A suite is assembled on its application before anything runs — every rule viol
 | `[eval.unknown-start]`     | `start` is not a start of the application (its starts listed)                      |
 | `[eval.duplicate-case]`    | two cases share a `name`                                                           |
 | `[eval.runs-invalid]`      | `runs` is not a whole number from 1                                                |
-| `[eval.judge-wrong-reply]` | a judge judges no finish output the start reaches, or judges a list               |
+| `[eval.judge-wrong-output]` | a judge judges no finish output the start reaches, or judges a list               |
 | `[eval.tool-eval-mode-options]` | `toolEvalMode` is given an option it does not read (`toolCassette`, `sandbox`, a case's `given`), or misses the one it needs |
 | `[eval.live-repeats-effect]` | a `ToolEvalMode.Live` run would repeat a call that is not read-only                |
 | `[eval.tier-invalid]`      | a case's `tier` is neither `core` nor `full`                                       |

@@ -9,7 +9,7 @@ import {
 } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { FallbackChatModel } from "../../../src/models/fallback-chat-model.js";
-import { ANTHROPIC_DIALECT, messagesForDialect } from "../../../src/models/fallback.js";
+import { messagesForDialect } from "../../../src/models/fallback.js";
 import { messagesBodyOf, type WireInput } from "../../../src/models/anthropic/anthropic-wire.js";
 import { ModelProviderInputError } from "../../../src/models/transport/input-error.js";
 import { PromptCaching, Reasoning } from "../../../src/models/index.js";
@@ -155,8 +155,8 @@ describe("#1517 AC2: thinking across a tool loop", () => {
 describe("#1517 AC2: thinking is stripped when another dialect reads the conversation", () => {
   const signed = new AIMessage({
     content: [
-      { type: "thinking", thinking: "hmm", signature: "SIG" },
-      { type: "redacted_thinking", data: "ENC" },
+      { type: "thinking", thinking: "hmm", signature: "SIG", writer: "anthropic" },
+      { type: "redacted_thinking", data: "ENC", writer: "anthropic" },
       { type: "text", text: "answer" },
     ],
     tool_calls: [{ id: "t1", name: "a", args: { x: 1 }, type: "tool_call" }],
@@ -169,7 +169,7 @@ describe("#1517 AC2: thinking is stripped when another dialect reads the convers
 
   it("keeps everything else of the message, and its blocks for Anthropic", () => {
     const [kept, stripped] = [
-      messagesForDialect([signed], ANTHROPIC_DIALECT)[0],
+      messagesForDialect([signed], "anthropic")[0],
       messagesForDialect([signed], "openai-compatible")[0],
     ] as AIMessage[];
 
@@ -218,7 +218,7 @@ describe("#1517 AC2: thinking is stripped when another dialect reads the convers
     const hop = new Capture({});
     const chain = new FallbackChatModel({
       primary: chatOn(down.connection),
-      primaryDialect: ANTHROPIC_DIALECT,
+      primaryDialect: "anthropic",
       hops: [
         {
           chatModel: () => hop,
@@ -254,7 +254,7 @@ describe("#1517 AC2: thinking is stripped when another dialect reads the convers
           model: "m",
           cost: undefined,
           provider: "anthropic",
-          dialect: ANTHROPIC_DIALECT,
+          dialect: "anthropic",
         },
       ],
     });

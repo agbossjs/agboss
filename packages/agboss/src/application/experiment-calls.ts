@@ -1,4 +1,5 @@
 import type {
+  CreatedExperiment,
   ExperimentCommands,
   ExperimentGateVerdict,
   ExperimentStatusReport,
@@ -6,13 +7,13 @@ import type {
 import { AGBossError } from "../core/errors.js";
 import { withinChange } from "../core/made-change.js";
 import { parsedQuery } from "../experiments/create-schema.js";
-import { creationWarningsOf } from "../experiments/creation-warnings.js";
+import { creationWarningsOf, splitsBefore } from "../experiments/creation-warnings.js";
 import { ExperimentNotFoundError } from "../experiments/errors.js";
 import { isStale } from "../experiments/evaluator.js";
 import type { ExperimentService } from "../experiments/experiment-service.js";
 import type { Monitored } from "../experiments/monitored.js";
 import type { ExperimentRecord, ExperimentVariantRecord } from "../experiments/record.js";
-import { ExperimentMode } from "../experiments/types.js";
+import { ExperimentMode, type CreateExperimentInput } from "../experiments/types.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
@@ -43,6 +44,22 @@ const ungatedOf = (assembled: Pick<AssembledApplication, "workflows">): readonly
     .filter((options) => options.rateLimitPolicy === undefined)
     .map((options) => options.name);
 
+/** The most open experiments of a workflow one creation looks at, the oldest first: the ones that would take its roots. */
+const OPEN_READ = 1_000;
+
+/** The splits that take roots `created` asks for: read once it is written, so of two created at once the later one is told. */
+async function olderThan(
+  { experiments }: Pick<Infrastructure, "experiments">,
+  created: ExperimentRecord,
+): Promise<readonly ExperimentRecord[]> {
+  const { workflow, tenantScope } = created;
+  const listed = await experiments.list({
+    ...{ workflow, statuses: ["active", "promoted"], limit: OPEN_READ },
+    tenantId: tenantScope === "*" ? undefined : tenantScope,
+  });
+  return splitsBefore(listed, created);
+}
+
 /** The shadows of a mirror nobody compares; `undefined` where none are counted. */
 async function notComparedOf(
   { infrastructure, assembled }: ExperimentCallParts,
@@ -53,9 +70,25 @@ async function notComparedOf(
   return notComparedShadowsOf(infrastructure.reflectionRollups, experimentId);
 }
 
+/** Creates the experiment, with what whoever creates it should know. */
+async function created(
+  { service, infrastructure, assembled, monitored }: ExperimentCallParts,
+  input: CreateExperimentInput,
+): Promise<CreatedExperiment> {
+  const experiment = await service.create(input);
+  const warnings = await withinChange(async () =>
+    creationWarningsOf(input, {
+      ungatedProviders: ungatedOf(assembled),
+      monitored: await monitored(),
+      older: await olderThan(infrastructure, experiment),
+    }),
+  );
+  return { experiment, warnings };
+}
+
 /** `app.experiments` of one instance (#1665). */
 export function experimentCommandsOf(parts: ExperimentCallParts): ExperimentCommands {
-  const { service, infrastructure, assembled, now, monitored } = parts;
+  const { service, infrastructure, now, monitored } = parts;
   const found = async (experimentId: string): Promise<ExperimentRecord> => {
     const record = await infrastructure.experiments.find(experimentId);
     if (record !== undefined) return record;
@@ -64,16 +97,7 @@ export function experimentCommandsOf(parts: ExperimentCallParts): ExperimentComm
     });
   };
   return {
-    create: async (input) => {
-      const experiment = await service.create(input);
-      const warnings = await withinChange(async () =>
-        creationWarningsOf(input, {
-          ungatedProviders: ungatedOf(assembled),
-          monitored: await monitored(),
-        }),
-      );
-      return { experiment, warnings };
-    },
+    create: (input) => created(parts, input),
     list: async (query) => infrastructure.experiments.list(parsedQuery(query)),
     status: async (experimentId) => {
       const experiment = await found(experimentId);

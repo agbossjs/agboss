@@ -44,6 +44,7 @@ function world() {
       opened: one.pausesOpened,
       closed: one.pausesClosed,
       stalled: one.stalledPauseRuns,
+      cohort: one.pauseCohortRuns,
     }));
   return { store, recorder, warnings, tell, buckets };
 }
@@ -53,12 +54,14 @@ describe("a pause's events (#1664)", () => {
     const { store, tell, buckets } = world();
 
     await tell(pauseOf());
-    expect(await buckets()).toEqual([{ at: "2026-12-23T10", opened: 1, closed: 0, stalled: 0 }]);
+    expect(await buckets()).toEqual([
+      { at: "2026-12-23T10", opened: 1, closed: 0, stalled: 0, cohort: 1 },
+    ]);
 
     await tell(pauseOf({ closedAt: later(hours(3)) }));
     expect(await buckets()).toEqual([
-      { at: "2026-12-23T10", opened: 1, closed: 0, stalled: 0 },
-      { at: "2026-12-23T13", opened: 0, closed: 1, stalled: 0 },
+      { at: "2026-12-23T10", opened: 1, closed: 0, stalled: 0, cohort: 1 },
+      { at: "2026-12-23T13", opened: 0, closed: 1, stalled: 0, cohort: 0 },
     ]);
     // no run ended
     expect(
@@ -76,9 +79,47 @@ describe("a pause's events (#1664)", () => {
       await other.flush();
     }
 
+    // stalled in the hour it was asked, whenever that was found
     expect(await buckets()).toEqual([
-      { at: "2026-12-23T10", opened: 1, closed: 0, stalled: 0 },
-      { at: "2026-12-23T11", opened: 0, closed: 1, stalled: 1 },
+      { at: "2026-12-23T10", opened: 1, closed: 0, stalled: 1, cohort: 1 },
+      { at: "2026-12-23T11", opened: 0, closed: 1, stalled: 0, cohort: 0 },
+    ]);
+  });
+
+  it("counts a run once among those that asked in an hour, and once as stalled, however many of its pauses wait (#1665)", async () => {
+    const { tell, buckets } = world();
+    const later3 = later(hours(3));
+    for (const [pauseId, askedAt] of [
+      ["one", ASKED],
+      ["two", ASKED],
+      ["three", later3],
+    ] as const)
+      await tell(pauseOf({ pauseId, askedAt, stalledAt: later(hours(24)) }), later3);
+    await tell(pauseOf({ rootExecutionId: "run-2", pauseId: "of another" }));
+
+    expect(await buckets()).toEqual([
+      { at: "2026-12-23T10", opened: 3, closed: 0, stalled: 1, cohort: 2 },
+      { at: "2026-12-23T13", opened: 1, closed: 0, stalled: 0, cohort: 1 },
+    ]);
+  });
+
+  it("counts a run that never asked in the hour it ended, and one that did only in the hour it asked (#1665)", async () => {
+    const { recorder, tell, buckets } = world();
+    await tell(pauseOf());
+    const ended = { endedAt: later(hours(2)) };
+    const closed = pauseOf({ closedAt: later(hours(1)) });
+
+    recorder.recordEnded(runOf([], ended), () => Promise.resolve({ pauseMoments: [closed] }));
+    recorder.recordEnded(runOf([], { ...ended, executionId: "run-2" }), () =>
+      Promise.resolve({ pauseMoments: [] }),
+    );
+    recorder.recordEnded(runOf([], { ...ended, executionId: "run-3" }));
+    await recorder.flush();
+
+    expect(await buckets()).toEqual([
+      { at: "2026-12-23T10", opened: 1, closed: 0, stalled: 0, cohort: 1 },
+      { at: "2026-12-23T11", opened: 0, closed: 1, stalled: 0, cohort: 0 },
+      { at: "2026-12-23T12", opened: 0, closed: 0, stalled: 0, cohort: 2 },
     ]);
   });
 
@@ -88,7 +129,9 @@ describe("a pause's events (#1664)", () => {
     await tell(pauseOf({ closedAt: ASKED }));
     await tell(pauseOf({ pauseId: "another", stalledAt: ASKED }));
 
-    expect(await buckets()).toEqual([{ at: "2026-12-23T10", opened: 2, closed: 1, stalled: 1 }]);
+    expect(await buckets()).toEqual([
+      { at: "2026-12-23T10", opened: 2, closed: 1, stalled: 1, cohort: 1 },
+    ]);
   });
 
   it("counts a pause that waited for weeks once: the row that says so lives as long as its counter", async () => {
@@ -122,7 +165,7 @@ describe("a pause's events (#1664)", () => {
 
     await tell(pauseOf({ closedAt: ASKED, stalledAt: ASKED }));
 
-    expect(write).toHaveBeenCalledTimes(3);
+    expect(write).toHaveBeenCalledTimes(4);
     expect(JSON.stringify(write.mock.calls)).not.toContain("the-right-to-answer");
   });
 
@@ -151,7 +194,9 @@ describe("a pause's events (#1664)", () => {
     );
     await recorder.flush();
 
-    expect(await buckets()).toEqual([{ at: "2026-12-23T10", opened: 2, closed: 2, stalled: 0 }]);
+    expect(await buckets()).toEqual([
+      { at: "2026-12-23T10", opened: 2, closed: 2, stalled: 0, cohort: 1 },
+    ]);
   });
 });
 

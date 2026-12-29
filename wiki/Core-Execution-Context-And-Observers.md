@@ -581,8 +581,8 @@ await app.close({ timeout: seconds(10) });
 ```
 
 **Health checks** (#300): `app.checkLiveness()` and `app.checkReadiness()` are the instance's probes
-for an orchestrator (Kubernetes, Cloud Run) — the project's own server exposes them, the framework
-opens no endpoint. Liveness does no I/O: the instance (`Unhealthy`, `stopping`, from `app.close()`
+for an orchestrator (Kubernetes, Cloud Run). By default nothing is opened: expose the two methods
+from your own server, or use `serveAppHttp(app)` from `@agboss/core/http`. Liveness does no I/O: the instance (`Unhealthy`, `stopping`, from `app.close()`
 on), its recovery loop and its pause timers (`Unhealthy` when stopped, or when the last sweep or
 tick ended more than three intervals ago on the `Clock`). Readiness adds one `ping()` per storage component (each #265 contract has one — a project's own
 implementation adds it; the SQLite ones run `SELECT 1`), every model provider's circuit breaker as

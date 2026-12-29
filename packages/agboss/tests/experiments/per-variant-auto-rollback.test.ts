@@ -15,7 +15,7 @@ import {
 } from "../../src/experiments/types.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExperimentRepository } from "../../src/infrastructure/in-memory-experiment.repository.js";
-import { seconds } from "../../src/units/index.js";
+import { hours as hoursOf, seconds } from "../../src/units/index.js";
 
 const HOUR = 3_600_000;
 const START = Date.UTC(2026, 0, 5);
@@ -28,6 +28,7 @@ const hours = (runs: number, over: Partial<ObservedHour> = {}): ObservedHour[] =
     toolSpinRuns: 0,
     guardrailBlockedRuns: 0,
     stalledPauseRuns: 0,
+    pauseCohortRuns: runs,
     pausesOpened: 0,
     pausesClosed: 0,
     totalSpendMicros: runs * 10_000,
@@ -83,6 +84,7 @@ function setup(): World {
     repository,
     service,
     now: () => new Date(clock.ms),
+    stalledPauseAfter: hoursOf(24),
     readSpend: () => Promise.resolve(0),
     readHolds: () => Promise.resolve(() => 0),
     readHours: (_record, arm) => Promise.resolve(data.get(arm) ?? []),

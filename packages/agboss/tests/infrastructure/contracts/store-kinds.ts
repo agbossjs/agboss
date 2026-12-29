@@ -75,6 +75,16 @@ export function connectionTo(path: string, storeClock?: Pick<StoreClock, "now">)
   return connection;
 }
 
+/**
+ * Commits of `connection` that do not wait for the disk (#1253): for a test that writes thousands of rows one by one and asks
+ * nothing about power loss. On a CI runner's disk the waits were most of its time, and a slow disk took it past its limit.
+ * Transactions, locks and every answer are the same.
+ */
+export function withoutDiskSync(connection: SqliteConnection): SqliteConnection {
+  connection.database.exec("PRAGMA synchronous = OFF");
+  return connection;
+}
+
 const noConnection = (): never => {
   throw new Error("an in-memory store has no SQLite connection");
 };
@@ -97,7 +107,7 @@ let emptyFile: string | undefined;
  * A new file of this test with every table in it: a copy of one that a connection made. An exhaustive search opens a file per
  * schedule, and to make a hundred tables each time was most of its cost. How a file is made and upgraded is `sqlite-schema-*.test.ts`'s.
  */
-function preparedSqlitePath(): string {
+export function preparedSqlitePath(): string {
   if (emptyFile === undefined) {
     // of the worker's test file, not of one test: the private folder of the file goes with it (`private-tmpdir.ts`)
     emptyFile = join(mkdtempSync(join(tmpdir(), "agboss-sqlite-empty-")), "application.sqlite");

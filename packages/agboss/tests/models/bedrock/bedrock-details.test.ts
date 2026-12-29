@@ -458,6 +458,7 @@ describe("#1618 AC1: an answer that is no message, and its usage", () => {
       outputTokens: 2,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      cacheWrite1hTokens: 0,
     });
     expect(() => callUsageOf({ inputTokens: "5", outputTokens: 2 }, "p")).toThrow(
       /usage.inputTokens is not a whole number/,
@@ -554,9 +555,9 @@ describe("#1618 AC1 and AC5: errors and frames", () => {
       "InvalidTokenException",
       "RequestExpired",
     ])
-      expect(isExpiredToken(new BedrockError(403, type, "x")), type).toBe(true);
+      expect(isExpiredToken(type), type).toBe(true);
     for (const type of ["AccessDeniedException", "UnrecognizedClientException", "XExpiredToken"])
-      expect(isExpiredToken(new BedrockError(403, type, "x")), type).toBe(false);
+      expect(isExpiredToken(type), type).toBe(false);
   });
 
   const eventsOfFrames = async (...frames: Uint8Array[]) => {

@@ -13,7 +13,7 @@ export const MAX_CONCURRENT_SHADOWS_DEFAULT = 4;
 /** How long a queued shadow may wait for a worker, holding its slot, before it is dropped. */
 export const SHADOW_QUEUE_TTL_DEFAULT = hours(1);
 
-/** The error of an experiment: over every variant, every test and every look together. */
+/** The error of an experiment: over every test and every look of the variants it began with together (`evaluateVariants`). */
 export const FAMILY_ALPHA = 0.05;
 
 /** An experiment's guardrails with the defaults filled in. */

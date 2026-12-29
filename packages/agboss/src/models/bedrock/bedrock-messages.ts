@@ -5,7 +5,8 @@ import type {
   ToolMessage,
 } from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { partBlockOf } from "./bedrock-parts.js";
+import { isThinking } from "../content.js";
+import { partBlockOf, withUniqueDocuments } from "./bedrock-parts.js";
 import type { WireBlock, WireMessage } from "./bedrock-types.js";
 
 /**
@@ -26,9 +27,6 @@ const unsupported = (provider: string, what: string): ConfigError.ModelProvider 
 
 /** A text as the blocks it is: none for an empty one, which Converse refuses. */
 const textBlocksOf = (text: string): WireBlock[] => (text === "" ? [] : [{ text }]);
-
-const isThinking = (block: { readonly type: string }): boolean =>
-  block.type === "thinking" || block.type === "redacted_thinking";
 
 /** The blocks of a user's or a tool's content: text and file parts. */
 function blocksOf(content: MessageContent, provider: string): WireBlock[] {
@@ -153,5 +151,5 @@ export function conversationOf(messages: readonly BaseMessage[], provider: strin
   const turns = messages
     .filter((message) => message.type !== "system")
     .map((message) => messageOf(message, provider));
-  return { system, messages: joined(turns) };
+  return { system, messages: joined(withUniqueDocuments(turns)) };
 }

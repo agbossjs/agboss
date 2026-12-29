@@ -41,6 +41,7 @@ const summed = (left: ObservedHour, right: ObservedHour): ObservedHour => ({
   toolSpinRuns: left.toolSpinRuns + right.toolSpinRuns,
   guardrailBlockedRuns: left.guardrailBlockedRuns + right.guardrailBlockedRuns,
   stalledPauseRuns: left.stalledPauseRuns + right.stalledPauseRuns,
+  pauseCohortRuns: left.pauseCohortRuns + right.pauseCohortRuns,
   pausesOpened: left.pausesOpened + right.pausesOpened,
   pausesClosed: left.pausesClosed + right.pausesClosed,
   totalSpendMicros: left.totalSpendMicros + right.totalSpendMicros,
@@ -52,8 +53,8 @@ const summed = (left: ObservedHour, right: ObservedHour): ObservedHour => ({
 /** An hour no rollup is of. */
 const emptyHour = (bucketStartMs: number, bucketWidthMs: number): ObservedHour => ({
   ...{ bucketStartMs, bucketWidthMs, totalRuns: 0, failedRuns: 0, toolSpinRuns: 0 },
-  ...{ guardrailBlockedRuns: 0, stalledPauseRuns: 0, pausesOpened: 0 },
-  ...{ pausesClosed: 0, totalSpendMicros: 0, durationBuckets: [] },
+  ...{ guardrailBlockedRuns: 0, stalledPauseRuns: 0, pauseCohortRuns: 0 },
+  ...{ pausesOpened: 0, pausesClosed: 0, totalSpendMicros: 0, durationBuckets: [] },
 });
 
 /** The buckets of one start and width added up, oldest first: two widths from one start are two periods. */

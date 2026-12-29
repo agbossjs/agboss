@@ -222,6 +222,37 @@ describe("who may ask (#1613)", () => {
   });
 });
 
+describe("a request that cannot be read (#1613)", () => {
+  const unreadable = { status: 400, body: "the inspector cannot read the request's URL" };
+  const own = (inspector: Inspector) => `127.0.0.1:${String(inspector.port)}`;
+
+  it("a target that is no URL is 400, after the Host is looked at, and the server goes on", async () => {
+    const inspector = await started1();
+    const headers = { authorization: `Bearer ${inspector.token}` };
+
+    expect(await withHost(inspector, own(inspector), "//[", headers)).toStrictEqual(unreadable);
+    expect(await withHost(inspector, own(inspector), "//")).toStrictEqual(unreadable);
+    expect((await withHost(inspector, "evil.example:1", "//[")).status).toBe(403);
+    expect((await get(inspector, "/", { headers })).status).toBe(200);
+  });
+
+  it("an execution id that cannot be decoded is 400 for the token's holder, and nothing is served", async () => {
+    const inspector = await started1();
+    const headers = { authorization: `Bearer ${inspector.token}` };
+    served.length = 0;
+
+    for (const id of ["%", "%zz", "%E0%A4%A"]) {
+      const path = `/api/executions/${id}/stream`;
+      expect(await withHost(inspector, own(inspector), path, headers), id).toStrictEqual(
+        unreadable,
+      );
+      expect((await withHost(inspector, own(inspector), path)).status, id).toBe(401);
+    }
+    expect(served).toStrictEqual([]);
+    expect((await get(inspector, "/", { headers })).status).toBe(200);
+  });
+});
+
 describe("the token (#1613)", () => {
   it("is the same only when the text is, byte for byte; no token is never the token", () => {
     expect(sameToken("abc", "abc")).toBe(true);

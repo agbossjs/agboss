@@ -16,7 +16,10 @@ export interface ObservedHour {
   readonly failedRuns: number;
   readonly toolSpinRuns: number;
   readonly guardrailBlockedRuns: number;
+  /** The runs with a pause of the hour that waited too long, each run once, whenever that was found. */
   readonly stalledPauseRuns: number;
+  /** The runs a stalled one of the hour is one of: those that asked a pause in it, and those that ended in it and never asked one. */
+  readonly pauseCohortRuns: number;
   /** Pauses that opened in the hour, and the ones that closed in it, whenever they opened. */
   readonly pausesOpened: number;
   readonly pausesClosed: number;
@@ -42,19 +45,23 @@ export const inOrder = (left: ObservedHour, right: ObservedHour): number =>
   left.bucketStartMs - right.bucketStartMs ||
   (left.bucketWidthMs ?? HOUR) - (right.bucketWidthMs ?? HOUR);
 
-/** The hours of a variant, oldest first, paired with control's for one counter; an hour control did not run in has no runs of its. */
+/**
+ * The hours of a variant, oldest first, paired with control's for one counter; an hour control did not run in has no runs of its.
+ * `runs` counts the runs the counted ones are of.
+ */
 export function strataOf(
   control: readonly ObservedHour[],
   variant: readonly ObservedHour[],
   count: (hour: ObservedHour) => number,
+  runs: (hour: ObservedHour) => number = countsOf.runs,
 ): Stratum[] {
   const controlByHour = new Map(control.map((hour) => [periodOf(hour), hour]));
   return variant.map((hour) => {
     const other = controlByHour.get(periodOf(hour));
     return {
-      controlRuns: other?.totalRuns ?? 0,
+      controlRuns: other === undefined ? 0 : runs(other),
       controlEvents: other === undefined ? 0 : count(other),
-      variantRuns: hour.totalRuns,
+      variantRuns: runs(hour),
       variantEvents: count(hour),
     };
   });
@@ -126,11 +133,19 @@ export function finalHoursOf(arms: Arms, maturity: Maturity): Arms {
   return { control: before(arms.control), variant: before(arms.variant) };
 }
 
+/** The hours of both arms that began at `sinceMs` or after it. */
+export const hoursSince = (arms: Arms, sinceMs: number): Arms => {
+  const since = (observed: readonly ObservedHour[]): ObservedHour[] =>
+    observed.filter((hour) => hour.bucketStartMs >= sinceMs);
+  return { control: since(arms.control), variant: since(arms.variant) };
+};
+
 export const countsOf = {
   runs: (hour: ObservedHour): number => hour.totalRuns,
   failed: (hour: ObservedHour): number => hour.failedRuns,
   spin: (hour: ObservedHour): number => hour.toolSpinRuns,
   guardrailBlocked: (hour: ObservedHour): number => hour.guardrailBlockedRuns,
   stalledPause: (hour: ObservedHour): number => hour.stalledPauseRuns,
+  pauseCohort: (hour: ObservedHour): number => hour.pauseCohortRuns,
   spend: (hour: ObservedHour): number => hour.totalSpendMicros,
 } as const;

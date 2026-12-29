@@ -147,7 +147,11 @@ export class MessageAssembly {
     return chunkOf({
       content: "",
       usage_metadata: usageMetadataOf(usage),
-      response_metadata: metadataOf({ model: this.#model, stop: this.#stop }),
+      response_metadata: metadataOf({
+        model: this.#model,
+        stop: this.#stop,
+        hourWrites: usage.cacheWrite1hTokens,
+      }),
     });
   }
 }

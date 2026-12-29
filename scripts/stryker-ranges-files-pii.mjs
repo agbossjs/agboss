@@ -74,6 +74,7 @@ export function piiTextShard() {
       "src/pii/sensitive-text.ts",
       "src/pii/text-reading.ts",
       "src/pii/parsed-json.ts",
+      "src/pii/retokenised-text.ts",
     ],
   };
 }

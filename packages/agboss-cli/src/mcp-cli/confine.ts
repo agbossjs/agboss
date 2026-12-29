@@ -46,8 +46,13 @@ const NO_PATH: ReadonlySet<string | undefined> = new Set([
 export const namesPath = ({ type, value, choices }: OptionSpec): boolean =>
   type === "string" && choices === undefined && !NO_PATH.has(value);
 
-/** The path in an option's value: all of it, or what `<name>=@<file>` names (`<name>=<json>` names none). */
+/**
+ * The path in an option's value: all of it, what follows the first `=` of `<name>=<file>`, or what `<name>=@<file>`
+ * names (`<name>=<json>` names none).
+ */
 function pathIn(value: string, placeholder: string | undefined): readonly string[] {
+  // with no `=` the slice starts at 0: the whole value is checked
+  if (placeholder?.includes("=file") === true) return [value.slice(value.indexOf("=") + 1)];
   if (placeholder?.includes("=json|@file") !== true) return [value];
   const at = value.indexOf("=@");
   return at !== -1 && at === value.indexOf("=") ? [value.slice(at + 2)] : [];

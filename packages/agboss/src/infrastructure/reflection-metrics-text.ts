@@ -53,6 +53,7 @@ const Metrics = z.object({
   pausesOpened: count,
   pausesClosed: count,
   stalledPauseRuns: count,
+  pauseCohortRuns: count,
   nodes: z.record(z.string(), Node),
   errorCodeCounts: z.record(z.string(), count),
 });

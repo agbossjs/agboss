@@ -35,12 +35,12 @@ How to go from 0.1.3 to 0.1.4, in which order, and what changes in your code: [U
 ## Quick start
 
 ```bash
-npx -p agboss-cli agboss create my-agents   # questionnaire → a working project (see [CLI](CLI))
+npx --yes --package=@agboss/cli agboss create my-agents   # questionnaire → a working project (see [CLI](CLI))
 cd my-agents                                # put your OPENROUTER_API_KEY in .env
 npx agboss chat
 ```
 
-Or add it to a project: `npm i agboss` and `npm i -D agboss-cli`, then write the
+Or add it to a project: `npm i @agboss/core` and `npm i -D @agboss/cli`, then write the
 components ([Components](Components)).
 
 The project is ready for coding agents (#305): `AGENTS.md` (Cursor, Codex, …) and a one-line
@@ -77,7 +77,7 @@ instead of letting it loop, unless the path's `.onError(…)` takes the failure.
 | **Components**                  | Agents, tools and MCP servers are annotated classes in folders; a `@Workflow` module wires them by class reference ([Components](Components))                                                                                           |
 | **Routing by a decision model** | Routers default to **Jev** (TypeSafe) via the OpenRouter Decisions API: calibrated probabilities over the options and exact cost per call, instead of parsing free text. Any `@Router` can name a chat model instead → [Routers](Routers) |
 | **Routers are isolated**        | A router engine sees only `{ input, options }` and returns `decided \| failed`; inside the framework it cannot import the graph or agents (ESLint-enforced) and has its own tests                                                       |
-| **Model providers**             | Every model comes from a `@ModelProvider` (OpenRouter and the Decisions API built in): timeouts, retries, circuit breakers, costs, reasoning and caching per provider → [Model providers](Model-providers)                              |
+| **Model providers**             | Every model comes from a `@ModelProvider` (drivers for OpenRouter, OpenAI-compatible servers, Anthropic, Gemini, Vertex, Bedrock, Azure OpenAI and the Decisions API): timeouts, retries, circuit breakers, costs, reasoning and caching per provider → [Model providers](Model-providers)                              |
 | **FinOps built in**             | Every call is recorded (tokens, cache hits, USD, source of the price). Money is capped by `@Budget` components — per execution, per tenant and for the whole application per day / week / month (UTC), counted call by call in the application's ledger → [FinOps](FinOps)       |
 | **Typed end to end**            | Strict TypeScript, DTO classes at every boundary, deps checked against constructors, scripted test turns typed by the tool's input                                                                                                    |
 | **Tested without spending**     | `@agboss/core/testing` runs a whole workflow with scripted models and the network blocked ([Testing](Testing)); real calls only in `make smoke`                                                                                         |
@@ -97,10 +97,11 @@ More: [Example](Example) (covering [`agbossjs/agboss-examples`](https://github.c
 
 ### Public entries
 
-`agboss` (decorators, DI, flow DSL, settings, profiles, observers, judges and decisions,
-`createApp`, errors, types), `@agboss/core/dto`, `/units`, `/models`, `/testing` (+
-`/testing/setup`), and the integrations `/mcp`, `/rag`, `/a2a`, `/memory`. The older entries are
-deprecated re-exports; `agboss migrate imports` rewrites them.
+`@agboss/core` (decorators, DI, flow DSL, settings, profiles, observers, judges and decisions,
+`createApp`, errors, types), its `/dto`, `/units`, `/models`, `/testing` (+ `/testing/setup`,
+`/testing/vitest`, `/testing/contracts`, `/testing/faults`), `/stores`, `/describe`, `/eval`,
+`/eslint`, `/http` and `/cloud`, and the integrations `/mcp`, `/rag` and `/a2a`. The older entries
+were removed in 0.1.1; `agboss migrate imports` rewrites them.
 
 ### Code map (`packages/agboss/src/`)
 

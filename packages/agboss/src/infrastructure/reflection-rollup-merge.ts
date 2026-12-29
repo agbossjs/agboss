@@ -55,6 +55,7 @@ export const NO_METRICS: ReflectionBucketMetrics = {
   pausesOpened: 0,
   pausesClosed: 0,
   stalledPauseRuns: 0,
+  pauseCohortRuns: 0,
   nodes: {},
   errorCodeCounts: {},
 };
@@ -179,6 +180,7 @@ export function addedMetrics(
     pausesOpened: added(kept.pausesOpened, delta.pausesOpened),
     pausesClosed: added(kept.pausesClosed, delta.pausesClosed),
     stalledPauseRuns: added(kept.stalledPauseRuns, delta.stalledPauseRuns),
+    pauseCohortRuns: added(kept.pauseCohortRuns, delta.pauseCohortRuns),
     nodes: addedByName(kept.nodes, delta.nodes, addedNode),
     errorCodeCounts: addedByName(kept.errorCodeCounts, delta.errorCodeCounts, added),
   };

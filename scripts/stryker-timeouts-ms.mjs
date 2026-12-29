@@ -143,6 +143,8 @@ export const TIMEOUTS_MS = {
   "schedules-stores": 120_000,
   "execution-stream": 120_000,
   experiments: 120_000,
+  "experiments-runtime": 120_000,
+  "experiments-stores": 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
   "ledger-run": 120_000,

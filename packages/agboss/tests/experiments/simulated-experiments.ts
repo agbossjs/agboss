@@ -45,6 +45,7 @@ function hourOf(random: () => number, at: number, runs: number, rate: number): O
     toolSpinRuns: eventsOf(random, runs, 0.03),
     guardrailBlockedRuns: eventsOf(random, runs, 0.05),
     stalledPauseRuns: eventsOf(random, runs, 0.02),
+    pauseCohortRuns: runs,
     pausesOpened: 0,
     pausesClosed: 0,
     totalSpendMicros: runs * 1_000,

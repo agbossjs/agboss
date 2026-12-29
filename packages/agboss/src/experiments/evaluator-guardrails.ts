@@ -8,6 +8,8 @@ export interface VariantObservation {
   readonly hours: readonly ObservedHour[];
   /** How many of its executions the framework holds now (ADR-0040): no pause of a person's is one. `"unknown"`: they could not be read. */
   readonly heldRuns?: number | "unknown" | undefined;
+  /** Since when it has its weight: only the hours from then on may promote it, all of them may roll it back. Default: all of them. */
+  readonly weightedAtMs?: number | undefined;
 }
 
 /** What needs no comparison and no patience: executions held by the framework over `maxHoldCount` — counted, not estimated. */

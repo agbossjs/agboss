@@ -16,6 +16,8 @@ export interface CallUsage {
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheWriteTokens: number;
+  /** Of the cache writes, those kept for an hour (priced by `cacheWrite1hPerMillion`). */
+  readonly cacheWrite1hTokens: number;
 }
 
 const bad = (provider: string, field: string): ConfigError.ModelProvider =>
@@ -35,17 +37,33 @@ function requiredCount(raw: unknown, field: string, provider: string): number {
   return raw;
 }
 
+/** The cache writes kept for an hour, of `cacheDetails` (the writes by lifetime). */
+function hourWritesOf(details: unknown, provider: string): number {
+  if (!Array.isArray(details)) return 0;
+  return (details as unknown[])
+    .filter(isRecord)
+    .filter((detail) => detail.ttl === "1h")
+    .reduce(
+      (sum, detail) =>
+        sum + requiredCount(detail.inputTokens, "cacheDetails.inputTokens", provider),
+      0,
+    );
+}
+
 /** The usage object of a response or of a stream's `metadata` event, checked: a malformed one is a call that cannot be accounted. */
 export function callUsageOf(raw: unknown, provider: string): CallUsage {
   if (!isRecord(raw))
     throw new ConfigError.ModelProvider({ message: `${provider}: the response carries no usage` });
   const read = optionalCount(raw.cacheReadInputTokens, "cacheReadInputTokens", provider);
   const write = optionalCount(raw.cacheWriteInputTokens, "cacheWriteInputTokens", provider);
+  const hour = hourWritesOf(raw.cacheDetails, provider);
+  if (hour > write) throw bad(provider, "cacheDetails.inputTokens");
   return {
     inputTokens: requiredCount(raw.inputTokens, "inputTokens", provider) + read + write,
     outputTokens: requiredCount(raw.outputTokens, "outputTokens", provider),
     cacheReadTokens: read,
     cacheWriteTokens: write,
+    cacheWrite1hTokens: hour,
   };
 }
 

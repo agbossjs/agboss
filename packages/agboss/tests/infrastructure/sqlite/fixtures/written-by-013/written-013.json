@@ -1,0 +1,97 @@
+{
+  "writtenAt": "2026-12-29T10:42:23.331Z",
+  "ids": {
+    "paused-order": {
+      "executionId": "90aafbc5-d933-481a-8945-6f56dc6c6504",
+      "pauseId": "39335b1806129b973c05f7683dd378b6"
+    },
+    "declined-order": {
+      "executionId": "2b0e55d2-f36f-487d-8669-766461ce671c",
+      "pauseId": "e798163652a0a749cda48a19f7f905ed"
+    },
+    "frozen-order": {
+      "executionId": "dda9eb52-9ddf-4821-abe9-73303086ffeb",
+      "pauseId": "0c3b7824fe4b3caf8a598218fdf5d057"
+    },
+    "erased-order": {
+      "executionId": "2aae6552-93b4-488f-9ec6-c86081d7b982",
+      "pauseId": "fa70b74da7d78a03fb28149c6ddb820d"
+    },
+    "finished-order": {
+      "executionId": "8975dfee-4b69-42c9-9e5c-0f1b982385d3",
+      "pauseId": "e4130ec3dc103ba4f37fed05f247e70a"
+    },
+    "cancelled-order": {
+      "executionId": "561ba38c-c498-449a-b900-3371d660e7f7",
+      "pauseId": "133652a68b0e3da5e284318139580517"
+    },
+    "late-cancelled-order": {
+      "executionId": "ca2160cb-619c-408d-b8f2-c31cedd2b0e4",
+      "pauseId": "1046c2544b751d2d0879bf6bdbbbfb11"
+    },
+    "stopped-order": {
+      "executionId": "f2204544-c13e-4d98-b23b-0e7f6a82aa48",
+      "pauseId": "45e95c3a746f24cce553537cfe403c93"
+    },
+    "paused-tree": {
+      "executionId": "07ed19b3-7636-4fbd-8dd5-5cc0cb436f41",
+      "pauseId": "f2c447f2e5ab8c279343e991661a94d4"
+    },
+    "paused-parcels": {
+      "executionId": "d9b54b0d-c1b8-4024-85c5-4abb309ed751",
+      "pauseId": "0ec9ba03f4420d450d8b9d4c1cf5fe49"
+    },
+    "paused-far": {
+      "executionId": "16dd41d5-a9f5-47a9-baa0-fff4fdf2c5a3",
+      "pauseId": "62b57c594c3d488cc6141f7ab548372b"
+    },
+    "sealed-paused": {
+      "executionId": "9c85de24-0d00-4a34-9b44-befad6a4fe0f",
+      "pauseId": "328facc2bcd77dd40d05d16c4d447c17"
+    },
+    "sealed-finished": {
+      "executionId": "ace69f80-b89a-45e1-aa46-9d4b3248ec6f",
+      "pauseId": "2f6a6c9efc994651507201d237741a2b"
+    }
+  },
+  "effects": [
+    "charge paused-order",
+    "pack paused-order in pack-action",
+    "charge declined-order",
+    "pack declined-order in pack-action",
+    "charge frozen-order",
+    "pack frozen-order in pack-action",
+    "charge erased-order",
+    "pack erased-order in pack-action",
+    "charge finished-order",
+    "pack finished-order in pack-action",
+    "ship finished-order",
+    "charge cancelled-order",
+    "pack cancelled-order in pack-action",
+    "refund cancelled-order",
+    "charge late-cancelled-order",
+    "pack late-cancelled-order in pack-action",
+    "charge stopped-order",
+    "pack stopped-order in pack-action",
+    "charge paused-tree",
+    "pack paused-tree in pack-action",
+    "charge paused-tree",
+    "refund paused-tree",
+    "refund paused-tree",
+    "pack paused-tree in pack-action",
+    "charge paused-tree",
+    "pack paused-tree in pack-action",
+    "charge one",
+    "pack one in pack-action",
+    "charge two",
+    "pack two in pack-action",
+    "count 2",
+    "charge paused-far",
+    "pack paused-far in pack-action",
+    "charge failed-run",
+    "refund failed-run",
+    "charge lost-order",
+    "charge killed-order",
+    "charge killed-far"
+  ]
+}

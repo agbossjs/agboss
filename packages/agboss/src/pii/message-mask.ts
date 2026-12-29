@@ -7,7 +7,7 @@ import {
   type ContentBlock,
   type MessageContent,
 } from "../langchain-adapter/messages.js";
-import { partOfBlock } from "../models/content.js";
+import { isSealedThinking, partOfBlock } from "../models/content.js";
 import { asRecord, mappedStringsAsync } from "./strings.js";
 
 /**
@@ -23,11 +23,11 @@ const FILE_BLOCK_TYPES = new Set(["image_url", "file", "input_audio", "video_url
 export const isFileBlock = (block: ContentBlock): boolean =>
   partOfBlock(block) !== undefined || FILE_BLOCK_TYPES.has(block.type);
 
-/** An object of a message (a call's arguments, a block that is neither a text nor a file) with its keys as they are to be shown. */
+/** An object of a message (a call's arguments, a block that is no text, no file and no sealed thinking) with its keys as they are to be shown. */
 export type ObjectKeyMask = (value: unknown) => Promise<unknown>;
 
 const isObjectBlock = (block: ContentBlock): boolean =>
-  !isFileBlock(block) && block.type !== "text";
+  !isFileBlock(block) && block.type !== "text" && !isSealedThinking(block);
 
 /** The content with the keys of its object blocks through `keys`. */
 export async function contentWithKeys(
@@ -77,13 +77,14 @@ async function maskedContent(
   content: MessageContent,
   mask: MessageTextMask,
   isIncoming: boolean,
+  keepsSealed: boolean,
 ): Promise<MessageContent> {
   if (typeof content === "string") return mask(content, isIncoming);
   // a file block is passed through untouched — PII never sees bytes (#899 §5); a text block's text
   // and every other kind of block's strings are masked
   const blocks: typeof content = [];
   for (const block of content) {
-    if (isFileBlock(block)) blocks.push(block);
+    if (isFileBlock(block) || (keepsSealed && isSealedThinking(block))) blocks.push(block);
     else if (block.type === "text" && typeof block.text === "string")
       blocks.push({ ...block, text: await mask(block.text, isIncoming) });
     else
@@ -120,10 +121,14 @@ export function messageLike(
   return new HumanMessage({ content });
 }
 
-/** The message rebuilt of its kind, its texts masked. */
+/**
+ * The message rebuilt of its kind, its texts masked. `keepsSealed`: it goes back to the model that wrote it, so its
+ * signed or encrypted thinking stays as it came (a provider refuses a changed one); that model said it already.
+ */
 export async function maskedMessageOf(
   message: BaseMessage,
   mask: MessageTextMask | ((text: string) => Promise<string>),
+  keepsSealed = false,
 ): Promise<BaseMessage> {
   if (message instanceof AIMessage) {
     const toolCalls = [];
@@ -131,8 +136,8 @@ export async function maskedMessageOf(
       const args = await mappedStringsAsync(call.args, (text) => mask(text, false));
       toolCalls.push({ ...call, args: asRecord(args) });
     }
-    const content = await maskedContent(message.content, mask, false);
+    const content = await maskedContent(message.content, mask, false, keepsSealed);
     return messageLike(message, content, toolCalls);
   }
-  return messageLike(message, await maskedContent(message.content, mask, true));
+  return messageLike(message, await maskedContent(message.content, mask, true, false));
 }

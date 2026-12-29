@@ -5,14 +5,18 @@ import type { VariantVerdict } from "./verdict.js";
 
 /** The mark of a variant fit to promote (#1665, `ManualGate`): what an operator's gate answers by. It holds as long as the figures carry it. */
 
-/** Whether the variant has had its weight for the observation window: what was seen at another weight does not count for this one. */
+/**
+ * Whether the variant may be advanced: it has traffic, and has had its weight for the observation window — what was seen at another
+ * weight does not count for this one. One an operator gave weight 0 is held there, whatever its pinned threads still show.
+ */
 export const isSettled = (
   record: ExperimentRecord,
   variant: ExperimentVariantRecord,
   now: Date,
 ): boolean =>
+  variant.weightBps > 0 &&
   now.getTime() - weightedSince(record, variant).getTime() >=
-  criteriaOf(record.criteria ?? {}).minObservationWindow;
+    criteriaOf(record.criteria ?? {}).minObservationWindow;
 
 /** Whether nothing but holds nobody could read keeps the variant from a promotion: that says nothing against its figures. */
 const isUnreadAlone = ({ reasons }: VariantVerdict): boolean =>
@@ -32,13 +36,18 @@ export const fallenOf = (
     );
   });
 
-/** `record` with the variant's mark set, or taken back; the same record when it is so already, or when the variant is not open. */
+/**
+ * `record` with the variant's mark set, or taken back; the same record when it is so already, or when the variant is not open. With
+ * `fromBps`, only while the variant has that weight: the mark is of the weight that was judged.
+ */
 export function markedRecord(
   record: ExperimentRecord,
   variantId: string,
   isReady: boolean,
+  fromBps?: number,
 ): ExperimentRecord {
   const variant = variantOf(record, variantId);
+  if (fromBps !== undefined && variant.weightBps !== fromBps) return record;
   if (variant.status !== (isReady ? "active" : "ready-to-promote")) return record;
   const status = isReady ? ("ready-to-promote" as const) : ("active" as const);
   return {

@@ -983,7 +983,7 @@ expect(result.record?.outdatedValues.map((value) => [value.valueId, value.outdat
 expect(result.record?.scope.find((value) => value.slot === "DraftDto")?.value).toEqual({ text: "v2" });
 ```
 
-An observer listed in `@Workflow({ observers })` sees each cascade as one `onValuesOutdated` event
+An observer listed in `@Application({ observers })` sees each cascade as one `onValuesOutdated` event
 ([Observability](Observability#outdated-values)); `mockModel(X).lastRequest.input` shows that no
 outdated value reached the model.
 

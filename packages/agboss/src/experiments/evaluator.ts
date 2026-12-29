@@ -3,18 +3,16 @@ import {
   FAMILY_ALPHA,
   guardrailsOf,
   MAX_DURATION_DEFAULT,
-  type ResolvedCriteria,
   type ResolvedGuardrails,
 } from "./defaults.js";
 import {
   errorReasons,
-  isNonInferior,
-  latencyProblems,
   latencyReasons,
   rateReasons,
   SHARE,
-  unknownLatency,
+  stalledReasons,
 } from "./evaluator-comparison.js";
+import { collectingOf, promotionProblems } from "./evaluator-promotion.js";
 import {
   absoluteReasons,
   countedReasons,
@@ -24,10 +22,10 @@ import {
 import {
   countsOf,
   finalHoursOf,
+  hoursSince,
   missingRunsOf,
   strataOf,
   totalOf,
-  worstCaseOf,
   type Arms,
   type ObservedHour,
 } from "./observation.js";
@@ -50,90 +48,17 @@ export interface EvaluationInput {
   /** The variants still running, by id. */
   readonly variants: Readonly<Record<string, VariantObservation>>;
   /**
-   * How many variants the experiment has ever had, the ended ones too: the error is split over all of them, so a variant that
-   * ends does not loosen the test of the others. Default: as many as `variants`.
+   * How many variants the experiment has had so far, the ended ones too: the error is split over all of them, so a variant that
+   * ends does not loosen the test of the others. One that is added tightens them only from then on. Default: as many as `variants`.
    */
   readonly variantCount?: number | undefined;
   /** How long after its end an hour may still get a run (`Maturity.settling`); default none. */
   readonly settling?: Milliseconds | undefined;
-  /** The error of the whole experiment, over every variant, test and look; default 5 %. */
+  /** How long after it was asked a pause counts as stalled: the stalled pauses of an hour are compared that much later; default at once. */
+  readonly stalledPauseAfter?: Milliseconds | undefined;
+  /** The error of an experiment over every test and look of the variants it began with (`evaluateVariants` says what a later one adds); default 5 %. */
   readonly alpha?: number | undefined;
 }
-
-const costOf = (hours: readonly ObservedHour[]): number =>
-  totalOf(hours, countsOf.spend) / totalOf(hours, countsOf.runs);
-
-/**
- * The cost condition of the objective. A cost of 0 is a cost nobody recorded, never a cheap run: with either side's unknown nothing
- * is promoted on it (an experiment whose runs really are free says `objective: "quality"`).
- */
-function costProblems(arms: Arms, allowed: number): VerdictReason[] {
-  const [control, variant] = [costOf(arms.control), costOf(arms.variant)];
-  if (!(control > 0 && variant > 0))
-    return [
-      reasonOf(
-        "cost-unknown",
-        `no cost is recorded for ${control > 0 ? "its" : "control's"} runs: nothing to compare`,
-      ),
-    ];
-  const increase = variant / control - 1;
-  return increase > allowed
-    ? [
-        reasonOf(
-          "cost",
-          `a run costs ${(100 * increase).toFixed(1)} % more than control's, at most ${(100 * allowed).toFixed(1)} % allowed`,
-        ),
-      ]
-    : [];
-}
-
-/** What keeps a variant that is not inferior on errors from being promoted: a latency nobody knows, whatever the objective, and what that asks for. */
-function objectiveProblems(
-  arms: Arms,
-  criteria: ResolvedCriteria,
-  guardrails: ResolvedGuardrails,
-): VerdictReason[] {
-  const unknown = unknownLatency(arms);
-  if (criteria.objective === "quality") return unknown;
-  return [
-    ...unknown,
-    ...costProblems(arms, criteria.objective === "cost" ? 0 : criteria.maxCostIncreaseRatio),
-    ...latencyProblems(
-      arms,
-      criteria.objective === "latency" ? 1 : guardrails.maxP95ExecutionLatencyFactor,
-    ),
-  ];
-}
-
-/** What a variant that is neither rolled back nor promoted still waits for: its runs beside control's and its window. */
-function collectingOf(
-  input: EvaluationInput,
-  criteria: ResolvedCriteria,
-  matched: number,
-): VerdictReason[] {
-  const reasons: VerdictReason[] = [];
-  if (matched < criteria.minRunsPerVariant)
-    reasons.push(
-      reasonOf(
-        "collecting-runs",
-        `${String(matched)} of ${String(criteria.minRunsPerVariant)} runs in hours control ran too`,
-      ),
-    );
-  if (input.nowMs - input.startedAtMs < criteria.minObservationWindow)
-    reasons.push(reasonOf("collecting-window", "the observation window has not passed"));
-  return reasons;
-}
-
-/** What keeps a variant from a promotion when runs of it are unknown. */
-const missingReasons = (missing: number): VerdictReason[] =>
-  missing === 0
-    ? []
-    : [
-        reasonOf(
-          "missing-rollups",
-          `${String(missing)} of its runs ended and were counted by no rollup: each is taken for a failed one`,
-        ),
-      ];
 
 /** What of the comparison with control rolls the variant back. */
 const comparedReasons = (
@@ -146,14 +71,25 @@ const comparedReasons = (
   ...latencyReasons(arms, guardrails, alphaOf(SHARE.execution_p95)),
 ];
 
-/** Why a variant not shown as good as control is not promoted. */
-const inferiorReasons = (criteria: ResolvedCriteria, missingRuns: number): VerdictReason[] => [
-  reasonOf(
-    "not-non-inferior",
-    `not shown within ${(100 * criteria.nonInferiorityMargin).toFixed(1)} points of control's error rate`,
-  ),
-  ...missingReasons(missingRuns),
-];
+/** What rolls the variant back by its stalled pauses: read in the hours all of whose pauses are old enough to have stalled. */
+const stalledOf = (
+  input: EvaluationInput,
+  observed: VariantObservation,
+  guardrails: ResolvedGuardrails,
+  alpha: number,
+): VerdictReason[] =>
+  stalledReasons(
+    finalHoursOf(
+      { control: input.control, variant: observed.hours },
+      {
+        nowMs: input.nowMs,
+        lag: ms(0),
+        settling: ms((input.settling ?? 0) + (input.stalledPauseAfter ?? 0)),
+      },
+    ),
+    guardrails,
+    alpha,
+  );
 
 /** The verdict of one variant; `alphaOf` is the error a share of the family has for it. */
 function verdictOf(
@@ -167,12 +103,15 @@ function verdictOf(
     { control: input.control, variant: observed.hours },
     { nowMs: input.nowMs, lag: criteria.maturityLag, settling: input.settling ?? ms(0) },
   );
-  const matched = matchedRunsOf(strataOf(arms.control, arms.variant, countsOf.failed));
+  const matchedIn = ({ control, variant }: Arms): number =>
+    matchedRunsOf(strataOf(control, variant, countsOf.failed));
+  const matched = matchedIn(arms);
   const isComparable = matched >= guardrails.guardrailMinRuns;
   const against = [
     ...countedReasons(observed, guardrails),
     ...absoluteReasons(observed.hours, guardrails, alphaOf(SHARE.absolute_failure)),
     ...(isComparable ? comparedReasons(arms, guardrails, alphaOf) : []),
+    ...stalledOf(input, observed, guardrails, alphaOf(SHARE.stalled_pause)),
   ];
   const missingRuns = totalOf(arms.variant, missingRunsOf);
   if (against.length > 0) return { kind: "rollback", reasons: against, missingRuns };
@@ -187,16 +126,13 @@ function verdictOf(
         ),
       ],
     };
-  const collecting = collectingOf(input, criteria, matched);
+  const atWeight = hoursSince(arms, observed.weightedAtMs ?? 0);
+  const collecting = collectingOf(input, criteria, matchedIn(atWeight));
   if (collecting.length > 0) return { kind: "collecting", reasons: collecting, missingRuns };
-  const compared = isNonInferior(
-    worstCaseOf(arms),
-    criteria.nonInferiorityMargin,
-    alphaOf(SHARE.nonInferiority),
-  )
-    ? objectiveProblems(arms, criteria, guardrails)
-    : inferiorReasons(criteria, missingRuns);
-  const problems = [...unknownHolds(observed), ...compared];
+  const problems = [
+    ...unknownHolds(observed),
+    ...promotionProblems(atWeight, criteria, guardrails, alphaOf(SHARE.nonInferiority)),
+  ];
   return {
     kind: problems.length === 0 ? "promote" : "inconclusive",
     reasons: problems,
@@ -206,11 +142,17 @@ function verdictOf(
 
 /**
  * The verdict of each variant against control (#1665 AC4, AC5). Held runs are counted and roll back at once; a spend cap is the
- * ledger's (`spend-watch.ts`); every rate is a test that may be looked at as often as one likes (`evidence.ts`), all of them together wrong in at most `alpha` of the
- * experiments: worse than control or over a guardrail is `rollback`, on `guardrailMinRuns` runs in hours control ran too; runs with
- * no control beside them are `no-control-data`; too few runs or too short a window is `collecting`; within the margin — and, by the
- * objective, no dearer and no slower, its p95 known — is `promote`; else `inconclusive`. A run that ended and that no rollup counts is unknown: it rolls
+ * ledger's (`spend-watch.ts`); every rate is a test that may be looked at as often as one likes (`evidence.ts`): worse than control
+ * or over a guardrail is `rollback`, on `guardrailMinRuns` runs in hours control ran too, whatever weight the variant had; runs with
+ * no control beside them are `no-control-data`. A promotion is weighed on the hours at the weight the variant has: too few runs or
+ * too short a window is `collecting`; within the margin — and, by the objective, no dearer and no slower, its p95 known — is
+ * `promote`; else `inconclusive`. A run that ended and that no rollup counts is unknown: it rolls
  * nothing back, and for a promotion it is the worst it can be (`worstCaseOf`).
+ *
+ * All the tests together are wrong in at most `alpha` of the experiments that keep the variants they began with, each at one weight.
+ * A variant is tested at `alpha` over the number of variants there are at the look, so the `k`-th one, added later, adds at most
+ * `alpha / k`, and what the others were tested at before is not taken back: `n` variants that grow to `m` one at a time are wrong
+ * in at most `alpha · (1 + 1/(n+1) + … + 1/m)` of the experiments. Each new weight of a variant is one more test of its non-inferiority, at its share.
  */
 export function evaluateVariants(input: EvaluationInput): Record<string, VariantVerdict> {
   const running = Object.entries(input.variants);

@@ -1587,7 +1587,7 @@ same idempotency key on every instance, so an undo service that honours it sees 
 
 `ExecutionTreeRepository` keeps keys under the request's root execution: visible to the whole tree
 of executions at any depth and on any instance, invisible to other requests, removed when the tree
-finishes, fails or is cancelled (a pause keeps them). `saveIfAbsent` is atomic — of two branches
+finishes, fails or is cancelled (a pause keeps them). `saveIfAbsentInTree` is atomic — of two branches
 claiming one key exactly one gets `true`. Keys starting with `@agboss/` are reserved for the
 framework (`@agboss/cancel-request`, [above](#cancelling-from-any-instance); `@agboss/unwinding`,
 `@agboss/unwinding:<childExecutionId>` and `@agboss/compensated/<compensationKey>`,
@@ -1606,30 +1606,37 @@ export class SubtopicClaimDto {
 }
 -->
 
-```ts no-check: the tree repository's methods take the tree (`saveIfAbsentInTree`) since #1321; the store follow-up rewrites this example
-import { ExecutionTreeRepository, Tool } from "@agboss/core";
+```ts
+import { ExecutionContext, ExecutionTreeRepository, Tool } from "@agboss/core";
 
 @Tool({
-name: "claim-subtopic-tool",
-description: "Claims a subtopic once per request",
-effect: "at-least-once", reason: "the claim is a saveIfAbsent in the tree's store: a repeat finds the claim made",
-input: SubtopicDto,
-output: SubtopicClaimDto,
-deps: [ExecutionTreeRepository],
+  name: "claim-subtopic-tool",
+  description: "Claims a subtopic once per request",
+  effect: "at-least-once",
+  reason: "the claim is a saveIfAbsentInTree in the tree's store: a repeat finds the claim made",
+  input: SubtopicDto,
+  output: SubtopicClaimDto,
+  deps: [ExecutionContext, ExecutionTreeRepository],
 })
 export class ClaimSubtopicTool {
-constructor(private readonly executionTreeRepository: ExecutionTreeRepository) {}
+  constructor(
+    private readonly executionContext: ExecutionContext,
+    private readonly executionTreeRepository: ExecutionTreeRepository,
+  ) {}
 
-async execute(input: SubtopicDto): Promise<SubtopicClaimDto> {
-const claimed: boolean = await this.executionTreeRepository.saveIfAbsent(
-`subtopic:${input.subtopicId}`, // by identifier, never by normalized text
-true,
-);
-return { researcher: claimed ? "this branch" : "another branch" };
+  async execute(input: SubtopicDto): Promise<SubtopicClaimDto> {
+    const claimed: boolean = await this.executionTreeRepository.saveIfAbsentInTree(
+      {
+        tenantId: this.executionContext.tenant.tenantId,
+        rootExecutionId: this.executionContext.root.executionId,
+      },
+      `subtopic:${input.subtopicId}`, // by identifier, never by normalized text
+      true,
+    );
+    return { researcher: claimed ? "this branch" : "another branch" };
+  }
 }
-}
-
-````
+```
 
 ## PII tokens across instances
 
@@ -1654,117 +1661,9 @@ decides expiry by the store's time (#533: `deps: [StoreClock]` — the database'
 statement, or the test's when one is injected), never by the calling instance's `Clock`; `duration` is
 a duration, and every take and renewal answers the time left (`remaining`):
 
-<!-- snippet-context
-@Injectable()
-export class LeaseTableService {
-  insertIfFree(_tenantId: string, _rootExecutionId: string, _lease: number): Promise<ExecutionLease | undefined> {
-    return Promise.resolve(undefined);
-  }
-  extendIfHeld(_executionLease: ExecutionLease, _lease: number): Promise<Milliseconds | undefined> {
-    return Promise.resolve(undefined);
-  }
-  deleteIfHeld(_executionLease: ExecutionLease): Promise<void> {
-    return Promise.resolve();
-  }
-  markYieldedIfHeld(_executionLease: ExecutionLease): Promise<Milliseconds | undefined> {
-    return Promise.resolve(undefined);
-  }
-  nextEpochIfHeld(_executionLease: ExecutionLease, _lease: number): Promise<ExecutionLease | undefined> {
-    return Promise.resolve(undefined);
-  }
-  markFinishedIfHeld(_executionLease: ExecutionLease): Promise<void> {
-    return Promise.resolve();
-  }
-  insertIdIfAbsent(_identity: ExecutionIdentity): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-  insertCancelIfAbsent(_tree: ExecutionTree): Promise<void> {
-    return Promise.resolve();
-  }
-  selectCancelMark(_tree: ExecutionTree): Promise<boolean> {
-    return Promise.resolve(false);
-  }
-  selectOne(): Promise<void> {
-    return Promise.resolve();
-  }
-}
--->
-
-```ts no-check: the lease contract grew (stop and pause marks, #1341); the store follow-up rewrites this example
-import {
-  ExecutionLeaseRepository,
-  Injectable,
-  type ExecutionIdentity,
-  type ExecutionLease,
-  type ExecutionTree,
-} from "@agboss/core";
-import type { Milliseconds } from "@agboss/core/units";
-
-@Injectable({ deps: [LeaseTableService] })
-export class TableExecutionLeaseRepository extends ExecutionLeaseRepository {
-  constructor(private readonly leaseTableService: LeaseTableService) {
-    super();
-  }
-
-  override acquire(
-    tenantId: string,
-    rootExecutionId: string,
-    duration: Milliseconds,
-  ): Promise<ExecutionLease | undefined> {
-    return this.leaseTableService.insertIfFree(tenantId, rootExecutionId, duration);
-  }
-
-  // #533: the time the lease has left, on the store's clock; undefined once it is over
-  override renew(
-    executionLease: ExecutionLease,
-    duration: Milliseconds,
-  ): Promise<Milliseconds | undefined> {
-    return this.leaseTableService.extendIfHeld(executionLease, duration);
-  }
-
-  override release(executionLease: ExecutionLease): Promise<void> {
-    return this.leaseTableService.deleteIfHeld(executionLease);
-  }
-
-  // #591: every execution id handed out, once, by the id alone — false for one any execution had
-  override claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
-    return this.leaseTableService.insertIdIfAbsent(identity);
-  }
-
-  // #520: the work under it is over — released for good, no acquire of the key gets it again
-  override retire(executionLease: ExecutionLease): Promise<void> {
-    return this.leaseTableService.markFinishedIfHeld(executionLease);
-  }
-
-  // #516: the holder waits for remote children — still its lease, refused to every other acquire;
-  // the time it has left, not extended (undefined once it is not the caller's)
-  override yield(executionLease: ExecutionLease): Promise<Milliseconds | undefined> {
-    return this.leaseTableService.markYieldedIfHeld(executionLease);
-  }
-
-  // #516: the holder's lease again, at token + 1 (undefined once another took it over)
-  override reclaim(
-    executionLease: ExecutionLease,
-    duration: Milliseconds,
-  ): Promise<ExecutionLease | undefined> {
-    return this.leaseTableService.nextEpochIfHeld(executionLease, duration);
-  }
-
-  // #909: the tree's cancel mark, durable on the fencing backend, idempotent, changing no lease
-  override requestCancel(tree: ExecutionTree): Promise<void> {
-    return this.leaseTableService.insertCancelIfAbsent(tree);
-  }
-
-  // #1152: the same mark, read back from the tree's own row; the sweep ends a resting tree with it
-  override isCancelRequested(tree: ExecutionTree): Promise<boolean> {
-    return this.leaseTableService.selectCancelMark(tree);
-  }
-
-  override ping(): Promise<void> {
-    return this.leaseTableService.selectOne(); // one round trip: what readiness calls (#300)
-  }
-}
-````
+The lease contract has many methods (leases, marks, fences, holds): [Your own store](Your-own-store) says what each
+must make atomic, and the [published contract suites](#writing-your-own-store-the-published-contract-suites-481)
+prove it.
 
 Every store contract has `ping()` (#300): one fast round trip that resolves when the store answers
 and rejects with why when it does not — `app.checkReadiness()` calls it under a `seconds(2)`

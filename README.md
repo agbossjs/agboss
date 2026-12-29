@@ -143,8 +143,8 @@ npm install
 - `npx --yes --package=@agboss/cli@0.1.3 agboss create my-app` is the same command through `npx`.
 - `npm install` runs the project's `"postinstall": "agboss check --sync-only"`, which writes
   `.agboss/types.d.ts` for TypeScript and unpacks the version-matched skills into `.agents/skills/` for
-  your AI coding agent: the `agboss` skill is `SKILL.md` plus 13 reference guides
-  ([`references/01..13`](packages/agboss/skills/agboss/references)), linked as `.claude/skills/agboss`.
+  your AI coding agent: the `agboss` skill is `SKILL.md` plus 14 reference guides
+  ([`references/00..13`](packages/agboss/skills/agboss/references)), linked as `.claude/skills/agboss`.
 
 Then, in the new project:
 
@@ -290,7 +290,7 @@ Model providers are infrastructure too ([#266](https://github.com/agbossjs/agbos
 
 - A `@ModelProvider({ driver, timeout, … })` class is an empty class whose **driver** speaks one protocol
   and holds the connection (`OpenRouterDriver`, `OpenAiCompatibleDriver`, `AnthropicDriver`,
-  `GeminiDriver`, `VertexGeminiDriver`, `DecisionsDriver`). Base URL and key are settings of the driver
+  `GeminiDriver`, `VertexGeminiDriver`, `BedrockDriver`, `AzureOpenAIDriver`, `DecisionsDriver`). Base URL and key are settings of the driver
   (`secret("OPENROUTER_API_KEY")`, `env(…)`), not keys of the application's `defineEnv`.
 - There is no built-in provider and no provider is picked by a model's name: `@Application({ modelProvider })`
   names the default one, and a workflow or a component overrides it with its own `modelProvider`
@@ -483,7 +483,7 @@ export class JobScoutDatabaseStorage {}
 Pods on different machines share no SQLite file, so several AGBoss instances share one
 PostgreSQL database through `@agboss/postgres`, a package of its own released with the core. It
 ships `PostgresDriver` for the same `@DatabaseStorage` component, and its versioned migrations run
-with `agboss migrate` before a new version starts.
+with `agboss db migrate` before a new version starts.
 
 **Several machines: PostgreSQL** ([#482](https://github.com/agbossjs/agboss/issues/482), [#483](https://github.com/agbossjs/agboss/issues/483)). Pods on different machines share no file; they
 share one PostgreSQL database through [`@agboss/postgres`](https://github.com/agbossjs/postgres), a
@@ -511,7 +511,7 @@ export class JobScoutDatabaseStorage {}
 ```
 
 The schema is created by the package's versioned migrations, run before the new version starts —
-`agboss migrate` (a Kubernetes Job) applies them; a second run changes nothing, and an instance never
+`agboss db migrate` (a Kubernetes Job) applies them; a second run changes nothing, and an instance never
 starts on a database older or newer than its package (the PostgreSQL store's own
 `PostgresSchemaMissingError` and `PostgresSchemaTooNewError`; SQLite's are `StoreError.SchemaMissing` / `SchemaTooNew`). Every pod's pool counts against the server's `max_connections`; a lease's
 expiry is decided by the database's own `clock_timestamp()`, so the pods' clocks may disagree.
@@ -748,7 +748,7 @@ Needs `OPENROUTER_API_KEY` in `.env` (dev's `openRouterApiKey: secret("OPENROUTE
 ## How do AI coding agents learn AGBoss in my project?
 
 `@agboss/core` 0.1.3 ships its own guide for coding agents ([#305](https://github.com/agbossjs/agboss/issues/305)), written for the installed version:
-`skills/agboss/` in the package holds `SKILL.md` and 13 references
+`skills/agboss/` in the package holds `SKILL.md` and 14 references
 ([folder](packages/agboss/skills/agboss/references)), from composition and the flow DSL to tests,
 the error catalog and migrating a LangGraph graph ([#424](https://github.com/agbossjs/agboss/issues/424)), every snippet compiled by the gate.
 `agboss create` writes four things for agents:
@@ -869,7 +869,8 @@ focused; `@agboss/cli` is its dev and CI companion. The list follows the `export
 - `@agboss/core/dto` — field decorators (`@Text`, `@List`, …) and the standard DTOs
 - `@agboss/core/units` — `usd()`, `seconds()`, `minutes()`, `hours()`, `days()`, `kilobytes()`, …
 - `@agboss/core/models` — model providers (`@ModelProvider`, `OpenRouterDriver`, `OpenAiCompatibleDriver`,
-  `AnthropicDriver`, `GeminiDriver`, `VertexGeminiDriver`, `DecisionsDriver`, the embeddings drivers),
+  `AnthropicDriver`, `GeminiDriver`, `VertexGeminiDriver`, `BedrockDriver`, `AzureOpenAIDriver`,
+  `DecisionsDriver`, the embeddings drivers),
   named by `@Application({ modelProvider })`
 - `@agboss/core/testing` — `testWith`, `testUnit` (one runner for a single component of any supported
   kind), `testAgent`, `testService`, `testDto`, the scripts (`replyWith`, `routeTo`, `waitFor`,
@@ -881,6 +882,8 @@ focused; `@agboss/cli` is its dev and CI companion. The list follows the `export
 - `@agboss/core/stores` — the entry for store implementers: the store contracts, the types they name and
   the core's store helpers
 - `@agboss/core/describe` — the types of the `agboss describe --json` snapshot
+- `@agboss/core/http` — `serveAppHttp`, `createAppHttpHandler`, `createAppFetchHandler`
+- `@agboss/core/cloud` — secret store providers and cloud signing
 - `@agboss/core/eval` — `@EvalSuite`, `EvalCascade`, `evalCase`, `turn`, `pastTurn`, `toolCall`, `toolInvariant`, `answerPause`, `replyToPause`
 - `@agboss/core/mcp`, `/rag`, `/a2a` — integrations (`@McpServer`, `@McpEndpoint`, `@Rag`, `@A2AAgent`,
   `@A2AEndpoint`, `a2aHttpListener`)
@@ -932,7 +935,7 @@ import { defineEnv, env, secret } from "@agboss/core";
 
 export const auditEnv = defineEnv({
   auditUrl: env("AUDIT_URL"), // a process variable, read when the app starts
-  databaseUrl: secret("DATABASE_URL"), // a Secret: only from a process variable, no default
+  databaseUrl: secret("DATABASE_URL"), // a Secret: no default
   port: env.integer("PORT", { default: 8080 }),
   debug: env.boolean("DEBUG", { default: false }), // true / false / 1 / 0
 });
@@ -1031,9 +1034,10 @@ export default defineConfig({
   `[environment.missing-variable] DATABASE_URL is not set (databaseUrl)`,
   `[environment.invalid-value] PORT is not an integer (port)`.
 - A `Secret` prints as `***` everywhere it could be printed — logs, traces, JSON, `agboss describe`,
-  error messages; only `.reveal()` gives the value. Secrets are process variables and only that: in
-  Cloud Run a Secret Manager secret is bound to the variable at deploy
-  (`--set-secrets=DATABASE_URL=database-url:3`); the framework calls no cloud SDK.
+  error messages; only `.reveal()` gives the value. A secret comes from a process variable (in
+  Cloud Run a Secret Manager secret is bound to the variable at deploy,
+  `--set-secrets=DATABASE_URL=database-url:3`), or from a cloud secret store when a profile
+  (`configureSecrets`) or `secret.from(…)` binds it to one; no vendor SDK is used.
 - `agboss check` validates the application without running anything, creating every component the
   start creates on placeholders for the variables nothing sets (it needs no variable and no key), and
   lists the process variables the `defineEnv` references need — names only, each `value` or `secret`,
@@ -2138,8 +2142,8 @@ await app.close({ timeout: seconds(10) });
 An AGBoss instance exposes two probes for an orchestrator such as Kubernetes: `app.checkLiveness()`, which does no I/O, and `app.checkReadiness()`, which pings each storage component, reads each model provider's circuit breaker and runs the project's `@HealthCheck` classes. The project's own server serves them.
 
 **Health checks** ([#300](https://github.com/agbossjs/agboss/issues/300)): `app.checkLiveness()` and `app.checkReadiness()` are the instance's probes for
-an orchestrator (Kubernetes, Cloud Run) — the project's own server exposes them, the framework opens no
-endpoint. Liveness does no I/O: the instance (`Unhealthy`, `stopping`, from `app.close()` on) and its
+an orchestrator (Kubernetes, Cloud Run). By default nothing is opened: expose the two methods from your
+own server, or use `serveAppHttp(app)` from `@agboss/core/http`. Liveness does no I/O: the instance (`Unhealthy`, `stopping`, from `app.close()` on) and its
 recovery loop (`Unhealthy` when its last sweep ended more than three sweep intervals ago on the
 `Clock`).
 
@@ -2380,7 +2384,9 @@ one read.
 
 ### How far can an AGBoss budget be overrun?
 
-Nothing is reserved: an AGBoss budget protects from draining money, so parallel executions of one tenant
+Model calls are not reserved (their cost is known only afterwards); an outbound call that declares
+`costPerCall` (`Idempotency.sendOnce`, `@A2AAgent`) has that price reserved until it is booked or released.
+An AGBoss budget protects from draining money, so parallel executions of one tenant
 may overrun it a little. A budget is exceeded by at most ([#664](https://github.com/agbossjs/agboss/issues/664)) the following, and within one tree every
 call counts the moment it is made:
 

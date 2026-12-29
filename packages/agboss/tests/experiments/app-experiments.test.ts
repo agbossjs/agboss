@@ -56,6 +56,43 @@ describe("#1665: app.experiments", () => {
     expect((await app.experiments.status(experimentId)).isStale).toBe(true);
   });
 
+  test("create names the older split that takes the roots a new one asks for", async ({
+    app,
+    clock,
+  }) => {
+    const { experiment } = await app.experiments.create(split());
+    await clock.advance(minutes(1));
+
+    const second = await app.experiments.create(split({ tenantScope: "acme" }));
+    await clock.advance(minutes(1));
+    const third = await app.experiments.create(split());
+    const elsewhere = await app.experiments.create(split({ mode: ExperimentMode.ShadowMirror }));
+
+    const rest = "takes every root of variant-workflow this one asks for";
+    const own = expect.stringContaining(
+      `experiment ${experiment.experimentId} is older and ${rest}`,
+    ) as string;
+    const unnamed = expect.stringContaining(
+      `an older experiment of every tenant ${rest}`,
+    ) as string;
+    // one tenant's asker is told that every tenant's split is in the way, not which one it is
+    expect(second.warnings).toContainEqual(unnamed);
+    expect(second.warnings.filter((one) => one.includes(experiment.experimentId))).toEqual([]);
+    expect(third.warnings).toContainEqual(own);
+    expect(elsewhere.warnings).not.toContainEqual(own);
+  });
+
+  test("create of every tenant's names the older split of one tenant", async ({ app, clock }) => {
+    const { experiment } = await app.experiments.create(split({ tenantScope: "acme" }));
+    await clock.advance(minutes(1));
+
+    expect((await app.experiments.create(split())).warnings).toContainEqual(
+      `experiment ${experiment.experimentId} is older and takes the roots of variant-workflow of tenant acme: this one gets none of them until that one has ended`,
+    );
+    const other = await app.experiments.create(split({ tenantScope: "other" }));
+    expect(other.warnings.filter((one) => one.includes(experiment.experimentId))).toEqual([]);
+  });
+
   test("gate holds until the experiment decides, promotes the winner and rolls back what was aborted", async ({
     app,
   }) => {

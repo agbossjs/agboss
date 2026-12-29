@@ -2,7 +2,7 @@ import { awsErrorTextOf } from "../../cloud/aws-error-text.js";
 import { bytesWithin } from "../../cloud/bounded-body.js";
 import { textWithoutEchoed } from "../echoed-secrets.js";
 import { parsedJson } from "../calls/event-stream.js";
-import { statusOfException } from "../../cloud/aws-exception-status.js";
+import { exceptionTypeOf, statusOfException } from "../../cloud/aws-exception-status.js";
 import { isRecord } from "./bedrock-types.js";
 
 /**
@@ -58,19 +58,12 @@ export async function errorOfResponse(response: Response): Promise<BedrockError>
   const body: unknown = parsedJson(
     new TextDecoder().decode(await bytesWithin(response, MOST_ERROR_BYTES)),
   );
-  const header = response.headers.get("x-amzn-errortype");
-  const type =
-    header !== null && header !== ""
-      ? String(header.split(":", 1))
-      : isRecord(body) && typeof body.__type === "string"
-        ? String(body.__type.split("#").slice(-1))
-        : "UnknownError";
+  const type = exceptionTypeOf(response.headers, body) ?? "UnknownError";
   const raw = isRecord(body) ? (body.message ?? body.Message) : undefined;
   const message = typeof raw === "string" ? raw : `the API answered ${String(response.status)}`;
   return new BedrockError(response.status, type, message);
 }
 
-/** Whether a refused answer says the keys are expired (so a renewal and one more try may help). */
-export function isExpiredToken(error: BedrockError): boolean {
-  return /^(?:ExpiredToken|InvalidToken|RequestExpired)/i.test(error.type);
-}
+/** Whether the type of a refused answer says the keys are expired (so a renewal and one more try may help). */
+export const isExpiredToken = (type: string): boolean =>
+  /^(?:ExpiredToken|InvalidToken|RequestExpired)/i.test(type);

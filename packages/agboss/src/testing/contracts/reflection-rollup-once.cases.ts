@@ -84,13 +84,19 @@ const REFLECTION_ONCE_CASES: readonly ContractCase<ReflectionRollupRepository>[]
         deltaOf({ ...run, runPhase, metrics });
       for (const store of [first, second]) {
         await store.recordRunDelta(of("pause-opened:a", opened));
-        await store.recordRunDelta(of("pause-stalled:a", metricsOf({ stalledPauseRuns: 1 })));
+        await store.recordRunDelta(of("pause-cohort:1", metricsOf({ pauseCohortRuns: 1 })));
+        await store.recordRunDelta(of("pause-stalled:run", metricsOf({ stalledPauseRuns: 1 })));
         await store.recordRunDelta(of("pause-closed:a", metricsOf({ pausesClosed: 1 })));
         await store.recordRunDelta(of("pause-opened:b", opened));
       }
 
       const [bucket] = await everyBucket(first);
-      expect(bucket).toMatchObject({ pausesOpened: 2, pausesClosed: 1, stalledPauseRuns: 1 });
+      expect(bucket).toMatchObject({
+        pausesOpened: 2,
+        pausesClosed: 1,
+        stalledPauseRuns: 1,
+        pauseCohortRuns: 1,
+      });
       expect(await totalOf(second)).toBe(0);
     },
   },

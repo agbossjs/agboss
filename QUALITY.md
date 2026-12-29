@@ -194,7 +194,7 @@ period?, workflow?, deps? })` + `implements BudgetHandler` (`maxSpend(): Usd | P
     `maxSpend`, `spent` and a sentence (`tenant acme spent $40.05 today; tenant-daily-budget allows
 $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Steps`
     (`workflow`, `maxSteps`, `steps`), `LimitError.Visits`, `LimitError.Budget`.
-  - **Nothing is reserved**: a budget protects from draining money, it is not exact accounting —
+  - **Model calls are not reserved** (a declared `costPerCall` is, #1843): a budget protects from draining money, it is not exact accounting —
     parallel executions of one tenant may overrun it a little, and a budget is exceeded by at most
     the calls in flight when it was exhausted (their cost is known only after them; with
     `maxTokens` one call is bounded by its ceiling and its reasoning budget), plus (#664) the spend of the
@@ -217,7 +217,7 @@ $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Step
     worst case of a flow whose every loop `maxVisits` bounds is the error `[limits.max-steps-below-worst-case]`
     (#643: the run would fail with `LimitError.Steps` before the loop's `.onError(LimitError.Visits, …)` ends it; a warning before 0.1.2, an error since #1455).
   - A provider's fallback (`circuitBreakerPolicy.fallback`) maps each used model to its own
-    (`fallbackModels`, checked at startup: `model.fallback-unmapped` / `model.fallback-no-price`);
+    (`fallbackModels`, checked at startup: `model.unknown-model` / `model.fallback-no-price`);
     a fallback call is sent and recorded as that model, at the fallback's prices.
 - **Caching is accounted**: cached input is priced at `cacheReadPerMTok` / `cacheWritePerMTok`
   (fallback: input price); `CostReport.cacheReadTokens` shows how much caching saved.

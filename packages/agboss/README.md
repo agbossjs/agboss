@@ -141,8 +141,8 @@ npm install
 - `npx --yes --package=@agboss/cli@0.1.3 agboss create my-app` is the same command through `npx`.
 - `npm install` runs the project's `"postinstall": "agboss check --sync-only"`, which writes
   `.agboss/types.d.ts` for TypeScript and unpacks the version-matched skills into `.agents/skills/` for
-  your AI coding agent: the `agboss` skill is `SKILL.md` plus 13 reference guides
-  ([`references/01..13`](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/skills/agboss/references)), linked as `.claude/skills/agboss`.
+  your AI coding agent: the `agboss` skill is `SKILL.md` plus 14 reference guides
+  ([`references/00..13`](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/skills/agboss/references)), linked as `.claude/skills/agboss`.
 
 Then, in the new project:
 
@@ -287,7 +287,7 @@ Model providers are infrastructure too ([#266](https://github.com/agbossjs/agbos
 
 - A `@ModelProvider({ driver, timeout, … })` class is an empty class whose **driver** speaks one protocol
   and holds the connection (`OpenRouterDriver`, `OpenAiCompatibleDriver`, `AnthropicDriver`,
-  `GeminiDriver`, `VertexGeminiDriver`, `DecisionsDriver`). Base URL and key are settings of the driver
+  `GeminiDriver`, `VertexGeminiDriver`, `BedrockDriver`, `AzureOpenAIDriver`, `DecisionsDriver`). Base URL and key are settings of the driver
   (`secret("OPENROUTER_API_KEY")`, `env(…)`), not keys of the application's `defineEnv`.
 - There is no built-in provider and no provider is picked by a model's name: `@Application({ modelProvider })`
   names the default one, and a workflow or a component overrides it with its own `modelProvider`
@@ -436,7 +436,7 @@ More about the application, in the repository wiki:
 ## How do AI coding agents learn AGBoss in my project?
 
 `@agboss/core` 0.1.3 ships its own guide for coding agents ([#305](https://github.com/agbossjs/agboss/issues/305)), written for the installed version:
-`skills/agboss/` in the package holds `SKILL.md` and 13 references
+`skills/agboss/` in the package holds `SKILL.md` and 14 references
 ([folder](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/skills/agboss/references)), from composition and the flow DSL to tests,
 the error catalog and migrating a LangGraph graph ([#424](https://github.com/agbossjs/agboss/issues/424)), every snippet compiled by the gate.
 `agboss create` writes four things for agents:
@@ -512,7 +512,8 @@ focused; `@agboss/cli` is its dev and CI companion. The list follows the `export
 - `@agboss/core/dto` — field decorators (`@Text`, `@List`, …) and the standard DTOs
 - `@agboss/core/units` — `usd()`, `seconds()`, `minutes()`, `hours()`, `days()`, `kilobytes()`, …
 - `@agboss/core/models` — model providers (`@ModelProvider`, `OpenRouterDriver`, `OpenAiCompatibleDriver`,
-  `AnthropicDriver`, `GeminiDriver`, `VertexGeminiDriver`, `DecisionsDriver`, the embeddings drivers),
+  `AnthropicDriver`, `GeminiDriver`, `VertexGeminiDriver`, `BedrockDriver`, `AzureOpenAIDriver`,
+  `DecisionsDriver`, the embeddings drivers),
   named by `@Application({ modelProvider })`
 - `@agboss/core/testing` — `testWith`, `testUnit` (one runner for a single component of any supported
   kind), `testAgent`, `testService`, `testDto`, the scripts (`replyWith`, `routeTo`, `waitFor`,
@@ -524,6 +525,8 @@ focused; `@agboss/cli` is its dev and CI companion. The list follows the `export
 - `@agboss/core/stores` — the entry for store implementers: the store contracts, the types they name and
   the core's store helpers
 - `@agboss/core/describe` — the types of the `agboss describe --json` snapshot
+- `@agboss/core/http` — `serveAppHttp`, `createAppHttpHandler`, `createAppFetchHandler`
+- `@agboss/core/cloud` — secret store providers and cloud signing
 - `@agboss/core/eval` — `@EvalSuite`, `EvalCascade`, `evalCase`, `turn`, `pastTurn`, `toolCall`, `toolInvariant`, `answerPause`, `replyToPause`
 - `@agboss/core/mcp`, `/rag`, `/a2a` — integrations (`@McpServer`, `@McpEndpoint`, `@Rag`, `@A2AAgent`,
   `@A2AEndpoint`, `a2aHttpListener`)
@@ -840,7 +843,9 @@ one read.
 
 ### How far can an AGBoss budget be overrun?
 
-Nothing is reserved: an AGBoss budget protects from draining money, so parallel executions of one tenant
+Model calls are not reserved (their cost is known only afterwards); an outbound call that declares
+`costPerCall` (`Idempotency.sendOnce`, `@A2AAgent`) has that price reserved until it is booked or released.
+An AGBoss budget protects from draining money, so parallel executions of one tenant
 may overrun it a little. A budget is exceeded by at most ([#664](https://github.com/agbossjs/agboss/issues/664)) the following, and within one tree every
 call counts the moment it is made:
 

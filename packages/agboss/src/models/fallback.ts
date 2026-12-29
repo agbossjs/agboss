@@ -1,7 +1,13 @@
-import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
+import {
+  AIMessage,
+  AIMessageChunk,
+  type BaseMessage,
+  type MessageContent,
+} from "../langchain-adapter/messages.js";
 import { costOf, extractTokenUsage } from "../finops/usage.js";
 import { FALLBACK_MARK, isRecord, RETRIED, retriedSpendsOf } from "../finops/fallback-mark.js";
 import { HOUR_PRICE, hasHourPrice, oneHourWritesOf } from "../finops/one-hour-writes.js";
+import { isThinking } from "./content.js";
 import { priceOf, type ModelPrice } from "./cost.js";
 import type { EarlierShare, FallbackServer } from "./transport/stream-partial.js";
 
@@ -90,32 +96,49 @@ export function markedFallbackMessage(
 }
 
 /**
- * Anthropic's `thinking` and `redacted_thinking` blocks mean something to Anthropic alone: their signature
- * is checked by the API that wrote it. A conversation that goes to any other dialect — a fallback that took
- * over mid-turn — is sent without them, and the answer text, tool calls and usage of every message stay.
+ * `thinking` and `redacted_thinking` blocks mean something only to the API that wrote them: it checks their
+ * signature. Several dialects write blocks of this shape (Anthropic's, Bedrock's), so a block of a model with a
+ * fallback chain names its `writer`, the dialect it came from. A conversation is sent to a dialect with the blocks
+ * that dialect wrote and no others; the answer text, tool calls and usage of every message stay.
  */
 
-/** The dialect whose own blocks these are (`AnthropicDriver`'s). */
-export const ANTHROPIC_DIALECT = "anthropic";
-
-const isThinking = (block: { readonly type: string }): boolean =>
-  block.type === "thinking" || block.type === "redacted_thinking";
-
-function withoutThinking(content: MessageContent): MessageContent {
+function thinkingOnlyOf(dialect: string | undefined, content: MessageContent): MessageContent {
   if (typeof content === "string") return content;
-  const kept = content.filter((block) => !isThinking(block));
+  const kept = content.filter(
+    (block) => !isThinking(block) || (dialect !== undefined && block.writer === dialect),
+  );
   return kept.length === content.length ? content : kept;
 }
 
-/** `messages` as a model of `dialect` may be sent them: another dialect's signed blocks are left out. */
+/** The answer of a model of `dialect`, each of its thinking blocks naming that dialect as its `writer`. */
+export function writtenBy<T extends BaseMessage>(message: T, dialect: string | undefined): T;
+export function writtenBy(message: BaseMessage, dialect: string | undefined): BaseMessage {
+  const { content } = message;
+  if (dialect === undefined || typeof content === "string" || !content.some(isThinking))
+    return message;
+  if (!AIMessage.isInstance(message)) return message;
+  const fields = {
+    content: content.map((block) => (isThinking(block) ? { ...block, writer: dialect } : block)),
+    tool_calls: message.tool_calls ?? [],
+    invalid_tool_calls: message.invalid_tool_calls ?? [],
+    response_metadata: message.response_metadata,
+    ...presentFields({
+      additional_kwargs: message.additional_kwargs,
+      usage_metadata: message.usage_metadata,
+      id: message.id,
+    }),
+  };
+  return AIMessageChunk.isInstance(message) ? new AIMessageChunk(fields) : new AIMessage(fields);
+}
+
+/** `messages` as a model of `dialect` may be sent them: the thinking another dialect wrote is left out. */
 export function messagesForDialect(
   messages: BaseMessage[],
   dialect: string | undefined,
 ): BaseMessage[] {
-  if (dialect === ANTHROPIC_DIALECT) return messages;
   return messages.map((message) => {
     if (!AIMessage.isInstance(message)) return message;
-    const content = withoutThinking(message.content);
+    const content = thinkingOnlyOf(dialect, message.content);
     if (content === message.content) return message;
     return new AIMessage({
       content,

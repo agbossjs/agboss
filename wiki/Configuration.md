@@ -112,7 +112,7 @@ none there (Azure OpenAI, Bedrock, Anthropic). Closed sets of values are enums (
 
 | Field         | Values                                                                                                                                              | Default        |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `temperature` | 0–2                                                                                                                                                 | required       |
+| `temperature` | 0–2                                                                                                                                                 | optional; unset, the provider's `0`, or nothing sent on Azure OpenAI and Bedrock |
 | `maxTokens`   | positive int: the output ceiling of every model call that names none — **required**, no built-in value (`[limits.max-tokens-required]`, `[limits.max-tokens-invalid]`); `@Memory` summaries and the file transcriber and redactor inherit it | required       |
 | `reasoning`   | override of the provider's reasoning: `Reasoning.off()` · `Reasoning.on({ budget, effort? })` with a whole budget from 1 (`[limits.reasoning-unbounded]`; #269: no string forms) | the provider's |
 | `cache`       | override of the provider's caching: `true` = the provider's · `false` = off · a `PromptCaching` value                                               | the provider's |
@@ -193,8 +193,8 @@ Ttl.Forever })`), is the warning `[retention.unbounded-storage]` (an error under
 adds rows that nothing removes. A workflow with no `@Memory` stores a short descriptor in `Turn.task`
 (`start <name> [stateless]`) instead of its start input, since nothing reads it.
 
-`@Workflow({ executionLimits: { maxSteps } })` — visits of agents and routers in one execution (default (agents +
-routers) × 3, checked at assembly: `[limits.max-steps-too-low]`, `[limits.branch-exceeds-max-steps]`,
+`@Workflow({ executionLimits: { maxSteps } })` — steps in one execution (default (agents +
+routers + actions + external tasks) × 3, checked at assembly: `[limits.max-steps-too-low]`, `[limits.branch-exceeds-max-steps]`,
 `[limits.max-steps-unused]`, `[limits.max-steps-below-worst-case]` (an error since 0.1.2) — #643, [FinOps](FinOps)); `maxVisits` on a router or an agent — its visits in one execution.
 Money is not a workflow setting (#261): the application's `@Budget`s — an execution budget for every
 workflow (its own `workflow: X`, or the default), tenant and application budgets per

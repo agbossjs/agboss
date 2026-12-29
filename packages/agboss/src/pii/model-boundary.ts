@@ -1,12 +1,14 @@
 import { StepLocal } from "../core/step-local.js";
-import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
+import { AIMessage, type BaseMessage, type ContentBlock } from "../langchain-adapter/messages.js";
+import { isSealedThinking } from "../models/content.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { keepingSpend } from "../finops/report-to-frame.js";
 import type { PiiFinding } from "./masking.js";
 import type { PiiPolicySet } from "./policy-set.js";
 import { DetectionMode } from "./runtime-policy.js";
 import { KeySurrogates } from "./key-surrogates.js";
-import { maskedMessageOf, messageWithKeys } from "./message-mask.js";
+import { maskedMessageOf, messageWithBlocks, messageWithKeys } from "./message-mask.js";
+import { retokenisedText } from "./retokenised-text.js";
 import { asRecord, mappedStrings } from "./strings.js";
 import { revealedText, type PiiTokenMap } from "./tokens.js";
 
@@ -15,7 +17,9 @@ import { revealedText, type PiiTokenMap } from "./tokens.js";
  * model: every message of the request (instructions, memory, the input message, the moves and the
  * tool results) through the effective policies of that agent or router. Out of the model: the
  * move's text and every tool-call and answer-tool argument revealed right after parsing, before any
- * DTO validation — the scope, the checkpoint and every step's code carry real values.
+ * DTO validation — the scope, the checkpoint and every step's code carry real values. Signed or encrypted thinking
+ * stays as the model wrote it, tokens and all: its provider checks it when it goes back. 0.1.3 revealed the signed one too, so
+ * a value that a token of 0.1.3 stands for goes back to that token there.
  */
 
 /**
@@ -67,7 +71,17 @@ class MaskingPass {
 }
 
 const maskedMessage = (message: BaseMessage, pass: MaskingPass): Promise<BaseMessage> =>
-  maskedMessageOf(message, (text, isIncoming) => pass.text(text, isIncoming));
+  maskedMessageOf(message, (text, isIncoming) => pass.text(text, isIncoming), true);
+
+/** Signed thinking with the values 0.1.3 revealed in it as the tokens its model signed; encrypted thinking holds no text to change. */
+const sealedAsSigned = (message: BaseMessage, tokens: PiiTokenMap): BaseMessage =>
+  message instanceof AIMessage
+    ? messageWithBlocks(message, (block) =>
+        isSealedThinking(block) && typeof block.thinking === "string"
+          ? { ...block, thinking: retokenisedText(block.thinking, tokens) }
+          : block,
+      )
+    : message;
 
 /**
  * The request through the policies; `known` = the execution's `piiTokens` so far, `declared` = the names of its tools' arguments, which
@@ -94,7 +108,8 @@ export async function maskForModel(
     },
   );
   const { tokens, cached, blocked, usage } = pass;
-  return { messages: masked, tokens, cache: cached, blocked, usage };
+  const sent = masked.map((message) => sealedAsSigned(message, known));
+  return { messages: sent, tokens, cache: cached, blocked, usage };
 }
 
 /** A move with its tokens replaced by their values, and the tokens no map knows (an invalid answer). */
@@ -103,7 +118,7 @@ export interface RevealedMove {
   readonly unknownTokens: readonly string[];
 }
 
-/** The model's move with every known token revealed — its text and each call's arguments. */
+/** The model's move with every known token revealed — its text and each call's arguments; sealed thinking as it came. */
 export function revealFromModel(move: AIMessage, tokens: PiiTokenMap): RevealedMove {
   const unknownTokens: string[] = [];
   const reveal = (text: string): string => {
@@ -118,7 +133,9 @@ export function revealFromModel(move: AIMessage, tokens: PiiTokenMap): RevealedM
   const content =
     typeof move.content === "string"
       ? reveal(move.content)
-      : (mappedStrings(move.content, reveal) as MessageContent);
+      : move.content.map((block) =>
+          isSealedThinking(block) ? block : (mappedStrings(block, reveal) as ContentBlock),
+        );
   const invalid = (move.invalid_tool_calls ?? []).map((call) =>
     call.args === undefined ? call : { ...call, args: reveal(call.args) },
   );

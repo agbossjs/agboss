@@ -10,7 +10,8 @@ import { inspectorPage } from "./inspector-page.js";
  * The live timeline inspector (#1613, `agboss dev --inspect`, `agboss hub ui --live`): a server on 127.0.0.1 only, behind a random
  * 256-bit bearer token (`Authorization: Bearer …`, or `?token=` for the page the browser opens), that serves the execution
  * streams of the application as server-sent events and a page that follows one. Nothing is served without the token (`401`),
- * nothing for a `Host` that is not its own (`403`), no CORS header is ever sent, and it only reads: it answers GET.
+ * nothing for a `Host` that is not its own (`403`), no CORS header is ever sent, and it only reads: it answers GET. A request
+ * whose URL cannot be read is `400`.
  */
 
 /** The kept executions the picker lists (#1613): the records `agboss executions list` reads. */
@@ -51,21 +52,23 @@ function refuse(response: ServerResponse, status: number, text: string): void {
   response.end(text);
 }
 
-/** What a request is refused for before anything is read of it: a wrong `Host`, no token, a write. */
-function refusalOf(
-  request: IncomingMessage,
-  url: URL,
-  port: number,
-  token: string,
-): [number, string] | undefined {
+/** What a request whose URL cannot be read is told. */
+const unreadable = (): [number, string] => [400, "the inspector cannot read the request's URL"];
+
+/** The URL of a request that is let in, else what it is refused for: a wrong `Host` (before anything else is read), no token, a write. */
+function admitted(request: IncomingMessage, port: number, token: string): URL | [number, string] {
   const { host } = request.headers;
   if (host !== `127.0.0.1:${String(port)}` && host !== `localhost:${String(port)}`)
     return [403, "the inspector answers only on 127.0.0.1 and its own port"];
+  const target = String(request.url);
+  const base = "http://127.0.0.1";
+  if (!URL.canParse(target, base)) return unreadable();
+  const url = new URL(target, base);
   if (!sameToken(tokenOf(request, url), token))
     return [401, "the inspector needs the token it printed"];
   if (request.method !== "GET" && request.method !== "HEAD")
     return [405, "the inspector only reads: GET"];
-  return undefined;
+  return url;
 }
 
 /** The page. */
@@ -114,10 +117,9 @@ function answer(
   request: IncomingMessage,
   response: ServerResponse,
 ): void {
-  const url = new URL(String(request.url), "http://127.0.0.1");
-  const refusal = refusalOf(request, url, settings.port, settings.token);
-  if (refusal !== undefined) {
-    refuse(response, refusal[0], refusal[1]);
+  const url = admitted(request, settings.port, settings.token);
+  if (Array.isArray(url)) {
+    refuse(response, ...url);
     return;
   }
   if (url.pathname === "/") {
@@ -133,9 +135,16 @@ function answer(
     refuse(response, 404, `nothing at ${url.pathname}`);
     return;
   }
+  let executionId: string;
+  try {
+    executionId = decodeURIComponent(found[1]);
+  } catch {
+    refuse(response, ...unreadable());
+    return;
+  }
   const tenantId = url.searchParams.get("tenantId") ?? undefined;
   // the operator's view: this is the developer's own machine, behind the token
-  void serveExecutionSse(opened, opened.clock, decodeURIComponent(found[1]), request, response, {
+  void serveExecutionSse(opened, opened.clock, executionId, request, response, {
     view: "operator",
     ...(tenantId === undefined ? {} : { tenantId }),
   });
