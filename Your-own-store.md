@@ -143,6 +143,28 @@ nothing after `LeaseLost`, so do not answer one for the other.
 
 `deleteIdleThreads(cutoffs, isEnded)` (`ExecutionRecordRepository`) is the sweep of `@Memory({ ttl })` (#1303): `cutoffs` maps a workflow name to the time before which its idle threads go. A thread's activity is a record written or completed (keep `last_active_at` on the thread, written in the same transaction as the record). In one transaction per thread remove its records, summaries and the pause answers of its runs; keep the thread row and its owner as a tombstone (`is_swept`; cleared only when the owner creates the thread again: `createThread` of a swept id refuses any other caller, or one naming no owner, and `append` to a swept thread is refused; `threadOwner` reports `isSwept: true`, and the core treats such a thread as new for its owner), so no other owner can ever take the id and read what anything else still keyed by it holds — a thread with no owner goes whole. Do it but only if no record of it is `running`, `paused` or `queued`, none of its runs is one `isEnded` does not answer `true` for (ask once per run, before the removal), and it is still idle past the cutoff when the transaction starts. Return how many threads went; a bounded batch per workflow per call is fine, the next look takes the rest.
 
+### The limits of a thread (#1661)
+
+`pruneThreadTurns(tenantId, threadId, limits, compactions?, isPinned?)` (`ExecutionRecordRepository`) brings a thread within
+`@Memory({ keptHistory })`. Every store decides it by the same functions of `@agboss/core/stores`:
+
+1. For each of `compactions` (`{ memory, summaries, isSkipped? }`) remove all but the newest `summaries` summaries of that memory, and
+   every summary of a memory that is none of them.
+2. Read the thread's records newest first as `{ status, isReadable, bytes }`: `isReadableTurn(turn)` and `storedTurnBytes(turn)`. The
+   size is that of the JSON texts `JSON.stringify` writes, not of your columns (`jsonb` and BSON print or keep it differently):
+   write it to a column of its own whenever the record is written or completed, and fill it for the rows that are there.
+3. `turnsPastLimits(rows, limits, summaryBytes)` names the records to remove, oldest first; `summaryBytes` is the sum of
+   `storedSummaryBytes(summary)` over the summaries left of the thread, of every memory. Of these keep each readable record that a
+   compaction without `isSkipped` has not covered yet (it is newer than the newest record its summaries cover): it stays over the limits. Read what
+   is covered in the same transaction as the records, so a summary another run writes meanwhile is seen or waits.
+4. Remove each one, with the pause answers of its run, in a transaction that checks that it is still ended; ask `isPinned` before it.
+5. Answer `{ removed, unsummarised }`: `unsummarised` counts the removed readable records that some memory of `compactions` had not
+   covered; only an `isSkipped` one leaves any.
+
+`addSummary` decides in the insert's own transaction, serialised by thread and memory: when `toTurnId` or `firstNewTurnId` names a record
+that is gone or already covered by a summary of the same memory it writes nothing and answers `undefined`. `before` answers `[]`
+and `turnNumber` 0 for a record that is gone. `threadPruningContract` has a case for each.
+
 ## One transactional backend (#526)
 
 A fenced effect checks the lease **in its own transaction**. An outbound call's `leaseStateOf`
@@ -400,7 +422,9 @@ unique key and lock it (`FOR UPDATE`), never only the lease.
 - `markPending` is a compare-and-set:
   `UPDATE … SET status = 'pending', attempt = $a, attempt_owner = $o, timeout = COALESCE($t, timeout) … WHERE … AND status = $s AND attempt = $n AND attempt_owner = $p`,
   which wins only when one row changed; the claim's `timeout` and `ttl` take the place of the ones before when it
-  names them (`ttl: null` is a value: kept for good);
+  names them (`ttl: null` is a value: kept for good), and so do its `request` (#1910) and its `cost` (#1843: the price
+  of the new attempt, reserved while it is pending; `cost: null` is a value: the recorded price is removed) — a store
+  that keeps the old `cost` lets a resend pass a budget it no longer fits;
 - `markCompleted` and `markFailed` compare the attempt owner the same way;
 - `leaseStateOf` is `SELECT … FOR UPDATE` on the lease row, then the conditional close, in one
   transaction.
@@ -819,7 +843,7 @@ capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core
 
 ### A queue that claims fairly (#1616)
 
-`claimNextQueued` and `claimFirstByStatusQueuedOrderByDepthDesc` take a last parameter, `fairness` (`QueueClaimFairness`): the
+`claimNextQueued` and `claimFirstByStatusQueuedOrderByDepthDesc` take a parameter `fairness` (`QueueClaimFairness`): the
 strategy, `maxConcurrentPerTenant` and the tenants this instance excludes. A queue that ignores it keeps the order of 0.1.3 and no cap,
 and passes every contract of `storeConformance`. One that honours it says so with `static readonly claimsFairly = true`, and runs:
 
@@ -836,7 +860,7 @@ When the root queue and child queue may be on different backends (`static store 
   - `listDemandByRoot(query, page)`: `query: Pick<DemandQuery, "buildId" | "primaryBuildId">`, `page: { limit, after?, maxRunningIds? }`. Return only roots with `queued > 0` or non-empty `runningExecutionIds`, omitting queued children wake-refused for `query`, in stable cursor order by `(tenantId, rootExecutionId)` backed by an index (no `KEYS`/`SCAN`), omitting `nextCursor` on the final page. A queue that sees leases omits running children known to be live (non-mirrored); one that does not returns all running children's IDs. Cap total `runningExecutionIds` per page at `maxRunningIds` and set `isTruncated: true` when hit.
   - `activeCountsByTenant(options?)`: return a `ReadonlyMap<string, number>` with non-zero counts of currently-at-work, non-waiting rows in this queue only (no `KEYS`/`SCAN`). When `options.areLeasesElsewhere` is `true`, running rows with no local lease row count until they end.
   - `listActiveTenants(page)`: return distinct tenants with a `Queued` or `Running` row in this queue, sorted by `tenantId` backed by an index (no `KEYS`/`SCAN`), omitting `nextCursor` on the final page.
-  - Honor `QueueClaimFairness.externalActiveByTenant` inside atomic claims, `findQueuedIsolatedWorkerChildren`, `claimIsolatedWorkerByTenantIdAndExecutionId`, `hasQueuedUnderCap`, and `TenantLeastInFlight`.
+  - Honor `QueueClaimFairness.externalActiveByTenant` inside atomic claims, `findQueuedIsolatedWorkerChildren`, `claimIsolatedWorkerByTenantIdAndExecutionId`, `hasClaimable`, `hasQueuedUnderCap`, and `TenantLeastInFlight`.
 - **Root queue (`RootExecutionQueueRepository`)**:
   - `activeCountsByTenant(options?)` and `listActiveTenants(page)` with the same contracts as above (for the root queue only).
   - Honor `QueueClaimFairness.externalActiveByTenant` inside `claimNextQueued`, `hasQueuedUnderCap`, and `TenantLeastInFlight`.
@@ -1007,6 +1031,20 @@ itself (`CLUSTER_LEASE_EXPIRY`): a dead worker's place is free when another inst
 claims nothing when the tenant is excluded or at its cap, else it charges the tenant (4.), in one transaction and under the same lock, and moves `V` (5.).
 `findQueuedIsolatedWorkerChildren` takes it to name only the children that may run now: of each tenant as many as it has places, by depth,
 then in the order claims one after another would take them. It charges no one.
+
+**`hasClaimable(eligibility?, fairness?)`** of the child queue, required of every store (#1609): whether the general claim with the same arguments would
+take a row for this instance now. One and the same row has to pass all of it: `queued`, not `IsolatedWorker`, its `excludeInstanceId` not this
+instance, the build's gate, the tenant not excluded and under its cap. It is a read: it charges no one and moves no `V`. The roots of an instance
+wait while it answers `true`, so a `true` for a child the instance may not claim stops them.
+
+**`refused`**, the last parameter of `claimNextQueued`, required of every store (#1609): the roots this instance found it cannot run, each by its
+`tenantId` and `executionId`. In the same atomic claim, live and shadow, fair or not, skip each of them and every later `queued` root of its
+thread (by `queuedAt`, then `executionId`), as for a codec in `codecs`. Skip only while the named root is itself `queued`, charge no tenant for a
+skipped row, and write nothing: another instance's claim, which does not name the root, takes it. An empty list is no filter. The list has no fixed
+length, so pass it as one value (a JSON or array parameter), not as one placeholder a root. It holds for one claim: the worker names a root for a
+pause and then leaves it out, to try it again, so the skipping promises no order within a thread. The worker puts a refused row back at once and looks
+again, so a claim that ignores `refused` returns the same root for ever and nothing behind it runs. `rootExecutionQueueContract` and
+`rootQueueFairnessContract` have the cases.
 
 **Two more methods**, optional on the contract and needed with `claimsFairly`: `markWaitingForChildren(tenantId, executionId, isWaiting, leaseToken)`,
 on a `running` or `paused` row, and `hasQueuedUnderCap(fairness)`. A store with `watchQueued` wakes the claimers when a row starts to wait as when
@@ -1399,6 +1437,32 @@ fork's fence row (the core's SQLite: `agboss_tree_fences.forked_from`, with a pa
 A coordinator of a cluster (`@ClusterStorage`) keeps none of it: its lease store hands all three to the database. The cases are in
 `executionLeaseContract` and, for the GC, `endedTreeMetadataContract`.
 
+## The open roots of a thread: `findOpenRootsByThread` (#1609)
+
+`app.cancel`, `app.stop`, `app.pause`, `app.unpause`, `app.steer` and the holds of a thread find its live execution by
+`ExecutionRecordRepository.findOpenRootsByThread(tenantId, threadId)`. One that is missed runs on after its cancel was answered.
+
+- **Which records**: those of the thread, in its tenant, that name a run (`run_id` is not null) and are `queued`, `running` or
+  `paused`, of any workflow. All of them, with no limit: any number of ended records may come after one.
+- **The order**: oldest first, those of the same instant in the order they were appended, as `lastTurns`.
+- **What it answers**: an `OpenRoot` for each, with exactly `id`, `runId`, `threadId`, `tenantId`, `workflow`, `status` and
+  `configVersion` (`null` when the record has none). Do not read the task, the answer, the stop reason, the route or the steps, and
+  do not build it from `lastTurns`: a record whose texts are not readable must never refuse a cancel.
+- **One read, on an index** of the open records, so its time does not grow with the thread's history:
+
+```sql
+CREATE INDEX execution_records_open_roots_idx ON execution_records (tenant_id, thread_id)
+  WHERE run_id IS NOT NULL AND status IN ('queued', 'running', 'paused');
+
+SELECT id, run_id, thread_id, tenant_id, workflow, status, config_version FROM execution_records
+WHERE tenant_id = $1 AND thread_id = $2
+  AND run_id IS NOT NULL AND status IN ('queued', 'running', 'paused')
+ORDER BY seq; -- the store's own order of appending
+```
+
+Name the statuses in the statement as the index does: with parameters a planner may not use a partial index. MongoDB: an index on
+`{ tenantId, threadId, status, seq }`, and a projection of the seven fields. The cases are in `executionRecordContract`.
+
 ## Ended trees' fence rows: `holdsDataOf` (#1689)
 
 A tree's fence row (`agboss_tree_fences`) is the locator an erasure by owner or thread finds the tree's rows by — and, for
@@ -1584,6 +1648,8 @@ write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/
       text for one database); a unit runner finds the lease store by it.
 - [ ] The history store's `deleteExpired(cutoff, cutoffsByWorkflow)` reads both arguments, and the store declares
       `static store = { backend, sweepsByWorkflow: true }` (#1318).
+- [ ] `findOpenRootsByThread(tenantId, threadId)` answers every `queued`, `running` and `paused` record of the thread that names
+      a run, oldest first, by one read of an index that takes no text of a record (#1609).
 - [ ] `findAllByTenantIdAndStatus({ tenantId, status, limit, after? })` pages on an immutable order
       of your own (a sequence, a row id) with an opaque cursor — never an offset (#825).
 - [ ] `findAllPendingByCounters(counters)` returns `{ tenantId, idempotencyKey, cost }` for every

@@ -486,6 +486,9 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 | `POST /snapshots/activate`                                 | `admin`, every tenant | `buildId`, `dryRun?`                                              |
 | `POST /erase`, `GET /erase/:job`, `POST /erase/:job/cancel` | `erase`    | `selection` (`tenantId` and exactly one of `ownerId`, `threadId` and `actorId`; or `wholeTenant: true`), `dryRun?`, `abandonUndo?`, `undoDrainTimeoutMs?`, `anonymiseOrgId?` and `reassignOpenPausesTo?` (with an `actorId` only), `streamProvenance?` |
 
+A `timeout` is a whole number of milliseconds or, counted by the pause's calendar, working time as `{ "unit": "ms" | "days", "amount": <above 0> }`
+(`/timeout` takes `"none"` too, or `clear: true`).
+
 (\*) `anyAssignee: true` acts on a pause assigned to somebody else, also when the operator is of another organisation than the one the
 pause names or its channel serves. It needs `override-assignee` beside `operate`, else `403
 control.capability-forbidden`; `agboss pauses … --any-assignee --remote` sends it.

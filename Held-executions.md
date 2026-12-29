@@ -59,8 +59,12 @@ SQLite) it can close a live sender's lease early and lift the hold.
 - A call that declares `costPerCall` (`Idempotency.sendOnce` or `@A2AAgent`) stores that price on its pending intent,
   reserves it against the execution's budgets across restarts, takeovers, pauses, holds, cancels, and child executions
   (against the root's budget) — and across every tenant for `BudgetScope.Application` dollar budgets via
-  `findAllPendingByCounters` — books it once under a deterministic ledger id when executed or settled as `"executed"`,
-  and releases the reservation when not executed.
+  `findAllPendingByCounters` — books it once, under the ledger id its record keeps, when executed or settled as `"executed"`,
+  and releases the reservation when not executed. The branches of `inParallel` and `forEachItem` reserve as a step of
+  the path does. A call sent again after a failure is checked and reserved again, at the price it declares now.
+- A call that ended before the entries the ledger keeps (`retention.costLedgerEntries`) is not booked again: the log
+  says `cost-ledger.booking-expired` once per look, and its execution goes on. If the instance died before the first
+  booking, the budgets do not show that price.
 - In an agent loop, once a tool leaves an unsettled unknown outbound call or runs with its answer withheld, repeating
   the same tool with canonical-equal arguments is refused deterministically (`tool.repeat-unknown-outcome` /
   `tool.repeat-withheld`). Different arguments still pass, and an outbound call settled as not executed may be called

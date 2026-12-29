@@ -46,7 +46,7 @@ export const auditEnv = defineEnv({
   does not compile. `auditEnv.databaseUrl` is itself the `SecretRef` a component option takes
   (`bearer(ref)` makes an `Authorization: Bearer` source from a secret).
 - **The framework's own storage and providers read no key of it**: a driver's path, URL and keys are
-  references of their own (`SqliteDriver({ path: env("AGBOSS_SQLITE_PATH") })`,
+  references of their own (`SqliteDriver({ path: env("SQLITE_PATH") })`,
   `secret("OPENROUTER_API_KEY")`) read from the process when the application starts, so there is
   nothing to declare for them (#1313, #1321).
 

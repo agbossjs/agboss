@@ -105,7 +105,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array
    `[tenantId, executionId, ownerId, threadId, workflow, start]`: a row moved to another owner, thread or workflow does not open. With
-   keys configured a plain payload is refused; an unreadable one is requeued, paced and warned, never guessed.
+   keys configured a plain payload is refused; an unreadable one is never guessed: it stays queued for an instance that can open
+   it (*The pause*, below).
 7. **A business key deduplicates retries.** `idempotencyKey` and `idempotencyTtl` (default 24 h, or `Ttl.Forever`) on `app.enqueue`
    use `@DatabaseStorage({ idempotencySecret })` (#825): per `(tenantId, key)`, the fingerprint of `(workflow, start, input)`; the same
    input answers the first root's ids with `deduplicated: true`, another is `IdempotencyError.KeyConflict`, a replay by another owner,
@@ -134,7 +135,10 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    routes such a call to the workflow that has the caller's row.
 
 8. **Children first.** A worker claims queued children (`depth >= 2`) before queued roots, and a root only while it has a free step
-   slot and no child waits: a parent that waits for `AnyWorker` children never deadlocks behind queued roots (#332, #333).
+   slot and no child waits that it may claim: a parent that waits for `AnyWorker` children never deadlocks behind queued roots (#332, #333).
+   The question is the child claim's own (`hasClaimable`: build, placement, `excludeInstanceId`, cap), and an `IsolatedWorker` child counts only
+   where its process is started. Asked of any queued child, one that no live instance could claim stopped the roots of every tenant
+   without a limit (#1609).
 9. **A root is claimed once, and a crash between the claim and the start loses nothing.** A worker claims the row, takes the tree
    lease at token 1 (no false `Takeover` row), opens the payload under it (#1895), moves the record `queued -> running` with a compare-and-set under the lease, emits
    `onExecutionStart` and runs the first pass. A lost lease puts the row back (`requeueIfClaimed`); the sweep requeues a `Running` row
@@ -157,6 +161,15 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    dropped or failed for this: its record stays, each try is a warning (`root-queue.unstarted`, with the number of the try) and
    `agboss.instance.roots.held_back` counts the roots held back now. A cancel meanwhile is written on the tree and read at the
    next try, by a strict read: a mark that cannot be read is unknown, never "not cancelled".
+
+   A root this instance cannot run, because it cannot open the payload or does not have the workflow, is not held back: its row goes back to the
+   queue at once, so it takes no place of its tenant's cap while it waits, and this instance's claims skip it (`refused`, #1609) for a pause that
+   doubles from 1 s to 4 min, told once (`root-queue.refused`). No skip is for good, for the cause may pass. The claims skip the later roots of
+   its thread too, but that is no guarantee of order: one may be claimed before the first refusal, or while the refused root is tried again. The
+   row says nothing of it: any instance that can run the root claims it. One instance's refusal ends no root, for the instance may be the one that is
+   configured wrong: a root nobody can run stays queued until it is cancelled. A root whose tree's lease is another's goes back in the same way and
+   is skipped for 1 s, 2 s, then 4 s at a time, or until that lease is released in this process: the row must be there for whoever can take the
+   lease (#1996). One wait serves all the skipped roots.
 
    **`onExecutionStart` is told at least once.** It is told after the record's move and before the first checkpoint, so a root
    begun again tells it again under the same `executionId`: whoever counts executions deduplicates by it.

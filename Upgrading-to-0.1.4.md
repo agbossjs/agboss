@@ -15,10 +15,10 @@ before that start:
 | What is deleted | When | What keeps it |
 | --- | --- | --- |
 | a finished run older than `runTtl`, of a workflow with no `@Memory` | the first retention sweeps | `retention: { runTtl: Ttl.Forever }` on `@Application`, or a duration that is long enough |
-| the older turns of a thread with a `@Memory`, past twice the window its readers see | the next run of that thread | `maxKeptTurns: Ttl.Forever` on the `@Memory` |
+| the older turns of a thread with a `@Memory`, past the `keptHistory` you set on it | the next run of that thread | `keptHistory: KeptHistory.Unlimited` on the `@Memory` |
 
 The execution history (`retention.executionRecords`) is not touched by either. Details: [`runTtl`](#every-workflow-without-a-memory-needs-runttl),
-[`maxKeptTurns`](#an-active-thread-keeps-a-window-of-turns).
+[`keptHistory`](#every-memory-needs-kepthistory).
 
 What was removed or renamed has no alias unless this page names one.
 
@@ -46,7 +46,7 @@ The defects of 0.1.3, each with what to do after the upgrade, are on [Known issu
 - Upgrade `@agboss/core`, `@agboss/cli` and every store and channel package you use to 0.1.4 together.
 - Make the changes of [What you change in your code](#what-you-change-in-your-code) that apply to you. Do it before the
   migration: `agboss db migrate` builds your application, so an application that does not assemble cannot migrate.
-- Set `runTtl` and `maxKeptTurns` as you want them (the warning at the top).
+- Set `runTtl` and `keptHistory` as you want them (the warning at the top).
 - Run `agboss check` until it passes.
 - If you attest your builds, build and attest again ([CLI, gates and evals](#cli-gates-and-evals)). A manifest of 0.1.3 stops the start.
 - Leave `idempotencySecret` and `piiSecret` as they are. A new `idempotencySecret` goes out later, in two rollouts, once every
@@ -249,16 +249,19 @@ export class SupportApplication {}
 - Such a workflow no longer stores its start input in `Turn.task`; the text there is `start <name> [stateless]`. Code that read the
   input from it takes it from the execution history.
 
-#### An active thread keeps a window of turns
+#### Every memory needs `keptHistory`
 
-A thread with a `@Memory` now keeps twice as many finished turns as its readers see (`uncompactedTurns × 2`). Older ones are removed when
-the next run of the thread begins, those of 0.1.3 too. A turn that a compaction has not summarised yet stays. If you need them all:
+A `@Memory` must say how much of a thread it keeps (#1661). Without it the application does not assemble:
+`[memory.kept-history-required]`.
 
 ```ts no-check: a fragment
-@Memory({ ttl: days(90), maxKeptTurns: Ttl.Forever })
+@Memory({ ttl: days(90), keptHistory: { maxSize: megabytes(8), maxTurns: 1000 } }) // under about 10 MB a thread
+@Memory({ ttl: days(90), keptHistory: KeptHistory.Unlimited }) // every turn, as 0.1.3 did
 ```
 
-See [Memory Management](Memory-Management#an-active-thread-keeps-a-window-of-turns-maxkeptturns-1661).
+Give a size, a number of turns or both; with both the limit reached first applies. The size counts what is stored after compaction. The
+oldest turns past the limit are removed when the next run of the thread begins, **those of 0.1.3 too**; a memory that compacts summarises
+them first. See [Memory Management](Memory-Management#how-much-of-a-thread-is-kept-kepthistory-1661).
 
 #### `sensitive` fields of an A2A agent need a `piiSecret`
 
@@ -337,6 +340,28 @@ const erasing = app.eraseData({ ownerId });
 await clock.advance(seconds(31));
 await erasing;
 ```
+
+#### Add a `piiSecret` only when the root queue is empty
+
+With a `piiSecret` a worker opens only sealed payloads: a root that `app.enqueue` queued before there was a secret is not run any more, and a worker
+that has no secret yet, or another one, cannot open the roots queued under it (#1609). Such a root stays queued. The worker says so once
+(`root-queue.refused`), leaves it to an instance that can open it, claims the other roots and tries it again now and then, at least every four
+minutes. Later roots of its thread may run before it. It is not ended `failed`, however long it waits, for the worker with the wrong secret may be
+the only one that cannot open it.
+
+So, to add a first `piiSecret` to an application that queues roots:
+
+1. Stop what calls `app.enqueue`, and let the workers empty the queue (`agboss.cluster.roots.queued` is 0).
+2. Stop every instance, then start all of them with the secret.
+3. Let the callers in again.
+
+If plain roots were left in the queue, a `root-queue.refused` warning names each one a worker met: cancel it, and queue it again under a new
+`idempotencyKey`. Or start an instance without the secret until it has run them; it cannot open the sealed ones and leaves them to the others.
+
+To replace a secret, name the old one in `previousPiiSecret`: the queued roots still open. Give both to every worker before an instance queues
+under the new one.
+
+A queued root of a workflow that no worker has waits in the same way, until an instance that has the workflow starts or you cancel it.
 
 #### Tenants take turns in the queues
 
@@ -566,8 +591,11 @@ models:
   Danish, Czech, Turkish and others (the list is in the changelog), and with class names beyond ASCII under more. Record the eval baselines and generate the
   observability files again there. Under `C`, `C.UTF-8` and `en_*` only names that English calls equal can change places.
 - An eval case can fail now for a tool that was called after a pause's deadline: those calls were in no list before (#886).
-- `agboss create` writes `.env` itself, with a random `AGBOSS_PII_SECRET` (#998). A script that copies `.env.example` over it must stop, or stored tokens no
+- `agboss create` writes `.env` itself, with a random `PII_SECRET` (#998). A script that copies `.env.example` over it must stop, or stored tokens no
   longer match. An existing project is not changed.
+- **A project's `.env` sets no `AGBOSS_*` variable**: that prefix is read from the process's own environment only, and `.env` lines with it are ignored
+  with a warning. A variable of your application under it (a `secret("AGBOSS_…")` of your own) moves out of the prefix, with the same value, or is set
+  in the process.
 
 ## What behaves differently
 
@@ -696,8 +724,13 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | | `isLeaseRemoved(tree)`, with `deleteEndedTreeMetadataBefore` | says that the lease of an ended tree was removed for good, so nobody waits for it. An ended tree with an open pause keeps its lease and its record |
 | `ChildExecutionQueueRepository` | `requeueIfClaimed(tenantId, executionId, claimedAt, queuedAt)` | one conditional update: the row is queued again only while it is `running` with this `claimedAt`. Never an insert |
 | | `findOpen(limit, after?)` | the ids of the queued and running children of every tenant, a page at a time |
+| | `hasClaimable(eligibility?, fairness?)` | whether `claimFirstByStatusQueuedOrderByDepthDesc` with the same arguments would claim a child for this instance now; a read (#1609). The roots of an instance wait only for such a child |
+| `RootExecutionQueueRepository` | `claimNextQueued(eligibility?, codecs?, fairness?, refused?)` | the new last argument names roots (`tenantId`, `executionId`) the instance cannot run: the claim skips them, and the later queued roots of their threads, and charges no one for them (#1609). A store that ignores it lets one such root stop the queue |
 | `ExecutionRecordRepository` | `appendIfRunAbsent(turn, context?)` | the record of a run is written once, however many instances try |
-| | `pruneThreadTurns(tenantId, threadId, keepLatest, …)` | removes finished turns past the window, never a running, paused, queued or pinned one, and what hangs on them |
+| | `pruneThreadTurns(tenantId, threadId, limits, compactions?, isPinned?)` | removes the summaries nobody reads and the finished turns past the limits (`turnsPastLimits`), never a running, paused, queued or pinned one, and what hangs on them ([Your own store](Your-own-store#the-limits-of-a-thread-1661)) |
+| | `addSummary(summary)` | writes nothing and answers `undefined` when a turn it newly covers is gone or already covered |
+| | `before`, `turnNumber` | answer `[]` and 0 for a turn that is gone, they do not throw |
+| | `findOpenRootsByThread(tenantId, threadId)` | every queued, running and paused record of the thread that names a run, read without its texts: what a cancel, a stop and a pause find the execution by ([Your own store](Your-own-store#the-open-roots-of-a-thread-findopenrootsbythread-1609)) |
 | | `append(turn, context?, expected?)` | refuses the write when the thread's owner is not the `expected` one |
 | | `createThread` | compares the workflow too, before it makes a swept thread again |
 | `FileRepository` | `deleteFile(file)` | removes one file of one owner; the same id of another owner stays |
@@ -707,6 +740,7 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | `PausePollRepository` | `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` | `seen` is required: an answer does not count when the pause was given to somebody else meanwhile |
 | `OutboundCallRepository` | `findByTenantIdAndIdempotencyKey`, `settle`, `pendingSince`, `findAllPendingByCounters` | an operator ends a call of unknown outcome; one of several settlements and attempts wins; application budgets see pending priced calls across all tenants (#1843) |
 | | `markPending` with `request` | the request of a new attempt is written over the recorded one; left out, that one stays (#1910) |
+| | `markPending` with `cost` | the declared price of a new attempt is written over the recorded one; `null` removes it; left out, that one stays (#1843) |
 | `RootExecutionQueueRepository` | `parkByTenantIdAndExecutionId`, `unparkByTenantIdAndExecutionId`, `findParked`, and `parked` in `countByStatus` | a paused root is claimed by nobody and comes back at its place in the order (#1890) |
 | `BuildStore` | `forgetExecutionBuilds(trees)` | removes the build identity of ended trees |
 | | `ensureSnapshot` | saves a snapshot that is absent, and waits for a sweep that is under way |
