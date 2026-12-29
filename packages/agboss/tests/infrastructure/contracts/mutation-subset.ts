@@ -16,6 +16,8 @@ const SUBSET: Readonly<Record<string, readonly (keyof StoreSet)[]>> = {
   "rate-limits": ["rateLimit"],
   "execution-stream": ["executionStream"],
   experiments: ["experiment"],
+  "experiments-runtime": ["experiment"],
+  "experiments-stores": ["experiment"],
   schedules: ["schedule"],
   "root-queue-memory-ops": ["rootExecutionQueue"],
   "root-queue-memory-variants": ["rootExecutionQueue"],

@@ -165,6 +165,8 @@ export const SHARDS = {
   "execution-stream": observability.executionStreamShard(),
   // #1665: online experiments — the ring, the statistics, the stores with their sticky pins
   experiments: experiments.experimentsShard(),
+  "experiments-runtime": experiments.experimentsRuntimeShard(),
+  "experiments-stores": experiments.experimentsStoresShard(),
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
   "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),
