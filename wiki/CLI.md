@@ -376,8 +376,9 @@ files using aliased or default imports of the target). Corrupt ledgers (`refacto
 commands before any write. `remove --workflow` refuses (exit 3) when the component is also used outside that workflow; otherwise
 `remove` unwires the resolved symbol from the arrays
 of `@Application`, `@Workflow`, `@Agent` and the other component decorators and from `.onRoute(toAgent(X)…)` side branches,
-drops the import and deletes the component's files and the tests that reference no other component (the application they run it on
-is none). A file that holds another component too is not deleted: exit 4 (`refactor.shared-file`), nothing written; move the other
+drops the import and deletes the component's files and its tests: a test that references no other component (the application it runs
+on is none), and the component's own test even when it also uses services or what the component imports. A test kept because it uses
+an unrelated component is listed in `checkByHand`. A file that holds another component too is not deleted: exit 4 (`refactor.shared-file`), nothing written; move the other
 one out, or pass `--keep-files`. Then the project as it would be is written to a throw-away copy
 and `agboss check` runs there: a project that fails is exit 3 (`refactor.breaks-graph`) with the problems and **nothing** is
 written. Only then the files are written, all or nothing: every new text lands under a temporary name first and a failure at any
