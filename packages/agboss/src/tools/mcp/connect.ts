@@ -179,13 +179,11 @@ export async function connectMcpServers(
       // a server used by a facade and not declared: nothing to connect to
       if (config === undefined) throw new McpError.Unavailable();
       const resolved = resolvedServerOf(handle.name, config, env);
-      const open = async (): Promise<McpLink> => {
-        const { client, tools } = await openClient(
-          makeTransport(handle.name, resolved, handle.headers, (request) =>
-            meshHttpHeaderOf(config.target?.application, request, identity.application),
-          ),
-          identity,
+      const open = async (closing: AbortSignal): Promise<McpLink> => {
+        const transport = makeTransport(handle.name, resolved, handle.headers, (request) =>
+          meshHttpHeaderOf(config.target?.application, request, identity.application),
         );
+        const { client, tools } = await openClient(transport, identity, closing);
         const problems = contractProblems(used, tools);
         if (problems.length > 0) {
           await client.close();

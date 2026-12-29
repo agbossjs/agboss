@@ -22,13 +22,14 @@ export interface McpLink {
 export class McpSession {
   #current: McpLink | undefined;
   #opening: Promise<McpLink> | undefined;
-  #isClosed = false;
+  /** Aborted by `close()`: a session still opening is given up. */
+  readonly #closing = new AbortController();
   /** Every session not closed yet, with its calls at work: a lost one is closed once they end. */
   readonly #calls = new Map<McpLink, number>();
 
-  /** `open` connects to the server and checks its contract; `opened` hears of each session that is used from then on. */
+  /** `open` connects to the server and checks its contract, until its signal aborts; `opened` hears of each session that is used from then on. */
   constructor(
-    private readonly open: () => Promise<McpLink>,
+    private readonly open: (closing: AbortSignal) => Promise<McpLink>,
     private readonly opened: (link: McpLink) => void,
   ) {}
 
@@ -62,15 +63,17 @@ export class McpSession {
   }
 
   async close(): Promise<void> {
-    this.#isClosed = true;
+    this.#closing.abort();
     this.#current = undefined;
     await Promise.all([...this.#calls.keys()].map((link) => link.client.close()));
     this.#calls.clear();
+    // its client is closed by the time it settles
+    await this.#opening?.catch(() => undefined);
   }
 
   async #connected(): Promise<McpLink> {
     if (this.#hasClosed()) throw new McpError.Unavailable({ isNotExecuted: true });
-    const link = await this.open();
+    const link = await this.open(this.#closing.signal);
     if (this.#hasClosed()) {
       await link.client.close();
       throw new McpError.Unavailable({ isNotExecuted: true });
@@ -83,7 +86,7 @@ export class McpSession {
 
   /** Read anew each time: `close()` may come while a session opens. */
   #hasClosed(): boolean {
-    return this.#isClosed;
+    return this.#closing.signal.aborted;
   }
 
   #callsOf(link: McpLink): number {

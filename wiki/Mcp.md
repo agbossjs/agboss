@@ -125,6 +125,10 @@ opens a new session and checks the contract again (#1609), and the call that met
 only when it names its `callId` and is signed for an AGBoss application (`target.application`). An answer that does not fit the declared output is
 `McpError.Contract`, and its message says that the call has run (#1763).
 
+Connecting to a server is bounded (#1609): every page of its `tools/list` is read, at most 1000 pages and
+10,000 tools — a server that lists more is `McpError.Contract` —, and the handshake with the whole list takes at most two
+minutes, else `McpError.Unavailable`. It holds at start and for a new session alike; closing the application ends it at once.
+
 The check of the arguments refuses only what the schema surely forbids; whenever that is not sure, the call goes out. It reads the dialects 2020-12 (a
 schema that names none), draft-07 and draft-06. No expression of a server runs here, for it could hold up the
 process and may be read differently over there: `pattern`, `patternProperties`, `format`, `uniqueItems`,

@@ -57,7 +57,8 @@ async function served(kind: keyof typeof UNKNOWN_SESSION) {
   const ran: unknown[] = [];
   const state = {
     isDown: false,
-    isStateless: false,
+    /** Holds every answer until it resolves. */
+    hold: undefined as Promise<void> | undefined,
     field: "q",
     work: undefined as (() => Promise<void>) | undefined,
   };
@@ -90,6 +91,7 @@ async function served(kind: keyof typeof UNKNOWN_SESSION) {
     const header = req.headers["mcp-session-id"];
     const session = typeof header === "string" ? header : undefined;
     got.push({ rpc: parsed?.method, session });
+    await state.hold;
     if (state.isDown) {
       res.writeHead(503).end();
       return;
@@ -302,12 +304,14 @@ describe("#1609: a remote MCP server dropped the session", () => {
 async function inProcess(
   pages: (cursor: string | undefined) => { tools: string[]; nextCursor?: string },
   call: () => Promise<void> = () => Promise.resolve(),
+  listing: () => Promise<void> = () => Promise.resolve(),
 ) {
   const mcp = new McpServer({ name: "kb", version: "1.0.0" }, { capabilities: { tools: {} } });
   const asked: (string | undefined)[] = [];
-  mcp.server.setRequestHandler(ListToolsRequestSchema, (request) => {
+  mcp.server.setRequestHandler(ListToolsRequestSchema, async (request) => {
     const cursor = request.params?.cursor;
     asked.push(cursor);
+    await listing();
     const { tools, ...next } = pages(cursor);
     return { tools: tools.map((name) => ({ name, inputSchema: { type: "object" } })), ...next };
   });
@@ -360,6 +364,88 @@ describe("#1609: the tools a server lists", () => {
 
     expect(asked).toEqual([undefined, "2", "3"]);
     await connections.close();
+  });
+});
+
+describe("#1609: a server that never ends its list, or its handshake", () => {
+  const LISTS_TOO_MUCH = expect.objectContaining({
+    message: expect.stringMatching(/lists more than/u) as unknown,
+  }) as unknown;
+  const failureOf = async (connecting: Promise<unknown>): Promise<unknown> =>
+    connecting.then(
+      () => "connected",
+      (error: unknown) => error,
+    );
+
+  it("ever new cursors: refused at the page limit; a list that ends there is read", async () => {
+    let page = 0;
+    const endless = await inProcess(() => ({ tools: [], nextCursor: String((page += 1)) }));
+    const failed = await failureOf(endless.connecting);
+
+    expect(failed).toBeInstanceOf(McpError.Contract);
+    expect(failed).toEqual(LISTS_TOO_MUCH);
+    expect(endless.asked).toHaveLength(1000);
+
+    let last = 0;
+    const long = await inProcess(() =>
+      (last += 1) === 1000 ? { tools: ["pay"] } : { tools: [], nextCursor: String(last) },
+    );
+    const connections = await long.connecting;
+    expect(await long.pay.invoke({}, ctx)).toEqual(PAID);
+    await connections.close();
+  });
+
+  it("too many tools in all: refused, no further page asked; as many as the limit are read", async () => {
+    const named = (count: number) => Array.from({ length: count }, (_, at) => `t-${String(at)}`);
+    let page = 0;
+    const many = await inProcess(() => ({ tools: named(6000), nextCursor: String((page += 1)) }));
+    const failed = await failureOf(many.connecting);
+
+    expect(failed).toBeInstanceOf(McpError.Contract);
+    expect(failed).toEqual(LISTS_TOO_MUCH);
+    expect(many.asked).toHaveLength(2);
+
+    const full = await inProcess(() => ({ tools: [...named(9999), "pay"] }));
+    await (await full.connecting).close();
+    expect(full.asked).toHaveLength(1);
+  });
+
+  it("slow pages, each within the SDK's own minute: given up two minutes after the start", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    let page = 0;
+    const slow = await inProcess(
+      () => ({ tools: [], nextCursor: String((page += 1)) }),
+      undefined,
+      () => new Promise((resolve) => setTimeout(resolve, 50_000)),
+    );
+    const failing = failureOf(slow.connecting);
+
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(slow.asked).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(await failing).toMatchObject({ code: "mcp.unavailable", isNotExecuted: true });
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(slow.asked).toHaveLength(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("close() ends a session that is still opening, at once", async () => {
+    const server = await served("foreign");
+    const { pay, connections } = await connected(server.url);
+    server.drop();
+    await pay.invoke({ q: "a" }, ctx);
+    let release = (): void => undefined;
+    server.state.hold = new Promise<void>((resolve) => (release = resolve));
+    const late = pay.invoke({ q: "b" }, ctx);
+    await vi.waitFor(() => {
+      expect(server.count("initialize")).toBe(2);
+    });
+
+    await connections.close();
+
+    expect(await late).toMatchObject({ kind: "error", cause: { isNotExecuted: true } });
+    release();
   });
 });
 
