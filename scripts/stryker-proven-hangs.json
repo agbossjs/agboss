@@ -1510,5 +1510,77 @@
     "anchor": "seen.add(key); const { state, outOfOrder } = undoing(arrived, undoables);",
     "kind": "wall-clock",
     "reason": "removing seen.add(key) leaves seen empty (seen.size stays 0 < maxStates), so walkCompensations re-enqueues every state forever on cyclic graphs (the first covering test, compensation-walk-repeated.test.ts 'a loop: one undo is not the undo of every run', is cyclic) in a synchronous BFS loop no JS timer can interrupt; CI rerun alone timed out at 819.2 s and reproduced locally as ETIMEDOUT"
+  },
+  {
+    "shard": "stream",
+    "file": "src/run/stream/stream-mask-window.ts",
+    "mutator": "MethodExpression",
+    "replacement": "Math.max(limit - back, last - 1)",
+    "anchor": "let at = Math.min(limit - back, last - 1);",
+    "kind": "wall-clock",
+    "reason": "last starts at Infinity, so Math.max(limit - back, last - 1) evaluates to Infinity; spacesUpTo's while (at >= 1 && !/\\s/u.test(text.charAt(at - 1))) at -= 1 loop spins synchronously forever because Infinity - 1 === Infinity and text.charAt(Infinity) is \"\", so no JS timer can interrupt it; CI rerun alone timed out at 789.4 s and reproduced locally as SIGALRM (exit 142) after 60 s on tests/execution-stream/stream-masker-edges.test.ts (stuck at 0/28)"
+  },
+  {
+    "shard": "stream",
+    "file": "src/run/stream/stream-mask-window.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const wholeAt = (text: string, at: number): number =>",
+    "kind": "wall-clock",
+    "reason": "wholeAt returns undefined, so in placesUpTo the guard at < 1 evaluates undefined < 1 (false) and the generator yields undefined forever; callers spreading [...placesUpTo(...)] or iterating for (const at of placesUpTo(...)) in settledOf past WINDOW_CAP (where text.slice(0, undefined) and text.slice(undefined) both return text, so masked + mask(rest) === whole is false for non-empty whole) spin synchronously forever with no JS timer able to interrupt; CI rerun alone timed out at 841.0 s and reproduced locally as SIGALRM (exit 142) after 60 s on tests/execution-stream/stream-masker-edges.test.ts (stuck at 0/28)"
+  },
+  {
+    "shard": "undo-registry",
+    "file": "src/flow/runtime/compensation/registry.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (undos.size === 0) this.#undos.delete(key);",
+    "kind": "wall-clock",
+    "reason": "if (false) prevents undoOnce's finally block from deleting the empty Map from this.#undos after the last undo finishes, so undosSettled(tree) loops forever on this.#undos.get(key) !== undefined awaiting Promise.allSettled([]) — a microtask loop that starves timers so no test timeout can fire; CI rerun alone exited 143 at 2400.2 s with no report, and reproduced locally as SIGALRM (exit 142) after 60 s on tests/flow/runtime/compensation-registry-units.test.ts (stuck at 0/18)"
+  },
+  {
+    "shard": "undo-registry",
+    "file": "src/flow/runtime/compensation/registry.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "undos.size !== 0",
+    "anchor": "if (undos.size === 0) this.#undos.delete(key);",
+    "kind": "wall-clock",
+    "reason": "when the last undo finishes, undos.size is 0, so undos.size !== 0 is false and undoOnce's finally block never deletes the empty Map from this.#undos; undosSettled(tree) then loops forever awaiting Promise.allSettled([]) in a microtask loop that starves timers so no test timeout can fire; CI rerun alone exited 143 at 2400.2 s with no report, and reproduced locally as SIGALRM (exit 142) after 60 s on tests/flow/runtime/compensation-registry-units.test.ts (stuck at 0/18)"
+  },
+  {
+    "shard": "undo-registry",
+    "file": "src/flow/runtime/compensation/registry.ts",
+    "mutator": "CallExpression",
+    "replacement": ";",
+    "anchor": "if (undos.size === 0) this.#undos.delete(key);",
+    "kind": "wall-clock",
+    "reason": "removing this.#undos.delete(key) leaves the empty Map in this.#undos after the last undo finishes, so undosSettled(tree) loops forever on this.#undos.get(key) !== undefined awaiting Promise.allSettled([]) in a microtask loop that starves timers so no test timeout can fire; CI rerun alone exited 1 at 615.1 s with no report, and reproduced locally as SIGALRM (exit 142) after 60 s on tests/flow/runtime/compensation-registry-units.test.ts (stuck at 0/18)"
+  },
+  {
+    "shard": "undo-unknown",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>",
+    "kind": "wall-clock",
+    "reason": "isRecord always returns undefined (falsy), so keepUnknownEffects computes own = [] and effectsIn returns []; for any non-empty effects, missing is never empty and the for (;;) loop reads all stored lists and saves new ones forever against the in-memory store whose promises settle as microtasks, starving timers so no test timeout can fire; CI rerun alone exited 143 at 2400.2 s with no report, and reproduced locally as SIGALRM (exit 142) after 60 s on tests/flow/runtime/compensation-unknown-effects-units.test.ts (stuck at 0/18)"
+  },
+  {
+    "shard": "undo-unknown",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const cut = (text: string): string => text.slice(0, TEXT_MAX);",
+    "kind": "wall-clock",
+    "reason": "cut returns undefined, so keepUnknownEffects writes effects whose name is dropped by JSON.stringify in treeValueOf; when read back, effectFrom rejects every entry because typeof effect.name !== \"string\", so own.flatMap(effectsIn) stays [] and missing is never empty, causing the for (;;) loop to append lists forever over immediately-settled in-memory promises (a microtask loop no test timeout can end); CI rerun alone timed out at 1715.4 s, and reproduced locally as SIGALRM (exit 142) after 60 s on tests/flow/runtime/compensation-unknown-effects-units.test.ts (stuck at 0/18)"
+  },
+  {
+    "shard": "undo-unknown",
+    "file": "src/flow/runtime/compensation/unknown-effects.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const placeOf = (effect: Readonly<Record<string, unknown>>) =>",
+    "kind": "wall-clock",
+    "reason": "placeOf returns undefined, so spreading ...undefined in effectFrom drops executionId, step, and callId from every read-back effect; isSame then fails to match any effect carrying executionId or callId, so missing is never empty and keepUnknownEffects's for (;;) loop appends lists forever over immediately-settled in-memory promises (a microtask loop no test timeout can end); CI rerun alone timed out at 2190.6 s, and reproduced locally as SIGALRM (exit 142) after 60 s on tests/flow/runtime/compensation-unknown-effects-units.test.ts (stuck at 0/18)"
   }
 ]

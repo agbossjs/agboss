@@ -36,16 +36,17 @@ const pairOf = (apps: readonly TestApp[]): readonly [TestApp, TestApp] => {
   return [first, second];
 };
 
-/** `count` roots queued in turn on both instances, and all of them over. */
+/** `count` roots queued in turn on both instances, each over before the next. */
 async function ranRoots(apps: readonly TestApp[], count: number): Promise<void> {
   const [first, second] = pairOf(apps);
+  const queue = first.resolve(RootExecutionQueueRepository);
   for (let one = 0; one < count; one += 1) {
     const { executionId } = await (one % 2 === 0 ? first : second).enqueue(VariantStart, task);
     await expect
-      .poll(async () => {
-        const queue = first.resolve(RootExecutionQueueRepository);
-        return (await queue.findByTenantIdAndExecutionId("default", executionId))?.endedAt;
-      })
+      .poll(
+        async () => (await queue.findByTenantIdAndExecutionId("default", executionId))?.endedAt,
+        { interval: 5 },
+      )
       .toBeDefined();
   }
 }

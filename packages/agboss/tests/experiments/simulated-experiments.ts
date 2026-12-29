@@ -94,6 +94,39 @@ export const rolledBackAt = (experiment: SimulatedExperiment, hours: number): re
     .filter(([, verdict]) => verdict.kind === "rollback")
     .map(([id]) => id);
 
+/** Whether `variantId` is rolled back by a look after `hours` hours, keeping the whole experiment's family size. */
+export const isRolledBackAt = (
+  experiment: SimulatedExperiment,
+  variantId: string,
+  hours: number,
+): boolean => {
+  const variant = experiment.variants[variantId];
+  if (variant === undefined) return false;
+  const verdict = evaluateVariants({
+    ...lookAt({ control: experiment.control, variants: { [variantId]: variant } }, hours),
+    variantCount: Object.keys(experiment.variants).length,
+  })[variantId];
+  return verdict?.kind === "rollback";
+};
+
+/** How many of `count` experiments from `seed` roll `v0` back by hour `by`. */
+export async function stoppedBy(
+  seed: number,
+  count: number,
+  traffic: Traffic,
+  rates: Rates,
+  by: number,
+): Promise<number> {
+  const random = seededRandom(seed);
+  let stopped = 0;
+  for (let one = 0; one < count; one += 1) {
+    const experiment = simulatedExperiment(random, traffic, rates);
+    if (isRolledBackAt(experiment, "v0", by)) stopped += 1;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return stopped;
+}
+
 /** The first look that rolls `variantId` back; `undefined` when none of them does. */
 export function firstRollbackOf(
   experiment: SimulatedExperiment,

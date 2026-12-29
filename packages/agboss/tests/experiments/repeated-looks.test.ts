@@ -7,6 +7,7 @@ import {
   rolledBackAt,
   simulated,
   simulatedExperiment,
+  stoppedBy,
   firstRollbackOf,
   type Traffic,
 } from "./simulated-experiments.js";
@@ -89,9 +90,9 @@ describe("a variant that is truly bad (#1665 B1, B2)", () => {
   ] as const)(
     "%s: is stopped in at least nine of ten experiments in time",
     async (_name, traffic, rates, by) => {
-      const { hours } = await simulated(77, 10, traffic, rates, true);
+      const stopped = await stoppedBy(77, 10, traffic, rates, by);
 
-      expect(hours.filter((hour) => hour <= by).length).toBeGreaterThanOrEqual(9);
+      expect(stopped).toBeGreaterThanOrEqual(9);
     },
   );
 });
