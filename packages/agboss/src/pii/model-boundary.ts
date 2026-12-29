@@ -19,7 +19,7 @@ import { revealedText, type PiiTokenMap } from "./tokens.js";
  * move's text and every tool-call and answer-tool argument revealed right after parsing, before any
  * DTO validation — the scope, the checkpoint and every step's code carry real values. Signed or encrypted thinking
  * stays as the model wrote it, tokens and all: its provider checks it when it goes back. 0.1.3 revealed the signed one too, so
- * a value the execution knows goes back to its token there.
+ * a value that a token of 0.1.3 stands for goes back to that token there.
  */
 
 /**
@@ -108,9 +108,7 @@ export async function maskForModel(
     },
   );
   const { tokens, cached, blocked, usage } = pass;
-  // after the whole request: a value may be found only behind the thinking that holds it
-  const all = { ...known, ...tokens };
-  const sent = masked.map((message) => sealedAsSigned(message, all));
+  const sent = masked.map((message) => sealedAsSigned(message, known));
   return { messages: sent, tokens, cache: cached, blocked, usage };
 }
 

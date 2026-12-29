@@ -25,7 +25,7 @@ export type PiiTokenMap = Readonly<Record<string, string>>;
 const TOKEN = new RegExp(TOKEN_FORM, "gu");
 
 /** 64 bits: two calls or branches that run at once do not see each other's tokens, so no two values may meet on one. */
-const SHORT = 16;
+export const SHORT = 16;
 
 /** The value as hashed: NFC, trimmed; emails lower-cased; numbers without separators. */
 export function normalisedValue(label: string, value: string): string {

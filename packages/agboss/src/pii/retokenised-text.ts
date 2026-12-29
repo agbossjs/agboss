@@ -1,5 +1,5 @@
 import { TOKEN_FORM } from "./mask-forms.js";
-import { normalisedValue, type PiiTokenMap } from "./tokens.js";
+import { normalisedValue, SHORT, type PiiTokenMap } from "./tokens.js";
 
 /** From this length on a value is found inside a longer word, and in another spelling. */
 const LONG = 8;
@@ -31,14 +31,19 @@ function patternOf(token: string, value: string): string {
     : `(${found})`;
 }
 
+/** Whether 0.1.3 issued the token: its digests began at 6 digits, and no later one is shorter than `SHORT`. */
+const isOf013 = (token: string): boolean =>
+  token.length - token.lastIndexOf(":") - ":>".length < SHORT;
+
 /**
- * The text with every value `tokens` knows put back to its token (#1609): `revealedText` undone. Nothing is searched for but
- * these values, and a token stays as it is, so a text that holds none of them is the same to the letter.
+ * The text with every value a token of 0.1.3 stands for put back to that token (#1609): what 0.1.3 revealed in it, undone. A
+ * later token is not used: its version reveals nothing in signed thinking, so a value there is the model's own word. An execution
+ * without a token of 0.1.3 has its text back to the letter.
  */
 export function retokenisedText(text: string, tokens: PiiTokenMap): string {
   const known = Object.entries(tokens)
     // a value of one character would be found everywhere
-    .filter(([, value]) => value.length >= 2)
+    .filter(([token, value]) => isOf013(token) && value.length >= 2)
     .sort(([, first], [, second]) => second.length - first.length);
   if (known.length === 0) return text;
   const patterns = known.map(([token, value]) => patternOf(token, value));

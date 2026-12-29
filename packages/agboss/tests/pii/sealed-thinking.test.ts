@@ -4,7 +4,12 @@
  * one has its tokens again: the provider gets the very text it signed, and never the value.
  */
 import { describe, expect, it } from "vitest";
-import { AIMessage, HumanMessage, type ContentBlock } from "../../src/langchain-adapter/index.js";
+import {
+  AIMessage,
+  HumanMessage,
+  ToolMessage,
+  type ContentBlock,
+} from "../../src/langchain-adapter/index.js";
 import { PiiAction } from "../../src/pii/index.js";
 import { maskedMessageOf } from "../../src/pii/message-mask.js";
 import { maskForModel, revealFromModel } from "../../src/pii/model-boundary.js";
@@ -12,6 +17,9 @@ import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { retokenisedText } from "../../src/pii/retokenised-text.js";
 
 const EMAIL = "alice@example.com";
+/** The tokens the 0.1.3 code makes of these values under the key `k`. */
+const EMAIL_013 = "<email:e96bd4>";
+const PHONE_013 = "<phone:138b76>";
 const set = new PiiPolicySet([], "k", [
   { value: EMAIL, label: "email", action: PiiAction.tokenize() },
 ]);
@@ -30,39 +38,57 @@ describe("#1609: sealed thinking at the model boundary", () => {
     const token = await tokenOf();
     const move = new AIMessage({ content: [signed, sealed, unsigned, text] });
 
-    const { messages } = await maskForModel(set, [move], { [token]: EMAIL });
+    const { messages } = await maskForModel(set, [move], { [EMAIL_013]: EMAIL });
 
     expect(messages[0]?.content).toEqual([
-      { ...signed, thinking: `write to ${token}` },
+      { ...signed, thinking: `write to ${EMAIL_013}` },
       sealed,
       { type: "thinking", thinking: `write to ${token}` },
       { type: "text", text: `to ${token}` },
     ]);
   });
 
-  it("has the token of a value the same request finds only after it", async () => {
-    const token = await tokenOf();
-    const move = new AIMessage({ content: [signed, text] });
-
-    const { messages, tokens } = await maskForModel(set, [move], {});
-
-    expect(messages[0]?.content).toEqual([
-      { ...signed, thinking: `write to ${token}` },
-      { type: "text", text: `to ${token}` },
+  it("keeps its 0.1.3 token when a later tool result spells the value differently and gets a token of its own", async () => {
+    const later = "+972 (50) 123-4567";
+    const phones = new PiiPolicySet([], "k", [
+      { value: later, label: "phone", action: PiiAction.tokenize() },
     ]);
-    expect(tokens).toEqual({ [token]: EMAIL });
+    const move = new AIMessage({ content: [{ ...signed, thinking: "call +972 50 123 4567" }] });
+    const result = new ToolMessage({ content: `is ${later}`, tool_call_id: "c1" });
+    const known = { [PHONE_013]: "+972 50 123 4567" };
+
+    const first = await maskForModel(phones, [move, result], known);
+
+    const [own] = Object.keys(first.tokens);
+    expect(own).toBe("<phone:c6a2d5f2175bbbce>");
+    expect(first.messages.map(({ content }) => content)).toEqual([
+      [{ ...signed, thinking: `call ${PHONE_013}` }],
+      `is ${String(own)}`,
+    ]);
+    // and in the next request, which holds both tokens
+    const next = await maskForModel(phones, [move, result], { ...first.tokens, ...known });
+    expect(next.messages[0]?.content).toEqual([{ ...signed, thinking: `call ${PHONE_013}` }]);
   });
 
-  it("is not searched for values the execution does not hold: the model wrote them, and signed them", async () => {
-    const { messages, tokens } = await maskForModel(
-      set,
-      [new AIMessage({ content: [signed] })],
-      {},
-    );
+  it.each([
+    ["name", "May", "May I ship it?"],
+    ["age", "10", "Step 10: ship it"],
+  ])(
+    "of a run started on 0.1.4 keeps the model's own word that is also a known %s",
+    async (label, value, thinking) => {
+      const own = new PiiPolicySet([], "k", [{ value, label, action: PiiAction.tokenize() }]);
+      const move = new AIMessage({ content: [{ ...signed, thinking }] });
+      const input = new HumanMessage(value);
+      const { tokens } = await maskForModel(own, [input], {});
+      expect(Object.values(tokens)).toEqual([value]);
 
-    expect(messages[0]?.content).toEqual([signed]);
-    expect(tokens).toEqual({});
-  });
+      // known from the checkpoint, and found in this very request
+      for (const known of [tokens, {}]) {
+        const { messages } = await maskForModel(own, [input, move], known);
+        expect(messages[1]?.content).toEqual([{ ...signed, thinking }]);
+      }
+    },
+  );
 
   it("in a message that is no model's it is a text like any other", async () => {
     const token = await tokenOf();
@@ -101,41 +127,41 @@ describe("#1609: sealed thinking at the model boundary", () => {
   });
 });
 
-describe("#1609: a text with its known values put back to their tokens", () => {
-  const MAIL = "<email:7f3a91c2d4e5b608>";
-  const PHONE = "<phone:00112233445566aa>";
+describe("#1609: a text with the values 0.1.3 revealed put back to its tokens", () => {
+  const MAIL = "<email:7f3a91>";
+  const PHONE = "<phone:001122>";
 
   it.each<[string, string, Record<string, string>, string]>([
     ["no value known", "to a@b.co", {}, "to a@b.co"],
     [
       "every place of every value",
       "a@b.co, 42, a@b.co",
-      { [MAIL]: "a@b.co", "<age:0011223344556677>": "42" },
-      `${MAIL}, <age:0011223344556677>, ${MAIL}`,
+      { [MAIL]: "a@b.co", "<age:001122>": "42" },
+      `${MAIL}, <age:001122>, ${MAIL}`,
     ],
     [
       "the longer of two values at one place",
       "Ann Lee, Ann",
-      { "<name:aaaaaaaaaaaaaaaa>": "Ann", "<name:bbbbbbbbbbbbbbbb>": "Ann Lee" },
-      "<name:bbbbbbbbbbbbbbbb>, <name:aaaaaaaaaaaaaaaa>",
+      { "<name:aaaaaa>": "Ann", "<name:bbbbbb>": "Ann Lee" },
+      "<name:bbbbbb>, <name:aaaaaa>",
     ],
     [
       "a token holds a value in its own text",
       `${MAIL} is an email`,
-      { "<word:aaaaaaaaaaaaaaaa>": "email" },
-      `${MAIL} is an <word:aaaaaaaaaaaaaaaa>`,
+      { "<word:aaaaaa>": "email" },
+      `${MAIL} is an <word:aaaaaa>`,
     ],
     [
       "a short value is a whole word only",
       "in 2042, 42nd, 42.",
-      { "<age:0011223344556677>": "42" },
-      "in 2042, 42nd, <age:0011223344556677>.",
+      { "<age:001122>": "42" },
+      "in 2042, 42nd, <age:001122>.",
     ],
     [
       "a value of 7 is short, one of 8 is found in a word",
       "x1234567 xabcdefgh",
-      { "<id:aaaaaaaaaaaaaaaa>": "1234567", "<id:bbbbbbbbbbbbbbbb>": "abcdefgh" },
-      "x1234567 x<id:bbbbbbbbbbbbbbbb>",
+      { "<id:aaaaaa>": "1234567", "<id:bbbbbb>": "abcdefgh" },
+      "x1234567 x<id:bbbbbb>",
     ],
     [
       "an e-mail in other letters is the same value",
@@ -146,8 +172,8 @@ describe("#1609: a text with its known values put back to their tokens", () => {
     [
       "another value in other letters is another",
       "ANN-MARIE Ann-Marie",
-      { "<name:aaaaaaaaaaaaaaaa>": "Ann-Marie" },
-      "ANN-MARIE <name:aaaaaaaaaaaaaaaa>",
+      { "<name:aaaaaa>": "Ann-Marie" },
+      "ANN-MARIE <name:aaaaaa>",
     ],
     [
       "a long number with other separators is the same value",
@@ -164,21 +190,27 @@ describe("#1609: a text with its known values put back to their tokens", () => {
     [
       "other spaces are the same value",
       "at 5  Main\nStreet",
-      { "<address:aaaaaaaaaaaaaaaa>": "5 Main Street" },
-      "at <address:aaaaaaaaaaaaaaaa>",
+      { "<address:aaaaaa>": "5 Main Street" },
+      "at <address:aaaaaa>",
     ],
-    ["a value of one character is not looked for", "a b", { "<id:aaaaaaaaaaaaaaaa>": "a" }, "a b"],
+    ["a value of one character is not looked for", "a b", { "<id:aaaaaa>": "a" }, "a b"],
     [
       "signs of a pattern are plain text",
       "a.b*(c) axb*(c)",
-      { "<id:aaaaaaaaaaaaaaaa>": "a.b*(c)" },
-      "<id:aaaaaaaaaaaaaaaa> axb*(c)",
+      { "<id:aaaaaa>": "a.b*(c)" },
+      "<id:aaaaaa> axb*(c)",
     ],
     [
       "a value of separators alone is found as it is held",
       "x ---------- y",
-      { "<id:aaaaaaaaaaaaaaaa>": "----------" },
-      "x <id:aaaaaaaaaaaaaaaa> y",
+      { "<id:aaaaaa>": "----------" },
+      "x <id:aaaaaa> y",
+    ],
+    [
+      "a token 0.1.3 made longer, for two values met on the shorter one, is its own up to 14 digits",
+      "Ann, Bob",
+      { "<name:aaaaaaaaaaaaaa>": "Ann", "<name:bbbbbbbbbbbbbbbb>": "Bob" },
+      "<name:aaaaaaaaaaaaaa>, Bob",
     ],
   ])("%s", (_, given, tokens, expected) => {
     expect(retokenisedText(given, tokens)).toBe(expected);
