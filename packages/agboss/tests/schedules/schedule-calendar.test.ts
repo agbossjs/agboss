@@ -35,6 +35,8 @@ function rawOf(expression: string, zone: string): RawSlots {
 const steppedBy = (next: (after: number) => number | undefined): RawSlots => ({
   next,
   within(after, upTo) {
+    if (!Number.isFinite(upTo))
+      throw new Error(`within() called with non-finite upTo: ${String(upTo)}`);
     let count = 0;
     let latest: number | undefined;
     for (let slot = next(after); slot !== undefined && slot <= upTo; slot = next(slot)) {

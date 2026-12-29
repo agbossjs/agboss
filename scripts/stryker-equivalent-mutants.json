@@ -2471,6 +2471,16 @@
   },
   {
     "package": "agboss",
+    "file": "src/core/made-change.ts",
+    "mutator": "LogicalOperator",
+    "line": "typeof error === \"object\" && error !== null && left.has(error);",
+    "original": "typeof error === \"object\" && error !== null",
+    "replacement": "typeof error === \"object\" || error !== null",
+    "nth": 1,
+    "reason": "typeof error === \"object\" || error !== null is always true in JavaScript (null has typeof \"object\"), so the expression reduces to left.has(error), which is equivalent for the same reason as the ConditionalExpression entries above: WeakSet.prototype.has returns false without throwing for primitives and null, and the module-private left WeakSet is only added to by duringChange under typeof error === \"object\" && error !== null, so no function or symbol can ever be in left. Cannot use a next-line LogicalOperator disable comment because line 28 has two && operators."
+  },
+  {
+    "package": "agboss",
     "file": "src/http/control-plane/change.ts",
     "mutator": "StringLiteral",
     "line": "new ControlPlaneRefusal(200, \"control.stream-failed\", \"the stream failed\", { mayHaveRun });",
