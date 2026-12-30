@@ -4098,5 +4098,15 @@
     "replacement": "false",
     "nth": 1,
     "reason": "#leave is private and called for each key of a copy of the map made in the same turn, each key once: the entry is there, and the check is for the type"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/refused-roots.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (known === undefined || refusal.queuedAt < known.queuedAt) first.set(key, refusal);",
+    "original": "refusal.queuedAt < known.queuedAt",
+    "replacement": "refusal.queuedAt <= known.queuedAt",
+    "nth": 1,
+    "reason": "only a refusal of the same key queued at the same time as the kept one differs: the count reads queuedAt and thread of the kept one alone, and those are equal in both"
   }
 ]

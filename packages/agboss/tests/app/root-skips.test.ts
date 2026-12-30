@@ -11,10 +11,13 @@ import {
   SKIPS_PER_LOOK,
   SkipsTold,
   skipsLogged,
+  type SkippedRoots,
 } from "../../src/app/remote/root-skips.js";
+import { passedOverSql } from "../../src/infrastructure/sqlite/sqlite-root-queue-skips.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { minutes, ms } from "../../src/units/index.js";
 
 const NOW = new Date("2026-01-05T09:00:10Z");
@@ -333,6 +336,34 @@ describe("#1616: a look whose rows a tenant's cap holds", () => {
   });
 });
 
+describe("#1609: a look that found nothing", () => {
+  it("tells of the refused roots beside the ones it cannot read", async () => {
+    const look = vi.fn((_skipped: SkippedRoots) => Promise.resolve());
+    const behind = vi.fn(() => Promise.resolve(4));
+    const unread = queuedRoot("unread", { queuedAt: new Date(5), payloadCodec: "c-1" });
+    const parts = {
+      queue: {
+        claimNextQueued: () => Promise.resolve(undefined),
+        codecBlocked: () => Promise.resolve({ count: 3, rows: [unread] }),
+      },
+      ...{ clock: new VirtualClock(), codec: { knownIds: [], unknownWait: minutes(10) } },
+      eligibility: () => Promise.resolve({ buildSequence: 3, entries: [] }),
+      log: { warn: vi.fn() },
+    } as never;
+
+    await claimedByLook(
+      parts,
+      { look, told: new SkipsTold() },
+      { current: () => [], since: [7], behind },
+    );
+
+    const [skipped] = look.mock.calls[0] ?? [];
+    expect(skipped).toMatchObject({ count: 4, unreadSince: [5, 7] });
+    expect(await skipped?.behind?.(9)).toBe(4);
+    expect(behind).toHaveBeenCalledWith(9);
+  });
+});
+
 describe("BlockedRoots with missing oldestQueuedAt", () => {
   it("handles undefined oldestQueuedAt when blocked > 0", async () => {
     const clock = new VirtualClock();
@@ -358,5 +389,11 @@ describe("BlockedRoots with missing oldestQueuedAt", () => {
     await blocked.look({ count: 0, unreadSince });
     expect(includes).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1609: what a claim on a SQLite file passes over", () => {
+  it("is no condition at all while there is nothing to pass over", () => {
+    expect(passedOverSql({ codecs: undefined, refused: [] }, "q")).toEqual({ sql: "", params: [] });
   });
 });
