@@ -222,6 +222,18 @@ describe("#1620 AC1 turns", () => {
     ).toBe(true);
   });
 
+  it("AC1: the open roots of a thread are the run's own: production's are never asked for a dry run's cancel or stop", async () => {
+    await seeded();
+    await production.append({ ...turn("run-live"), status: "running" });
+    await through.append({ ...turn("run-3"), status: "running" });
+    const asked = vi.spyOn(production, "findOpenRootsByThread");
+
+    const open = await through.findOpenRootsByThread(TENANT, "t-1");
+
+    expect(open.map((one) => one.runId)).toEqual(["run-3"]);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it("AC1: findByStatus and deleteIdleThreads see the overlay only", async () => {
     await seeded();
     await through.append({ ...turn("run-3"), status: "running" });

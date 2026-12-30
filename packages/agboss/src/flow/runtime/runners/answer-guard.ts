@@ -97,10 +97,10 @@ async function maskedForStream(
 
 /** An output guardrail blocked the answer: the visit's records go with its failure (#395 S6). */
 function blockedWith(error: unknown, result: LoopResult): never {
-  const { toolCalls, retrievals, judgeVerdicts, guardrailDecisions } = result;
+  const { toolCalls, retrievals, a2aCalls, judgeVerdicts, guardrailDecisions } = result;
   carryRecords(
     error,
-    { toolCalls, retrievals, judgeVerdicts, guardrailDecisions },
+    { toolCalls, retrievals, a2aCalls, judgeVerdicts, guardrailDecisions },
     CarriedOrder.Before,
   );
   throw error;

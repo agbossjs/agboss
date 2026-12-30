@@ -876,6 +876,8 @@ describe("pauseDeltasOf edge cases (#1664)", () => {
     );
     expect("deltas" in active).toBe(true);
     if (!("deltas" in active)) return;
+    const bucket = Math.floor(askedAt.getTime() / SETTINGS.bucketWidthMs);
+    expect(active.deltas[1]?.runPhase).toBe(`pause-cohort:${String(bucket)}`);
     const [delta] = active.deltas;
     expect(delta?.runPhase.split(":")[1]).toHaveLength(32);
     expect(delta?.countedUntil.getTime()).toBe((delta?.expiresAt.getTime() ?? 0) + COUNTED_FOR);

@@ -17,6 +17,8 @@ import { days, usd } from "../../src/units/index.js";
 const KEY = "k-1";
 const LEDGER_ID = "outbound:k-1:price";
 
+const LEDGER_KEY = { id: LEDGER_ID, madeAt: new VirtualClock().now() };
+
 const budget = {
   budget: { name: "tenant-daily" },
   scope: BudgetScope.Tenant,
@@ -95,6 +97,36 @@ describe("#1843: BudgetMeter.bookOnce", () => {
 
     expect(meter.exhausted.aborted).toBe(true);
     expect(meter.exhausted.reason).toMatchObject({ code: "limit.budget" });
+  });
+
+  it("replayed twice: written once, the second time known as counted", async () => {
+    const { ledger, meterOf, counters, price, marked } = setup();
+    const meter = meterOf();
+    await meter.refresh();
+    const saveAll = vi.spyOn(ledger, "saveAll");
+
+    expect(await meter.bookOnce(price, counters, KEY)).toEqual(marked);
+    expect(await meter.bookOnce(price, counters, KEY)).toEqual(marked);
+
+    expect(saveAll).toHaveBeenCalledOnce();
+    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+  });
+
+  it("while its write fails nothing in flight is stopped, even at a limit others reached; once written, the pass is, at no step's path", async () => {
+    const { ledger, meterOf, counters, price } = setup();
+    const other = meterOf();
+    other.tally([{ ...price, costUsd: usd(1), ledgerKey: { ...LEDGER_KEY, id: "other" } }]);
+    await other.settled();
+    const meter = meterOf();
+    await meter.refresh();
+    expect(meter.remaining()).toBe(0);
+    vi.spyOn(ledger, "saveAll").mockRejectedValueOnce(new Error("ledger down"));
+
+    await meter.bookOnce(price, counters, KEY);
+    expect(meter.exhausted.aborted).toBe(false);
+
+    await meter.bookOnce(price, counters, KEY);
+    expect(meter.exhausted.reason).toMatchObject({ code: "limit.budget", path: [] });
   });
 
   it("the ledger keeps its entry no more: final, nothing is left to write", async () => {

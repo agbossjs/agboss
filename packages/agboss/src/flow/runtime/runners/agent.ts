@@ -185,9 +185,9 @@ export async function agentVisit(
     deps.observer?.onAgentEnd({ ...base, name, output: value, costUsd: totalCost(usage) }),
   );
   const read = readInput(deps.graph, node, state).read;
-  const { approvals, piiTokens, toolCalls, retrievals, judgeVerdicts } = result;
+  const { approvals, piiTokens, toolCalls, retrievals, a2aCalls, judgeVerdicts } = result;
   const guardrailDecisions = [...result.guardrailDecisions, ...guarded.decisions];
-  const records = { toolCalls, retrievals, judgeVerdicts, guardrailDecisions };
+  const records = { toolCalls, retrievals, a2aCalls, judgeVerdicts, guardrailDecisions };
   return {
     value,
     read,

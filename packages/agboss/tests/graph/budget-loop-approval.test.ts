@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { ChannelSendError } from "../../src/flow/runtime/pause.js";
 import { makeApprovalNode } from "../../src/graph/agent-loop/approval-node.js";
+import { inToolCallFrame } from "../../src/flow/context/frame.js";
 import { awaitingApproval } from "../../src/graph/agent-loop/boundary.js";
 import { callStepOf, declinedCallRecordOf } from "../../src/graph/agent-loop/call-records.js";
 
@@ -64,7 +65,7 @@ function setup(options: { tool?: object | undefined; approval?: object | undefin
     approval,
   };
   vi.mocked(awaitingApproval).mockReturnValue([call] as never);
-  return { node: makeApprovalNode(deps as never), requestApproval };
+  return { node: makeApprovalNode(deps as never), requestApproval, deps };
 }
 
 beforeEach(() => {
@@ -130,6 +131,30 @@ describe("#1366: the spend of an approval", () => {
     });
     expect(out.usage).toEqual([]);
   });
+
+  it.each([
+    ["the tool's name", {}, "service:sms", "tool:write-tool"],
+    ["the tool's own cost caller", { costCaller: "rag:desk" }, "service:sms", "rag:desk"],
+    ["the caller the spend names itself", {}, "pii:policy", "pii:policy"],
+  ])(
+    "#1609: what the ask's code pays is tallied at once and is the loop's, under %s",
+    async (_name, extra, given, caller) => {
+      const { deps, node } = setup({
+        tool: { name: "write-tool", approval: "ch", input: {}, ...extra },
+      });
+      const tally = vi.fn((records: readonly UsageRecord[]) => records);
+      Object.assign(deps.budgets, { tally });
+      vi.mocked(inToolCallFrame).mockImplementationOnce((_id, services, work) => {
+        services.reportUsage?.(record(0.5, given));
+        return work();
+      });
+
+      const out = await node(stateOf(), undefined);
+
+      expect(tally).toHaveBeenCalledExactlyOnceWith([record(0.5, caller)], ["a"]);
+      expect(out.usage).toEqual([record(0.5, caller), record(0.25, "interpreter")]);
+    },
+  );
 
   it("a declined call never runs: its record is made here, and what the interpreter cost is still the loop's", async () => {
     const { node, requestApproval } = setup();

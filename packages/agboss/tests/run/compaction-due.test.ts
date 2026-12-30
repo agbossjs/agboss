@@ -67,6 +67,18 @@ describe("#1661: dueOf", () => {
     expect(ids(dueOf(every(1), records, []))).toEqual(["t1"]);
   });
 
+  it("a failed run before an unfinished turn lets none behind that turn through", () => {
+    const records = [turnOf("bad", "failed"), ...answered(1, 2), turnOf("live", "paused")];
+
+    expect(ids(dueOf(every(1), [...records, ...answered(4, 9)], []))).toEqual(["t1", "t2"]);
+  });
+
+  it("only the turns behind the unfinished one are counted as waiting for it, not those before", () => {
+    const records = [...answered(1, 15), turnOf("live", "paused"), ...answered(17, 26)];
+
+    expect(ids(dueOf(every(1), records, []))).toEqual(ids(answered(1, 15)));
+  });
+
   it("goes on without the unfinished turn once twenty finished ones wait behind it", () => {
     const behind = (count: number) => [turnOf("live", "paused"), ...answered(1, count + 2)];
 

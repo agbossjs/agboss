@@ -1,3 +1,4 @@
+import { spendServicesOf } from "./spend-services.js";
 import { unrefusedBudgetServicesOf } from "./budget-services.js";
 import { takeLostSpend } from "./lost-spend-store.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
@@ -8,7 +9,7 @@ import type { UsageRecord } from "../../finops/usage.js";
 import type { FrameServices } from "../context/frame.js";
 import type { EndedChildRecord } from "./child-records.js";
 import type { RuntimeNode } from "./graph-model.js";
-import { budgetServicesOf, countedServiceSpend, type ExecutionLimits } from "./limits.js";
+import { budgetServicesOf, type ExecutionLimits } from "./limits.js";
 import type { ApprovalRecord } from "../../pause/index.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { CompensationEntry } from "../compensation.js";
@@ -17,6 +18,7 @@ import type { UnsettledCallEntry } from "../../graph/agent-loop/tool-data.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
 import type { ActionCallRecord } from "./action-calls.js";
+import { a2aRecordersOf } from "./pause-calls.js";
 import type { A2ACallRecord } from "./a2a-calls.js";
 import type {
   GuardrailDecisionRecord,
@@ -132,19 +134,14 @@ export function reportingOf(
     compensations: [],
   };
   const services: FrameServices = {
-    reportUsage: (record: UsageRecord): void => {
-      reported.usage.push(countedServiceSpend(limits, node, path, record));
-    },
-    tally: (record, isLate) => countedServiceSpend(limits, node, path, record, isLate),
+    ...spendServicesOf(limits, node, path, reported.usage),
     recordChild: (record: EndedChildRecord): void => {
       reported.children.push(record);
     },
     recordActionCall: (record: ActionCallRecord): void => {
       reported.actionCalls.push(record);
     },
-    recordA2ACall: (record: A2ACallRecord): void => {
-      reported.a2aCalls.push(record);
-    },
+    ...a2aRecordersOf(reported.a2aCalls),
     keepPiiTokens: (tokens: PiiTokenMap): void => {
       reported.piiTokens = { ...reported.piiTokens, ...tokens };
     },

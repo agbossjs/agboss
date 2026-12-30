@@ -16,6 +16,12 @@ import type { InterruptReason } from "../../app/interrupt-types.js";
 export interface FrameServices extends CallRecorders {
   readonly reportUsage?: (usage: UsageRecord) => void;
   /**
+   * `reportUsage` of spend whose caller is final (#1609): what a tool call of the step's agent paid stays `tool:<name>` (or its
+   * `costCaller`) as the ledger has it, never the step's. Only the step's own loop asks for it: a child's spend goes to its
+   * parent by `reportUsage`, under the parent's step's name.
+   */
+  readonly reportNamedUsage?: (usage: UsageRecord) => void;
+  /**
    * Counts what a call was billed in the budgets and their ledger at once (#1872), and gives the record back as the
    * ledger has it: whoever asked keeps that one. `isLate`: the step's record is closed and shows the call already, so
    * the ledger alone takes its price.

@@ -29,6 +29,11 @@ import { markAsked } from "./pause-asked.js";
 import { pauseTallyOf } from "../../pause/pause-tally.js";
 import { seenOf } from "../../infrastructure/pause-seen.js";
 import type { ComponentRecord } from "./records.js";
+import {
+  pauseInterruptOf,
+  recordCallsBeforePause,
+  type PauseInterruptValue,
+} from "./pause-calls.js";
 
 /**
  * The pause step (#267 S35): a waiting tool call is recorded by its step's idempotency key before
@@ -73,11 +78,6 @@ export interface StepAnswer {
   readonly by: string;
   /** What reading a free-text reply cost (its interpreter's calls): the step's spend from now on. */
   readonly usage: readonly UsageRecord[];
-}
-
-/** What the interrupt of a pause carries: its id only (the record has the rest). */
-export interface PauseInterruptValue {
-  readonly pauseId: string;
 }
 
 /** A pause that was withdrawn before its answer (its branch cancelled, #267 AC10). */
@@ -256,6 +256,8 @@ async function sentOnce(site: PauseStepSite, pause: PauseRecord): Promise<StepAn
 export async function pauseStep(site: PauseStepSite, question: PauseQuestion): Promise<StepAnswer> {
   const found = await openedPause(site, question);
   assertSameQuestion(found, question);
+  // entered again: what its channel's code asked of A2A agents then is the step's still (#1609)
+  await recordCallsBeforePause(site.frame, found);
   const pause = await livePauseAfter(site.pauses, found);
   const isPending = pause.status === PauseStatus.Pending;
   if (isPending) site.signal?.throwIfAborted();
@@ -266,14 +268,15 @@ export async function pauseStep(site: PauseStepSite, question: PauseQuestion): P
     isLeft = !isPending;
   }
   site.signal?.throwIfAborted();
-  let resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
+  const asked = pauseInterruptOf(pause.pauseId, site.frame);
+  let resumed = interrupt<PauseInterruptValue, unknown>(asked);
   // a resume's value names the pause it answers: one that names an earlier pause of this step that is spent — closed,
   // or its answer taken (#1571: an ask expired before a lift; an approval taken before the move's next) — was that
   // pause's, so this one waits at the step's next interrupt (its LangGraph id may be the earlier one's: the floor gives a
   // task's interrupts one id); any other value is a bug, loud.
   // A value that hands down an answer this build does not take (#1614) lets the step go no further: it waits on
   while (isLeft || (await isSpentPauseOfStep(site.pauses, pause, resumed)))
-    resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
+    resumed = interrupt<PauseInterruptValue, unknown>(asked);
   // a resume answers a pause through its record, never through the interrupt's value
   throw new TypeError(`pause ${pause.pauseId} was resumed without a recorded decision`);
 }

@@ -1,6 +1,6 @@
 /**
  * #863, decision 142: the step through the replay session on its own — what is recorded (a plain outcome, whole, read back the
- * same), what never is (an error or a pause, approvals, undo entries, live tools, an outcome that does not survive JSON or the
+ * same), what never is (an error or a pause, approvals, undo entries, calls to peers, live tools, an outcome that does not survive JSON or the
  * strict shape), and what a hit hands on (no spend, `isReplayed`, the cost kept as telemetry).
  */
 import { describe, expect, it } from "vitest";
@@ -163,7 +163,7 @@ describe("what a step keeps: stepPayloadOf", () => {
     expect(stepPayloadOf(stepped(outcomeOf({ value: { value: { v: value } } })))).toBeUndefined();
   });
 
-  it("a finish's output and a value's variant and finish are kept; the spend, the approvals, the undo entries and the mark of a replay are not", () => {
+  it("a finish's output and a value's variant and finish are kept; the spend, the approvals, the undo entries, the peers' calls and the mark of a replay are not", () => {
     const payload = stepPayloadOf(
       stepped(
         outcomeOf({
@@ -171,6 +171,7 @@ describe("what a step keeps: stepPayloadOf", () => {
           value: { value: { v: 1 }, variant: "VariantDto", finish: "end" },
           approvals: [],
           compensations: [],
+          a2aCalls: [],
           isReplayed: true,
         }),
       ),
@@ -406,6 +407,10 @@ describe("a step through the hook", () => {
   it.each([
     ["approvals", { approvals: asFixture<NodeOutcome["approvals"]>([{ id: "a" }]) }],
     ["undo entries", { compensations: asFixture<NodeOutcome["compensations"]>([{ id: "u" }]) }],
+    [
+      "a call to a peer (#1609)",
+      { a2aCalls: asFixture<NodeOutcome["a2aCalls"]>([{ agent: "p" }]) },
+    ],
     ["an outcome the strict shape refuses", { value: { value: { n: 1n } } }],
   ])("a step with %s is run live and never kept", async (_name, over) => {
     const store = new MemoryStore();

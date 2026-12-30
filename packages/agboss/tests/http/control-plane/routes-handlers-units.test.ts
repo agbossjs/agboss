@@ -238,6 +238,9 @@ describe("hold, pause, schedule, and thread routes", () => {
       }
     }
 
+    await expect(planned(timeout, { unit: "weeks", amount: 1 })).rejects.toThrow(
+      'timeout is a whole number of milliseconds, or { "unit": "ms" | "days", "amount": a number above 0 }',
+    );
     for (const sent of [
       { unit: "weeks", amount: 1 },
       { unit: "days", amount: 0 },

@@ -6,8 +6,10 @@ import { StoreError } from "../../../src/core/error-families/store-errors.js";
 import { systemClock } from "../../../src/infrastructure/clock.js";
 import {
   assertLockWaitBudget,
+  saidBy,
   startupLockTimeout,
   whileBusy,
+  type LockTry,
 } from "../../../src/infrastructure/sqlite/sqlite-lock-wait.js";
 import { ms } from "../../../src/units/index.js";
 
@@ -167,6 +169,33 @@ describe("#1356: the tries after a busy answer", () => {
 
     const promise = Promise.resolve("same");
     expect(await whileBusy(database(), () => promise)).toBe("same");
+  });
+
+  it("a try says whether its statements left a transaction open, however they ended; a file they closed has none", () => {
+    const db = database();
+    const current: LockTry = {};
+    saidBy(current, db, () => {
+      db.exec("BEGIN");
+    })();
+    expect(current.isInTransaction).toBe(true);
+    expect(
+      saidBy(current, db, () => {
+        db.exec("ROLLBACK");
+        return 7;
+      })(),
+    ).toBe(7);
+    expect(current.isInTransaction).toBe(false);
+    expect(() => {
+      saidBy(current, db, () => {
+        db.exec("BEGIN");
+        throw busy();
+      })();
+    }).toThrow("busy");
+    expect(current.isInTransaction).toBe(true);
+    saidBy(current, db, () => {
+      db.close();
+    })();
+    expect(current.isInTransaction).toBe(false);
   });
 
   it("a result that is no promise is returned at once, with no tick", () => {

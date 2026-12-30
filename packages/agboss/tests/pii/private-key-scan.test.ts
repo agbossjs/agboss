@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { findFormatRanges } from "../../src/pii/detectors/find.js";
 import { keyTextFrom, openPrivateKeyAt } from "../../src/pii/detectors/private-key.js";
 import { PiiKind } from "../../src/pii/kinds.js";
+import { NEAR_LINEAR, readingGrowth } from "../helpers/reading-growth.js";
 import { seeded } from "../helpers/seeded.js";
 import { keyTextByPattern } from "./private-key-by-pattern.js";
 
@@ -23,23 +24,13 @@ const KEY = new Set([PiiKind.PrivateKey]);
 const long = (lead: string, unit: string, size: number): string =>
   `${lead}${unit.repeat(Math.ceil(size / unit.length))} x`;
 
-/** The shortest of a few readings of each text, taken in turns: what else the machine does lengthens one, not all. */
-function readingTimes(...texts: readonly string[]): number[] {
-  const best = texts.map(() => Number.POSITIVE_INFINITY);
-  for (let round = 0; round < 7; round += 1)
-    texts.forEach((text, index) => {
-      const start = performance.now();
-      for (let again = 0; again < 3; again += 1) {
-        findFormatRanges(text, KEY);
-        openPrivateKeyAt(text);
-      }
-      best[index] = Math.min(best[index] ?? 0, performance.now() - start);
-    });
-  return best;
+/** Both readers, a few times over: one reading alone may be too short to measure. */
+function read(text: string): void {
+  for (let again = 0; again < 3; again += 1) {
+    findFormatRanges(text, KEY);
+    openPrivateKeyAt(text);
+  }
 }
-
-/** Between the four times of a reading in one pass and the sixteen of one that begins again at every character. */
-const NEAR_LINEAR = 10;
 
 const LEADS: readonly (readonly [string, string])[] = [
   ["a BEGIN line", BEGIN],
@@ -70,14 +61,11 @@ const UNITS: readonly (readonly [string, string])[] = [
 
 describe.each(LEADS)("after %s", (_lead, lead) => {
   it.each(UNITS)("a long run of %s is read in one pass", (_name, unit) => {
-    const [short = 0, whole = 0] = readingTimes(
-      long(lead, unit, 40_000),
-      long(lead, unit, 160_000),
-    );
+    const texts = { short: long(lead, unit, 40_000), long: long(lead, unit, 160_000) };
     // a reading too short to measure (it stopped within reach) is as good as linear
-    const bound = Math.max(short, 0.2) * NEAR_LINEAR;
+    const growth = readingGrowth(read, texts, { rounds: 7, measurable: 0.2 });
 
-    expect(whole).toBeLessThan(bound);
+    expect(growth).toBeLessThan(NEAR_LINEAR);
   });
 });
 

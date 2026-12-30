@@ -3748,5 +3748,495 @@
     "replacement": "\"\"",
     "nth": 1,
     "reason": "settledRecord is private and its return value only feeds count(\"ended\") and count(\"asked\") in interruptedQueued; \"\" is neither \"ended\" nor \"asked\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/response-usage.ts",
+    "mutator": "StringLiteral",
+    "line": ".map((match) => String(match[1]).replace(CACHE_DETAILS, \"\"))",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "in JSON the removed member stands between \"{\" or \",\" and \",\" or \"}\", so neither it nor the text put there touches another member; lastNumber matches only a quoted field name, a colon and digits, which the replacement does not hold, and the fields are read by lastNumber alone"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/store-call-inner.ts",
+    "mutator": "ArrowFunction",
+    "line": "preventExtensions: () => false,",
+    "original": "() => false",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "the result of a proxy's preventExtensions trap goes through ToBoolean (ECMA-262, [[PreventExtensions]] of a proxy) and nothing else reads it: undefined is the same refusal as false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/mesh/outbound-http.ts",
+    "mutator": "OptionalChaining",
+    "line": "? runningFrame()?.execution.tenant.tenantId",
+    "original": "runningFrame()?.execution",
+    "replacement": "runningFrame().execution",
+    "nth": 1,
+    "reason": "read only when signatureTo(audience) returned a signature, which needs signerOf(runningFrame()?.execution.tenant.application) to be defined, and signerOf(undefined) is undefined: a frame is running; both reads are in one synchronous expression, so it is the same frame, not closed between them"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/live-fetch.ts",
+    "mutator": "OptionalChaining",
+    "line": "throw new McpSessionLost(answer, mayRepeatMcp(init?.body, isSigned));",
+    "original": "init?.body",
+    "replacement": "init.body",
+    "nth": 1,
+    "reason": "reached only past `if (!isCall ...) return response`: isCall is toolCallsIn(init?.body).length > 0, which is false for an undefined body, so init is defined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/live-fetch.ts",
+    "mutator": "OptionalChaining",
+    "line": "if (!new Headers(init?.headers).has(SESSION_HEADER)) return response;",
+    "original": "init?.headers",
+    "replacement": "init.headers",
+    "nth": 1,
+    "reason": "reached only past `if (!isCall ...) return response`: isCall is toolCallsIn(init?.body).length > 0, which is false for an undefined body, so init is defined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/retokenised-text.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (known.length === 0) return text;",
+    "original": "known.length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "with no known token the pattern is TOKEN_FORM alone and groups.slice(2, 2) is empty, so findIndex gives -1, known[-1] is undefined and every match is replaced by itself: the same text, only later"
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/compact-before-run.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "const NOTHING_COMPACTED: CompactionOutcome = { usage: [], compacted: [], skipped: [] };",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 3,
+    "reason": "NOTHING_COMPACTED is used only when plan.compactions is empty, and its skipped is read only by skipped.includes(name) inside plan.compactions.map in pruneToLimits, which then runs for no element"
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/compaction-due.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const forced = lastLeaving === undefined ? 0 : finished.indexOf(lastLeaving) + 1;",
+    "original": "lastLeaving === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "finished holds records only, so finished.indexOf(undefined) is -1 and + 1 gives the same 0"
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/compaction-due.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "if (limits === undefined) return [];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "leavingOf's result is read only by leaving.findLast(isTurn) in dueOf; a string has no status, so isTurn is false for it and findLast gives undefined, as for an empty list"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-experiment.repository.ts",
+    "mutator": "ConditionalExpression",
+    "line": "(record) => record.expiresAt !== undefined && record.expiresAt < cutoff,",
+    "original": "record.expiresAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "the check is there for the type: undefined < cutoff compares NaN with a number and is false, so a record that never expires is left out either way"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-experiment.repository.ts",
+    "mutator": "ConditionalExpression",
+    "line": "value === undefined ? undefined : structuredClone(value);",
+    "original": "value === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "structuredClone(undefined) is undefined, so the branch and the clone answer the same"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-pauses.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof amount === \"number\" &&",
+    "original": "typeof amount === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "the check is there for the type: Number.isFinite(amount) on the next line is false for every value that is not a number, so what is not a number is refused either way"
+  },
+  {
+    "package": "agboss",
+    "file": "src/turns/kept-history.ts",
+    "mutator": "OptionalChaining",
+    "line": "const bytes = rows[at]?.bytes ?? 0;",
+    "original": "rows[at]?.bytes",
+    "replacement": "rows[at].bytes",
+    "nth": 1,
+    "reason": "at is a position of `rows` that `of` found a row at (keptBy), so rows[at] is never undefined: the optional chain is there for the type"
+  },
+  {
+    "package": "agboss",
+    "file": "src/turns/kept-history.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return row !== undefined && isWanted(row);",
+    "original": "row !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "positions are rows.keys(), so rows[at] is never undefined: the check is there for the type"
+  },
+  {
+    "package": "agboss",
+    "file": "src/turns/kept-history.ts",
+    "mutator": "OptionalChaining",
+    "line": "const fixed = live.reduce((sum, at) => sum + (rows[at]?.bytes ?? 0), summaryBytes);",
+    "original": "rows[at]?.bytes",
+    "replacement": "rows[at].bytes",
+    "nth": 1,
+    "reason": "at is a position of `rows` that `of` found a live row at, so rows[at] is never undefined: the optional chain is there for the type"
+  },
+  {
+    "package": "agboss",
+    "file": "src/turns/kept-history.ts",
+    "mutator": "EqualityOperator",
+    "line": ".filter((at) => at < cut)",
+    "original": "at < cut",
+    "replacement": "at <= cut",
+    "nth": 1,
+    "reason": "cut is a position of a readable row or Infinity; `others` holds only positions of rows that are not readable, all finite, so none is equal to cut"
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/input-refusal.ts",
+    "mutator": "ArrowFunction",
+    "line": "const body = await bodyTextOf(response.clone(), mostBytesOf(init)).catch(() => \"\");",
+    "original": "() => \"\"",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "a body that broke off is read only by parsedJson, for which JSON.parse(undefined) throws as JSON.parse(\"\") does (no exception type), and by refusalOfStatus, which finds no provider's error in either: every later value is the same"
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/input-refusal.ts",
+    "mutator": "StringLiteral",
+    "line": "const body = await bodyTextOf(response.clone(), mostBytesOf(init)).catch(() => \"\");",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "the text is no JSON, as \"\" is none: parsedJson gives NOT_JSON (no exception type) and isProviderSideBody false for both"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/evidence.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (limit >= 1) return 1;",
+    "original": "limit >= 1",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "with limit >= 1 every rate below is limit + share * (1 - limit) = limit * (1 - share) + share >= 1, clamped to 1 - LEAST_RATE as the limit itself is: each logRatio is events * log(1) + (runs - events) * log(1) = 0 and their mean of exp is exactly 1"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/evidence.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (limit >= 1) return 1;",
+    "original": "limit >= 1",
+    "replacement": "limit > 1",
+    "nth": 1,
+    "reason": "only limit = 1 differs, and there every rate is 1 + share * 0 = 1, clamped to 1 - LEAST_RATE as the limit itself is: each logRatio is 0 and their mean of exp is exactly 1"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-input.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (input.variants.length > MAX_VARIANTS)",
+    "original": "input.variants.length > MAX_VARIANTS",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "with at most MAX_VARIANTS variants the call checks as many weights of 0 under different names: each is a whole slot and their sum is 0, so checkedWeights finds no problem"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-input.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (input.variants.length > MAX_VARIANTS)",
+    "original": "input.variants.length > MAX_VARIANTS",
+    "replacement": "input.variants.length >= MAX_VARIANTS",
+    "nth": 1,
+    "reason": "only exactly MAX_VARIANTS differs: the call then checks that many weights of 0 under different names, in which checkedWeights finds no problem"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-changes.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "stepsBps = [],",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "nextStepOf asks each step whether it is over the weight: a text that is no number compares as NaN, which is over nothing, so find gives undefined as for no steps"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-service.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "await this.#checkedProfiles(change.addVariants ?? []);",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "#checkedProfiles reads only `profile` of each: a string has none, so flatMap drops it and validateProfiles gets the same empty list"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-service.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "checkedUnmonitored({ mode: record.mode, variants: change.addVariants ?? [] }, monitored);",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "asksOf reads only `maxSpendUsd` of each variant: a string has none, so there is no cap to ask for, as with no variant"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-service.ts",
+    "mutator": "StringLiteral",
+    "line": "? abortedRecord(next, variant.variantId, \"operator\", this.deps.now())",
+    "original": "\"operator\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "abortedRecord asks only whether `by` is \"guardrail\": anything else is the operator's"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/runnable-watch.ts",
+    "mutator": "StringLiteral",
+    "line": "if (this.#goneFor([\"build\", experimentId, variantId], isOffline) >= grace)",
+    "original": "\"build\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "the word only keeps the key apart from the one of the profile, [\"profile\", experimentId, variantId], which is not exported: any other word does"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/runnable-watch.ts",
+    "mutator": "StringLiteral",
+    "line": "return this.#goneFor([\"profile\", experimentId, variantId], isUnavailable) >= grace",
+    "original": "\"profile\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "the word only keeps the key apart from the one of the build, [\"build\", experimentId, variantId], which is not exported: any other word does"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/rollup-hours.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (own.bucketWidthMs !== widthMs) continue;",
+    "original": "own.bucketWidthMs !== widthMs",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "a period of another width has endedRuns <= totalRuns (0 until its turn, totalRuns - missing with missing >= 0 after it: withEnded adds ended roots only to periods of widthMs), so moved is 0 and it is set to what it was"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/rollup-hours.ts",
+    "mutator": "EqualityOperator",
+    "line": "return [...found].sort(([left], [right]) => (left < right ? -1 : 1)).map(([, one]) => one);",
+    "original": "left < right",
+    "replacement": "left <= right",
+    "nth": 1,
+    "reason": "left and right are two keys of one Map, never equal"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/slot-ring.ts",
+    "mutator": "EqualityOperator",
+    "line": "for (let at = SLOT_COUNT - 1; at > 0; at -= 1) {",
+    "original": "at > 0",
+    "replacement": "at >= 0",
+    "nth": 1,
+    "reason": "the one step more has at = 0 and other = word % 1 = 0: it swaps the first slot with itself"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/slot-ring.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (delta <= 0) continue;",
+    "original": "delta <= 0",
+    "replacement": "delta < 0",
+    "nth": 1,
+    "reason": "only delta = 0 differs: free is then slice(0, 0), empty, so nothing is short and nothing is claimed"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/candidate-sets.ts",
+    "mutator": "ArrowFunction",
+    "line": "void this.use(profile, () => Promise.resolve()).catch(() => undefined);",
+    "original": "() => Promise.resolve()",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "use awaits what work gives and the result is dropped here: undefined is awaited as a resolved promise is"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/candidate-sets.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (this.#entries.get(profile) === entry) this.#entries.delete(profile);",
+    "original": "this.#entries.get(profile) === entry",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "an entry leaves the map only by #leave: by evictUnused, never while a use of it is open, and the use that opened it is until the build ends; or by close, after which nothing is opened. So the map holds this entry or none, and deleting none does nothing"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/candidate-sets.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (entry === undefined) return;",
+    "original": "entry === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "#leave is private and called for each key of a copy of the map made in the same turn, each key once: the entry is there, and the check is for the type"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/remote/refused-roots.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (known === undefined || refusal.queuedAt < known.queuedAt) first.set(key, refusal);",
+    "original": "refusal.queuedAt < known.queuedAt",
+    "replacement": "refusal.queuedAt <= known.queuedAt",
+    "nth": 1,
+    "reason": "only a refusal of the same key queued at the same time as the kept one differs: the count reads queuedAt and thread of the kept one alone, and those are equal in both"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/own-files.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return other.size === 0 || !referencesOtherFiles(found.project, path, other);",
+    "original": "other.size === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "with no other file, referencesOtherFiles finds no declaration in the empty set and answers false: the second side is true as well"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/symbol-refs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) return undefined;",
+    "original": "!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "of all statements only import and export declarations have a moduleSpecifier: any other reads it as undefined, for which the next check returns undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/observer-filter.ts",
+    "mutator": "ConditionalExpression",
+    "line": "meta === undefined || (meta.workflows.length === 0 && meta.agents.length === 0)",
+    "original": "meta.workflows.length === 0 && meta.agents.length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "for a class that names neither, the filter made instead has two empty sets, and `lets` lets every name through an empty set: isWanted answers true as with no filter"
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/observer-filter.ts",
+    "mutator": "ConditionalExpression",
+    "line": "names.size === 0 || (name !== undefined && names.has(name));",
+    "original": "name !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "the set holds the names of decorated classes, which are strings: has(undefined) is false, as the first operand was"
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/shadow-shed.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const reason = run === undefined ? undefined : shedRuns.get(run);",
+    "original": "run === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "a WeakMap holds no undefined key: shedRuns.get(undefined) is undefined, the value of the other branch"
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/shadow-shed.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (run !== undefined && reason !== undefined) throw shedOf(run, provider, reason);",
+    "original": "run !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "the reason is read from the run: it is defined only when the run is, so the second operand implies the first"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/experiment-readers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (pin?.experimentId === undefined || pin.variantId === undefined) continue;",
+    "original": "pin.variantId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "a pin with no variant is then kept under JSON.stringify([experimentId, undefined]) = [experimentId, null], and holds are read by armKey of a string variantId alone: the entry is never read"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/variant-routing.ts",
+    "mutator": "ConditionalExpression",
+    "line": "experimentId === undefined",
+    "original": "experimentId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "released() is called only when isOfAborted answered true, and that returns false for a row with no experimentId"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/shadow-runner.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (record === undefined || variant === undefined || !isOpen(variant)) return undefined;",
+    "original": "record === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "the variant is found in the record (record?.variants.find): with no record it is undefined too, and the second operand returns the same"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/canary.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (ownBuild === undefined || self === undefined || rootExecutionId === null) return false;",
+    "original": "ownBuild === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "self is read from ownBuild (ownBuild?.ref?.buildId): with no own build it is undefined too, and the second operand returns the same"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/instance-experiments.ts",
+    "mutator": "ObjectLiteral",
+    "line": "leases: executionLeasesOf(leasing.repository, leasing.clock, {",
+    "original": "{\n      onLost: () => Promise.resolve(),\n    }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "every take on these leases is SHADOW_LEASE_TAKE (shadow-hold.ts), whose own onLost answers a promise: loss-noted.ts asks the leases' onLost only when the take has none, so this one is never called"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/instance-experiments.ts",
+    "mutator": "ArrowFunction",
+    "line": "onLost: () => Promise.resolve(),",
+    "original": "() => Promise.resolve()",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "every take on these leases is SHADOW_LEASE_TAKE (shadow-hold.ts), whose own onLost answers a promise: loss-noted.ts asks the leases' onLost only when the take has none, so this one is never called"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/experiment-readers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const policy = type === undefined ? undefined : holdPolicyOf(type);",
+    "original": "type === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "holdPolicyOf(undefined) is undefined too: declarationOf answers undefined for no class, and the policy is read of a workflow's declaration alone"
   }
 ]

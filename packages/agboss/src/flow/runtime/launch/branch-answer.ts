@@ -115,7 +115,8 @@ export function answeredEnd(
   const usage = joinedSpend(outcome.usage ?? [], [...arbiters, ...run.services]);
   run.live.spent.push(...usage);
   const stepRecords = visitStepsOf(site, { outcome, usage }); // #395 C3
-  const visited = { ...branchVisitOf(run), ...recordsOf(outcome) };
+  const a2aCalls = [...(outcome.a2aCalls ?? []), ...run.a2aCalls];
+  const visited = { ...branchVisitOf(run), ...recordsOf({ ...outcome, a2aCalls }) };
   const update = { ...visited, usage, ...compensations, stepRecords };
   // a quorum decided while its arbiters checked the answer: cancelled, its spend kept (#279 AC12)
   if (marked !== undefined && marked.mark === undefined)

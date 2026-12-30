@@ -234,6 +234,17 @@ export function countedServiceSpend(
   const copy = { ...record, caller: callerOfSpend(record, `${node.kind}:${node.id}`) };
   // a child's, reported to its parent's step: still one call of the pass
   const named = limits.budgets.made.renamed(record, copy);
+  return countedNamedSpend(limits, node, path, named, isLate);
+}
+
+/** `countedServiceSpend` of a record whose caller is final (#1609): a tool call's, under the tool's name. */
+export function countedNamedSpend(
+  limits: ExecutionLimits,
+  node: RuntimeNode,
+  path: readonly string[],
+  named: UsageRecord,
+  isLate = false,
+): UsageRecord {
   const at = [...path, node.id];
   const [kept = named] = isLate
     ? limits.budgets.tallyForLedger([named], at)

@@ -66,6 +66,11 @@ const marked = (text: string): WireMessage => ({
 });
 
 describe("#1618 AC1: where a cache checkpoint goes", () => {
+  it("a checkpoint names its lifetime only when it is given one", () => {
+    expect(cachePointOf()).toStrictEqual(POINT);
+    expect(cachePointOf("1h")).toStrictEqual({ cachePoint: { type: "default", ttl: "1h" } });
+  });
+
   it("a retention Converse cannot keep is refused naming it", () => {
     const day = () =>
       withCachePoints(bodyOf({}), PromptCaching.on({ retention: CacheRetention.OneDay }));

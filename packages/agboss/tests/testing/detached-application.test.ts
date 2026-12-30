@@ -162,6 +162,18 @@ describe("the proofs replace every store an application lists", () => {
     );
 
     expect(made).toEqual([]);
+
+    // nothing else finds the connection by another name: it goes with the store
+    const detachment = newDetachment();
+    const { TestEnvironment } = await import("../../src/testing/environment.js");
+    await TestEnvironment.of(
+      detachedApplicationOf(
+        applicationOf({ providers: [OwnConnection, OwnLedger] }),
+        undefined,
+        detachment,
+      ),
+    );
+    expect(detachment.shared.size).toBe(0);
   });
 
   it("an ordinary service stays the application's own", async () => {

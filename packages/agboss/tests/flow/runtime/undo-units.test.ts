@@ -246,6 +246,7 @@ interface SiteOptions {
   readonly clock?: VirtualClock;
   readonly interruptTimeout?: Milliseconds;
   readonly dtos?: ReadonlyMap<string, unknown>;
+  readonly prices?: UndoSite["prices"];
 }
 
 function siteOf(options: SiteOptions = {}): UndoSite {
@@ -286,6 +287,7 @@ function siteOf(options: SiteOptions = {}): UndoSite {
     interruptTimeout: options.interruptTimeout,
     stepEntries: undefined,
     reason: CompensationReason.ExecutionFailed,
+    ...(options.prices === undefined ? {} : { prices: options.prices }),
   };
   return site;
 }
@@ -368,6 +370,45 @@ describe("#633: what an entry is undone by", () => {
       );
     },
   );
+});
+
+describe("#1609: the declared prices of an undo's calls", () => {
+  /** The services the undo action finds in its frame. */
+  const servicesOf = async (options: SiteOptions) => {
+    let services: NonNullable<ReturnType<typeof currentFrame>>["services"] | undefined;
+    behaviour.run = () => {
+      services = currentFrame()?.services;
+      return Promise.resolve();
+    };
+    await undoneBy(BOOKED, siteOf(options));
+    return services;
+  };
+
+  it("are held and booked with the budgets of the tree, and refused by none", async () => {
+    const undoHold = vi.fn();
+    const prices = {
+      bookOnce: vi.fn(),
+      countersNow: vi.fn(() => []),
+      hold: vi.fn(() => undoHold),
+      releaseReservation: vi.fn(),
+    } satisfies NonNullable<UndoSite["prices"]>;
+
+    const services = await servicesOf({ prices });
+
+    expect(services?.reserveBudget?.("key-1", 0.5, [])).toBe(undoHold);
+    expect(prices.hold).toHaveBeenCalledExactlyOnceWith("key-1", 0.5, []);
+    await services?.bookOnce?.(PAID, [], "key-1");
+    expect(prices.bookOnce).toHaveBeenCalledExactlyOnceWith(PAID, [], "key-1");
+    expect(services?.breachIf).toBeUndefined();
+  });
+
+  it("have nowhere to go on a site with no budgets", async () => {
+    const services = await servicesOf({});
+
+    expect(services).toHaveProperty("reportUsage");
+    for (const name of ["bookOnce", "reserveBudget", "countersNow"])
+      expect(services).not.toHaveProperty(name);
+  });
 });
 
 describe("#633: the undo's events and its record", () => {

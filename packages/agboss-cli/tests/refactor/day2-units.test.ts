@@ -10,10 +10,12 @@ import { openProjectSource } from "../../src/cli/project-source.js";
 import { canonicalPrettyJson } from "../../src/refactor/canonical-json.js";
 import { ledgerItemsOf } from "../../src/refactor/ledger.js";
 import { moveCandidates } from "../../src/refactor/moves.js";
+import { ownFiles, refuseSharedFile } from "../../src/refactor/own-files.js";
 import { refuseSymlink, safeCassetteFiles, safeWalk } from "../../src/refactor/safe-fs.js";
 import {
   findAliasedImports,
   findTargetReferences,
+  importClosure,
   referencesOtherFiles,
 } from "../../src/refactor/symbol-refs.js";
 import { applyWorkspace } from "../../src/refactor/transaction.js";
@@ -688,6 +690,109 @@ describe("symbol-refs", () => {
     expect(referencesOtherFiles(project, "src/import-only.ts", other)).toBe(false);
     expect(referencesOtherFiles(project, "src/independent.ts", other)).toBe(false);
     expect(referencesOtherFiles(project, "src/missing.ts", other)).toBe(false);
+  });
+});
+
+describe("#1609: importClosure", () => {
+  it("follows imports and re-exports inside the project, and nothing else", () => {
+    const outer = freshRoot("closure");
+    const root = join(outer, "proj");
+    const files = {
+      "src/start.ts": [
+        'import { missing } from "./no-such-file.js";',
+        'import { outside } from "../../outside.js";',
+        'import { value } from "./barrel.js";',
+        "import odd from 123;",
+        "const local = [missing, outside, value, odd];",
+        "export { local };",
+        "",
+      ].join("\n"),
+      "src/barrel.ts": 'export { value } from "./value.js";\n',
+      "src/value.ts": 'import "./start.js";\nexport const value = 1;\n',
+      "src/other.ts": 'import "./start.js";\n',
+    };
+    writeFiles(outer, { "outside.ts": "export const outside = 1;\n" });
+    writeFiles(root, { "tsconfig.json": LEAN_TSCONFIG, ...files });
+    const project = openProjectSource({ root, files: Object.keys(files) });
+
+    expect([...importClosure(project, "src/start.ts")]).toEqual([
+      "src/start.ts",
+      "src/barrel.ts",
+      "src/value.ts",
+    ]);
+    expect([...importClosure(project, "src/gone.ts")]).toEqual(["src/gone.ts"]);
+  });
+});
+
+describe("#1609: the files that go with a removed component", () => {
+  const toolOf = (name: string, more = ""): string =>
+    `import { Tool } from "@agboss/core";\n${more}@Tool({ name: "${name}", description: "d" })\nexport class ${name === "refund-tool" ? "RefundTool" : "CreditTool"} {}\n`;
+
+  const foundOf = (files: Readonly<Record<string, string>>) => {
+    const { root, project } = projectOf("own-files", files);
+    const targets = targetsOf(project);
+    const target = targets.find((one) => one.name === "refund-tool");
+    if (target === undefined) throw new Error("no refund-tool");
+    return { found: { root, files: Object.keys(files), project, targets }, target };
+  };
+
+  it("its source and its own test go; a test of another component too is kept", () => {
+    const { found, target } = foundOf({
+      "src/refund.tool.ts": toolOf("refund-tool"),
+      "src/credit.tool.ts": toolOf("credit-tool"),
+      "tests/refund.tool.test.ts":
+        'import { RefundTool } from "../src/refund.tool.js";\nexport const used = RefundTool;\n',
+      "tests/both/refund.tool.test.ts":
+        'import { RefundTool } from "../../src/refund.tool.js";\nimport { CreditTool } from "../../src/credit.tool.js";\nexport const used = [RefundTool, CreditTool];\n',
+    });
+    const tests = new Set(["tests/refund.tool.test.ts", "tests/both/refund.tool.test.ts"]);
+
+    const { own, kept } = ownFiles(found, target, tests);
+
+    expect([...own]).toEqual(["src/refund.tool.ts", "tests/refund.tool.test.ts"]);
+    expect(kept).toEqual(["tests/both/refund.tool.test.ts"]);
+  });
+
+  // the component's file names a type another component's file declares for all: a test that did so would be kept
+  it.each([
+    ["src/kit.test.ts.d/refund.tool.ts", true],
+    ["src/refund.test.mts", false],
+  ])("only the end of a file's name makes it a test: %s goes: %s", (file, goes) => {
+    const { found, target } = foundOf({
+      [file]: toolOf("refund-tool", "export type Used = SharedCredit;\n"),
+      "src/credit.tool.ts": toolOf(
+        "credit-tool",
+        "declare global { interface SharedCredit { a: number; } }\n",
+      ),
+    });
+
+    const { own, kept } = ownFiles(found, target, new Set());
+
+    expect([...own]).toEqual(goes ? [file] : []);
+    expect(kept).toEqual(goes ? [] : [file]);
+  });
+
+  it("a file with another component in it is refused, and the refusal says what to do", () => {
+    const alone = foundOf({ "src/refund.tool.ts": toolOf("refund-tool") });
+    const shared = foundOf({
+      "src/refund.tool.ts": `${toolOf("refund-tool")}@Tool({ name: "credit-tool" })\nexport class CreditTool {}\n@Tool({ name: "fee-tool" })\nexport class FeeTool {}\n`,
+    });
+
+    expect(() => {
+      refuseSharedFile(alone.found, alone.target);
+    }).not.toThrow();
+    expect(() => {
+      refuseSharedFile(shared.found, shared.target);
+    }).toThrow(
+      expect.objectContaining({
+        code: "refactor.shared-file",
+        message: "src/refund.tool.ts also holds credit-tool, fee-tool; nothing was written",
+        advice: {
+          hint: "move it to a file of its own, or pass --keep-files",
+          details: { file: "src/refund.tool.ts", components: ["credit-tool", "fee-tool"] },
+        },
+      }) as Error,
+    );
   });
 });
 

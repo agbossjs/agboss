@@ -3,8 +3,8 @@
  * `queued` one, a Turn no compaction has summarised yet last, never another thread's.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
-import { usd } from "../../src/units/index.js";
+import { describe, expect, it, vi } from "vitest";
+import { bytes, usd } from "../../src/units/index.js";
 import { memoryStatusLog } from "../../src/turns/status-log.js";
 import { pruneMethods } from "../../src/turns/prune-turns.js";
 import { createSqliteTurnStore, type NewTurn, type TurnStatus } from "../../src/turns/index.js";
@@ -544,5 +544,70 @@ describe("#1689: removing a Turn and its answers is one step", () => {
 
     expect(await tasksOf(store, thread)).toEqual(["t1", "t2"]);
     expect(db.isTransaction).toBe(false);
+  });
+});
+
+describe("#1609: the summaries in a prune", () => {
+  /** A thread of three answered turns with `count` summaries of `memory`, the newest last. */
+  async function summarised(memory: string, count: number, text = "so far") {
+    const { store, thread, turns } = await threadOf(["answered", "answered", "answered"]);
+    for (let at = 0; at < count; at += 1) {
+      const covered = turns[Math.min(at, turns.length - 1)];
+      if (covered === undefined) throw new Error("turns");
+      await store.addSummary({
+        ...{ tenantId: "default", threadId: thread, workflow: "b", memory, costUsd: usd(0) },
+        ...{
+          fromTurnId: covered.id,
+          toTurnId: covered.id,
+          turns: 1,
+          text: `${text} ${String(at)}`,
+        },
+      });
+    }
+    const kept = async (): Promise<string[]> =>
+      (await store.latestSummaries("default", thread, memory, 9)).map((one) => one.text).sort();
+    return { store, thread, kept };
+  }
+  const ALL = [{ maxTurns: 9 }];
+
+  it("those of a memory no compaction writes any more go", async () => {
+    const { store, thread, kept } = await summarised("dropped", 2);
+
+    await store.pruneThreadTurns("default", thread, ALL, [{ memory: "other", summaries: 1 }]);
+
+    expect(await kept()).toEqual([]);
+  });
+
+  it("of a compaction the newest its readers see stay, one at least", async () => {
+    const { store, thread, kept } = await summarised("queue", 3);
+
+    await store.pruneThreadTurns("default", thread, ALL, [{ memory: "queue", summaries: 2 }]);
+    expect(await kept()).toEqual(["so far 1", "so far 2"]);
+    await store.pruneThreadTurns("default", thread, ALL, [{ memory: "queue", summaries: 0 }]);
+    expect(await kept()).toEqual(["so far 2"]);
+  });
+
+  it("take their part of the size", async () => {
+    const { store, thread } = await summarised("queue", 3, "x".repeat(5_000));
+    const limits = [{ maxSize: bytes(5_030) }];
+
+    const pruned = await store.pruneThreadTurns("default", thread, limits, [
+      { memory: "queue", summaries: 1 },
+    ]);
+
+    // the three turns alone would fit
+    expect(pruned.removed).toBe(2);
+    expect(await tasksOf(store, thread)).toEqual(["t3"]);
+  });
+
+  it("what is no limit is refused before the store is asked anything", async () => {
+    const { store, thread } = await threadOf(["answered"]);
+    const served = vi.fn((work: () => unknown) => work());
+    const methods = onDatabaseOf(store, (db) =>
+      pruneMethods(db, memoryStatusLog(new Map()), served as never),
+    );
+
+    await expect(methods.pruneThreadTurns("default", thread, [])).rejects.toThrow(RangeError);
+    expect(served).not.toHaveBeenCalled();
   });
 });

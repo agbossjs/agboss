@@ -1,3 +1,4 @@
+import { spendServicesOf } from "../spend-services.js";
 import { joinedSpend } from "../../../finops/pass-spend.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { interruptServicesOf } from "../interrupt-services.js";
@@ -12,6 +13,8 @@ import type { ExecutionStateType, ExecutionStateUpdate } from "../state.js";
 import type { FrameSpec } from "../../context/frame.js";
 import type { CompensationEntry } from "../../compensation.js";
 import type { PiiTokenMap } from "../../../pii/tokens.js";
+import { a2aRecordersOf } from "../pause-calls.js";
+import type { A2ACallRecord } from "../a2a-calls.js";
 import type { EndedChildRecord } from "../child-records.js";
 import { stepFrameAt } from "../step-frame.js";
 import type { VisitDeps } from "../visit.js";
@@ -21,7 +24,7 @@ import type { RuntimeLaunch } from "./runtime-launch.js";
 import type { RuntimeGraph, RuntimeNode } from "../graph-model.js";
 import { readInput } from "../scope.js";
 import { handledErrorFrame } from "../handled-error-frame.js";
-import { budgetServicesOf, countedServiceSpend } from "../limits.js";
+import { budgetServicesOf } from "../limits.js";
 import type { ScheduledBranch } from "./branch-schedule.js";
 
 /**
@@ -179,6 +182,8 @@ export interface BranchFrameRun {
   readonly live: LiveLaunch;
   readonly deps: VisitDeps;
   readonly services: UsageRecord[];
+  /** The calls its code made to `@A2AAgent`s (#1609). */
+  readonly a2aCalls: A2ACallRecord[];
   readonly children: EndedChildRecord[];
   piiTokens: PiiTokenMap;
   /** A failed per-item child's undone entries (#340): kept with its error. */
@@ -221,14 +226,11 @@ export function branchFrameOf(run: BranchFrameRun, view: ExecutionStateType): Br
     observer: deps.observer,
   });
   const services = {
-    reportUsage: (record: UsageRecord): void => {
-      run.services.push(countedServiceSpend(deps.limits, node, view.path, record));
-    },
-    tally: (record: UsageRecord, isLate?: boolean): UsageRecord =>
-      countedServiceSpend(deps.limits, node, view.path, record, isLate),
+    ...spendServicesOf(deps.limits, node, view.path, run.services),
     recordChild: (record: EndedChildRecord): void => {
       run.children.push(record);
     },
+    ...a2aRecordersOf(run.a2aCalls),
     keepPiiTokens: (tokens: PiiTokenMap): void => {
       run.piiTokens = { ...run.piiTokens, ...tokens };
     },

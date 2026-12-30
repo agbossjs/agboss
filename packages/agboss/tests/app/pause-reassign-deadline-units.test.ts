@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { deadlineAfter } from "../../src/app/pause-reassign-deadline.js";
 import type { PauseTarget } from "../../src/flow/runtime/pause-channel.js";
 import {
@@ -166,6 +167,28 @@ describe("#1307d: the deadline a reassignment sets", () => {
       expiryBound: PauseExpiryBound.RunDeadline,
     });
     expect(frame.treeStateOf).toHaveBeenCalledExactlyOnceWith({}, pause);
+  });
+
+  it("#1609: a run whose contexts name no deadline has none: the bound is the quorum's", async () => {
+    const to = target({ name: "beta-tool-approval", timeout: hours(2) });
+    frame.treeStateOf.mockReset();
+    frame.treeStateOf.mockResolvedValue({ contexts: {} });
+
+    expect(await after({}, { to, pause: { ...PAUSE, boundAt: at(1_000_000) } })).toEqual({
+      expiresAt: at(1_000_000),
+      expiryBound: PauseExpiryBound.Quorum,
+    });
+  });
+
+  it("#1609: a run's deadline that is no time is refused, naming the record and the field", async () => {
+    const to = target({ name: "beta-tool-approval", timeout: hours(2) });
+    frame.treeStateOf.mockReset();
+    frame.treeStateOf.mockResolvedValue({ contexts: { deadline: { at: "soon" } } });
+
+    const error = await refusal(after({}, { to, pause: { ...PAUSE, boundAt: at(1_000_000) } }));
+
+    expect(error).toBeInstanceOf(StoreError.UnreadableRecord);
+    expect(error).toMatchObject({ record: "execution", fields: "execution deadline" });
   });
 
   it("#1609: a bound the pause's record names is kept, and the checkpoint is not read for it", async () => {

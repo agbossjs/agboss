@@ -196,6 +196,22 @@ describe("completedForUndo", () => {
     expect(services?.breachIf).toBeUndefined();
   });
 
+  it("a site with no budgets gives the step no booking of its own (#1609)", async () => {
+    let services: object | undefined;
+    const instance = {
+      execute: () => {
+        services = currentFrame()?.services;
+        return Promise.resolve({ done: true });
+      },
+    };
+
+    await completedForUndo(siteOf(instance), stepOf(BookAction));
+
+    expect(services).toHaveProperty("reportUsage");
+    for (const name of ["bookOnce", "reserveBudget", "countersNow"])
+      expect(services).not.toHaveProperty(name);
+  });
+
   it("runs an idempotent action with cancelled signal, reports usage and observer events, reads calls, and releases resources", async () => {
     const spent = vi.fn();
     const onReadCalls = vi.fn();

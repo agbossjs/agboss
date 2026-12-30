@@ -6,21 +6,7 @@ import { describe, expect, it } from "vitest";
 import { findFormatRanges } from "../../src/pii/detectors/find.js";
 import { FORMAT_DETECTORS } from "../../src/pii/detectors/formats.js";
 import { openAtOf } from "../../src/pii/detectors/open-values.js";
-
-/** The shortest of a few readings of each text, taken in turns: what else the machine does lengthens one, not all. */
-function readingTimes(read: (text: string) => void, ...texts: readonly string[]): number[] {
-  const best = texts.map(() => Number.POSITIVE_INFINITY);
-  for (let round = 0; round < 5; round += 1)
-    texts.forEach((text, index) => {
-      const start = performance.now();
-      read(text);
-      best[index] = Math.min(best[index] ?? 0, performance.now() - start);
-    });
-  return best;
-}
-
-/** Between the four times of a reading in one pass and the sixteen of one that begins again at every character. */
-const NEAR_LINEAR = 10;
+import { NEAR_LINEAR, readingGrowth } from "../helpers/reading-growth.js";
 
 /** What the patterns repeat, and the letters their values begin with. */
 const UNITS = [
@@ -76,10 +62,9 @@ describe.each(FORMAT_DETECTORS.map(({ kind }) => [kind.id, kind] as const))("%s"
     };
     for (const unit of UNITS) {
       const run = (size: number): string => `x ${unit.repeat(size / unit.length)} !`;
-      const [short = 0, long = 0] = readingTimes(read, run(10_000), run(40_000));
-      // a reading too short to measure is as good as linear
-      const bound = Math.max(short, 0.5) * NEAR_LINEAR;
-      expect({ unit, long: long < bound }).toEqual({ unit, long: true });
+      const texts = { short: run(10_000), long: run(40_000) };
+      const growth = readingGrowth(read, texts, { rounds: 5, measurable: 0.5 });
+      expect(growth, `of ${JSON.stringify(unit)}`).toBeLessThan(NEAR_LINEAR);
     }
   });
 });

@@ -51,6 +51,16 @@ describe("#1356: [limits.max-steps-above-0.1.0-default]", () => {
     expect(stepsAboveOldDefaultWarnings(contextOf(chain(2)))).toEqual([]);
   });
 
+  it("a cycle has no worst case but `maxSteps` itself: no warning", () => {
+    const graph = graphOf(
+      [start("S"), router("R"), action("X"), finish("F")],
+      [edge("S", "R"), edge("R", "X"), edge("X", "R"), edge("R", "F")],
+      ["S"],
+    );
+
+    expect(stepsAboveOldDefaultWarnings(contextOf(graph))).toEqual([]);
+  });
+
   it("reads a workflow that has no executionLimits at all", () => {
     const context: AnalysisContext = {
       workflow: { name: "bare-workflow" },

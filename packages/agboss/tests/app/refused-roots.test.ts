@@ -3,7 +3,10 @@ import { leaseReleases } from "../../src/app/lease-releases.js";
 import { RefusedRoots, type RefusedParts } from "../../src/app/remote/refused-roots.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
-import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
+import type {
+  QueuedRootExecution,
+  QueuedRootsOfThread,
+} from "../../src/infrastructure/root-execution-queue.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
@@ -18,18 +21,22 @@ function rig(over: Partial<RefusedParts> = {}) {
   const onLeft = vi.fn(() => Promise.resolve());
   const warn = vi.fn();
   const look = vi.fn();
+  const stopped = new AbortController();
+  const findOpenByThread = vi.fn((_thread: QueuedRootsOfThread) =>
+    Promise.resolve([...rows.values()]),
+  );
   const refused = new RefusedRoots(
     {
       queue: {
         findByTenantIdAndExecutionId: find,
-        findOpenByThread: () => Promise.resolve([...rows.values()]),
+        findOpenByThread,
       },
       clock,
       log: { info: vi.fn(), warn, error: vi.fn() },
       onLeft,
       ...over,
     },
-    new AbortController().signal,
+    stopped.signal,
     look,
   );
   const lock = (id: string): QueuedRootExecution => {
@@ -45,7 +52,10 @@ function rig(over: Partial<RefusedParts> = {}) {
     return row;
   };
   const skipped = (): string[] => refused.current().map((root) => root.executionId);
-  return { clock, rows, find, onLeft, warn, look, refused, refuse, lock, skipped };
+  return {
+    ...{ clock, rows, find, findOpenByThread, onLeft, warn, look, stopped },
+    ...{ refused, refuse, lock, skipped },
+  };
 }
 
 describe("#1609: the roots an instance refused", () => {
@@ -187,5 +197,150 @@ describe("#1609: the roots an instance refused", () => {
 
     expect(skipped()).toEqual([]);
     expect(onLeft).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1609: the roots behind a refused one", () => {
+  const at = (id: string, second: number, over: Partial<QueuedRootExecution> = {}) =>
+    queuedRoot(id, { threadId: "t-1", queuedAt: new Date(second * 1000), ...over });
+
+  it("are the queued ones since the first refused one of the thread, whichever was refused first", async () => {
+    for (const order of [
+      ["first", "later"],
+      ["later", "first"],
+    ]) {
+      const { refused, rows } = rig();
+      for (const row of [
+        at("before", 1),
+        at("first", 2),
+        at("same", 2),
+        at("later", 3),
+        at("runs", 4, { status: ExecutionRecordStatus.Running }),
+        at("behind", 5),
+      ])
+        rows.set(row.executionId, row);
+      for (const id of order) refused.refuse(rows.get(id) ?? at(id, 0), "no");
+
+      expect(refused.since.toSorted()).toEqual([2_000, 3_000]);
+      // "same" and "behind": the refused ones are counted by themselves
+      expect(await refused.behind(9)).toBe(2);
+    }
+  });
+
+  it("are read thread by thread, and no further than what is asked for", async () => {
+    const { refused, rows, findOpenByThread } = rig();
+    const threads = ["t-1", "t-2", "t-3"];
+    for (const threadId of threads)
+      for (const [id, second] of [
+        ["refused", 1],
+        ["behind", 2],
+      ] as const)
+        rows.set(`${id}-${threadId}`, at(`${id}-${threadId}`, second, { threadId }));
+    findOpenByThread.mockImplementation(({ threadId }) =>
+      Promise.resolve([...rows.values()].filter((row) => row.threadId === threadId)),
+    );
+    for (const threadId of threads)
+      refused.refuse(rows.get(`refused-${threadId}`) ?? at("", 0), "no");
+
+    expect(await refused.behind(9)).toBe(3);
+    findOpenByThread.mockClear();
+    expect(await refused.behind(2)).toBe(2);
+    expect(findOpenByThread.mock.calls.map(([thread]) => thread.threadId)).toEqual(["t-1", "t-2"]);
+  });
+});
+
+describe("#1609: the pauses of the refused roots", () => {
+  it("a root queued anew under its id is a new one: told of, and tried a second later", async () => {
+    const { clock, refused, refuse, skipped, warn } = rig();
+    const row = refuse("r-1");
+    refused.refuse(row, "no");
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    refused.refuse({ ...row, queuedAt: new Date(0) }, "no");
+
+    expect(warn).toHaveBeenCalledTimes(2);
+    await clock.advance(seconds(1));
+    expect(skipped()).toEqual([]);
+  });
+
+  it("a root that was locked first is told of when it is refused", () => {
+    const { refused, lock, warn } = rig();
+    const row = lock("r-1");
+    expect(warn).not.toHaveBeenCalled();
+
+    refused.refuse(row, "no");
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("the next look after one is a second later at the soonest", async () => {
+    const { clock, look, lock } = rig();
+    lock("r-1");
+    await clock.advance(ms(100));
+    lock("r-2");
+    await clock.advance(ms(900));
+    expect(look).toHaveBeenCalledTimes(1);
+
+    // the second one is due by now, and waits for the next look
+    await clock.advance(ms(100));
+    await clock.advance(ms(899));
+    expect(look).toHaveBeenCalledTimes(1);
+    await clock.advance(ms(1));
+    expect(look).toHaveBeenCalledTimes(2);
+  });
+
+  it("one wait stands for all, and a pause that ends sooner takes its place without a look", async () => {
+    const { clock, look, lock, refused, refuse } = rig();
+    const sleep = vi.spyOn(clock, "sleep");
+    const row = refuse("r-1");
+    refuse("r-2");
+    expect(sleep).toHaveBeenCalledTimes(1);
+    await clock.advance(seconds(1));
+    expect(look).toHaveBeenCalledTimes(1);
+
+    // tried again: two seconds now, and then one of a second beside it
+    refused.refuse(row, "no");
+    await clock.advance(ms(0));
+    lock("r-3");
+    await clock.advance(ms(0));
+    expect(look).toHaveBeenCalledTimes(1);
+    await clock.advance(seconds(1));
+    expect(look).toHaveBeenCalledTimes(2);
+  });
+
+  it("a pause that is over asks for one look, and no more", async () => {
+    const { clock, look, refuse } = rig();
+    refuse("r-1");
+
+    await clock.advance(seconds(1));
+    await clock.advance(seconds(30));
+
+    expect(look).toHaveBeenCalledTimes(1);
+  });
+
+  it("nothing is waited for or looked at once the instance stops", async () => {
+    const { clock, look, lock, stopped } = rig();
+    const sleep = vi.spyOn(clock, "sleep");
+    lock("r-1");
+
+    stopped.abort();
+    expect(sleep.mock.calls.map(([, signal]) => signal?.aborted)).toEqual([true]);
+    await clock.advance(seconds(5));
+
+    expect(look).not.toHaveBeenCalled();
+    expect(leaseReleases.watched).toBe(0);
+  });
+
+  it("a root refused anew while it was read is not judged by what was read", async () => {
+    const { refused, refuse, find, skipped } = rig();
+    const row = refuse("r-1");
+    find.mockImplementationOnce(() => {
+      refused.refuse(row, "no");
+      return Promise.resolve(undefined);
+    });
+
+    await refused.review();
+
+    expect(skipped()).toEqual(["r-1"]);
   });
 });

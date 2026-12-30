@@ -45,6 +45,15 @@
     "reason": "the move is never taken out of the in-flight set, so settled() awaits it for ever (a loop of microtasks, as above); run alone with a limit of 600 s it did not finish"
   },
   {
+    "shard": "experiments-runtime",
+    "file": "src/application/instance-experiments.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "sleep: (signal) => infrastructure.clock.sleep(SWEEP_EVERY, signal),",
+    "kind": "wall-clock",
+    "reason": "the wait between two looks at the profile sets is no wait: while an instance has a set, CandidateSets.#looks goes round on awaited promises of the in-memory store alone, a loop of microtasks that no timer, vitest's or Stryker's, can end, and Stryker counts a hit only when the arrow is made, once per instance, so its limit is never reached; run alone it did not finish in 729 s here, and was Killed after 473 s on one CI runner"
+  },
+  {
     "shard": "pause-notices",
     "file": "src/app/pause-notice-delivery.ts",
     "mutator": "BlockStatement",
@@ -79,6 +88,15 @@
     "anchor": "...settled.update,",
     "kind": "wall-clock",
     "reason": "a branch node that returns nothing never joins its launch: a launch test that runs the whole graph does not end, and vitest's testTimeout does not end it; run alone with a limit of 300 s (25 x the shard's whole run) the shard's tests did not finish; a run in which a unit test of the node fails first reads the mutant as Killed (told, not failed)"
+  },
+  {
+    "shard": "ledger-branch",
+    "file": "src/flow/runtime/launch/branch-runner.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "return async (state, config) => { const passWait = passWaitOf(config);",
+    "kind": "wall-clock",
+    "reason": "a branch node that does nothing never joins its launch, as one that returns nothing: every test that runs a whole launch graph goes on without end and vitest's testTimeout does not end it; run alone in CI with a limit of 900 s it did not finish; a run in which a unit test of the node fails first reads the mutant as Killed (told, not failed)"
   },
   {
     "shard": "assembly-infra",

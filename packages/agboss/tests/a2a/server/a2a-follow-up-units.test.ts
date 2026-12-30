@@ -11,6 +11,7 @@ import { usd } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
 import { answerRecorded } from "../../../src/app/answer-recorded.js";
 import { followedUpTask } from "../../../src/a2a/server/a2a-follow-up.js";
+import { resumed } from "../../../src/a2a/server/a2a-follow-up-resume.js";
 import { LocalRuns } from "../../../src/a2a/server/a2a-local-runs.js";
 import { requestHashOf } from "../../../src/a2a/server/a2a-message-input.js";
 import {
@@ -174,6 +175,22 @@ describe("#824: a follow-up sent again", () => {
     const again = await followedUpTask(parts, callerOf(), decide("f-1"));
 
     expect([again.answered, again.task.version, script.resumes.length]).toEqual([2, 3, 1]);
+  });
+
+  it("accepted before, its task moved since: answered as it is, its records not read for it", async () => {
+    const script = scriptOf({ state: pausedOn("p-1") });
+    const { parts, tasks, task } = await setUp(script);
+    const first = await followedUpTask(parts, callerOf(), decide("f-1"));
+    const working = { state: A2ATaskState.Working, pendingPauses: [] };
+    const moved = await tasks.compareAndSetStatus(task, first.task.version, working, NINE);
+    script.state = { status: DurableExecutionStatus.Cancelled };
+    const read = script.calls.length;
+
+    const again = await followedUpTask(parts, callerOf(), decide("f-1"));
+
+    expect(again.task).toEqual(moved);
+    expect(again.task.status).toEqual(working);
+    expect(script.calls.slice(read)).toEqual([]);
   });
 
   it("refused before: the same refusal; other content or another task under the id: -32602", async () => {
@@ -490,6 +507,21 @@ describe("#1609: an answer recorded while its run goes on", () => {
     release();
     await settle();
     expect(script.warnings).toEqual([]);
+  });
+
+  it("the resume alone says so while the run goes on", async () => {
+    const { parts, tasks, release } = await atWork();
+    const task = await tasks.findById({ tenantId: "acme", taskId: "task-1" });
+    if (task === undefined) throw new Error("no task");
+
+    const reply = await resumed(parts, callerOf(), task, {
+      pauseId: "p-1",
+      decision: { ok: true },
+    });
+
+    expect(reply).toEqual({ accepted: true });
+    release();
+    await settle();
   });
 
   it("a run that fails after it is logged, the acceptance kept", async () => {

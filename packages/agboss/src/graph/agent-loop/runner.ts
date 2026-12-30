@@ -9,6 +9,7 @@ import type { AgentLoopStateType, UnsettledCallEntry } from "./state.js";
 import type { SensitiveValue } from "../../pii/policy-set.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
+import type { A2ACallRecord } from "../../flow/runtime/a2a-calls.js";
 import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type {
   GuardrailDecisionRecord,
@@ -80,6 +81,7 @@ export function loopInputOf(
     callRecords: {},
     trajectory: [],
     retrievals: [],
+    a2aCalls: [],
     judgeVerdicts: [],
     guardrailDecisions: [],
     modelCalls: 0,
@@ -109,6 +111,8 @@ export interface LoopResult {
   readonly toolCalls: readonly ToolCallRecord[];
   /** Its knowledge bases' searches in the order they ran (#887). */
   readonly retrievals: readonly RagCallRecord[];
+  /** The calls to `@A2AAgent`s the code of its asks made (#1609). */
+  readonly a2aCalls: readonly A2ACallRecord[];
   /** Its judges' verdicts and its input guardrails' decisions (#395 C3). */
   readonly judgeVerdicts: readonly JudgeVerdictRecord[];
   readonly guardrailDecisions: readonly GuardrailDecisionRecord[];
@@ -130,6 +134,7 @@ export const loopResultOf = (after: AgentLoopStateType): LoopResult => ({
   piiTokens: after.piiTokens,
   toolCalls: after.trajectory,
   retrievals: after.retrievals,
+  a2aCalls: after.a2aCalls,
   judgeVerdicts: after.judgeVerdicts,
   guardrailDecisions: after.guardrailDecisions,
   fileTranscripts: after.fileTranscripts,

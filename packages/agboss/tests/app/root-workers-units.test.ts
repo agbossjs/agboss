@@ -585,6 +585,43 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     expect(skipped()[3]).toEqual([]);
   });
 
+  it("a root that is only put back is skipped by no claim", async () => {
+    const made = started(
+      rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind: "left" }) }),
+    );
+
+    await vi.waitFor(() => {
+      expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(1);
+    });
+    await flush();
+
+    expect((made.queue.claimNextQueued.mock.lastCall as unknown[])[3]).toEqual([]);
+  });
+
+  it("#1609: a refused root that ended is forgotten: refused again, it is told of again", async () => {
+    const ends: QueuedRootEnd[] = [
+      { kind: "unreadable" },
+      { kind: "ended", status: ExecutionRecordStatus.Answered },
+      { kind: "unreadable" },
+    ];
+    const made = started(
+      rig({
+        claims: [rowOf("r-1"), rowOf("r-1"), rowOf("r-1")],
+        runner: () => Promise.resolve(ends.shift()),
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(2);
+    });
+    await flush();
+
+    expect(made.warnings.map(([code]) => code)).toEqual([
+      "root-queue.refused",
+      "root-queue.refused",
+    ]);
+  });
+
   it("AC3: a lease released in this process ends the skip of its root at once", async () => {
     const made = started(
       rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind: "locked" }) }),

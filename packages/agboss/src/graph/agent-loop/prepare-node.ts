@@ -5,7 +5,7 @@ import {
   type NodeRunContext,
 } from "../../core/run-context.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
-import { keepingSpend } from "../../finops/report-to-frame.js";
+import { keepingNamedSpend } from "../../finops/report-to-frame.js";
 import { type UsageRecord } from "../../finops/usage.js";
 import { inToolCallFrame } from "../../flow/context/frame.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
@@ -65,7 +65,7 @@ export function makePrepareNode(
         continue;
       }
       const known = { ...state.piiTokens, ...tokens };
-      const prepared = await keepingSpend(
+      const prepared = await keepingNamedSpend(
         () => usage,
         async () => {
           throwIfCancelled(runCtx.run);
@@ -201,7 +201,7 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
   const { final, refusedFinal } =
     input === checked
       ? { final: screened, refusedFinal: undefined }
-      : await keepingSpend(() => spent, again);
+      : await keepingNamedSpend(() => spent, again);
   const guides = end.guides.length === 0 ? {} : { guides: end.guides };
   const ready: PreparedCallEnd = refusedFinal ?? { kind: "ready", shown: final.masked, ...guides };
   const usage = input === checked ? spent : [...spent, ...final.usage];

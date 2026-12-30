@@ -349,6 +349,21 @@ describe("AC4: the options a person put on a tool", () => {
     ]);
   });
 
+  it("#1609: an option that replaces a generated one brings its import; one written the same changes nothing", () => {
+    const timeout = {
+      key: "timeout",
+      property: "timeout: minutes(2)",
+      imports: [{ module: "m", name: "minutes" }],
+    };
+
+    const next = withToolOptions(FILE, written(""), [timeout]);
+    expect(next).toContain("timeout: minutes(2),");
+    expect(next).toContain('import { minutes } from "m";');
+
+    const same = written("").replace("timeout: seconds(30)", "timeout: minutes(2)");
+    expect(withToolOptions(FILE, same, [timeout])).toBe(same);
+  });
+
   it("AC4: only an import declaration is an import: a re-export of the module before it is not joined, the import is", () => {
     const kept = [{ key: "a", property: "a: one", imports: [{ module: "m", name: "one" }] }];
     const generated = written("", 'export { z } from "m";\nimport { zero } from "m";');

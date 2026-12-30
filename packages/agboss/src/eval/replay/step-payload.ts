@@ -57,8 +57,14 @@ const StoredStep = z.strictObject({
 
 type StoredStepData = z.infer<typeof StoredStep>;
 
-/** The parts of an outcome no entry keeps: its spend, its approvals and undo entries (such a step is never kept) and its mark. */
-const UNKEPT: ReadonlySet<string> = new Set(["usage", "approvals", "compensations", "isReplayed"]);
+/** The parts of an outcome no entry keeps: its spend, its approvals, undo entries and calls to `@A2AAgent`s (such a step is never kept) and its mark. */
+const UNKEPT: ReadonlySet<string> = new Set([
+  "usage",
+  "approvals",
+  "compensations",
+  "a2aCalls",
+  "isReplayed",
+]);
 
 /** The outcome as it is written: without what it spent and without a mark that it was replayed. */
 const writtenOutcomeOf = (outcome: NodeOutcome): Record<string, unknown> =>
@@ -159,8 +165,13 @@ export function costOf(outcome: NodeOutcome): Pick<Stepped, "usd" | "tokens"> {
 export const retriesOf = (outcome: NodeOutcome): number =>
   Math.max(0, ...(outcome.judgeVerdicts ?? []).map((verdict) => verdict.attempt));
 
+/** Whether the step reached outside itself in a way no entry holds: it asked a person, undid something, or an ask of it called a peer. */
+const hasOutsideTraces = ({ approvals, compensations, a2aCalls }: NodeOutcome): boolean =>
+  [approvals, compensations, a2aCalls].some((made) => made !== undefined && made.length > 0);
+
 /**
- * Whether a live step is worth keeping: it answered, it asked nothing of a person, undid nothing, called no live tool, each of
+ * Whether a live step is worth keeping: it answered, it asked nothing of a person, undid nothing, called no `@A2AAgent`
+ * from the code of its asks (#1609: what the peer did would be skipped), called no live tool, each of
  * its tool calls gave an output (none failed or timed out), and every tool that ran in it is declared `read-only` (#1459): a
  * step that ran any other (idempotent, at-least-once, or one this suite does not know) is never replayed, so its effect is
  * never skipped.
@@ -175,8 +186,7 @@ export function isRecordable(
     toolEvalMode !== ToolEvalMode.Live &&
     isEveryCallAnswered(outcome) &&
     (outcome.toolCalls ?? []).every((call) => readOnlyTools.has(call.step.component.name)) &&
-    (outcome.approvals ?? []).length === 0 &&
-    (outcome.compensations ?? []).length === 0 &&
+    !hasOutsideTraces(outcome) &&
     stepPayloadOf(step) !== undefined
   );
 }

@@ -179,5 +179,7 @@ export async function bookReplayedCost<TRequest, TResult>(
     bookCallCost(run, cost, result, madeAt);
     return;
   }
-  reportUsage?.(await bookOnce(priceUsageOf(cost, madeAt), cost.counters, run.idempotencyKey));
+  // booked first: a frame that takes no reports still pays
+  const kept = await bookOnce(priceUsageOf(cost, madeAt), cost.counters, run.idempotencyKey);
+  reportUsage?.(kept);
 }
