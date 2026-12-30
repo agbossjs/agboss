@@ -341,6 +341,38 @@ describe("#1843: callCostOf, reserveCallCost, releaseCallCost, bookCallCost", ()
     expect(releaseBudgetReservation).not.toHaveBeenCalled();
   });
 
+  it("bookReplayedCost of a call that is not charged books nothing and gives the reservation back; of a charged one it books", async () => {
+    const bookOnce = vi.fn(() => Promise.resolve({ caller: "kept" }));
+    const reportUsage = vi.fn();
+    const releaseBudgetReservation = vi.fn();
+    const run = makeRun({
+      isUncharged: (result) => result === "refused",
+      services: { bookOnce, reportUsage, releaseBudgetReservation } as never,
+    });
+
+    await bookReplayedCost(run, COST, "refused", new Date(0));
+    expect(bookOnce).not.toHaveBeenCalled();
+    expect(reportUsage).not.toHaveBeenCalled();
+    expect(releaseBudgetReservation).toHaveBeenCalledExactlyOnceWith("wire-key-1");
+
+    await bookReplayedCost(run, COST, "charged", new Date(0));
+    expect(bookOnce).toHaveBeenCalledOnce();
+    expect(releaseBudgetReservation).toHaveBeenCalledOnce();
+  });
+
+  it("bookReplayedCost books the price of a frame that takes no reports too", async () => {
+    const bookOnce = vi.fn(() => Promise.resolve({ caller: "kept" }));
+
+    await bookReplayedCost(
+      makeRun({ services: { bookOnce } as never }),
+      COST,
+      "charged",
+      new Date(0),
+    );
+
+    expect(bookOnce).toHaveBeenCalledOnce();
+  });
+
   it("nextCostOf: the price now under the record's ledger id; none declared, the old one only while it may be owed", () => {
     const priced = makeRun({ costPerCall: usd(0.75) });
     const free = makeRun({});

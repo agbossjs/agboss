@@ -59,6 +59,8 @@ export interface OutboundFrameOptions {
   readonly fingerprintKeys?: { readonly current: string; readonly previous?: string };
   /** What the holder's fence check does right before a send (default: nothing: the lease is held). */
   readonly assertHeld?: () => void;
+  /** What the step's code finds beside its frame (default: nothing): the budgets a declared price counts in. */
+  readonly services?: FrameSpec["services"];
 }
 
 /**
@@ -148,6 +150,7 @@ export function outboundFrame(options: OutboundFrameOptions = {}): OutboundFrame
     const fingerprintKeys = secrets;
     return {
       ...base,
+      ...(options.services === undefined ? {} : { services: options.services }),
       execution: {
         ...base.execution,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
