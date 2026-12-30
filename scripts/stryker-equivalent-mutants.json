@@ -3928,5 +3928,175 @@
     "replacement": "\"Stryker was here!\"",
     "nth": 1,
     "reason": "the text is no JSON, as \"\" is none: parsedJson gives NOT_JSON (no exception type) and isProviderSideBody false for both"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/evidence.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (limit >= 1) return 1;",
+    "original": "limit >= 1",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "with limit >= 1 every rate below is limit + share * (1 - limit) = limit * (1 - share) + share >= 1, clamped to 1 - LEAST_RATE as the limit itself is: each logRatio is events * log(1) + (runs - events) * log(1) = 0 and their mean of exp is exactly 1"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/evidence.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (limit >= 1) return 1;",
+    "original": "limit >= 1",
+    "replacement": "limit > 1",
+    "nth": 1,
+    "reason": "only limit = 1 differs, and there every rate is 1 + share * 0 = 1, clamped to 1 - LEAST_RATE as the limit itself is: each logRatio is 0 and their mean of exp is exactly 1"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-input.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (input.variants.length > MAX_VARIANTS)",
+    "original": "input.variants.length > MAX_VARIANTS",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "with at most MAX_VARIANTS variants the call checks as many weights of 0 under different names: each is a whole slot and their sum is 0, so checkedWeights finds no problem"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-input.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (input.variants.length > MAX_VARIANTS)",
+    "original": "input.variants.length > MAX_VARIANTS",
+    "replacement": "input.variants.length >= MAX_VARIANTS",
+    "nth": 1,
+    "reason": "only exactly MAX_VARIANTS differs: the call then checks that many weights of 0 under different names, in which checkedWeights finds no problem"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-changes.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "stepsBps = [],",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "nextStepOf asks each step whether it is over the weight: a text that is no number compares as NaN, which is over nothing, so find gives undefined as for no steps"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-service.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "await this.#checkedProfiles(change.addVariants ?? []);",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "#checkedProfiles reads only `profile` of each: a string has none, so flatMap drops it and validateProfiles gets the same empty list"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-service.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "checkedUnmonitored({ mode: record.mode, variants: change.addVariants ?? [] }, monitored);",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "asksOf reads only `maxSpendUsd` of each variant: a string has none, so there is no cap to ask for, as with no variant"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/experiment-service.ts",
+    "mutator": "StringLiteral",
+    "line": "? abortedRecord(next, variant.variantId, \"operator\", this.deps.now())",
+    "original": "\"operator\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "abortedRecord asks only whether `by` is \"guardrail\": anything else is the operator's"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/runnable-watch.ts",
+    "mutator": "StringLiteral",
+    "line": "if (this.#goneFor([\"build\", experimentId, variantId], isOffline) >= grace)",
+    "original": "\"build\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "the word only keeps the key apart from the one of the profile, [\"profile\", experimentId, variantId], which is not exported: any other word does"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/runnable-watch.ts",
+    "mutator": "StringLiteral",
+    "line": "return this.#goneFor([\"profile\", experimentId, variantId], isUnavailable) >= grace",
+    "original": "\"profile\"",
+    "replacement": "\"\"",
+    "nth": 1,
+    "reason": "the word only keeps the key apart from the one of the build, [\"build\", experimentId, variantId], which is not exported: any other word does"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/rollup-hours.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (own.bucketWidthMs !== widthMs) continue;",
+    "original": "own.bucketWidthMs !== widthMs",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "a period of another width has endedRuns <= totalRuns (0 until its turn, totalRuns - missing with missing >= 0 after it: withEnded adds ended roots only to periods of widthMs), so moved is 0 and it is set to what it was"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/rollup-hours.ts",
+    "mutator": "EqualityOperator",
+    "line": "return [...found].sort(([left], [right]) => (left < right ? -1 : 1)).map(([, one]) => one);",
+    "original": "left < right",
+    "replacement": "left <= right",
+    "nth": 1,
+    "reason": "left and right are two keys of one Map, never equal"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/slot-ring.ts",
+    "mutator": "EqualityOperator",
+    "line": "for (let at = SLOT_COUNT - 1; at > 0; at -= 1) {",
+    "original": "at > 0",
+    "replacement": "at >= 0",
+    "nth": 1,
+    "reason": "the one step more has at = 0 and other = word % 1 = 0: it swaps the first slot with itself"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/slot-ring.ts",
+    "mutator": "EqualityOperator",
+    "line": "if (delta <= 0) continue;",
+    "original": "delta <= 0",
+    "replacement": "delta < 0",
+    "nth": 1,
+    "reason": "only delta = 0 differs: free is then slice(0, 0), empty, so nothing is short and nothing is claimed"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/candidate-sets.ts",
+    "mutator": "ArrowFunction",
+    "line": "void this.use(profile, () => Promise.resolve()).catch(() => undefined);",
+    "original": "() => Promise.resolve()",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "use awaits what work gives and the result is dropped here: undefined is awaited as a resolved promise is"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/candidate-sets.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (this.#entries.get(profile) === entry) this.#entries.delete(profile);",
+    "original": "this.#entries.get(profile) === entry",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "an entry leaves the map only by #leave: by evictUnused, never while a use of it is open, and the use that opened it is until the build ends; or by close, after which nothing is opened. So the map holds this entry or none, and deleting none does nothing"
+  },
+  {
+    "package": "agboss",
+    "file": "src/experiments/candidate-sets.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (entry === undefined) return;",
+    "original": "entry === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "#leave is private and called for each key of a copy of the map made in the same turn, each key once: the entry is there, and the check is for the type"
   }
 ]

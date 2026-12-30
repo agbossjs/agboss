@@ -126,8 +126,14 @@ export function latencyStrata(arms: Arms, factor: number): Stratum[] {
   let before = addedBins([]);
   let next = 0;
   for (const hour of arms.variant) {
-    for (; (arms.control[next]?.bucketStartMs ?? Infinity) < hour.bucketStartMs; next += 1)
-      before = addedBins([before, arms.control[next]?.durationBuckets ?? []]);
+    for (
+      let older = arms.control[next];
+      older !== undefined && older.bucketStartMs < hour.bucketStartMs;
+      older = arms.control[next]
+    ) {
+      before = addedBins([before, older.durationBuckets]);
+      next += 1;
+    }
     const limit = factor * p95DurationMs(before);
     const now = controlIn.get(periodOf(hour));
     if (limit === 0 || now === undefined) continue;

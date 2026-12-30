@@ -256,3 +256,65 @@ describe("the sets of the candidate profiles", () => {
     );
   });
 });
+
+describe("#1609: a candidate set at its edges", () => {
+  it("says by its name and its cause why a profile is not run", async () => {
+    const { sets, source } = rig();
+    const cause = new Error("no key");
+    source.build.mockRejectedValueOnce(cause);
+
+    const refusal = await sets
+      .use("economy", () => Promise.resolve())
+      .catch((error: unknown) => error);
+
+    expect(refusal).toMatchObject({ name: "CandidateUnavailableError", cause });
+  });
+
+  it("closes after the last of the runs on it, not after the first", async () => {
+    const { sets, source } = rig();
+    const [first, last] = [gateOf(), gateOf()];
+    const runs = [
+      sets.use("economy", () => first.promise),
+      sets.use("economy", () => last.promise),
+    ];
+    await settled();
+
+    const closed = sets.close();
+    first.open();
+    await runs[0];
+    await settled();
+    expect(source.close).not.toHaveBeenCalled();
+
+    last.open();
+    await closed;
+    expect(source.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not visited when it could not be built", async () => {
+    const { sets, source } = rig();
+    source.build.mockRejectedValueOnce(new Error("no key"));
+    const used = sets.use("economy", () => Promise.resolve()).catch(() => "no");
+    const visit = vi.fn();
+
+    await sets.each(visit);
+
+    expect(await used).toBe("no");
+    expect(visit).not.toHaveBeenCalled();
+  });
+
+  it("is let go once it is closed", async () => {
+    const { sets, source, state } = rig();
+    await sets.use("economy", () => Promise.resolve());
+    state.at = UNUSED_FOR;
+    await sets.evictUnused();
+    await settled();
+    expect(source.close).toHaveBeenCalledTimes(1);
+
+    const all = vi.spyOn(Promise, "all");
+    await sets.close();
+    const [waited] = all.mock.calls[0] ?? [];
+    all.mockRestore();
+
+    expect([...(waited as Iterable<unknown>)]).toEqual([]);
+  });
+});
