@@ -114,9 +114,9 @@ describe("the hours of two arms", () => {
 
   it("differ by the mean of each hour's difference, weighed by how much the hour tells", () => {
     // 10·30/40 = 7.5 at 0.4 − 0.1; 60·30/90 = 20 at 0.5 − 0.25
-    const strata = [stratum(10, 1, 30, 12), stratum(60, 15, 30, 15)];
+    const strata = [stratum(10, 1, 30, 12), stratum(60, 15, 20, 10)];
 
-    expect(stratifiedDifference(strata)).toBeCloseTo((7.5 * 0.3 + 20 * 0.25) / 27.5, 12);
+    expect(stratifiedDifference(strata)).toBeCloseTo((7.5 * 0.3 + 15 * 0.25) / 22.5, 12);
     expect(stratifiedDifference([])).toBe(0);
   });
 });

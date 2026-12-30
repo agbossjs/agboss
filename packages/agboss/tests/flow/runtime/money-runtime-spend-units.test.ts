@@ -128,6 +128,16 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
     ]);
   });
 
+  it("#1609: spend whose caller is final keeps it, counted at once on the node's path", () => {
+    const tally = vi.fn((records: readonly UsageRecord[]) => records);
+    const { reported, services } = reportingOf({ budgets: { tally } } as never, node, ["a"]);
+
+    services.reportNamedUsage?.(record(0.25, "tool:write-tool"));
+
+    expect(reported.usage).toEqual([record(0.25, "tool:write-tool")]);
+    expect(tally).toHaveBeenCalledExactlyOnceWith([record(0.25, "tool:write-tool")], ["a", "n"]);
+  });
+
   it("a visit starts with nothing reported; children, tokens and undo entries are collected as they come", () => {
     const { reported, services } = reportingOf(limits(5), node, []);
 

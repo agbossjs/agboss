@@ -12,6 +12,7 @@ const SUBSET: Readonly<Record<string, readonly (keyof StoreSet)[]>> = {
   "pauses-stores": ["pausedExecution"],
   "pauses-records": ["pausedExecution"],
   "pauses-answers": ["pausedExecution"],
+  "pauses-transitions": ["pausedExecution", "childExecutionQueue"],
   "pauses-sqlite": ["pausedExecution"],
   "rate-limits": ["rateLimit"],
   "execution-stream": ["executionStream"],
@@ -19,9 +20,20 @@ const SUBSET: Readonly<Record<string, readonly (keyof StoreSet)[]>> = {
   "experiments-runtime": ["experiment"],
   "experiments-stores": ["experiment"],
   schedules: ["schedule"],
+  "schedules-stores": [
+    "schedule",
+    "checkpointSaver",
+    "childExecutionQueue",
+    "rootExecutionQueue",
+    "experiment",
+  ],
   "root-queue-memory-ops": ["rootExecutionQueue"],
   "root-queue-memory-variants": ["rootExecutionQueue"],
   "root-queue-workers": ["rootExecutionQueue"],
+  // the experiment store: the erasure of its shadows' queued rows is asked only of a set that has one
+  "root-queue-sqlite": ["rootExecutionQueue", "pausedExecution", "experiment"],
+  "reflection-hotspots": ["reflectionRollup"],
+  "reflection-policy": ["reflectionRollup"],
 };
 
 /** `stores` with the contracts `MUTATION_SHARD` needs, or all of them when it names no such shard. */

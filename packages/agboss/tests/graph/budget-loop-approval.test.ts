@@ -11,9 +11,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { ChannelSendError } from "../../src/flow/runtime/pause.js";
 import { makeApprovalNode } from "../../src/graph/agent-loop/approval-node.js";
+import type { A2ACallRecord } from "../../src/flow/runtime/a2a-calls.js";
 import { inToolCallFrame } from "../../src/flow/context/frame.js";
 import { awaitingApproval } from "../../src/graph/agent-loop/boundary.js";
 import { callStepOf, declinedCallRecordOf } from "../../src/graph/agent-loop/call-records.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 vi.mock("../../src/graph/agent-loop/boundary.js", () => ({ awaitingApproval: vi.fn() }));
 vi.mock("../../src/graph/agent-loop/call-records.js", () => ({
@@ -155,6 +157,28 @@ describe("#1366: the spend of an approval", () => {
       expect(out.usage).toEqual([record(0.5, caller), record(0.25, "interpreter")]);
     },
   );
+
+  it("#1609: what the ask's code pays is the loop's where nobody is asked after all", async () => {
+    const { deps, node } = setup({ approval: undefined });
+    Object.assign(deps.budgets, { tally: (records: readonly UsageRecord[]) => records });
+    vi.mocked(inToolCallFrame).mockImplementationOnce((_id, services, work) => {
+      services.reportUsage?.(record(0.5, "pii:policy"));
+      return work();
+    });
+
+    expect(await node(stateOf(), undefined)).toStrictEqual({ usage: [record(0.5, "pii:policy")] });
+  });
+
+  it("#1609: the calls the ask's code makes to other agents are recorded with the visit", async () => {
+    const { node } = setup();
+    const made = asFixture<A2ACallRecord>({ agent: "pager-agent" });
+    vi.mocked(inToolCallFrame).mockImplementationOnce((_id, services, work) => {
+      services.recordA2ACall?.(made);
+      return work();
+    });
+
+    expect((await node(stateOf(), undefined)).a2aCalls).toEqual([made]);
+  });
 
   it("a declined call never runs: its record is made here, and what the interpreter cost is still the loop's", async () => {
     const { node, requestApproval } = setup();

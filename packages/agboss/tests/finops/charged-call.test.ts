@@ -9,7 +9,8 @@ import {
 } from "../../src/finops/charged-call.js";
 import { CostSource } from "../../src/finops/cost-source.js";
 import type { UsageRecord } from "../../src/finops/usage.js";
-import { runInFrame } from "../../src/flow/context/frame.js";
+import { keepingNamedSpend } from "../../src/finops/report-to-frame.js";
+import { runInFrame, type FrameServices } from "../../src/flow/context/frame.js";
 import { resolveSettings } from "../../src/llm/registry.js";
 import { ModelCost } from "../../src/models/index.js";
 import { markedFallbackMessage } from "../../src/models/fallback.js";
@@ -191,6 +192,42 @@ describe("#1356: where the spend of a call that is no agent's goes", () => {
         return Promise.resolve();
       }),
     ).resolves.toBeUndefined();
+  });
+
+  describe("#1609: spend named already, of work that goes on after it and throws", () => {
+    const failure = new Error("the work's own");
+    const failed = () =>
+      keepingNamedSpend(
+        () => [spent(1), spent(2)],
+        () => Promise.reject(failure),
+      );
+    const failedIn = (services: FrameServices) =>
+      runInFrame({ ...testFrame(), services }, async () => {
+        await expect(failed()).rejects.toBe(failure);
+      });
+
+    it("goes to the step under its names, every record in order, never a second time as the step's", async () => {
+      const reportNamedUsage = vi.fn();
+      const reportUsage = vi.fn();
+
+      await failedIn({ reportNamedUsage, reportUsage });
+
+      expect(reportNamedUsage.mock.calls).toEqual([[spent(1)], [spent(2)]]);
+      expect(reportUsage).not.toHaveBeenCalled();
+    });
+
+    it("goes to a step that keeps no names like all other spend", async () => {
+      const reportUsage = vi.fn();
+
+      await failedIn({ reportUsage });
+
+      expect(reportUsage.mock.calls).toEqual([[spent(1)], [spent(2)]]);
+    });
+
+    it("with none to report to, in a step or outside any, the failure stays the work's own", async () => {
+      await failedIn({});
+      await expect(failed()).rejects.toBe(failure);
+    });
   });
 
   it("frameOrCollected: in a step that takes reports the spend goes to it; anywhere else it is collected for the caller's result", async () => {

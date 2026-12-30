@@ -509,8 +509,8 @@ describe("#1609: an answer recorded while its run goes on", () => {
     expect(script.warnings).toEqual([]);
   });
 
-  it("the resume alone says so while the run goes on", async () => {
-    const { parts, tasks, release } = await atWork();
+  it("the resume alone says so while the run goes on, the task's records not read for it", async () => {
+    const { parts, tasks, script, release } = await atWork();
     const task = await tasks.findById({ tenantId: "acme", taskId: "task-1" });
     if (task === undefined) throw new Error("no task");
 
@@ -520,8 +520,20 @@ describe("#1609: an answer recorded while its run goes on", () => {
     });
 
     expect(reply).toEqual({ accepted: true });
+    expect(script.calls).toEqual([]);
     release();
     await settle();
+  });
+
+  it("a resume refused before its answer was recorded is no failure after it: nothing logged", async () => {
+    const runError = new NotPausedError({ message: "x" });
+    const script = scriptOf({ state: pausedOn("p-1"), runError });
+    const { parts } = await setUp(script);
+
+    expect(await refusalOf(followedUpTask(parts, callerOf(), decide("f-1")))).toBe(
+      "UnsupportedOperationError a2a.no-pending-pause: the task waits for no answer of yours",
+    );
+    expect(script.warnings).toEqual([]);
   });
 
   it("a run that fails after it is logged, the acceptance kept", async () => {
