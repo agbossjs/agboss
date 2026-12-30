@@ -488,6 +488,44 @@ describe("ReservationHold", () => {
     expect(hold.forCounter(tenantKey)).toBe(0);
   });
 
+  it("#1843: reserved in some of its counters only: room is asked, and it is reserved in each", async () => {
+    const { hold } = await loadedWith(3);
+    const room = vi.fn(() => undefined);
+
+    hold.reserve("k-1", 3, [tenantCounter, appCounter], room);
+
+    expect(room).toHaveBeenCalledExactlyOnceWith({ usd: 3, tokens: 0 });
+    expect(hold.forCounter(tenantKey)).toBe(3);
+    expect(hold.forCounter(appKey)).toBe(3);
+  });
+
+  it("#1843: a price of nothing needs no room, even where none is left", () => {
+    const hold = new ReservationHold();
+    const breachOf = vi.fn(() => new Error("no room"));
+
+    for (const nothing of [0, -1]) hold.reserve("k-1", nothing, [tenantCounter], breachOf)();
+
+    expect(breachOf).not.toHaveBeenCalled();
+    expect(hold.forCounter(tenantKey)).toBe(0);
+  });
+
+  it("#1843: this pass's own reservation is out of the count while a higher one is checked, and back when there is no room", () => {
+    const hold = new ReservationHold();
+    hold.reserve("k-1", 2, [tenantCounter], () => undefined);
+    const seen: number[] = [];
+    const breach = new Error("no room");
+
+    expect(() =>
+      hold.reserve("k-1", 5, [tenantCounter], () => {
+        seen.push(hold.forCounter(tenantKey));
+        return breach;
+      }),
+    ).toThrow(breach);
+
+    expect(seen).toEqual([0]);
+    expect(hold.forCounter(tenantKey)).toBe(2);
+  });
+
   it("#1843: undone, what was reserved before is back: the stored row, or this pass's own", async () => {
     const { hold } = await loadedWith(3);
     const room = () => undefined;

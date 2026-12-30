@@ -3748,5 +3748,15 @@
     "replacement": "\"\"",
     "nth": 1,
     "reason": "settledRecord is private and its return value only feeds count(\"ended\") and count(\"asked\") in interruptedQueued; \"\" is neither \"ended\" nor \"asked\"."
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/response-usage.ts",
+    "mutator": "StringLiteral",
+    "line": ".map((match) => String(match[1]).replace(CACHE_DETAILS, \"\"))",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "in JSON the removed member stands between \"{\" or \",\" and \",\" or \"}\", so neither it nor the text put there touches another member; lastNumber matches only a quoted field name, a colon and digits, which the replacement does not hold, and the fields are read by lastNumber alone"
   }
 ]

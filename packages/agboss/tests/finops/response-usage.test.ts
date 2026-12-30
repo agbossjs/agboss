@@ -201,6 +201,13 @@ describe("#1609: the tokens of Bedrock's answers", () => {
     expect(tokensIn(JSON.stringify({ usage: { inputTokens: 10, outputTokens: 5 } }))).toBe(15);
   });
 
+  it("a body written with spaces counts the same: the writes by lifetime are left out", () => {
+    const spaced = JSON.stringify({ usage }, null, 2).replaceAll('":', '" :');
+
+    expect(spaced).toContain('"cacheDetails" : [');
+    expect(tokensIn(spaced)).toBe(1315);
+  });
+
   it("the usage is read from the answer's own object, not from a tool's arguments or a guardrail's", () => {
     const body = {
       output: { toolUse: { input: { inputTokens: 7, cacheReadInputTokens: 9, total_tokens: 4 } } },
@@ -236,7 +243,7 @@ describe("#1609: the tokens of Bedrock's answers", () => {
     ).toEqual([7]);
     // what the body tells comes first, and a header that is no count is none
     expect(await released(Response.json({ inputTextTokenCount: 3 }, { headers }))).toEqual([3]);
-    for (const count of ["-1", "x", "1.5"])
+    for (const count of ["-1", "-0", "x", "1.5"])
       expect(
         await released(
           Response.json({}, { headers: { "x-amzn-bedrock-input-token-count": count } }),
