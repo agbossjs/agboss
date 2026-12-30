@@ -56,6 +56,23 @@ describe("#1616: the plan of a root claim with no fairness", () => {
   });
 });
 
+describe("#1609: whether a child can be claimed", () => {
+  it("reads what the tenants have at work only for a cap", () => {
+    const readsRunning = (maxConcurrentPerTenant: number | undefined): boolean =>
+      plansOf((database) =>
+        hasClaimableRow(
+          database,
+          { sql: "", params: [] },
+          { strategy: QueueBalancingStrategy.TenantRoundRobin, maxConcurrentPerTenant },
+          0,
+        ),
+      ).some((step) => /running|active_/u.test(step));
+
+    expect(readsRunning(1)).toBe(true);
+    expect(readsRunning(undefined)).toBe(false);
+  });
+});
+
 describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
   it.each(Object.values(QueueBalancingStrategy))(
     "%s, with a cap: every queue row is found by an index",

@@ -506,8 +506,10 @@ describe("#1616: QueueFairnessWiring and childrenWait edge cases", () => {
       maxConcurrentPerTenant: 1,
     });
     const share = { strategy: TenantRoundRobin, maxConcurrentPerTenant: 1 };
+    const askedFor = vi.spyOn(fairness, "askedFor");
 
     expect(await childrenWait({ childQueue, childEligibility, fairness })).toBe(true);
+    expect(askedFor).toHaveBeenLastCalledWith("child");
     expect(childQueue.hasClaimable).toHaveBeenLastCalledWith(build, share);
     expect(await childrenWait({ childQueue })).toBe(true);
     expect(childQueue.hasClaimable).toHaveBeenLastCalledWith(undefined, undefined);

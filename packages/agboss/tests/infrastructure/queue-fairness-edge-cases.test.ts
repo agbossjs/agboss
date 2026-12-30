@@ -44,6 +44,7 @@ import {
   chargedTenant,
   tenantFilterSql,
 } from "../../src/infrastructure/sqlite/sqlite-tenant-queue-state.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -767,5 +768,33 @@ describe("#1616: sqlite fair-claim and tenant-queue-state edge cases", () => {
     } finally {
       conn.onDestroy();
     }
+  });
+});
+
+describe("#1609: whether a child can be claimed with no fairness asked", () => {
+  const sqliteQueue = () =>
+    new SqliteChildExecutionQueueRepository(
+      connectionTo(temporarySqlitePath()),
+      new VirtualClock(),
+      applicationOn(":memory:"),
+    );
+  const memoryQueue = () =>
+    new InMemoryChildExecutionQueueRepository(
+      new VirtualClock(),
+      applicationOn(":memory:"),
+      new InMemoryDatabase(),
+    );
+
+  it.each([
+    ["in memory", memoryQueue],
+    ["SQLite", sqliteQueue],
+  ])("%s: a queued one can, none and one at work cannot", async (_name, make) => {
+    const queue = make();
+
+    expect(await queue.hasClaimable()).toBe(false);
+    await queue.saveIfAbsent(queuedChild("c-1"));
+    expect(await queue.hasClaimable()).toBe(true);
+    await queue.claimFirstByStatusQueuedOrderByDepthDesc();
+    expect(await queue.hasClaimable()).toBe(false);
   });
 });
