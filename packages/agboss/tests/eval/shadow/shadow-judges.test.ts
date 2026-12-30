@@ -14,6 +14,7 @@ import type { AppDeps } from "../../../src/app/app-deps.js";
 import { ExecutionStatus, type ExecutionOutput } from "../../../src/app/types.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
 import { ExecutionHistoryStatus } from "../../../src/infrastructure/execution-history-types.js";
+import { EvalStoreError } from "../../../src/eval/run/store-not-isolated-error.js";
 import { SpendMeter } from "../../../src/eval/run/spend-meter.js";
 import { shadowReplay, type ShadowReplayRun } from "../../../src/eval/shadow/shadow-replay.js";
 import { builtForEvalOf } from "../../../src/eval/run/attempt-isolation.js";
@@ -179,6 +180,18 @@ describe("#726: a replay is judged only where both sides finished", () => {
         usd: 0,
         tokens: 0,
       });
+
+      // a judge that would reach a store of the application's (#1609) is refused, not told as no verdict
+      const refusal = new EvalStoreError({ component: "J", store: "S", how: "injects S" });
+      const container = {
+        get: () => {
+          throw refusal;
+        },
+      };
+      const refusing = { ...judgeWorld, deps: { ...workflow.deps, container } } as never;
+      await expect(judgedReplay(refusing, judges, { kept: turn, candidate: turn })).rejects.toBe(
+        refusal,
+      );
     } finally {
       await built.app.close();
     }
