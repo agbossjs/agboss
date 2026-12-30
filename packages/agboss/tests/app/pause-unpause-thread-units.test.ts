@@ -87,6 +87,63 @@ describe("pauseThread", () => {
   });
 });
 
+/** Parts whose workflow has `roots` open on the thread. */
+const withRoots = (
+  roots: readonly { readonly runId: string; readonly status: string }[],
+  overrides: Record<string, unknown> = {},
+) =>
+  baseParts({
+    deps: {
+      config: { name: "w", version: "1" },
+      turns: {
+        findOpenRootsByThread: () =>
+          Promise.resolve(roots.map((root) => ({ ...root, workflow: "w" }))),
+      },
+    },
+    ...overrides,
+  });
+
+describe("#1609: a root the queue answered for is not handled again as a stored one", () => {
+  it("a pause leaves it to the queue, whatever its record says by then", async () => {
+    mocks.pausedQueued.mockResolvedValueOnce({
+      state: "paused",
+      executionIds: new Set(["q-1"]),
+    });
+    const requestPause = vi.fn(() => Promise.resolve());
+    const leases = {
+      markedOf: () => Promise.resolve({ isCancelRequested: false, stop: undefined }),
+      requestPause,
+    };
+    const parts = withRoots([{ runId: "q-1", status: "running" }], { leases });
+
+    expect(await pauseThread(parts, "t-1", { tenantId: "acme" })).toEqual({ state: "paused" });
+    expect(requestPause).not.toHaveBeenCalled();
+  });
+
+  it("an unpause moves the newest root that began and the queue did not take back", async () => {
+    mocks.unpausedQueued.mockResolvedValueOnce({
+      executionIds: new Set(["q-1"]),
+      output: undefined,
+    });
+    const pauseOf = vi.fn((_tree: unknown) => Promise.resolve({ pause: { mode: "after-step" } }));
+    const requeued = { status: "requeued" };
+    mocks.requeuedUnbegun.mockResolvedValueOnce(requeued);
+    const roots = [
+      { runId: "r-0", status: "paused" },
+      { runId: "r-1", status: "paused" },
+      { runId: "q-1", status: "running" },
+      { runId: "q-2", status: "queued" },
+    ];
+
+    const output = await unpauseThread(withRoots(roots, { leases: { pauseOf } }), "t-1", {
+      tenantId: "acme",
+    });
+
+    expect(output).toBe(requeued);
+    expect(pauseOf.mock.calls).toEqual([[{ tenantId: "acme", rootExecutionId: "r-1" }]]);
+  });
+});
+
 describe("unpauseThread", () => {
   it("returns queued.output when no begun root exists, and throws NotPaused when an open queued root exists", async () => {
     const queuedOut = { status: "queued" };

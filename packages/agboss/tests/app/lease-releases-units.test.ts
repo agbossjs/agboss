@@ -3,8 +3,12 @@
  * release of the tree wakes its watchers and no others, a closed watch is woken by nothing, and the book of
  * watched trees holds none of a tree that no call watches.
  */
-import { afterEach, describe, expect, it } from "vitest";
-import { leaseReleases, type ReleaseWatch } from "../../src/app/lease-releases.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  leaseReleases,
+  untilAborted as untilItsSignal,
+  type ReleaseWatch,
+} from "../../src/app/lease-releases.js";
 
 const open: ReleaseWatch[] = [];
 const watch = (key: string): ReleaseWatch => {
@@ -124,5 +128,32 @@ describe("#1356: the book of watched trees", () => {
     expect(leaseReleases.watched).toBe(before + 1);
     leaseReleases.notify("tree-book");
     expect(await abortedAtRetry(second)).toBe(true);
+  });
+});
+
+describe("#1609: the wait of a call that has no next try of its own", () => {
+  /** Whether `wait` has ended once every microtask before it ran. */
+  const hasEnded = async (wait: Promise<void>): Promise<boolean> => {
+    let isOver = false;
+    void wait.then(() => (isOver = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    return isOver;
+  };
+
+  it("lasts until its signal aborts, and listens once", async () => {
+    const caller = new AbortController();
+    const listened = vi.spyOn(caller.signal, "addEventListener");
+    const wait = untilItsSignal(caller.signal);
+
+    expect(await hasEnded(wait)).toBe(false);
+    caller.abort();
+    expect(await hasEnded(wait)).toBe(true);
+    expect(listened).toHaveBeenCalledExactlyOnceWith("abort", expect.any(Function), {
+      once: true,
+    });
+  });
+
+  it("is over at once under a signal that is aborted already", async () => {
+    expect(await hasEnded(untilItsSignal(AbortSignal.abort()))).toBe(true);
   });
 });
