@@ -48,6 +48,8 @@ vi.mock("../../../src/core/run-context.js", () => ({
 }));
 
 const USAGE = recordToolCost("release-room-action", 0.25);
+/** `USAGE` as the budgets have it once they counted it. */
+const COUNTED = recordToolCost("release-room-action", 0.75);
 const LAUNCH = "root-1:book-launch:1";
 
 const inLaunch = (key: string, overrides: Partial<CompensationEntry> = {}) =>
@@ -101,7 +103,7 @@ function siteOf(compensations: readonly CompensationEntry[], withParts = true) {
       observer: undefined,
       stepEntries: undefined,
       compensation: withParts ? { timeout: seconds(6), registry: {}, trees } : undefined,
-      limits: { budgets: { record, tally: (usage: readonly unknown[]) => usage } },
+      limits: { budgets: { record, tally: () => [COUNTED] } },
     },
     cause: new Error("branch failed"),
   };
@@ -211,6 +213,7 @@ describe("#633: the join's unwind", () => {
 
     expect(await trees.findByIdInTree(TREE, compensatedKeyOf("mine"))).toBeDefined();
     expect(record).toHaveBeenCalledWith([USAGE]);
+    expect(unwindAsked().tally([USAGE])).toEqual([COUNTED]);
     expect(undo.usage).toEqual([USAGE]);
     expect((undo.compensations ?? []).map((entry) => entry.key)).toEqual(["mine"]);
   });
