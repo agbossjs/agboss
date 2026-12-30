@@ -2,6 +2,8 @@ import { defineConfig } from "vitest/config";
 
 /**
  * The tests Stryker runs on shard `unwind-held` (split from `unwind-flow`, #1609). One process, no sockets.
+ * Listed are the tests that kill a mutant of any `unwind-*` shard, the same in each: with every test of the area the first run,
+ * in one worker, came near Stryker's limit of 10 min (#1609).
  */
 export default defineConfig({
   test: {
@@ -11,24 +13,28 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
-      "tests/app/compensation/*-units.test.ts",
-      "tests/app/finish-check-units.test.ts",
-      "tests/app/remote-effects.test.ts",
-      "tests/app/step-loss-maker.test.ts",
-      "tests/app/step-loss-units.test.ts",
-      "tests/app/{compensation-*,kept-undo-*,undo-*,action-fence,child-failure-once,*end-once*,finished-work*,error-class-route,zombie-evidence,cancel*,execution-fence}.test.ts",
-      "tests/app/{held-undo,held-undo-units,kept-entries,kept-entries-units}.test.ts",
-      "tests/app/{unknown-call-cancel,unknown-call-undo,owed-undo-calls,owed-undo-crash,owed-undo-crash.sqlite}.test.ts",
-      "tests/app/{unwinding-takeover-units,tree-unwind-units,undos-before-end-units,late-undo-last-look}.test.ts",
-      "tests/budgets/{held-undo,held-branch,exemption-scope}.test.ts",
-      "tests/errors/recorded-error.test.ts",
-      "tests/flow/runtime/held-undo.test.ts",
-      "tests/flow/runtime/{compensation-*,on-error,child-failure,launch-failure,in-parallel,for-each-item,action-errors,*-units}.test.ts",
-      "tests/flow/runtime/{quorum-undo,child-undo,child-undo-recovery}.test.ts",
-      "tests/infrastructure/{sqlite/sqlite-unwind,execution-lease-retire-bites}.test.ts",
-      "tests/app/{ended-tree-units,fence-checkpoint-hold-units,held-stop-during-undo,late-write-failures,take-end-units,unwind-stop-mixed,yielded-undo}.test.ts",
-      "tests/flow/runtime/budget-flow-visit.test.ts",
-      "tests/sweep-1366h/flow/join-failure-ledger.test.ts",
+      "tests/app/{cancel-cut-units,cancel-queued-child-wait,cancel-tree-units,cancel-without-row}.test.ts",
+      "tests/app/{end-once-matrix.durable,finish-check-units,held-undo-units,held-undo}.test.ts",
+      "tests/app/{kept-entries-units,kept-entries,kept-undo-record,owed-undo-calls}.test.ts",
+      "tests/app/{owed-undo-crash.sqlite,remote-effects,step-loss-maker,step-loss-units}.test.ts",
+      "tests/app/{tree-unwind-units,undo-business-key,undo-child-tree,undo-failure-told}.test.ts",
+      "tests/app/{undo-for-undo-units,undo-of-its-tree,undo-older-row,undo-once.matrix,undo-owner}.test.ts",
+      "tests/app/{undo-rerun-outcome,undo-two-leases,undos-before-end-units,unknown-call-cancel}.test.ts",
+      "tests/app/{unknown-call-undo,unwind-stop-mixed,unwinding-takeover-units}.test.ts",
+      "tests/app/compensation/{after-undo-look-units,begun-parts-units,calls-left-and-told-units}.test.ts",
+      "tests/app/compensation/{cut-off-steps-units,finish-and-site-units,owed-undos-units}.test.ts",
+      "tests/app/compensation/{recorded-calls-units,root-losses-units,root-unwind-units}.test.ts",
+      "tests/app/compensation/{tree-undo-sites-units,tree-unwind-state-units,undone-in-full-units}.test.ts",
+      "tests/flow/runtime/{bound-failure-units,bound-visit-units,branch-loss-units}.test.ts",
+      "tests/flow/runtime/{branch-skip-records-units,branch-skip-units,budget-flow-visit}.test.ts",
+      "tests/flow/runtime/{cancel-x-branch-end-units,child-undo-recovery,child-undo}.test.ts",
+      "tests/flow/runtime/{child-unwind-units,compensation-join,compensation-repeated-action}.test.ts",
+      "tests/flow/runtime/{completed-step-units,for-each-item,held-entries-more-units}.test.ts",
+      "tests/flow/runtime/{held-entries-units,held-on-error-units,held-undo,in-parallel}.test.ts",
+      "tests/flow/runtime/{items-limit-units,join-held-site-units,join-unwind-units}.test.ts",
+      "tests/flow/runtime/{ledger-branch-units,money-runtime-spend-units,money-runtime-units}.test.ts",
+      "tests/flow/runtime/{step-error-undo-units,undo-entries-units,undo-units,unwind-edges-units}.test.ts",
+      "tests/flow/runtime/{unwind-settle-units,unwind-steps-units,unwind-units,visit-handled-units}.test.ts",
     ],
   },
 });
