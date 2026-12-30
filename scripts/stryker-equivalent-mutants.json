@@ -3868,5 +3868,65 @@
     "replacement": "true",
     "nth": 1,
     "reason": "the check is there for the type: Number.isFinite(amount) on the next line is false for every value that is not a number, so what is not a number is refused either way"
+  },
+  {
+    "package": "agboss",
+    "file": "src/turns/kept-history.ts",
+    "mutator": "OptionalChaining",
+    "line": "const bytes = rows[at]?.bytes ?? 0;",
+    "original": "rows[at]?.bytes",
+    "replacement": "rows[at].bytes",
+    "nth": 1,
+    "reason": "at is a position of `rows` that `of` found a row at (keptBy), so rows[at] is never undefined: the optional chain is there for the type"
+  },
+  {
+    "package": "agboss",
+    "file": "src/turns/kept-history.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return row !== undefined && isWanted(row);",
+    "original": "row !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "positions are rows.keys(), so rows[at] is never undefined: the check is there for the type"
+  },
+  {
+    "package": "agboss",
+    "file": "src/turns/kept-history.ts",
+    "mutator": "OptionalChaining",
+    "line": "const fixed = live.reduce((sum, at) => sum + (rows[at]?.bytes ?? 0), summaryBytes);",
+    "original": "rows[at]?.bytes",
+    "replacement": "rows[at].bytes",
+    "nth": 1,
+    "reason": "at is a position of `rows` that `of` found a live row at, so rows[at] is never undefined: the optional chain is there for the type"
+  },
+  {
+    "package": "agboss",
+    "file": "src/turns/kept-history.ts",
+    "mutator": "EqualityOperator",
+    "line": ".filter((at) => at < cut)",
+    "original": "at < cut",
+    "replacement": "at <= cut",
+    "nth": 1,
+    "reason": "cut is a position of a readable row or Infinity; `others` holds only positions of rows that are not readable, all finite, so none is equal to cut"
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/input-refusal.ts",
+    "mutator": "ArrowFunction",
+    "line": "const body = await bodyTextOf(response.clone(), mostBytesOf(init)).catch(() => \"\");",
+    "original": "() => \"\"",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "a body that broke off is read only by parsedJson, for which JSON.parse(undefined) throws as JSON.parse(\"\") does (no exception type), and by refusalOfStatus, which finds no provider's error in either: every later value is the same"
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/input-refusal.ts",
+    "mutator": "StringLiteral",
+    "line": "const body = await bodyTextOf(response.clone(), mostBytesOf(init)).catch(() => \"\");",
+    "original": "\"\"",
+    "replacement": "\"Stryker was here!\"",
+    "nth": 1,
+    "reason": "the text is no JSON, as \"\" is none: parsedJson gives NOT_JSON (no exception type) and isProviderSideBody false for both"
   }
 ]
