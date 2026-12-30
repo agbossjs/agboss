@@ -20,6 +20,13 @@ const SUBSET: Readonly<Record<string, readonly (keyof StoreSet)[]>> = {
   "experiments-runtime": ["experiment"],
   "experiments-stores": ["experiment"],
   schedules: ["schedule"],
+  "schedules-stores": [
+    "schedule",
+    "checkpointSaver",
+    "childExecutionQueue",
+    "rootExecutionQueue",
+    "experiment",
+  ],
   "root-queue-memory-ops": ["rootExecutionQueue"],
   "root-queue-memory-variants": ["rootExecutionQueue"],
   "root-queue-workers": ["rootExecutionQueue"],
