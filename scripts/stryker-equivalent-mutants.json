@@ -3798,5 +3798,15 @@
     "replacement": "init.headers",
     "nth": 1,
     "reason": "reached only past `if (!isCall ...) return response`: isCall is toolCallsIn(init?.body).length > 0, which is false for an undefined body, so init is defined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/pii/retokenised-text.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (known.length === 0) return text;",
+    "original": "known.length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "with no known token the pattern is TOKEN_FORM alone and groups.slice(2, 2) is empty, so findIndex gives -1, known[-1] is undefined and every match is replaced by itself: the same text, only later"
   }
 ]

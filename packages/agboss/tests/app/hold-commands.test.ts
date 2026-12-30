@@ -608,6 +608,30 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     ]);
   });
 
+  it("a thread's selection asks the records for the open roots of that thread, in the tenant it names", async () => {
+    const { surface, leases } = surfaceOf(plain);
+    await leases.raiseFrameworkHold(tree("run-a", "acme"), {
+      reason: HoldReason.CheckpointUnreadable,
+    });
+    const asked: (readonly [string, string])[] = [];
+    const records: HoldSurface["records"] = {
+      ...surface.records,
+      findOpenRootsByThread: (tenantId, threadId) => {
+        asked.push([tenantId, threadId]);
+        const turns = [{ runId: "run-a", status: "paused" }];
+        return Promise.resolve(openAmong(turns) as never);
+      },
+    };
+
+    const { items } = await listHeldIn(
+      { ...surface, records },
+      { threadId: "t-1", tenantId: "acme" },
+    );
+
+    expect(asked).toEqual([["acme", "t-1"]]);
+    expect(items.map(({ executionId }) => executionId)).toEqual(["run-a"]);
+  });
+
   it("a page that is the last has no cursor key; the refusal of a call has its own code", async () => {
     const { surface } = spied(plain);
 

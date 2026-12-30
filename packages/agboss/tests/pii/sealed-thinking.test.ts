@@ -212,6 +212,24 @@ describe("#1609: a text with the values 0.1.3 revealed put back to its tokens", 
       { "<name:aaaaaaaaaaaaaa>": "Ann", "<name:bbbbbbbbbbbbbbbb>": "Bob" },
       "<name:aaaaaaaaaaaaaa>, Bob",
     ],
+    [
+      "an e-mail with a sign that means something in a pattern, in another case",
+      "to A^B@EXAMPLE.COM",
+      { "<email:aaaaaa>": "a^b@example.com" },
+      "to <email:aaaaaa>",
+    ],
+    [
+      "words that end in a number, broken over a line, and not when their letters are apart",
+      "at main\nstreet 12, at m-ain street 12",
+      { "<address:aaaaaa>": "main street 12" },
+      "at <address:aaaaaa>, at m-ain street 12",
+    ],
+    [
+      "a value of eight characters, the shortest found in another spelling",
+      "Ann\nHall, Ann\nHal",
+      { "<name:aaaaaa>": "Ann Hall", "<name:bbbbbb>": "Ann Hal" },
+      "<name:aaaaaa>, Ann\nHal",
+    ],
   ])("%s", (_, given, tokens, expected) => {
     expect(retokenisedText(given, tokens)).toBe(expected);
   });
