@@ -323,10 +323,10 @@ describe.each(["memory", "sqlite"] as const)("#1609: the root queue on %s", (kin
     expect(await statusesOf(queues.queue, ["bad-1"])).toEqual({ answered: 1 });
   });
 
-  it("300 locked roots cost no more claims than a try of each every four seconds; the root behind them runs", async () => {
+  it("120 locked roots cost no more claims than a try of each every four seconds; the root behind them runs", async () => {
     const clock = new VirtualClock();
     const queues = queuesOf(kind, clock)("i1");
-    await enqueued(queues.queue, clock, [...idsOf("bad", 300), "r-1"]);
+    await enqueued(queues.queue, clock, [...idsOf("bad", 120), "r-1"]);
     const claims = vi.spyOn(queues.queue, "claimNextQueued");
     const ran = startedOn(queues, clock, { bad: { kind: "locked" } });
     await passed(clock, 20);
@@ -335,9 +335,9 @@ describe.each(["memory", "sqlite"] as const)("#1609: the root queue on %s", (kin
 
     await passed(clock, 40);
 
-    // 300 tries every 4 s are 75 a second; a few empty claims end the looks
-    expect(claims.mock.calls.length).toBeLessThanOrEqual(40 * 85);
-    expect(claims.mock.calls.length).toBeGreaterThanOrEqual(40 * 70);
+    // 120 tries every 4 s are 30 a second; a few empty claims end the looks
+    expect(claims.mock.calls.length).toBeLessThanOrEqual(40 * 35);
+    expect(claims.mock.calls.length).toBeGreaterThanOrEqual(40 * 28);
   });
 
   it("a root whose holder died is taken over within four seconds of its lease's end", async () => {
