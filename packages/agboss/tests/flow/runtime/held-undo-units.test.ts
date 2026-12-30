@@ -30,6 +30,8 @@ vi.mock("../../../src/flow/runtime/compensation/undo-person.js", () => ({
 }));
 
 const USAGE = recordToolCost("release-room-action", 0.5);
+/** `USAGE` as the budgets have it once they counted it. */
+const COUNTED = recordToolCost("release-room-action", 0.75);
 
 function siteOf(entries: HeldVisitSite["entries"], parts?: HeldVisitSite["parts"]) {
   const record = vi.fn(() => Promise.resolve());
@@ -44,7 +46,7 @@ function siteOf(entries: HeldVisitSite["entries"], parts?: HeldVisitSite["parts"
       graph: {},
       container: {},
       components: new Map(),
-      limits: { budgets: { record, tally: (usage: readonly unknown[]) => usage } },
+      limits: { budgets: { record, tally: () => [COUNTED] } },
     },
   } as never;
   return { site, record };
@@ -187,6 +189,7 @@ describe("#633: undone as an undo of its own", () => {
     expect(unwind.tree).toEqual({ tenantId: "acme", rootExecutionId: "root-1" });
     expect(unwind.undoSiteOf(entryOf("room")).reason).toBe(CompensationReason.SidePath);
     expect(record).toHaveBeenCalledWith([USAGE]);
+    expect(unwind.tally([USAGE])).toEqual([COUNTED]);
     expect(held).toEqual({ compensations: [closedOf(entryOf("room"))], usage: [USAGE] });
   });
 

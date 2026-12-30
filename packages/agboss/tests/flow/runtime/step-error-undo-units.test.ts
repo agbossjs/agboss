@@ -55,7 +55,7 @@ const siteOf = (compensation: unknown = { trees, timeout: 77 }) =>
       components: { tag: "components" },
       observer: { tag: "observer" },
       stepEntries: { tag: "stepEntries" },
-      limits: { budgets: { record, tally: (usage: readonly unknown[]) => usage } },
+      limits: { budgets: { record, tally: () => ["counted"] } },
       compensation,
     },
     clock: { tag: "clock" },
@@ -132,6 +132,7 @@ describe("undoneHeldEntries: what the unwind is given", () => {
     await call.record([{ id: "u" } as never]);
     await call.onUndone?.(held);
     expect(record).toHaveBeenCalledExactlyOnceWith([{ id: "u" }]);
+    expect(call.tally([{ id: "u" } as never])).toEqual(["counted"]);
     expect(markUndone).toHaveBeenCalledExactlyOnceWith(
       { trees, tree: { tenantId: "acme", rootExecutionId: "root-1" } },
       held,

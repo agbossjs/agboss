@@ -18,7 +18,8 @@ export default defineConfig({
     include: [
       "tests/app/{fenced-effect-sqlite,lease-skew-charge}.test.ts",
       "tests/infrastructure/{cluster-lease-erasure,cluster-lease,cluster-steer,ended-tree-contract}.test.ts",
-      "tests/infrastructure/{ended-tree-gc,erasure-late-writes,execution-lease-marks-bites}.test.ts",
+      "tests/infrastructure/{ended-tree-gc,erased-marks-stores,erasure-late-writes}.test.ts",
+      "tests/infrastructure/execution-lease-marks-bites.test.ts",
       "tests/infrastructure/{fence-fingerprint,pause-fence-units,store-conformance.sqlite}.test.ts",
       "tests/infrastructure/{tree-data-probe-contract,tree-fence-stores}.test.ts",
       "tests/infrastructure/sqlite/{mutation-1356-sqlite-attempt,mutation-1356-sqlite-calls-units}.test.ts",
