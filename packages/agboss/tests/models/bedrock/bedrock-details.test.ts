@@ -474,6 +474,13 @@ describe("#1618 AC1: an answer that is no message, and its usage", () => {
     ).toThrow(/usage.cacheWriteInputTokens/);
     expect(() => callUsageOf([], "p")).toThrow(/the response carries no usage/);
   });
+
+  it("counts the writes kept for an hour, past a detail that is no object", () => {
+    const cacheDetails = [null, "1h", { ttl: "5m", inputTokens: 1 }, { ttl: "1h", inputTokens: 3 }];
+    const usage = { inputTokens: 5, outputTokens: 2, cacheWriteInputTokens: 4, cacheDetails };
+
+    expect(callUsageOf(usage, "p")).toMatchObject({ cacheWriteTokens: 4, cacheWrite1hTokens: 3 });
+  });
 });
 
 describe("#1618 AC1 and AC5: errors and frames", () => {
