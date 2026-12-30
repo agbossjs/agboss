@@ -30,8 +30,10 @@ export async function resumed(
 ): Promise<KeptReply> {
   const key = taskKeyOf(task);
   let failure: { readonly error: unknown } | undefined;
+  let isRecorded = false;
   const recorded = new Promise<true>((resolve) => {
     onAnswerRecorded(request, () => {
+      isRecorded = true;
       resolve(true);
     });
   });
@@ -44,15 +46,11 @@ export async function resumed(
       return await parts.app.resume(request, { ...asCaller, onStream, isNextTurn: true });
     } catch (error) {
       failure = { error };
+      if (isRecorded) logFailedAfterAnswer(parts, key, error);
       throw error;
     }
   });
-  if (await Promise.race([recorded, settled])) {
-    void settled.then(() => {
-      if (failure !== undefined) logFailedAfterAnswer(parts, key, failure.error);
-    });
-    return { accepted: true };
-  }
+  if (await Promise.race([recorded, settled])) return { accepted: true };
   const isStillPending = (await answerablePausesOf(parts, task)).includes(request.pauseId);
   return settledOutcome(parts, key, failure, isStillPending);
 }
