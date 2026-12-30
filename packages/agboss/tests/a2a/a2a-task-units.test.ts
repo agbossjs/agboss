@@ -14,6 +14,7 @@ import {
   type ExecutionControl,
 } from "../../src/app/execution-control.js";
 import { A2ATaskProjection } from "../../src/a2a/tasks/a2a-task-projection.js";
+import { onTaskChange } from "../../src/a2a/tasks/task-changes.js";
 import { A2A_START_LOST, repairedTask } from "../../src/a2a/tasks/a2a-task-repair.js";
 import {
   durableStatusOf,
@@ -321,6 +322,27 @@ describe("#807: the projection on its own", () => {
     });
     expect(paused?.status).toEqual(pausedStatusOf([pause()]));
     expect(await tasks.findById(KEY)).toMatchObject({ status: WORKING, version: 4 });
+  });
+
+  it("wakes the task's waiters once a status is written, and not for an event that writes none", async () => {
+    const { tasks } = await storeWith();
+    const { projection } = projectionOf(tasks);
+    const seen: (number | undefined)[] = [];
+    let last: Promise<unknown> = Promise.resolve();
+    const stop = onTaskChange(KEY, () => {
+      last = tasks.findById(KEY).then((task) => seen.push(task?.version));
+    });
+
+    try {
+      await projection.onExecutionStart(eventOf({ threadId: "ctx-other" }));
+      await last;
+      expect(seen).toEqual([]);
+      await projection.onExecutionStart(eventOf());
+      await last;
+      expect(seen).toEqual([2]);
+    } finally {
+      stop();
+    }
   });
 
   it("an end → COMPLETED from the records, with what it spent (#810); nothing while they show no finish", async () => {

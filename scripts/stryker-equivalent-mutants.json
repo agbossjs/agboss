@@ -3768,5 +3768,35 @@
     "replacement": "() => undefined",
     "nth": 1,
     "reason": "the result of a proxy's preventExtensions trap goes through ToBoolean (ECMA-262, [[PreventExtensions]] of a proxy) and nothing else reads it: undefined is the same refusal as false"
+  },
+  {
+    "package": "agboss",
+    "file": "src/mesh/outbound-http.ts",
+    "mutator": "OptionalChaining",
+    "line": "? runningFrame()?.execution.tenant.tenantId",
+    "original": "runningFrame()?.execution",
+    "replacement": "runningFrame().execution",
+    "nth": 1,
+    "reason": "read only when signatureTo(audience) returned a signature, which needs signerOf(runningFrame()?.execution.tenant.application) to be defined, and signerOf(undefined) is undefined: a frame is running; both reads are in one synchronous expression, so it is the same frame, not closed between them"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/live-fetch.ts",
+    "mutator": "OptionalChaining",
+    "line": "throw new McpSessionLost(answer, mayRepeatMcp(init?.body, isSigned));",
+    "original": "init?.body",
+    "replacement": "init.body",
+    "nth": 1,
+    "reason": "reached only past `if (!isCall ...) return response`: isCall is toolCallsIn(init?.body).length > 0, which is false for an undefined body, so init is defined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/tools/mcp/live-fetch.ts",
+    "mutator": "OptionalChaining",
+    "line": "if (!new Headers(init?.headers).has(SESSION_HEADER)) return response;",
+    "original": "init?.headers",
+    "replacement": "init.headers",
+    "nth": 1,
+    "reason": "reached only past `if (!isCall ...) return response`: isCall is toolCallsIn(init?.body).length > 0, which is false for an undefined body, so init is defined"
   }
 ]
