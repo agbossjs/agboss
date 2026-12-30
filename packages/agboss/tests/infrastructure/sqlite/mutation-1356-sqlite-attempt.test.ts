@@ -7,6 +7,7 @@ import {
   inImmediateTransaction,
   joinedTransaction,
 } from "../../../src/infrastructure/sqlite/sqlite-attempt.js";
+import { currentOperation } from "../../../src/infrastructure/sqlite/sqlite-operation-rows.js";
 
 const BUSY = 5;
 const CONSTRAINT = 19;
@@ -320,6 +321,66 @@ describe("#1356: CleanAttempt", () => {
         (error: unknown) => error,
       );
     expect(rejected).toBe(busy);
+  });
+
+  it("rows a failed step inside an operation wrote on its own are the operation's: a busy answer after them is an unknown outcome", async () => {
+    const busy = Object.assign(new Error("busy"), { errcode: BUSY });
+    const db = database();
+    const attempt = new CleanAttempt(db);
+    const refused = await attempt
+      .run(async () => {
+        await Promise.resolve();
+        errorOf(() =>
+          attempt.run(() => {
+            // a write path that skipped the attempt: autocommitted, it stays
+            db.exec("INSERT INTO rows VALUES ('x')");
+            throw new Error("boom");
+          }),
+        );
+        throw busy;
+      })
+      .then(undefined, (e: unknown) => e);
+
+    expect(rowsOf(db, "rows")).toBe(1);
+    expect(refused).toBeInstanceOf(StoreError.OutcomeUnknown);
+  });
+
+  it("what an ended operation started is a part of it no more, whether it answered or failed", async () => {
+    const attempt = new CleanAttempt(database());
+    const started: Promise<unknown>[] = [];
+    const start = (): void => {
+      started.push(Promise.resolve().then(() => currentOperation()));
+    };
+
+    attempt.run(start);
+    errorOf(() =>
+      attempt.run(() => {
+        start();
+        throw new Error("boom");
+      }),
+    );
+
+    expect(await Promise.all(started)).toEqual([undefined, undefined]);
+  });
+
+  it("work that closes the file counts no rows on it: its answer, and its error, are its own", () => {
+    const closing = database();
+    expect(
+      new CleanAttempt(closing).run(() => {
+        closing.close();
+        return "closed";
+      }),
+    ).toBe("closed");
+    const failing = database();
+    const failure = new Error("boom");
+    expect(
+      errorOf(() =>
+        new CleanAttempt(failing).run(() => {
+          failing.close();
+          throw failure;
+        }),
+      ),
+    ).toBe(failure);
   });
 
   it("an async result that resolves is the same value", async () => {
