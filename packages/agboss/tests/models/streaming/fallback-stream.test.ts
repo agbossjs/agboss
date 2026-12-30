@@ -13,7 +13,14 @@ import { fallbackMarkOf } from "../../../src/finops/fallback-mark.js";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
 import { ModelCost } from "../../../src/models/cost.js";
 import { presentFields } from "../../../src/models/fallback.js";
-import { markedChunk, streamedAnswer, type Told } from "../../../src/models/fallback-stream.js";
+import { ModelCallError } from "../../../src/models/circuit-breaker.js";
+import {
+  isCircuitOpen,
+  isStreamFailover,
+  markedChunk,
+  streamedAnswer,
+  type Told,
+} from "../../../src/models/fallback-stream.js";
 import { usd } from "../../../src/units/index.js";
 
 class Tokens extends BaseCallbackHandler {
@@ -205,5 +212,34 @@ describe("presentFields (#1353)", () => {
 
   it("gives nothing for fields that are all undefined", () => {
     expect(presentFields({ a: undefined })).toStrictEqual({});
+  });
+});
+
+describe("#1609: which failure of a streamed call goes to the next model", () => {
+  const callError = (code: "model.circuit-open" | "model.unsupported-input") =>
+    new ModelCallError({ code, provider: "p", message: "refused" });
+  /** `error` under `depth` errors that wrap it. */
+  const wrapped = (error: Error, depth: number): Error => {
+    let outer = error;
+    for (let at = 0; at < depth; at += 1) outer = new Error("wrapped", { cause: outer });
+    return outer;
+  };
+
+  it("an open breaker is the framework's own error that says so, however deep it lies", () => {
+    expect(isCircuitOpen(callError("model.circuit-open"))).toBe(true);
+    expect(isCircuitOpen(wrapped(callError("model.circuit-open"), 1_000))).toBe(true);
+    expect(isCircuitOpen(callError("model.unsupported-input"))).toBe(false);
+    const named = Object.assign(new Error("another library's"), { code: "model.circuit-open" });
+    expect(isCircuitOpen(named)).toBe(false);
+  });
+
+  it("a cut stream does, wrapped too, but not once the caller has left", () => {
+    const cut = new EventStreamError("cut");
+    const left = AbortSignal.abort();
+
+    expect(isStreamFailover(cut, undefined)).toBe(true);
+    expect(isStreamFailover(wrapped(cut, 1), undefined)).toBe(true);
+    expect(isStreamFailover(cut, left)).toBe(false);
+    expect(isStreamFailover(new Error("no known class"), undefined)).toBe(false);
   });
 });
