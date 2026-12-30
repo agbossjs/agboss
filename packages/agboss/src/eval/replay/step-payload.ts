@@ -165,6 +165,10 @@ export function costOf(outcome: NodeOutcome): Pick<Stepped, "usd" | "tokens"> {
 export const retriesOf = (outcome: NodeOutcome): number =>
   Math.max(0, ...(outcome.judgeVerdicts ?? []).map((verdict) => verdict.attempt));
 
+/** Whether the step reached outside itself in a way no entry holds: it asked a person, undid something, or an ask of it called a peer. */
+const hasOutsideTraces = ({ approvals, compensations, a2aCalls }: NodeOutcome): boolean =>
+  [approvals, compensations, a2aCalls].some((made) => made !== undefined && made.length > 0);
+
 /**
  * Whether a live step is worth keeping: it answered, it asked nothing of a person, undid nothing, called no `@A2AAgent`
  * from the code of its asks (#1609: what the peer did would be skipped), called no live tool, each of
@@ -182,9 +186,7 @@ export function isRecordable(
     toolEvalMode !== ToolEvalMode.Live &&
     isEveryCallAnswered(outcome) &&
     (outcome.toolCalls ?? []).every((call) => readOnlyTools.has(call.step.component.name)) &&
-    (outcome.approvals ?? []).length === 0 &&
-    (outcome.compensations ?? []).length === 0 &&
-    (outcome.a2aCalls ?? []).length === 0 &&
+    !hasOutsideTraces(outcome) &&
     stepPayloadOf(step) !== undefined
   );
 }
