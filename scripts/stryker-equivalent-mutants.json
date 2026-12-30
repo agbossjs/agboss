@@ -3808,5 +3808,35 @@
     "replacement": "false",
     "nth": 1,
     "reason": "with no known token the pattern is TOKEN_FORM alone and groups.slice(2, 2) is empty, so findIndex gives -1, known[-1] is undefined and every match is replaced by itself: the same text, only later"
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/compact-before-run.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "const NOTHING_COMPACTED: CompactionOutcome = { usage: [], compacted: [], skipped: [] };",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 3,
+    "reason": "NOTHING_COMPACTED is used only when plan.compactions is empty, and its skipped is read only by skipped.includes(name) inside plan.compactions.map in pruneToLimits, which then runs for no element"
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/compaction-due.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const forced = lastLeaving === undefined ? 0 : finished.indexOf(lastLeaving) + 1;",
+    "original": "lastLeaving === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "finished holds records only, so finished.indexOf(undefined) is -1 and + 1 gives the same 0"
+  },
+  {
+    "package": "agboss",
+    "file": "src/run/compaction-due.ts",
+    "mutator": "ArrayDeclaration",
+    "line": "if (limits === undefined) return [];",
+    "original": "[]",
+    "replacement": "[\"Stryker was here\"]",
+    "nth": 1,
+    "reason": "leavingOf's result is read only by leaving.findLast(isTurn) in dueOf; a string has no status, so isTurn is false for it and findLast gives undefined, as for an empty list"
   }
 ]

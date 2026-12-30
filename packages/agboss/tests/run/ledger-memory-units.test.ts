@@ -185,6 +185,19 @@ describe("#1661: the window of an active thread, pruned before a new execution",
     expect(pruneThreadTurns).not.toHaveBeenCalled();
   });
 
+  it("reads the thread all the same when turns went unsummarised and there is no log to tell", async () => {
+    const deps = {
+      config: { name: "chat-workflow" },
+      memories: {},
+      turns: { pruneThreadTurns: () => Promise.resolve({ removed: 3, unsummarised: 2 }) },
+    } as never;
+    vi.mocked(memoryPlanOf).mockReturnValue({ compactions: [] } as never);
+    vi.mocked(threadMemoryOf).mockResolvedValue({ history: [], memory: {} });
+    vi.mocked(keptHistoryOf).mockReturnValue([{ maxTurns: 1 }]);
+
+    await expect(memoryBeforeRun(deps, run)).resolves.toMatchObject({ history: [] });
+  });
+
   it.each([
     [0, 0],
     [2, 1],
