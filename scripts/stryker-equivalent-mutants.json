@@ -3838,5 +3838,25 @@
     "replacement": "[\"Stryker was here\"]",
     "nth": 1,
     "reason": "leavingOf's result is read only by leaving.findLast(isTurn) in dueOf; a string has no status, so isTurn is false for it and findLast gives undefined, as for an empty list"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-experiment.repository.ts",
+    "mutator": "ConditionalExpression",
+    "line": "(record) => record.expiresAt !== undefined && record.expiresAt < cutoff,",
+    "original": "record.expiresAt !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "the check is there for the type: undefined < cutoff compares NaN with a number and is false, so a record that never expires is left out either way"
+  },
+  {
+    "package": "agboss",
+    "file": "src/infrastructure/in-memory-experiment.repository.ts",
+    "mutator": "ConditionalExpression",
+    "line": "value === undefined ? undefined : structuredClone(value);",
+    "original": "value === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "structuredClone(undefined) is undefined, so the branch and the clone answer the same"
   }
 ]
