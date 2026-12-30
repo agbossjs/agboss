@@ -4108,5 +4108,25 @@
     "replacement": "refusal.queuedAt <= known.queuedAt",
     "nth": 1,
     "reason": "only a refusal of the same key queued at the same time as the kept one differs: the count reads queuedAt and thread of the kept one alone, and those are equal in both"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/own-files.ts",
+    "mutator": "ConditionalExpression",
+    "line": "return other.size === 0 || !referencesOtherFiles(found.project, path, other);",
+    "original": "other.size === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "with no other file, referencesOtherFiles finds no declaration in the empty set and answers false: the second side is true as well"
+  },
+  {
+    "package": "agboss-cli",
+    "file": "src/refactor/symbol-refs.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) return undefined;",
+    "original": "!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "of all statements only import and export declarations have a moduleSpecifier: any other reads it as undefined, for which the next check returns undefined"
   }
 ]
