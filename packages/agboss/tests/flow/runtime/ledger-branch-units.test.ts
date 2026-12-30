@@ -8,7 +8,10 @@ import { usd } from "../../../src/units/index.js";
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
-import { branchNode } from "../../../src/flow/runtime/launch/branch-runner.js";
+import type { A2ACallRecord } from "../../../src/flow/runtime/a2a-calls.js";
+import { carriedRecordsOf } from "../../../src/flow/runtime/carried-records.js";
+import { branchNode, type BranchRun } from "../../../src/flow/runtime/launch/branch-runner.js";
+import { recordsOf } from "../../../src/flow/runtime/node-runner.js";
 import { BranchStatus } from "../../../src/flow/runtime/launch/records.js";
 import { abortLaunch, settledEnd } from "../../../src/flow/runtime/launch/branch-settle.js";
 import {
@@ -31,6 +34,7 @@ import { failedEntriesOf, markedAnswer } from "../../../src/flow/runtime/launch/
 import { carrySpend, unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
 import { stepScopeOf } from "../../../src/flow/runtime/carried-scope.js";
 import { compensationsOfBranch } from "../../../src/flow/compensation.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 /** The visit whose timer the branch started. */
 const SITE = vi.hoisted(() => ({
@@ -125,6 +129,8 @@ const record = (costUsd: number, caller = "agent:a"): UsageRecord => ({
   costSource: CostSource.Api,
 });
 
+const callTo = (agent: string): A2ACallRecord => asFixture<A2ACallRecord>({ agent });
+
 /** The launch as one process has it: what its branches spent, its errors, its controller and its slots. */
 const liveOf = (changes: Record<string, unknown> = {}) => ({
   spent: [] as UsageRecord[],
@@ -204,6 +210,18 @@ describe("#1366: a branch that answered writes the spend of its node, its arbite
       next: "join",
       startedVersion: "v1",
     });
+  });
+
+  it("#1609: the calls to other agents its node made are recorded, then those its code made", async () => {
+    const [nodes, codes] = [callTo("node-agent"), callTo("code-agent")];
+    vi.mocked(recordBranchLostPasses).mockImplementation((run) => {
+      (run as BranchRun).a2aCalls.push(codes);
+    });
+    const { node } = setup({ runner: () => Promise.resolve({ read: ["r"], a2aCalls: [nodes] }) });
+
+    await node(stateOf() as never, undefined);
+
+    expect(vi.mocked(recordsOf).mock.calls).toEqual([[{ read: ["r"], a2aCalls: [nodes, codes] }]]);
   });
 
   it("a node with no usage and no arbiter spends nothing; the arbiters are tallied even when there are none", async () => {
@@ -314,6 +332,24 @@ describe("#1366: a branch that failed carries the spend its error holds and its 
       usage: [record(0.5, "aborted")],
       cause: new Error("x"),
     });
+
+  it("#1609: the failure carries the calls to other agents its code made", async () => {
+    const error = paid();
+    const { node } = failing(error, BranchStatus.Failed);
+    vi.mocked(recordBranchLostPasses).mockImplementation((run) => {
+      (run as BranchRun).a2aCalls.push(callTo("code-agent"));
+    });
+    // its visit takes them from the failure
+    let carried: readonly A2ACallRecord[] = [];
+    vi.mocked(failedVisitOf).mockImplementation((_site, thrown) => {
+      carried = carriedRecordsOf(thrown, stepScopeOf(SITE.frame as never)).a2aCalls;
+      return asFixture<ReturnType<typeof failedVisitOf>>({});
+    });
+
+    await node(stateOf() as never, undefined);
+
+    expect(carried).toEqual([callTo("code-agent")]);
+  });
 
   it("is written to its update and the launch's list, the services' after the error's", async () => {
     const { node, live } = failing(paid(), BranchStatus.Failed);
