@@ -9,6 +9,7 @@ import { observabilityMaskOf } from "../../src/pii/observability-mask.js";
 import { PiiKind } from "../../src/pii/kinds.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { NO_SHAPES, SensitiveShapes } from "../../src/pii/sensitive-shapes.js";
+import { NEAR_LINEAR, readingGrowth } from "../helpers/reading-growth.js";
 import { policySetOf } from "./policy-set.helpers.js";
 
 @PiiPolicy({ name: "mail-pii-policy", rules: [PiiKind.Email.mask()] })
@@ -184,11 +185,6 @@ describe("the mask of a workflow", () => {
 
 describe("the fields hidden in a text that is not JSON as a whole", () => {
   const hide = textHiderOf(new Map([["account", () => "<account>"]]));
-  const timeOf = (text: string): number => {
-    const start = performance.now();
-    hide(text);
-    return performance.now() - start;
-  };
 
   it.each([
     "\\",
@@ -203,12 +199,11 @@ describe("the fields hidden in a text that is not JSON as a whole", () => {
     '"account":1',
     " ",
   ])("are found in one pass over a text that repeats %j", (unit) => {
-    const [short, long] = [40_000, 160_000].map((length) => {
-      const text = `"account"${unit.repeat(Math.ceil(length / unit.length))}`;
-      return Math.min(...Array.from({ length: 5 }, () => timeOf(text)));
-    });
-    // four times the text: about four times as long, sixteen when a search begins again at every character
-    expect((long ?? 0) / Math.max(short ?? 0, 0.05)).toBeLessThan(10);
+    const textOf = (length: number): string =>
+      `"account"${unit.repeat(Math.ceil(length / unit.length))}`;
+    const texts = { short: textOf(40_000), long: textOf(160_000) };
+
+    expect(readingGrowth(hide, texts, { rounds: 5, measurable: 0.05 })).toBeLessThan(NEAR_LINEAR);
   });
 });
 
