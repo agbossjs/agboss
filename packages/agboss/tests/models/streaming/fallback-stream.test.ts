@@ -11,6 +11,7 @@ import { FakeStreamingChatModel } from "../../../src/langchain-adapter/testing.j
 import { describe, expect, it } from "vitest";
 import { fallbackMarkOf } from "../../../src/finops/fallback-mark.js";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
+import { MAX_ERROR_WALK } from "../../../src/core/error-causes.js";
 import { ModelCost } from "../../../src/models/cost.js";
 import { presentFields } from "../../../src/models/fallback.js";
 import { ModelCallError } from "../../../src/models/circuit-breaker.js";
@@ -227,7 +228,7 @@ describe("#1609: which failure of a streamed call goes to the next model", () =>
 
   it("an open breaker is the framework's own error that says so, however deep it lies", () => {
     expect(isCircuitOpen(callError("model.circuit-open"))).toBe(true);
-    expect(isCircuitOpen(wrapped(callError("model.circuit-open"), 1_000))).toBe(true);
+    expect(isCircuitOpen(wrapped(callError("model.circuit-open"), MAX_ERROR_WALK))).toBe(true);
     expect(isCircuitOpen(callError("model.unsupported-input"))).toBe(false);
     const named = Object.assign(new Error("another library's"), { code: "model.circuit-open" });
     expect(isCircuitOpen(named)).toBe(false);
