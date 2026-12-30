@@ -13,6 +13,7 @@ import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js
 import { InMemoryRateLimitRepository } from "../../src/infrastructure/rate-limit.repository.js";
 import {
   bodyTextOf,
+  refusalMeaningOf,
   refusalOfResponse,
   refusedKindOf,
 } from "../../src/models/calls/input-refusal.js";
@@ -20,7 +21,11 @@ import { attemptOnce, ticketOf, type AttemptCarrier } from "../../src/models/cal
 import { runModelCall } from "../../src/models/calls/attempt-runner.js";
 import { sharedRoomFor } from "../../src/models/calls/shared-room.js";
 import { partialSpendOf } from "../../src/models/transport/stream-partial.js";
-import { untilAborted } from "../../src/models/calls/per-attempt.js";
+import {
+  isRenewedOnType,
+  RENEWED_ON_TYPE,
+  untilAborted,
+} from "../../src/models/calls/per-attempt.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
 import { CircuitBreaker, ModelCallError } from "../../src/models/circuit-breaker.js";
 import { ModelFailure, RateLimitPolicy, RetryPolicy } from "../../src/models/index.js";
@@ -800,5 +805,48 @@ describe("#1745 the refusal of an input", () => {
     expect(await bodyTextOf(new Response("abcd"), undefined)).toBe("abcd");
     expect(await bodyTextOf(new Response("abcd"), 4)).toBe("abcd");
     expect(await bodyTextOf(new Response("abcde"), 4)).toBe("");
+  });
+});
+
+describe("#1609: a refusal its caller renews its credential on", () => {
+  const renewing = {
+    [RENEWED_ON_TYPE]: (type: string) => type === "ExpiredTokenException",
+  } as RequestInit;
+  const forbidden = (type: string | undefined, body: BodyInit = "{}") =>
+    new Response(body, {
+      status: 403,
+      headers: type === undefined ? {} : { "x-amzn-errortype": type },
+    });
+
+  it("is one of the exception types the request names, and of no request that names none", () => {
+    expect(isRenewedOnType(renewing, "ExpiredTokenException")).toBe(true);
+    expect(isRenewedOnType(renewing, "AccessDeniedException")).toBe(false);
+    expect(isRenewedOnType(renewing, undefined)).toBe(false);
+    expect(isRenewedOnType({}, "ExpiredTokenException")).toBe(false);
+    expect(isRenewedOnType(undefined, "ExpiredTokenException")).toBe(false);
+    const any = { [RENEWED_ON_TYPE]: () => true } as RequestInit;
+    expect(isRenewedOnType(any, undefined)).toBe(false);
+  });
+
+  it("is the request's own; another caller's is the provider's", async () => {
+    const expired = "UnrecognizedClientException";
+    const init = { [RENEWED_ON_TYPE]: (type: string) => type === expired } as RequestInit;
+
+    expect(await refusalMeaningOf(forbidden(expired), 403, init)).toBe("request");
+    expect(await refusalMeaningOf(forbidden(expired), 403, undefined)).toBe("provider");
+  });
+
+  it("is read off the headers when the body breaks off", async () => {
+    const broken = () =>
+      new ReadableStream({
+        pull: (controller) => {
+          controller.error(new Error("cut"));
+        },
+      });
+
+    expect(
+      await refusalMeaningOf(forbidden("UnrecognizedClientException", broken()), 403, undefined),
+    ).toBe("provider");
+    expect(await refusalMeaningOf(forbidden(undefined, broken()), 403, undefined)).toBe("request");
   });
 });
