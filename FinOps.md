@@ -29,7 +29,8 @@ keeps its `…Usd: number` fields.
   service, `costSource: CostSource.Tool`) joins the current tool call's spend (`tool:<name>`) or the step's
   (`action:<name>`, category `tools`), so it counts in every budget of the execution — the next
   check (before the agent's next model call, or the next step — an action too, #634) stops it with
-  `LimitError.Budget` — and in the run's `spend`. Called outside a step or a
+  `LimitError.Budget` — and in the run's `spend`. What a channel's `send` pays while an agent asks for an
+  approval or an answer is the spend of the tool call it asks about. Called outside a step or a
   tool call (a constructor, a timer after the call ended) it throws `SpendOutsideStepError`
   (`[spend.outside-step]`). `ExecutionContext` stays read-only: spend never goes through it.
 

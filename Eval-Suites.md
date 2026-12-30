@@ -1321,7 +1321,8 @@ contexts. So a changed output upstream changes the digest of every step below it
 re-runs its own node and what reads it, and replays the rest at `$0`. A replayed step calls no model and spends nothing (the
 step says `isReplayed: true` in the trace, `replay.decisions` keep its old cost, tokens, latency and retries as telemetry), and
 the budget is not charged. A step is recorded only when it can be written whole and read back the same: a step that failed or
-paused, one with approvals or undo entries (a pause script and a rollback always run live), a suite that calls its tools
+paused, one with approvals or undo entries (a pause script and a rollback always run live), one whose approval or question
+channel called an `@A2AAgent` (a replay would skip what the peer did), a suite that calls its tools
 `ToolEvalMode.Live`, and an outcome that JSON or the strict shape would change in silence (a `NaN`, a `Map`, a `Date`, a field
 the shape does not know) are run live and never kept. A model `@Arbiter` of a quorum is not a step of its own
 and always runs live. A step in which a tool ran whose declared `effect` is not `read-only`
