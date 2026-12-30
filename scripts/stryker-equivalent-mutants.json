@@ -3758,5 +3758,15 @@
     "replacement": "\"Stryker was here!\"",
     "nth": 1,
     "reason": "in JSON the removed member stands between \"{\" or \",\" and \",\" or \"}\", so neither it nor the text put there touches another member; lastNumber matches only a quoted field name, a colon and digits, which the replacement does not hold, and the fields are read by lastNumber alone"
+  },
+  {
+    "package": "agboss",
+    "file": "src/app/store-call-inner.ts",
+    "mutator": "ArrowFunction",
+    "line": "preventExtensions: () => false,",
+    "original": "() => false",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "the result of a proxy's preventExtensions trap goes through ToBoolean (ECMA-262, [[PreventExtensions]] of a proxy) and nothing else reads it: undefined is the same refusal as false"
   }
 ]

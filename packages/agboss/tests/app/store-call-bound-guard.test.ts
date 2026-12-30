@@ -241,6 +241,61 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
     expect(store.note).toBe("b");
   });
 
+  it("only an object that is the records' build store is bounded: another object, a text or none is answered as it is", () => {
+    const files = { read: () => Promise.resolve("a") };
+    const parts = new StoreBounds(new VirtualClock());
+    const boundedOf = <T extends object>(store: T): T =>
+      boundedStoreOf(ExecutionRecordRepository, store, parts);
+
+    expect(boundedOf({ files }).files).toBe(files);
+    expect(boundedOf({ builds: "none" }).builds).toBe("none");
+    expect(boundedOf({ builds: null }).builds).toBeNull();
+  });
+
+  it("only a named method of the build store is a store call: a value and a symbol's method are its own", () => {
+    const iterate = function* (): Generator<number> {
+      yield 1;
+    };
+    const store = { builds: { note: "a", [Symbol.iterator]: iterate } };
+    const { builds } = boundedStoreOf(
+      ExecutionRecordRepository,
+      store,
+      new StoreBounds(new VirtualClock()),
+    );
+
+    expect(builds.note).toBe("a");
+    expect(builds[Symbol.iterator]).toBe(iterate);
+    expect([...builds]).toEqual([1]);
+  });
+
+  it("an ordinary store stands behind the bounded one itself: closed to new properties through it, the store is", () => {
+    const store: Record<string, unknown> = { note: "a" };
+    const bounded = boundedStoreOf(
+      ExecutionRecordRepository,
+      store,
+      new StoreBounds(new VirtualClock()),
+    );
+
+    expect(Reflect.preventExtensions(bounded)).toBe(true);
+
+    expect(Object.isExtensible(store)).toBe(false);
+  });
+
+  it("a store with one locked property: one it does not have is shown as none, and one defined on it is as asked", () => {
+    const store: Record<string, unknown> = Object.defineProperty({}, "id", { value: 1 });
+    const bounded = boundedStoreOf(
+      ExecutionRecordRepository,
+      store,
+      new StoreBounds(new VirtualClock()),
+    );
+    expect(Object.getOwnPropertyDescriptor(bounded, "more")).toBeUndefined();
+
+    const asked = { value: 2, configurable: true, enumerable: true, writable: true };
+    Object.defineProperty(bounded, "more", asked);
+
+    expect(Object.getOwnPropertyDescriptor(store, "more")).toEqual(asked);
+  });
+
   it("MAINTENANCE_METHODS is exactly the sweeps (deleteExpired and the delete…Before not yet renamed), each of them bounded by 5 minutes", () => {
     const found = new Set(
       CONTRACTS.flatMap(([, names]) => names).filter((name) =>
