@@ -29,6 +29,7 @@ import { ExperimentMode, PromotionMode } from "../../src/experiments/types.js";
 import type { VariantVerdict } from "../../src/experiments/verdict.js";
 import type { ExperimentRepository } from "../../src/infrastructure/experiment.repository.js";
 import { days, hours, minutes, seconds } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 const HOUR = hours(1);
 const CREATED = new Date("2026-01-05T00:00:00.000Z");
@@ -433,7 +434,7 @@ describe("where a root goes", () => {
       Promise.resolve(kept === undefined ? undefined : { ...key, variantId: kept }),
     );
     const list = () => Promise.resolve([record]);
-    const repository = { list, pin, findPin } as unknown as ExperimentRepository;
+    const repository = asFixture<ExperimentRepository>({ list, pin, findPin });
     return { router: new ExperimentRouter({ repository, now: () => NOW }), pin, findPin };
   }
 
