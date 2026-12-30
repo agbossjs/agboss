@@ -18,7 +18,9 @@ import {
 } from "./state.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { countBoundOf } from "../count-limit.js";
-import { totalCost } from "../../finops/usage.js";
+import { totalCost, type UsageRecord } from "../../finops/usage.js";
+import { callerOfSpend } from "../../finops/explicit-caller.js";
+import { keepingSpend } from "../../finops/report-to-frame.js";
 import { currentFrame } from "../../flow/context/frame.js";
 import { ChannelSendError } from "../../flow/runtime/pause.js";
 import { expiryFailureOf, PauseExpirySignal } from "../../flow/runtime/pause-expiry-failure.js";
@@ -45,20 +47,36 @@ const summaryOf = (tool: AnyTool, args: Record<string, unknown>): string =>
  * Asks about ONE call — the first that waits — and records the decision by its call id. Nothing
  * happens before the ask, so running this node again on resume repeats nothing; the next waiting
  * call gets its own pause. The ask runs in the call's frame
- * (`executionContext.step.callId`, #280).
+ * (`executionContext.step.callId`, #280); what the code it runs pays there (#1609: a channel's `send`, a selector,
+ * a calendar) is the call's spend, as its `before` hooks' and its tool's are.
  */
 export function makeApprovalNode(
   deps: AgentLoopDeps,
 ): AsyncNode<AgentLoopStateType, AgentLoopUpdate> {
   const approve = approvalOf(deps);
-  return (state, config) => {
+  return async (state, config) => {
     const [call] = awaitingApproval(state, deps);
-    const ask = (): Promise<AgentLoopUpdate> => approve(state, config);
-    return call === undefined ? ask() : inToolCallFrame(call.callId, {}, ask);
+    const ask = (): Promise<AskedUpdate> => approve(state, config);
+    if (call === undefined) return ask();
+    const caller = toolNamed(deps.agent, call.tool)?.costCaller ?? `tool:${call.tool}`;
+    const spent: UsageRecord[] = [];
+    // counted the moment it is reported (#338); an ask that fails or waits writes no state: its spend goes to the step
+    const reportUsage = (record: UsageRecord): void => {
+      const named = { ...record, caller: callerOfSpend(record, caller) };
+      spent.push(...deps.budgets.tally([named], state.flowPath));
+    };
+    const update = await keepingSpend(
+      () => spent,
+      () => inToolCallFrame(call.callId, { reportUsage }, ask),
+    );
+    return spent.length === 0 ? update : { ...update, usage: [...spent, ...(update.usage ?? [])] };
   };
 }
 
-function approvalOf(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType, AgentLoopUpdate> {
+/** What an ask gives the loop: its spend as plain records, to add to. */
+type AskedUpdate = Omit<AgentLoopUpdate, "usage"> & { readonly usage?: UsageRecord[] };
+
+function approvalOf(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType, AskedUpdate> {
   return async (state, config) => {
     const [call] = awaitingApproval(state, deps);
     const { approval } = deps;
@@ -196,7 +214,7 @@ async function askQuestion(
   deps: AgentLoopDeps,
   { call, tool, approval, shown }: QuestionCall,
   config: RunnableConfig | undefined,
-): Promise<AgentLoopUpdate> {
+): Promise<AskedUpdate> {
   // arguments that are no valid ask ask nobody: the preparing found that already (#1295c)
   checkBeforeAsking(state, deps, tool);
   const reply = await askedOrFailed(
