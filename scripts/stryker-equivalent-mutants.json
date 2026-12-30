@@ -3858,5 +3858,15 @@
     "replacement": "false",
     "nth": 1,
     "reason": "structuredClone(undefined) is undefined, so the branch and the clone answer the same"
+  },
+  {
+    "package": "agboss",
+    "file": "src/http/control-plane/routes-pauses.ts",
+    "mutator": "ConditionalExpression",
+    "line": "typeof amount === \"number\" &&",
+    "original": "typeof amount === \"number\"",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "the check is there for the type: Number.isFinite(amount) on the next line is false for every value that is not a number, so what is not a number is refused either way"
   }
 ]
