@@ -216,7 +216,7 @@ describe("#1356: where the spend of a call that is no agent's goes", () => {
       expect(reportUsage).not.toHaveBeenCalled();
     });
 
-    it("goes to a step that keeps no names as any spend does", async () => {
+    it("goes to a step that keeps no names like all other spend", async () => {
       const reportUsage = vi.fn();
 
       await failedIn({ reportUsage });
