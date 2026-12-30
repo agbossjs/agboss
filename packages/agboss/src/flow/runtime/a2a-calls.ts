@@ -56,4 +56,6 @@ export interface A2ACallRecord {
 export interface CallRecorders {
   readonly recordActionCall?: (record: ActionCallRecord) => void;
   readonly recordA2ACall?: (record: A2ACallRecord) => void;
+  /** What the step recorded so far (#1609): a pause keeps it with its interrupt (`pause-calls.ts`). */
+  readonly a2aCallsMade?: () => readonly A2ACallRecord[];
 }

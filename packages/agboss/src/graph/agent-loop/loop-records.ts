@@ -36,6 +36,7 @@ export function loopRecordsOf(state: AgentLoopStateType): Partial<CarriedRecords
   return {
     toolCalls: [...state.trajectory, ...ended],
     retrievals: [...state.retrievals, ...searched],
+    a2aCalls: state.a2aCalls,
     judgeVerdicts: state.judgeVerdicts,
     guardrailDecisions: state.guardrailDecisions,
   };

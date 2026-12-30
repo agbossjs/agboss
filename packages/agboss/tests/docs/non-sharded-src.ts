@@ -1992,6 +1992,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/flow/runtime/pause-expiry-failure.ts"],
   ),
   ...reviewed(
+    "the A2A calls a step made before it paused (#1609): put into the checkpoint with the pause's interrupt and read back by the step's own task and key, and what a call of an approval's channel claims (the step's own budget services, passed on) and where it is recorded; records only, no spend, limit, lease, fence or cancel decision (the price of such a call is the step's usage); covered by tests/flow/runtime/pause-calls.test.ts and tests/a2a/client/a2a-from-channel.test.ts",
+    ["src/flow/runtime/pause-calls.ts", "src/graph/agent-loop/ask-calls.ts"],
+  ),
+  ...reviewed(
     "the facts a pause's record is made from, the checks of the hooks a target answers and the plan of a pause's notices, split from `pause-record-made.ts` and the pause stores (#1307, #1310) to keep each under the line limit: the first entry of the chain of custody, where a pause was asked, the shape of an `assign` and a `resolveTimeout` answer, and the notices a change plans; the limits and the permission of a reassignment and a timeout change are the `pauses` shard's (`pause-limits.ts`, `pause-reassign-plan.ts`, `pause-reassign-deadline.ts`, `pause-timeout.ts`, `timeout-request.ts`); matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; covered by tests/app/pause-reassign-targets.test.ts, tests/app/pause-reassignment.test.ts, tests/app/pause-extension.test.ts and tests/app/pause-expiry-reassign.test.ts",
     ["src/flow/runtime/pause-record-facts.ts", "src/flow/runtime/pause-hooks.ts"],
   ),

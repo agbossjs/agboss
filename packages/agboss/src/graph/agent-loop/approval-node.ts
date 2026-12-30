@@ -30,6 +30,8 @@ import type { ToolCallRequest } from "./deps.js";
 import { redactedArguments } from "../../dto/redact.js";
 import { inToolCallFrame } from "../../flow/context/frame.js";
 import type { AnyTool } from "../../tools/index.js";
+import type { A2ACallRecord } from "../../flow/runtime/a2a-calls.js";
+import { keepingCalls, remoteCallServicesOf } from "./ask-calls.js";
 
 /** The call's arguments as an approver may see them: kept by its preparing, never made again. */
 function shownOf(state: AgentLoopStateType, call: ToolCallRequest): Record<string, unknown> {
@@ -48,7 +50,8 @@ const summaryOf = (tool: AnyTool, args: Record<string, unknown>): string =>
  * happens before the ask, so running this node again on resume repeats nothing; the next waiting
  * call gets its own pause. The ask runs in the call's frame
  * (`executionContext.step.callId`, #280); what the code it runs pays there (#1609: a channel's `send`, a selector,
- * a calendar) is the call's spend, as its `before` hooks' and its tool's are.
+ * a calendar) is the call's spend, as its `before` hooks' and its tool's are, and the calls it makes to `@A2AAgent`s claim
+ * the step's budget and are recorded with the visit.
  */
 export function makeApprovalNode(
   deps: AgentLoopDeps,
@@ -65,11 +68,17 @@ export function makeApprovalNode(
       const named = { ...record, caller: callerOfSpend(record, caller) };
       spent.push(...deps.budgets.tally([named], state.flowPath));
     };
+    const a2aCalls: A2ACallRecord[] = [];
+    const services = { reportUsage, ...remoteCallServicesOf(a2aCalls) };
     const update = await keepingSpend(
       () => spent,
-      () => inToolCallFrame(call.callId, { reportUsage }, ask),
+      () => keepingCalls(a2aCalls, () => inToolCallFrame(call.callId, services, ask)),
     );
-    return spent.length === 0 ? update : { ...update, usage: [...spent, ...(update.usage ?? [])] };
+    return {
+      ...update,
+      ...(spent.length === 0 ? {} : { usage: [...spent, ...(update.usage ?? [])] }),
+      ...(a2aCalls.length === 0 ? {} : { a2aCalls }),
+    };
   };
 }
 

@@ -12,6 +12,8 @@ import type { ExecutionStateType, ExecutionStateUpdate } from "../state.js";
 import type { FrameSpec } from "../../context/frame.js";
 import type { CompensationEntry } from "../../compensation.js";
 import type { PiiTokenMap } from "../../../pii/tokens.js";
+import { a2aRecordersOf } from "../pause-calls.js";
+import type { A2ACallRecord } from "../a2a-calls.js";
 import type { EndedChildRecord } from "../child-records.js";
 import { stepFrameAt } from "../step-frame.js";
 import type { VisitDeps } from "../visit.js";
@@ -179,6 +181,8 @@ export interface BranchFrameRun {
   readonly live: LiveLaunch;
   readonly deps: VisitDeps;
   readonly services: UsageRecord[];
+  /** The calls its code made to `@A2AAgent`s (#1609). */
+  readonly a2aCalls: A2ACallRecord[];
   readonly children: EndedChildRecord[];
   piiTokens: PiiTokenMap;
   /** A failed per-item child's undone entries (#340): kept with its error. */
@@ -229,6 +233,7 @@ export function branchFrameOf(run: BranchFrameRun, view: ExecutionStateType): Br
     recordChild: (record: EndedChildRecord): void => {
       run.children.push(record);
     },
+    ...a2aRecordersOf(run.a2aCalls),
     keepPiiTokens: (tokens: PiiTokenMap): void => {
       run.piiTokens = { ...run.piiTokens, ...tokens };
     },

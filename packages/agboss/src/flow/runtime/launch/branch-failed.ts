@@ -1,5 +1,6 @@
 import { joinedSpend } from "../../../finops/pass-spend.js";
 import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
+import { CarriedOrder, carryRecords } from "../carried-records.js";
 import { carrierOf, stepScopeOf } from "../carried-scope.js";
 import { markCarriedRecorded, unrecordedSpendOf } from "../carried-spend.js";
 import { failedVisitOf } from "../visit-step.js";
@@ -47,6 +48,8 @@ export async function endedBranch(run: BranchRun, thrown: unknown): Promise<Bran
   }
   leaveQuorum(live, ticket);
   run.compensations.push(...(await failedEntriesOf(run, site, error)));
+  // what the failed branch's code recorded goes with its failure, like that of every step (#1609)
+  carryRecords(error, { a2aCalls: run.a2aCalls }, CarriedOrder.After, scope);
   const update = { ...branchVisitOf(run), usage, ...failedVisitOf(site, error, usage) };
   // the join may fail with this same error: what it carried is the update's now
   markCarriedRecorded(error, scope);

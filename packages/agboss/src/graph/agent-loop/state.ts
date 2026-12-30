@@ -43,6 +43,7 @@ export type {
   UnsettledCallEntry,
   UnsettledCallReason,
 } from "./tool-data.js";
+import type { A2ACallRecord } from "../../flow/runtime/a2a-calls.js";
 import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type {
   GuardrailDecisionRecord,
@@ -187,6 +188,8 @@ export const AgentLoopState = Annotation.Root({
    * move's tool searches in call order, appended when the move is collected.
    */
   retrievals: Annotation<RagCallRecord[]>({ reducer: append, default: () => [] }),
+  /** The calls to `@A2AAgent`s the code of its asks made (#1609): a channel's `send`, in the order they ended. */
+  a2aCalls: Annotation<A2ACallRecord[]>({ reducer: append, default: () => [] }),
   /** The judges' verdicts on the visit's replies (#395 C3), in the order they judged. */
   judgeVerdicts: Annotation<JudgeVerdictRecord[]>({ reducer: append, default: () => [] }),
   /** The input guardrails' decisions on what its model read (#395 C3). */

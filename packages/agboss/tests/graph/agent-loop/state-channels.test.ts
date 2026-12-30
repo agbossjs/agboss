@@ -48,6 +48,7 @@ const REPLACED: readonly (readonly [string, unknown])[] = [
 ];
 
 const APPENDED = [
+  "a2aCalls",
   "usage",
   "approvals",
   "seen",

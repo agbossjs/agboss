@@ -38,6 +38,7 @@ import { answeredEnd, answeredEntriesOf, markedAnswer } from "./branch-answer.js
 import { BranchStatus, type BranchTicket } from "./records.js";
 import { settledEnd, type BranchEnd } from "./branch-settle.js";
 import { gated, inSchedule, type ScheduledBranch } from "./branch-schedule.js";
+import type { A2ACallRecord } from "../a2a-calls.js";
 import type { EndedChildRecord } from "../child-records.js";
 import type { PiiTokenMap } from "../../../pii/tokens.js";
 
@@ -69,6 +70,8 @@ export interface BranchRun {
   readonly deps: BranchDeps;
   /** What its code paid services (`SpendRecorder`). */
   readonly services: UsageRecord[];
+  /** The calls its code made to `@A2AAgent`s (#1609). */
+  readonly a2aCalls: A2ACallRecord[];
   /** The child executions it ran that ended (a per-item child workflow, #263). */
   readonly children: EndedChildRecord[];
   /** A failed per-item child's PII tokens (#120): kept with its error. */
@@ -171,6 +174,7 @@ export function branchNode(node: RuntimeNode, runner: NodeRunner, deps: BranchDe
       ...{ node, state, config, ticket, owner, live, deps, scheduled },
       ...{
         services: [],
+        a2aCalls: [],
         children: [],
         piiTokens: {},
         compensations: [],

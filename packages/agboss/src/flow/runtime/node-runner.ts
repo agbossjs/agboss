@@ -17,6 +17,7 @@ import type { UnsettledCallEntry } from "../../graph/agent-loop/tool-data.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
 import type { ActionCallRecord } from "./action-calls.js";
+import { a2aRecordersOf } from "./pause-calls.js";
 import type { A2ACallRecord } from "./a2a-calls.js";
 import type {
   GuardrailDecisionRecord,
@@ -142,9 +143,7 @@ export function reportingOf(
     recordActionCall: (record: ActionCallRecord): void => {
       reported.actionCalls.push(record);
     },
-    recordA2ACall: (record: A2ACallRecord): void => {
-      reported.a2aCalls.push(record);
-    },
+    ...a2aRecordersOf(reported.a2aCalls),
     keepPiiTokens: (tokens: PiiTokenMap): void => {
       reported.piiTokens = { ...reported.piiTokens, ...tokens };
     },
