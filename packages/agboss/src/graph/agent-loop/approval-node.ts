@@ -20,7 +20,7 @@ import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { countBoundOf } from "../count-limit.js";
 import { totalCost, type UsageRecord } from "../../finops/usage.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
-import { keepingSpend } from "../../finops/report-to-frame.js";
+import { keepingNamedSpend } from "../../finops/report-to-frame.js";
 import { currentFrame } from "../../flow/context/frame.js";
 import { ChannelSendError } from "../../flow/runtime/pause.js";
 import { expiryFailureOf, PauseExpirySignal } from "../../flow/runtime/pause-expiry-failure.js";
@@ -70,7 +70,7 @@ export function makeApprovalNode(
     };
     const a2aCalls: A2ACallRecord[] = [];
     const services = { reportUsage, ...remoteCallServicesOf(a2aCalls) };
-    const update = await keepingSpend(
+    const update = await keepingNamedSpend(
       () => spent,
       () => keepingCalls(a2aCalls, () => inToolCallFrame(call.callId, services, ask)),
     );

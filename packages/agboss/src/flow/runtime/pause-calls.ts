@@ -9,7 +9,8 @@ import type { A2ACallRecord, CallRecorders } from "./a2a-calls.js";
 /**
  * The calls to `@A2AAgent`s a step made before it paused (#1609): a step that stops at `interrupt()` writes no state, and
  * its channel is never asked again, so its records go into the checkpoint with the interrupt itself. The step reads them back
- * when it is entered again, and puts them in its next interrupt if it waits on.
+ * when it is entered again, and puts them in its next interrupt if it waits on. Best effort: a process that dies after the call
+ * and before the interrupt, or the step, is stored leaves no record of it (its outbound call and its price are kept on their own).
  */
 
 /** Where the A2A calls of a step's code are kept as they end: in `made`, told after what was made `before` it. */
@@ -23,7 +24,12 @@ export const a2aRecordersOf = (
   a2aCallsMade: () => [...(before?.() ?? []), ...made],
 });
 
-/** What the interrupt of a pause carries: its id (the record has the rest), and the calls made on the way to it. */
+/**
+ * What the interrupt of a pause carries: its id (the record has the rest), and the calls made on the way to it.
+ * SECURITY: `a2aCalls` hold the raw input and output of the calls, `sensitive` fields too, as the checkpoint's state does: never
+ * log this value, or the message of the `GraphInterrupt` it is in (LangGraph writes the whole value there). What leaves the run is
+ * masked where a record or a span is shown.
+ */
 export interface PauseInterruptValue {
   readonly pauseId: string;
   /** Absent when the step made none. */
@@ -71,8 +77,8 @@ async function keptInterrupts(): Promise<readonly unknown[]> {
 }
 
 /**
- * Records the calls the step made before `pause`, when it is entered again from it: its channel was asked in an earlier pass. A pause inside a step's own graph goes up as the
- * step's interrupt too, so each step takes the calls of its own key alone.
+ * Records the calls the step made before `pause`, when it is entered again from it: its channel was asked in an earlier pass.
+ * A pause inside a step's own graph goes up as the step's interrupt too, so each step takes the calls of its own key alone.
  */
 export async function recordCallsBeforePause(
   { services, step }: FrameSpec,

@@ -3,7 +3,7 @@
  * spend like any other: booked once, in the budgets and in the execution's spend, whether the approver decides at once, the
  * execution pauses, or the ask fails after it was paid for.
  */
-import { beforeEach, describe, expect } from "vitest";
+import { beforeEach, describe, expect, vi } from "vitest";
 import {
   Agent,
   Application,
@@ -28,8 +28,10 @@ import {
   WorkflowFinish,
   WorkflowStart,
   type BudgetHandler,
+  type CostReport,
 } from "../../src/index.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
+import { ExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { CostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import {
   replyWith,
@@ -47,7 +49,7 @@ type Pays = "call" | "record";
 const desk = {
   pays: "call" as Pays,
   price: 0.25,
-  then: "decide" as "decide" | "wait" | "throw",
+  then: "decide" as "decide" | "reject" | "wait" | "throw",
   sent: 0,
   ran: 0,
 };
@@ -83,7 +85,10 @@ async function asked<TAnswer extends object>(
     });
   }
   if (desk.then === "throw") throw new Error("the desk is closed");
-  return desk.then === "wait" ? ChannelOutcome.awaitReply() : ChannelOutcome.decided(decision);
+  if (desk.then === "wait") return ChannelOutcome.awaitReply();
+  return ChannelOutcome.decided(
+    desk.then === "reject" ? { approved: false, reason: "no" } : decision,
+  );
 }
 
 @ToolApproval({
@@ -197,10 +202,31 @@ class FailedFinish {}
     onStart(ClosedStart)
       .toAgent(DeskAgent)
       .onError(StepError.Agent, toFinish(FailedFinish))
+      .onError(StepError.PauseExpired, toFinish(FailedFinish))
       .toFinish(ClosedFinish),
   ],
 })
 class ClosedWorkflow {}
+
+@WorkflowStart({ name: "parent-workflow-start", description: "s", input: WorkflowStartTextDto })
+class ParentStart {}
+@WorkflowFinish({ name: "parent-workflow-finish", description: "f", output: WorkflowFinishTextDto })
+class ParentFinish {}
+@WorkflowFinish({ name: "orphan-workflow-finish", description: "f", output: WorkflowStartTextDto })
+class OrphanFinish {}
+@Workflow({
+  name: "parent-workflow",
+  version: "1.0.0",
+  runTtl: days(2),
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(ParentStart)
+      .toWorkflow(DeskWorkflow)
+      .onError(StepError, toFinish(OrphanFinish))
+      .toFinish(ParentFinish),
+  ],
+})
+class ParentWorkflow {}
 
 @Budget({ name: "tenant-daily-budget", scope: BudgetScope.Tenant, period: BudgetPeriod.Day })
 class TenantDailyBudget implements BudgetHandler {
@@ -225,13 +251,14 @@ class AppDailyBudget implements BudgetHandler {
   name: "desk-application",
   version: "1.0.0",
   modelProvider: TestModelProvider,
-  workflows: [DeskWorkflow, ClosedWorkflow],
+  workflows: [DeskWorkflow, ClosedWorkflow, ParentWorkflow],
   providers: [DeskApprovalChannel, DeskQuestionChannel],
   budgets: [TenantDailyBudget, ExecBudget, AppDailyBudget],
+  retention: { executionRecords: days(3) },
 })
 class DeskApplication {}
 
-const test = testWith(DeskApplication, { storage: "listed" });
+const test = testWith(DeskApplication);
 const order = { text: "order" };
 
 /** The agent asks for the tool, then ends with what it got. */
@@ -253,6 +280,40 @@ async function tenantSpent(app: TestApp, now: Date): Promise<number> {
   return usage.spent;
 }
 
+/**
+ * Who spent what the ledger was given from now on: an entry counts once by its id. A priced call books its price as the
+ * service's before its step reports it under the same id: the step's name for it is the one compared.
+ */
+async function ledgerCallersOf(app: TestApp): Promise<() => Record<string, number>> {
+  await app.ready();
+  const saved = vi.spyOn(app.resolve(CostLedgerRepository), "saveAll");
+  return () => {
+    const made = saved.mock.calls.flatMap(([, entries]) => entries).filter((e) => e.costUsd > 0);
+    const isOwn = (id: string) =>
+      made.some((e) => e.ledgerId === id && !e.caller.startsWith(SERVICE));
+    const named = made.filter((e) => !e.caller.startsWith(SERVICE) || !isOwn(e.ledgerId));
+    const entries = new Map(named.map((e) => [`${e.ledgerId} ${e.caller}`, e]));
+    const sums: Record<string, number> = {};
+    for (const { caller, costUsd } of entries.values())
+      sums[caller] = (sums[caller] ?? 0) + costUsd;
+    return sums;
+  };
+}
+const SERVICE = "service:outbound:";
+
+/** The spend is the call's of `tool`, and of nobody else: once, in the tools' category, as the ledger names it. */
+function expectSpentBy(
+  { spend }: { readonly spend: CostReport },
+  tool: string,
+  ledger: () => Record<string, number>,
+): void {
+  const paid = Object.entries(spend.byCaller).filter(([, sum]) => sum > 0);
+  expect(paid).toEqual([[`tool:${tool}`, 0.25]]);
+  expect(Object.entries(spend.byCategory).filter(([, sum]) => sum > 0)).toEqual([["tools", 0.25]]);
+  expect(spend.totalUsd).toBeCloseTo(0.25, 6);
+  expect(ledger()).toEqual({ [`tool:${tool}`]: 0.25 });
+}
+
 for (const [asks, tool, answer] of [
   ["an approval", "refund-tool", { approved: true }],
   ["a question", "desk-question-external-task", { text: "yes" }],
@@ -267,14 +328,14 @@ for (const [asks, tool, answer] of [
         mockModel,
       }) => {
         desk.pays = pays;
+        const ledger = await ledgerCallersOf(app);
         mockModel(DeskAgent).respondWith(asksOnce(tool));
 
         const done = await execute(app, DeskStart, order);
 
         expect(done.status).toBe(ExecutionStatus.Finished);
         expect(desk.sent).toBe(1);
-        expect(done.spend.totalUsd).toBeCloseTo(0.25, 6);
-        expect(done.spend.byCaller[`tool:${tool}`]).toBeCloseTo(0.25, 6);
+        expectSpentBy(done, tool, ledger);
         expect(await tenantSpent(app, clock.now())).toBeCloseTo(0.25, 6);
       });
 
@@ -284,20 +345,21 @@ for (const [asks, tool, answer] of [
         mockModel,
       }) => {
         desk.pays = pays;
+        const ledger = await ledgerCallersOf(app);
         desk.then = "wait";
         mockModel(DeskAgent).respondWith(asksOnce(tool));
 
         const paused = await execute(app, DeskStart, order, { threadId: "t-1", ownerId: "ann" });
 
         expect(paused.status).toBe(ExecutionStatus.Paused);
-        expect(paused.spend.totalUsd).toBeCloseTo(0.25, 6);
+        expectSpentBy(paused, tool, ledger);
         expect(await tenantSpent(app, clock.now())).toBeCloseTo(0.25, 6);
 
         const done = await app.resume(answerOf(paused, answer), { ownerId: "ann" });
 
         expect(done.status).toBe(ExecutionStatus.Finished);
         expect(desk.sent).toBe(1);
-        expect(done.spend.totalUsd).toBeCloseTo(0.25, 6);
+        expectSpentBy(done, tool, ledger);
         expect(await tenantSpent(app, clock.now())).toBeCloseTo(0.25, 6);
       });
 
@@ -307,14 +369,40 @@ for (const [asks, tool, answer] of [
         mockModel,
       }) => {
         desk.pays = pays;
+        const ledger = await ledgerCallersOf(app);
         desk.then = "throw";
         mockModel(DeskAgent).respondWith(asksOnce(tool));
 
         const done = await execute(app, ClosedStart, order);
 
         expect(done.path.at(-1)).toBe("failed-workflow-finish");
-        expect(done.spend.totalUsd).toBeCloseTo(0.25, 6);
+        expectSpentBy(done, tool, ledger);
         expect(await tenantSpent(app, clock.now())).toBeCloseTo(0.25, 6);
+      });
+
+      test(`${how}, then nobody answers: the expired ask's spend is the same, counted once`, async ({
+        app,
+        clock,
+        mockModel,
+      }) => {
+        desk.pays = pays;
+        desk.then = "wait";
+        const ledger = await ledgerCallersOf(app);
+        mockModel(DeskAgent).respondWith(asksOnce(tool));
+        const { executionId } = await execute(app, ClosedStart, order, { threadId: "t-1" });
+
+        await clock.advance(days(1));
+        const histories = app.resolve(ExecutionHistoryRepository);
+        const ended = await vi.waitFor(async () => {
+          const [record] = await histories.findAllByExecutionId(executionId);
+          expect(record?.status).toBe(ExecutionStatus.Finished);
+          return record;
+        });
+
+        expect(desk.sent).toBe(1);
+        expect(desk.ran).toBe(0);
+        if (ended === undefined) expect.fail("no history");
+        expectSpentBy(ended, tool, ledger);
       });
 
       test(`${how}: the next one the budget has no room for is refused`, async ({
@@ -337,3 +425,40 @@ for (const [asks, tool, answer] of [
     }
   });
 }
+
+describe("#1609: whose the spend of an ask is", () => {
+  for (const pays of ["call", "record"] as const) {
+    test(`${pays}: a rejected approval's is the tool's that never ran`, async ({
+      app,
+      mockModel,
+    }) => {
+      Object.assign(desk, { pays, then: "reject" });
+      const ledger = await ledgerCallersOf(app);
+      mockModel(DeskAgent).respondWith(asksOnce("refund-tool"));
+
+      const done = await execute(app, DeskStart, order);
+
+      expect(desk.ran).toBe(0);
+      expectSpentBy(done, "refund-tool", ledger);
+    });
+  }
+
+  for (const then of ["decide", "wait", "throw"] as const) {
+    test(`${then}: a child's is in its parent's spend as the child and the ledger name it`, async ({
+      app,
+      mockModel,
+    }) => {
+      desk.then = then;
+      const ledger = await ledgerCallersOf(app);
+      mockModel(DeskAgent).respondWith(asksOnce("refund-tool"));
+
+      const opts = { threadId: "t-1", ownerId: "ann" };
+      let done = await execute(app, ParentStart, order, opts);
+      if (then === "wait")
+        done = await app.resume(answerOf(done, { approved: true }), { ownerId: "ann" });
+
+      expect(done.status).toBe(ExecutionStatus.Finished);
+      expectSpentBy(done, "refund-tool", ledger);
+    });
+  }
+});

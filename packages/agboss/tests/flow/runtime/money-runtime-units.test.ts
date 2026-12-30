@@ -33,6 +33,7 @@ import {
 import { ChildExecutionStatus } from "../../../src/flow/runtime/child-records.js";
 import {
   checkVisit,
+  countedNamedSpend,
   countedServiceSpend,
   countsAsStep,
   isStepKind,
@@ -474,6 +475,27 @@ describe("#1356: a service's spend counted at once", () => {
       ["start", "clerk"],
     );
     expect(result).toBe(kept);
+  });
+
+  it("#1609: spend named already keeps its caller, a tool's own cost caller too, and is tallied at the step", () => {
+    const { limits, budgets } = limitsOf();
+    budgets.tally.mockReturnValueOnce([]);
+    const billed = { ...record(1), caller: "billing:pay" };
+
+    const kept = countedNamedSpend(limits, node("clerk", ComponentKind.Agent), ["start"], billed);
+
+    expect(kept).toEqual(billed);
+    expect(budgets.tally).toHaveBeenCalledExactlyOnceWith([billed], ["start", "clerk"]);
+  });
+
+  it("#1609: what a child hands to its parent's step goes under that step's name, never its tool's", () => {
+    const { limits, budgets } = limitsOf();
+    budgets.tally.mockReturnValueOnce([]);
+    const childs = { ...record(1), caller: "tool:refund" };
+
+    expect(countedServiceSpend(limits, node("act", ComponentKind.Action), [], childs).caller).toBe(
+      "action:act",
+    );
   });
 
   it("returns the named record when the budgets keep none", () => {

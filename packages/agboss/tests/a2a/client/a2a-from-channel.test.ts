@@ -32,6 +32,7 @@ import {
   WorkflowFinish,
   WorkflowStart,
   type BudgetHandler,
+  type CostReport,
 } from "../../../src/index.js";
 import { A2AAgent, A2AClient } from "../../../src/a2a/index.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
@@ -297,6 +298,10 @@ const asksOnce =
       ? replyWith(WorkflowFinishTextDto, { text: "done" })
       : { kind: "tool-call", tool, args: order };
 
+/** Who spent more than nothing. */
+const paidBy = ({ byCaller }: CostReport): Record<string, number> =>
+  Object.fromEntries(Object.entries(byCaller).filter(([, sum]) => sum > 0));
+
 const PLACES = [
   ["an approval", DeskStart, "refund-tool", { approved: true }, "failed-workflow-finish"],
   [
@@ -311,6 +316,9 @@ const PLACES = [
 
 for (const [place, start, tool, answer, failed] of PLACES) {
   describe(`#1609: a peer called by the channel of ${place}`, () => {
+    const caller =
+      tool === undefined ? "external-task:desk-question-external-task" : `tool:${tool}`;
+
     test("its envelope claims the budget left after its own price", async ({ app, mockModel }) => {
       mockModel(DeskAgent).respondWith(asksOnce(tool ?? ""));
 
@@ -330,6 +338,7 @@ for (const [place, start, tool, answer, failed] of PLACES) {
         let done = await execute(app, start, order, opts);
         if (then === "wait") {
           expect(done.status).toBe(ExecutionStatus.Paused);
+          expect(paidBy(done.spend)).toEqual({ [caller]: PRICE });
           done = await app.resume(answerOf(done, answer), { ownerId: "ann", includeRecord: true });
         }
 
@@ -337,6 +346,7 @@ for (const [place, start, tool, answer, failed] of PLACES) {
         if (then === "throw") expect(done.path.at(-1)).toBe(failed);
         expect(peer.agent.count("SendMessage")).toBe(1);
         expect(done.spend.totalUsd).toBeCloseTo(PRICE, 6);
+        expect(paidBy(done.spend)).toEqual({ [caller]: PRICE });
         expect(done.record?.a2aCalls).toMatchObject([
           {
             agent: "pager-agent",

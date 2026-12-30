@@ -1,3 +1,4 @@
+import { spendServicesOf } from "../spend-services.js";
 import { joinedSpend } from "../../../finops/pass-spend.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { interruptServicesOf } from "../interrupt-services.js";
@@ -23,7 +24,7 @@ import type { RuntimeLaunch } from "./runtime-launch.js";
 import type { RuntimeGraph, RuntimeNode } from "../graph-model.js";
 import { readInput } from "../scope.js";
 import { handledErrorFrame } from "../handled-error-frame.js";
-import { budgetServicesOf, countedServiceSpend } from "../limits.js";
+import { budgetServicesOf } from "../limits.js";
 import type { ScheduledBranch } from "./branch-schedule.js";
 
 /**
@@ -225,11 +226,7 @@ export function branchFrameOf(run: BranchFrameRun, view: ExecutionStateType): Br
     observer: deps.observer,
   });
   const services = {
-    reportUsage: (record: UsageRecord): void => {
-      run.services.push(countedServiceSpend(deps.limits, node, view.path, record));
-    },
-    tally: (record: UsageRecord, isLate?: boolean): UsageRecord =>
-      countedServiceSpend(deps.limits, node, view.path, record, isLate),
+    ...spendServicesOf(deps.limits, node, view.path, run.services),
     recordChild: (record: EndedChildRecord): void => {
       run.children.push(record);
     },

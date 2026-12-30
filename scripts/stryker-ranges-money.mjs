@@ -40,6 +40,7 @@ export function moneyRuntimeShard() {
 const limitsChildAndRouterSpend = () => [
   "src/flow/runtime/budget-services.ts",
   "src/flow/runtime/limits.ts",
+  "src/flow/runtime/spend-services.ts",
   "src/flow/runtime/child-exit.ts",
   "src/flow/runtime/child-own.ts",
   // the DTOs a child's and a root's kept records are masked by, an A2A peer's contract included

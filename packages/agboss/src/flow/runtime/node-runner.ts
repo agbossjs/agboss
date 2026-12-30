@@ -1,3 +1,4 @@
+import { spendServicesOf } from "./spend-services.js";
 import { unrefusedBudgetServicesOf } from "./budget-services.js";
 import { takeLostSpend } from "./lost-spend-store.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
@@ -8,7 +9,7 @@ import type { UsageRecord } from "../../finops/usage.js";
 import type { FrameServices } from "../context/frame.js";
 import type { EndedChildRecord } from "./child-records.js";
 import type { RuntimeNode } from "./graph-model.js";
-import { budgetServicesOf, countedServiceSpend, type ExecutionLimits } from "./limits.js";
+import { budgetServicesOf, type ExecutionLimits } from "./limits.js";
 import type { ApprovalRecord } from "../../pause/index.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { CompensationEntry } from "../compensation.js";
@@ -133,10 +134,7 @@ export function reportingOf(
     compensations: [],
   };
   const services: FrameServices = {
-    reportUsage: (record: UsageRecord): void => {
-      reported.usage.push(countedServiceSpend(limits, node, path, record));
-    },
-    tally: (record, isLate) => countedServiceSpend(limits, node, path, record, isLate),
+    ...spendServicesOf(limits, node, path, reported.usage),
     recordChild: (record: EndedChildRecord): void => {
       reported.children.push(record);
     },
