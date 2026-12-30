@@ -812,7 +812,7 @@ describe("#1609: a refusal its caller renews its credential on", () => {
   const renewing = {
     [RENEWED_ON_TYPE]: (type: string) => type === "ExpiredTokenException",
   } as RequestInit;
-  const forbidden = (type: string | undefined, body: BodyInit = "{}") =>
+  const forbidden = (type: string | undefined, body: string | ReadableStream = "{}") =>
     new Response(body, {
       status: 403,
       headers: type === undefined ? {} : { "x-amzn-errortype": type },
