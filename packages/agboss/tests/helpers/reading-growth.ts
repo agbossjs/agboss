@@ -36,6 +36,7 @@ export function readingGrowth(
     return long / Math.max(short, measurable);
   };
   let growth = measure();
-  for (let attempt = 1; attempt < ATTEMPTS && growth >= NEAR_LINEAR; attempt += 1) growth = Math.min(growth, measure());
+  for (let attempt = 1; attempt < ATTEMPTS && growth >= NEAR_LINEAR; attempt += 1)
+    growth = Math.min(growth, measure());
   return growth;
 }
