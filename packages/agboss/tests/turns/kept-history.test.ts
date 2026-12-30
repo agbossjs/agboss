@@ -67,6 +67,11 @@ describe("#1661: turnsPastLimits", () => {
     expect(left(thread, limits)).toBe(kept);
   });
 
+  it("a run that may still move takes its part of the size once", () => {
+    expect(left("f10 r10", [size(25)])).toBe("f10 r10");
+    expect(left("f10 r10", [size(19)])).toBe("r10");
+  });
+
   it("the summaries take their part of the size", () => {
     expect(left("a10 a20 a30", [size(60)], 10)).toBe("a20 a30");
     expect(left("a10 a20 a30", [size(60)], 1000)).toBe("a30");
