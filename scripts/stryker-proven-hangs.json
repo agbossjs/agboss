@@ -81,6 +81,15 @@
     "reason": "a branch node that returns nothing never joins its launch: a launch test that runs the whole graph does not end, and vitest's testTimeout does not end it; run alone with a limit of 300 s (25 x the shard's whole run) the shard's tests did not finish; a run in which a unit test of the node fails first reads the mutant as Killed (told, not failed)"
   },
   {
+    "shard": "ledger-branch",
+    "file": "src/flow/runtime/launch/branch-runner.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "return async (state, config) => { const passWait = passWaitOf(config);",
+    "kind": "wall-clock",
+    "reason": "a branch node that does nothing never joins its launch, as one that returns nothing: every test that runs a whole launch graph goes on without end and vitest's testTimeout does not end it; run alone in CI with a limit of 900 s it did not finish; a run in which a unit test of the node fails first reads the mutant as Killed (told, not failed)"
+  },
+  {
     "shard": "assembly-infra",
     "file": "src/health/health-check.ts",
     "mutator": "BlockStatement",
