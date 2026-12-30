@@ -15,6 +15,7 @@ const cluster = () => {
   const database = new InMemoryDatabase();
   const looks: string[] = [];
   const said: string[] = [];
+  const codes: string[] = [];
   const outcomes: string[] = [];
   const next: { report: (instanceId: string) => Promise<MonitorReport> } = {
     report: () => Promise.resolve(emptyReport()),
@@ -30,7 +31,8 @@ const cluster = () => {
         outcomes.push(outcome);
       },
       log: {
-        warn: (_code, text) => {
+        warn: (code, text) => {
+          codes.push(code);
           said.push(text);
         },
       },
@@ -54,6 +56,7 @@ const cluster = () => {
     database,
     looks,
     said,
+    codes,
     outcomes,
     next,
     watch,
@@ -148,6 +151,7 @@ describe("ExperimentWatch (#1665)", () => {
     expect(w.said).toEqual([
       "the experiments could not be looked at, their guardrails are not watched until an instance can: Error: no store",
     ]);
+    expect(w.codes).toEqual(["experiment.unwatched"]);
   });
 
   it("an instance that fails alone tries again every other turn", async () => {
@@ -205,5 +209,98 @@ describe("ExperimentWatch (#1665)", () => {
     await a.settled();
     expect(w.said.filter((text) => text.includes("was aborted"))).toHaveLength(3);
     expect(w.said.filter((text) => !text.includes("was aborted"))).toHaveLength(4);
+  });
+
+  it("says what each thing is, by its code and who it is about", async () => {
+    const at = { experimentId: "e", variantId: "v" };
+    w.next.report = () =>
+      Promise.resolve({
+        ...emptyReport(),
+        aborted: [{ ...at, reasons: ["spend", "errors"] }],
+        withdrawn: [at],
+        failed: [
+          { experimentId: "e", message: "no store" },
+          { ...at, message: "no rollups" },
+        ],
+        ...{ unknown: [{ ...at, missingRuns: 3 }], withoutControl: [at], stale: ["e"] },
+      });
+    await w.pass([w.watch("a")], 0);
+    expect(w.codes.map((code, index) => [code, w.said[index]])).toEqual([
+      ["experiment.aborted", "variant v of experiment e was aborted: spend, errors"],
+      [
+        "experiment.not-ready",
+        "variant v of experiment e is not ready to promote any more: its figures do not carry it",
+      ],
+      ["experiment.monitor", "experiment e could not be judged: no store"],
+      ["experiment.monitor", "experiment e, variant v could not be judged: no rollups"],
+      [
+        "experiment.monitor",
+        "runs of variant v (experiment e) ended and no rollup counts them: they count as failed when a promotion is weighed",
+      ],
+      [
+        "experiment.monitor",
+        "variant v (experiment e) has runs in hours control has none of: it is not promoted on them",
+      ],
+      ["experiment.monitor", "experiment e is past its maxDuration: end it with promote or abort"],
+    ]);
+    expect(w.outcomes).toEqual(["done"]);
+  });
+
+  it("tells one thing of two experiments, two variants or two causes apart: each is said when it comes", async () => {
+    const first = { experimentId: "e", variantId: "v" };
+    const others = [
+      { experimentId: "f", variantId: "v" },
+      { experimentId: "e", variantId: "w" },
+    ];
+    const reportOf = (at: typeof first, message: string) => ({
+      ...emptyReport(),
+      ...{ failed: [{ ...at, message }], unknown: [{ ...at, missingRuns: 1 }] },
+      ...{ withoutControl: [at], stale: [at.experimentId] },
+    });
+    const reports = [
+      reportOf(first, "no"),
+      ...others.map((at) => reportOf(at, "no")),
+      { ...emptyReport(), failed: [{ experimentId: "e", message: "no" }] },
+      { ...emptyReport(), failed: [{ experimentId: "e", message: "neither" }] },
+      { ...emptyReport(), stale: ["failed/e//neither", "e"] },
+    ];
+    const counts: number[] = [];
+    const a = w.watch("a");
+    for (const [index, report] of reports.entries()) {
+      w.next.report = () => Promise.resolve(report);
+      const before = w.said.length;
+      await w.pass([a], index * 30);
+      await a.settled();
+      counts.push(w.said.length - before);
+    }
+    expect(counts).toEqual([4, 4, 4, 1, 1, 2]);
+  });
+
+  it("is a look of the timers named for what it looks at, and needs nobody to tell how it ended", async () => {
+    const rateLimits = slotsOf("a", w.clock, w.database);
+    const counted: string[] = [];
+    const watch = new ExperimentWatch({
+      rateLimits: {
+        acquire: (...call) => rateLimits.acquire(...call),
+        renew: (...call) => rateLimits.renew(...call),
+        release: (...call) => rateLimits.release(...call),
+        addToWindow: (...call) => {
+          counted.push(call[0]);
+          return rateLimits.addToWindow(...call);
+        },
+      },
+      clock: w.clock,
+      log: { warn: () => undefined },
+      monitor: { tick: () => w.next.report("a") },
+    });
+    expect(watch.name).toBe("experiments");
+    await watch.run();
+    await watch.settled();
+    // the name is every build's of the cluster: a canary asks it of the primary workers
+    expect(counted).toEqual(["@agboss/experiment-monitor-looks"]);
+    w.next.report = () => Promise.reject(new Error("no store"));
+    await w.clock.advance(seconds(30));
+    await watch.run();
+    await expect(watch.settled()).resolves.toBeUndefined();
   });
 });

@@ -4128,5 +4128,115 @@
     "replacement": "false",
     "nth": 1,
     "reason": "of all statements only import and export declarations have a moduleSpecifier: any other reads it as undefined, for which the next check returns undefined"
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/observer-filter.ts",
+    "mutator": "ConditionalExpression",
+    "line": "meta === undefined || (meta.workflows.length === 0 && meta.agents.length === 0)",
+    "original": "meta.workflows.length === 0 && meta.agents.length === 0",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "for a class that names neither, the filter made instead has two empty sets, and `lets` lets every name through an empty set: isWanted answers true as with no filter"
+  },
+  {
+    "package": "agboss",
+    "file": "src/core/observer-filter.ts",
+    "mutator": "ConditionalExpression",
+    "line": "names.size === 0 || (name !== undefined && names.has(name));",
+    "original": "name !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "the set holds the names of decorated classes, which are strings: has(undefined) is false, as the first operand was"
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/shadow-shed.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const reason = run === undefined ? undefined : shedRuns.get(run);",
+    "original": "run === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "a WeakMap holds no undefined key: shedRuns.get(undefined) is undefined, the value of the other branch"
+  },
+  {
+    "package": "agboss",
+    "file": "src/models/calls/shadow-shed.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (run !== undefined && reason !== undefined) throw shedOf(run, provider, reason);",
+    "original": "run !== undefined",
+    "replacement": "true",
+    "nth": 1,
+    "reason": "the reason is read from the run: it is defined only when the run is, so the second operand implies the first"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/experiment-readers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (pin?.experimentId === undefined || pin.variantId === undefined) continue;",
+    "original": "pin.variantId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "a pin with no variant is then kept under JSON.stringify([experimentId, undefined]) = [experimentId, null], and holds are read by armKey of a string variantId alone: the entry is never read"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/variant-routing.ts",
+    "mutator": "ConditionalExpression",
+    "line": "experimentId === undefined",
+    "original": "experimentId === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "released() is called only when isOfAborted answered true, and that returns false for a row with no experimentId"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/shadow-runner.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (record === undefined || variant === undefined || !isOpen(variant)) return undefined;",
+    "original": "record === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "the variant is found in the record (record?.variants.find): with no record it is undefined too, and the second operand returns the same"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/canary.ts",
+    "mutator": "ConditionalExpression",
+    "line": "if (ownBuild === undefined || self === undefined || rootExecutionId === null) return false;",
+    "original": "ownBuild === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "self is read from ownBuild (ownBuild?.ref?.buildId): with no own build it is undefined too, and the second operand returns the same"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/instance-experiments.ts",
+    "mutator": "ObjectLiteral",
+    "line": "leases: executionLeasesOf(leasing.repository, leasing.clock, {",
+    "original": "{\n      onLost: () => Promise.resolve(),\n    }",
+    "replacement": "{}",
+    "nth": 1,
+    "reason": "every take on these leases is SHADOW_LEASE_TAKE (shadow-hold.ts), whose own onLost answers a promise: loss-noted.ts asks the leases' onLost only when the take has none, so this one is never called"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/instance-experiments.ts",
+    "mutator": "ArrowFunction",
+    "line": "onLost: () => Promise.resolve(),",
+    "original": "() => Promise.resolve()",
+    "replacement": "() => undefined",
+    "nth": 1,
+    "reason": "every take on these leases is SHADOW_LEASE_TAKE (shadow-hold.ts), whose own onLost answers a promise: loss-noted.ts asks the leases' onLost only when the take has none, so this one is never called"
+  },
+  {
+    "package": "agboss",
+    "file": "src/application/experiment-readers.ts",
+    "mutator": "ConditionalExpression",
+    "line": "const policy = type === undefined ? undefined : holdPolicyOf(type);",
+    "original": "type === undefined",
+    "replacement": "false",
+    "nth": 1,
+    "reason": "holdPolicyOf(undefined) is undefined too: declarationOf answers undefined for no class, and the policy is read of a workflow's declaration alone"
   }
 ]
