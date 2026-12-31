@@ -76,7 +76,7 @@ Every component reads the same way, top to bottom:
    `@HealthCheck`, `@ModelProvider`. The generated ones (`ActionHandler<Self>`, `RouterHandler<Self>`,
    `ChannelInterpreterHandler<Self>`, a channel's `send`) are checked by
    `implements` with the same strict variance. Every relation by class — the kinds in
-   `guardrails` / `piiPolicies` / `exclude…`, a router's `routes` against the flow, `@Tool({ channel })`,
+   `guardrails` / `piiPolicies` / `exclude…`, a router's `routes` against the flow, `@Tool({ approval })`,
    `routeTo(X)` and `toFollowPath([…])` in tests — is checked at assembly or in the test, never by the
    compiler (empty component classes are alike to it).
 4. **Data is a DTO**: a class with one field decorator per field (`@agboss/core/dto`), so the class is
@@ -331,7 +331,7 @@ export class ChargeAction implements ActionHandler<ChargeAction> {
   ) {}
 
   async execute(input: InputOf<ChargeAction>): Promise<OutputOf<ChargeAction>> {
-    // each field is { value, producer }; the step's key is the charge's idempotency key
+    // each field is the DTO itself; the step's key is the charge's idempotency key
     return this.paymentsService.charge(
       input.order,
       this.executionContext.step.idempotencyKey,
@@ -666,7 +666,7 @@ decorator is neither in it nor named as not a component.
 - **a tool** — `tools/<name>.dto.ts` + `tools/<name>.tool.ts`, listed in an agent's `tools`; a service
   it needs goes in `providers`.
 - **an agent** — `agents/<name>.agent.ts` (+ `<name>.prompt.md`), one route in its router's `routes`,
-  and its path in the router's choice (`route(NewAgent).toFinish(…)`).
+  and its path in the router's choice (`.onRoute(toAgent(NewAgent).toFinish(…))`).
 - **an action** — `actions/<name>.action.ts`, a step of a path (`.toAction(NewAction)`).
 - **an MCP server** — an `@McpServer` class and the `@Tool`s that call it, in `mcp/`; the tools list the server in their `deps`, the workflow lists it in `providers`.
 - **another application to call** — an `@A2AAgent` in `a2a/<name>.a2a-agent.ts` (its `target`, `input`,

@@ -136,7 +136,7 @@ under a build no live build can continue stays pending until the look holds it.
 **`agboss_config_versions`** is gone: `agboss_builds.workflow_configs` keeps each workflow's `(version, configHash)` and
 `registerBuild` answers the drift (the same version another build registered with another hash), which is the start warning.
 
-Not yet: the PostgreSQL, MongoDB and Redis stores (Wave 5).
+The PostgreSQL, MySQL and MongoDB stores keep the builds too; Redis keeps no execution records.
 
 The `PollLook` guard (#1492) lands with the poll of a channel: a poll asks an external system on behalf of an execution, so it
 is claimed only by a build that may continue that execution — the resume gate's question without its stamp
@@ -190,6 +190,6 @@ version of Node that sorts it differently is not supported.
 
 - A prompt edit strands nobody and a graph edit never resumes silently: a guarantee with a checker (`Guarantees`).
 - Every 0.1.2 execution names its build: there is no 0.1.1→0.1.2 migration and no snapshot-less paused execution.
-- The store contracts gain the snapshot and build methods and the build columns of the record; the PostgreSQL, MongoDB and
-  Redis stores follow (a store follow-up on each).
+- The store contracts gain the snapshot and build methods and the build columns of the record; the PostgreSQL, MySQL and
+  MongoDB stores have them since their 0.1.4 work (#1628).
 - A reordered or extended `oneOf` no longer breaks a checkpoint, at the price of a changed `answeredWith`.

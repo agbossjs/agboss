@@ -53,7 +53,12 @@ actions and judges get only their input.
 | `signal`                  | aborted by `app.cancel(threadId)` or the caller's `signal`; in a tool call also at the tool's `timeout` |
 | `workflow`                | `{ type, name, version, startedVersion, configHash }` — the `@Workflow` class, its name, versions, its fingerprint (#268 S93) |
 | `step`                    | the step running now (below) — different in each parallel branch and each tool call      |
-| `parent`, `root`, `depth` | the execution tree: one level until #263 (`parent` `undefined`, `root === this`, `1`)    |
+| `parent`, `root`, `depth` | the execution tree (#263): the launching execution (`undefined` at the root), the root (`this` there), the level from 1 |
+| `application`            | the `ApplicationContext`, the same as `tenant.application`                               |
+| `handledError`           | on an `.onError` side path: the failure it took in; else `undefined`                     |
+| `origin`                 | for a request of a verified mesh peer: the calling application and execution; else `undefined` |
+| `isShadowExperiment`     | `true` in a shadow run of an online experiment                                           |
+| `onInterrupted(cleanup)` | registers a cleanup that runs only when the step or tool call is interrupted             |
 | `executionOf(W)`          | the nearest execution of workflow `W` in the chain (this one included), else `undefined` |
 | `itemIndex`               | the index of a child launched per item (#263); `undefined` otherwise                     |
 

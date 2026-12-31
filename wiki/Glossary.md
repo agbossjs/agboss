@@ -1,6 +1,6 @@
 # Glossary
 
-The words of release 0.1.2, one definition each, as settled in #1480 and the decisions of #1453 it
+The words of the gates and the trust model set in release 0.1.2, one definition each, as settled in #1480 and the decisions of #1453 it
 rests on. A word that names two things in the issues is written with its qualifier here. Names of
 commands, fields and diagnostics are provisional until example code is agreed, as every issue of the
 release says; the shapes below are the ones the issues state, not a finished format.
@@ -280,7 +280,10 @@ Uniform: one level, `<domain> <verb>`, `kebab-case` (decision 53). A domain is a
 | `executions` | `export` |
 | `erase` | `tenant`, `owner`, `thread`, `actor`, `status` |
 | `skills` | `sync`, `status`, `update` |
-| `migrate` | `db` |
+| `db` | `migrate`, `status`, `check` |
+| `migrate` | `imports` (`migrate db` is the old name of `db migrate` and warns) |
+
+The table has the domains of 0.1.2 and `db`; every command, those added later included, is on [CLI](CLI).
 
 Every leaf command declares, in a self-describing `CommandSpec` (#1494, decision 78): a category, a
 description, copyable examples, its layer, its cost (`free` or `llm`), whether it uses the network, mutates
@@ -291,7 +294,7 @@ or is interactive, whether it is `humanOnly`, its exit codes and its environment
 ## Conventions no issue states once
 
 - A limit **in tokens** beside every limit in **spend**: a provider with no price never reaches a spend limit.
-- A provider with **every model flag**: 0.1.1 has no default provider.
+- A provider with **every model flag**: there is no default provider.
 - `--json` on every command that reports; the exit code is the layer ([Exit codes 0–10](#exit-codes-010)).
 - State files live in the project's gitignored `.agboss/` (`cli.sqlite`, `eval-cache/`, `types.d.ts`,
   `schemas/`), with `--ephemeral` and `--state-dir`; tracking `.agboss/` state or cache in git fails

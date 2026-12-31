@@ -15,38 +15,37 @@ warning: config "job-scout" 1.0.0 changed without a version bump (hash 3f2a…)
 
 ## Profiles (Spring-Boot-like)
 
-`profiles/<workflow>/<profile>.yaml` lists only what differs from the TypeScript base:
+A profile is one file of `src/config/`, next to the file `@Application` is declared in: `<name>.config.ts`
+(`export default defineConfig({ … })`) or `<name>.config.yaml` (constants only). It lists only what differs
+from the TypeScript declarations; `base.config.*` is the layer under every selection
+([Configuration](Configuration#profiles-srcconfig-1318)).
 
 ```yaml
-# yaml-language-server: $schema=../../schema/profile.schema.json
-profile: scout-low-thinking
-version: 1.0.0-low-thinking # required, must differ from the base
-agents:
-  scout:
-    thinking: { budgetTokens: 2000 }
-prompts:
-  scout: { file: scout-strict.md } # or inline text; replaces the agent's prompt
+# src/config/scout-low-thinking.config.yaml
+# yaml-language-server: $schema=../../.agboss/config.schema.json
+workflows:
+  job-scout-workflow:
+    version: 1.0.0-low-thinking
+    agents:
+      scout-agent:
+        thinking: { budgetTokens: 2000 }
+    prompts:
+      scout-agent: ./scout-strict.md # a file next to the profile, or the text itself; replaces the agent's prompt
 ```
 
-- Overridable: `defaults` (`uncompactedTurns` among them), `compactions.<name>` (its model,
-  `turnsBetweenCompactions`, `summaryQueueLength`), `agents.*` (any field, any depth), `prompts`. The flow,
-  its routers and the limits are code (`@Workflow({ flow, executionLimits: { maxSteps } })`, the application's
-  `@Budget`s) — not profile keys (#116).
+- A profile changes settings (models, agents, routers, prompts, limits, budgets, memories and more — the list
+  is in [Configuration](Configuration#profiles-srcconfig-1318)), never the flow.
 - Objects merge key by key; arrays and scalars replace. The merged config is validated again.
-- Typos and unknown agents fail with the file and the key (`profiles/…yaml: agents.coder.thinkin: …`).
-- `schema/profile.schema.json` is generated from the zod schema (a test fails
-  when it is stale) → autocomplete and validation in editors with the YAML language server.
+- `agboss check` checks every profile, the inactive ones too (`[profile.invalid]`: typos, unknown agents,
+  workflows and providers), and writes `.agboss/config.schema.json` → autocomplete and validation in editors
+  with the YAML language server.
 
 Use a profile anywhere: `agboss chat --profile scout-low-thinking` (also `agboss run`,
-`agboss eval run`), in code `createApp(App, { profile,
-profileRoot })` and in a test `testWith(App, { profile, profileRoot })` (#895). `base` means no
-profile. An unknown name is a `ProfileError` that lists the profiles that exist; a model a profile
-switches to one its provider does not list is `[model.unknown-model]` at assembly. Every workflow of the
-application, the child workflows too, takes the profile, so each needs a file of that name.
-`profileRoot` is where `profiles/` is (default `process.cwd()`); in a monorepo or when the tests run
-from the repository root give the package directory with
-`fileURLToPath(new URL("..", import.meta.url))` from a test in `tests/` — not `.pathname`, which is
-no path on Windows. See [Testing](Testing#a-profile-in-a-test).
+`agboss eval run`), in code `createApp(App, { profile })` and in a test `testWith(App, { profile })`.
+Several are layered left to right (`"prod,economy"`). Without a selection `createApp` and the CLI use `dev`
+and `testWith` uses `test`; a default with no file is no layer, and a named profile that does not exist is a
+`ProfileError` that lists the profiles that exist. A model a profile switches to one its provider does not
+list is `[model.unknown-model]` at assembly. See [Testing](Testing#a-profile-in-a-test).
 
 ## Comparing profiles
 

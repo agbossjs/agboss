@@ -10,8 +10,8 @@ proves it: [Guarantees](Guarantees).
 
 Every store is an [infrastructure contract](App#infrastructure) with a built-in **in-memory**
 default, listed only in `@Application({ providers })` and found by inheritance. In memory nothing
-is shared between instances and nothing survives a restart, so with more than one instance list a
-shared implementation of each:
+is shared between instances and nothing survives a restart, so with more than one instance give
+the application a storage (below), or list a shared implementation of each:
 
 | Contract                        | Shared because                                                                                                        |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -151,7 +151,7 @@ export class JobScoutDatabaseStorage {}
 A SQLite implementation is a class like any other: a project `extends` it, `override`s what it
 changes and lists the subclass **instead of** it (both listed → `[di.ambiguous-implementation]`).
 The subclass takes the base class's dependencies first — every one a public token (#265 S70):
-`SqliteConnection`, the application's `Clock`, for the leases, the rate-limit slots and the records
+`SqliteConnection`, a clock (`Clock`, the leases' `StoreClock` or `RUNTIME_CLOCK`, as the table says), for the leases, the rate-limit slots and the records
 the `ApplicationContext` (its `instanceId` is the holder of what this instance takes), and for the
 records the application's `IdGenerator` (#313: a new thread's id):
 
@@ -159,7 +159,8 @@ records the application's `IdGenerator` (#313: a new thread's id):
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
 | `SqliteExecutionTreeRepository`, `SqliteMeshRequestRepository`, `SqliteCostLedgerRepository` (#261 PR 5: each counter's period is named by the runtime from the `Clock`) | `[SqliteConnection]`                                         |
 | `SqlitePausedExecutionRepository`                                                                                                                                        | `[SqliteConnection, Clock]`                                  |
-| `SqliteExecutionLeaseRepository`, `SqliteRateLimitRepository`, `SqliteChildExecutionQueueRepository`                                                                     | `[SqliteConnection, Clock, ApplicationContext]`              |
+| `SqliteExecutionLeaseRepository`                                                                                                                                         | `[SqliteConnection, StoreClock, ApplicationContext]`         |
+| `SqliteRateLimitRepository`, `SqliteChildExecutionQueueRepository` (`RUNTIME_CLOCK` from `@agboss/core/stores`)                                                          | `[SqliteConnection, RUNTIME_CLOCK, ApplicationContext]`      |
 | `SqliteExecutionRecordRepository`                                                                                                                                        | `[SqliteConnection, Clock, ApplicationContext, IdGenerator]` |
 
 <!-- snippet-context
@@ -258,10 +259,10 @@ The whole cycle on kind — backlog, scale-out, a killed and a frozen pod, scale
 state: agbossjs/agboss-examples `14-kubernetes-postgres-scaling` (#487).
 
 [`@agboss/postgres`](https://github.com/agbossjs/postgres) (#482, #483) implements every store on
-one PostgreSQL database, for pods on different machines with no shared disk. With all of them
-listed, a whole application runs on PostgreSQL alone: nothing of it is per pod. Each store is
-listed in `@Application({ providers })` like a SQLite one; they share one `pg` pool per instance
-(`PostgresConnection`, the URL a `secret(…)` of `PostgresDriver({ url })`).
+one PostgreSQL database, for pods on different machines with no shared disk. A whole application
+runs on PostgreSQL alone: nothing of it is per pod. The application's `@DatabaseStorage` names
+`PostgresDriver({ url: secret(…) })`, which creates every store (none is listed in `providers`);
+they share one `pg` pool per instance (`PostgresConnection`).
 
 | Contract                        | PostgreSQL implementation               | Shared across pods                                                     |
 | ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------- |
@@ -488,37 +489,37 @@ idempotency key, and their order — **a stale token is refused before the key i
 never receives the new holder's result. For rows in the store's own database the framework makes it
 one call, and the application defines no fencing or idempotency table. A component injects the
 application's **`Idempotency`** (#890, #1317: a core service, `deps: [Idempotency]`,
-over the listed store — never a store's class, so moving from SQLite to PostgreSQL changes
-`@Application({ providers })` only) and calls `runOnce({ name, ttl, execute })`; the execution is read from the step the call is
-made in, and `execute` names the listed store's transaction type:
+over the application's store — never a store's class, so moving from SQLite to PostgreSQL changes
+the storage only) and calls `runOnce({ name, ttl, execute })`; the execution is read from the step the call is
+made in, and `execute` takes no argument:
 
 ```ts no-check: a fragment of a step; the full action is in README → Several instances
 const { status, result } = await this.idempotency.runOnce({
   name: "charge",
   ttl: hours(24),
-  execute: (database: DatabaseSync) => this.paymentLedger.recordCharge(database, order), // synchronous on SQLite
+  execute: () => this.paymentLedger.recordCharge(order), // writes through the connection's requireTransaction()
 });
 ```
 
 `FencedEffectRepository` is infrastructure, like the lease store: the built-in
 `InMemoryFencedEffectRepository` (`InMemoryFencedEffectTransaction.onCommit(write)`, from
 `@agboss/core/stores`), or
-`SqliteFencedEffectRepository` (`execute` gets the connection's `DatabaseSync`), listed in
-`@Application({ providers })`. In **one transaction**, in this order:
+`SqliteFencedEffectRepository` (a repository writes through the connection's `requireTransaction()`), created by the
+SQLite storage. In **one transaction**, in this order:
 
 | Step         | What happens                                                                                                                                                                                                                                                                                                      |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. the lease | The lease row of `(tenantId, leaseExecutionId)` in the **same database**: its `token` is not `key.token`, it was released, or it expired → `ExecutionError.Fenced({ scopeKey, token, observedToken: <its epoch> })`, nothing written. This refuses a zombie even when it reaches the write before the new holder. |
 | 2. the mark  | `token < highest` for `scopeKey` → `ExecutionError.Fenced(observedToken: highest)`, before any key lookup; else `highest = max(highest, token)`.                                                                                                                                                                  |
 | 3. the key   | `(scopeKey, idempotencyKey, name)` found → `IdempotencyRunStatus.Replayed`, its stored result and the token it was written under; `execute` is not called.                                                                                                                                                        |
-| 4. the write | `execute(transaction)`, its result stored as JSON with its token and the `Clock`'s time → `Ran`.                                                                                                                                                                                                                  |
+| 4. the write | `execute()`, its result stored as JSON with its token and the `Clock`'s time → `Ran`.                                                                                                                                                                                                                  |
 
 - **A throwing `execute`** rolls back everything — its rows, the mark, the key — and its error is
   rethrown as it is; the next call runs it again.
 - **`execute` may run more than once within one call** (#730): a store may abort an attempt and run
   it again — MongoDB's driver does on a `TransientTransactionError` (a write conflict, a step-down),
   for up to 120 s ([MongoDB](MongoDB)). Only the last attempt's writes through the transaction are
-  kept, so `execute` writes **only** through `transaction` and does nothing else: no call to another
+  kept, so `execute` writes **only** through the connection's `requireTransaction()` and does nothing else: no call to another
   system (that is [`Idempotency.sendOnce`](#calls-that-leave-the-system-505)), nothing sent, logged or
   counted outside it. On SQLite, in memory and on PostgreSQL it runs once per call.
 - **A long `execute` can cost the tree its lease** (#1334). A fenced write holds its tree's lease rows
@@ -529,7 +530,7 @@ const { status, result } = await this.idempotency.runOnce({
   roughly 20 s or more) costs the tree its lease: the holder stops at its fence and the tree is
   recovered after the lease lapses. Safety holds, every fence stands; the cost is liveness. Only
   `fence.renewNow()` and the root's own leased writes that wait on the row hand over, at
-  `postgresCommandTimeoutMs` on PostgreSQL ([Running on PostgreSQL](Running-on-PostgreSQL#a-long-fenced-work-can-cost-the-tree-its-lease-1334)),
+  the driver's `timeouts.commandTimeout` on PostgreSQL ([Running on PostgreSQL](Running-on-PostgreSQL#a-long-fenced-work-can-cost-the-tree-its-lease-1334)),
   at the lease's trust on MongoDB ([MongoDB](MongoDB#a-long-fenced-work-can-cost-the-tree-its-lease-1334)). Do the slow part of a step outside the
   work.
 - **Concurrent calls** on one full key of one store instance share the first's outcome (`Joined`,
@@ -571,19 +572,14 @@ StoreDescriptor = { backend, leaseCheck? }` (#825; `"in-memory"`, `"sqlite"`; `"
   and is not checked; it passes no fencing case of `storeConformance` and must never back payments
   ([Your own store](Your-own-store#an-opted-out-store-and-storeconformance-543), #543); it must give a `leaseCheckReason` (without one assembly fails `[application.lease-check-not-atomic]`); the start warns it (an error under
   `language: { warnings: error }`). Rate limits, the child queue and the [audit log](#the-audit-log-501) are
-  on any backend: a Redis layout keeps its leases, rate limits and queue in Redis, and a fenced
-  write there only on Redis too. Nothing listed → the in-memory store, which needs the in-memory
+  on any backend: a Redis layout keeps its lease liveness, rate limits and queue in Redis, and the
+  lease's row and the fenced writes stay in the database ([Running on Redis](Running-on-Redis)). Nothing listed → the in-memory store, which needs the in-memory
   leases: beside a SQLite lease store it fails at its first call (`IdempotencyError.StoreMismatch`),
   not at assembly — an application that never uses an effect is not refused. A unit runner holds its
   lease in the lease store of the store's backend: its own, a listed one, or the core's SQLite one.
 - **The connection is not listed (#526):** a component that injects `Idempotency` reaches `SqliteConnection` (`PostgresConnection`) through the store — the
   workflow's graph check takes an unlisted class under an infrastructure implementation as its own
   registration, as the container creates it, once for the instance.
-- **Typed transaction:** inject `Idempotency` (`deps: [Idempotency]`) — never
-  the listed store's own class — and name the transaction in `execute`'s parameter
-  (`(database: DatabaseSync) => …`, `runOnce<TResult, TFingerprint, TTransaction>`): the store is infrastructure,
-  `Idempotency` hands `execute` the listed store's transaction; an `execute` that writes no rows of its
-  own ignores it.
 - **What it does not do:** exactly-once for systems outside that database (HTTP APIs, email,
   webhooks) or across databases; a fenced or lease-lost step is the same hand-over as above. Stored
   results are not logged; what reaches a record or a trace is the step's output, masked as always.
@@ -631,7 +627,7 @@ const outcome = await this.idempotency.sendOnce({
 
 `Idempotency` is a core service (`deps: [Idempotency]`, nothing to list); the
 intents live in `OutboundCallRepository`, infrastructure like the lease store — the built-in
-`InMemoryOutboundCallRepository`, or a store of the application's database listed in
+`InMemoryOutboundCallRepository`, the one the application's storage creates, or a store of its own listed in
 `@Application({ providers })`. One key is one intent (the step's key and the call's `name`, or its business `key`);
 the key sent with the call is the step's `idempotencyKey` and the name (`call.idempotencyKey`), the
 same on every attempt, replay and holder.
@@ -1298,7 +1294,7 @@ the call, before the pause is resolved and before the tree's lease is taken: the
 model call holds no lease, and its spend reaches the tree's budgets through the shared ledger at
 once, whichever instance then moves the tree.
 
-**A graceful stop** (`app.close()`, SIGTERM — [App → app.close()](App#appcloseoptions)) first stops
+**A graceful stop** (`app.close()`, or SIGTERM with `handleSignals: true` — [App → app.close()](App#appcloseoptions)) first stops
 the instance's own sweep, waits for its running executions, and interrupts what is left a grace
 before the end of the shutdown timeout (default `seconds(25)`; the grace `min(seconds(5), 20 %)` of
 it, #367 S3): each releases its lease and stays `running`, so another instance takes it at its next
@@ -1414,7 +1410,7 @@ and an [`onExecutionLeaseTakeover`](Observability#lease-takeovers-501) after it:
   finishes its undo), `Cancelled`, `Resumed`, `RemoteChild` (a worker reclaims an `AnyWorker`
   child), `Reclaimed` (a parent took its lease back after waiting for remote children, at a new
   token, no previous holder). A takeover is a take whose store names an expired holder, and every
-  take of the recovery sweep, an undo's takeover, a reclaim and a reclaim; a lease released at a
+  take of the recovery sweep, an undo's takeover, a reclaim; a lease released at a
   pause and taken by the resume is none, and so is a take of work already over — a finished child, a
   root whose record no longer runs ([#520](#finished-work-is-never-taken-over-520));
 - **the head checkpoint** (`checkpointId`) the taking instance continues from, where it reads it.
@@ -1488,7 +1484,7 @@ const takeovers = rows.filter((row) => row.kind === "takeover");
 ```
 
 Another tenant's tree has none. The recovery sweep removes the rows older than
-`@Application({ retention: { auditLog } })` (default `hours(24)`, on the `Clock`). A audit log that
+`@Application({ retention: { auditLog } })` (default `hours(24)`, on the `Clock`). An audit log that
 cannot write is a warning (`audit-log.failed`) and never reaches the takeover.
 
 ## Cancelling from any instance
@@ -1552,6 +1548,9 @@ returns `{ cancelled: false }` (on the instance that started it the cancel still
 
 **Reserved keys.** Tree keys starting with `@agboss/` belong to the framework — do not write them
 from your own components ([below](#the-shared-state-of-one-request)).
+
+**Stopping instead.** `app.stop` ends an execution from any instance without starting new undos, so
+finished work stays done ([Saga and cancellation](Saga-And-Cancellation)).
 
 ## An undo interrupted mid-way
 
@@ -1678,7 +1677,7 @@ timeout, and a rejection or a timeout is that store's `Unhealthy` ([Health check
 
 Stores live outside the core (a PostgreSQL or a Redis one in a repository of its own), so the core
 publishes the suites its own stores run: **`@agboss/core/testing/contracts`**, one function per
-contract — `executionLeaseContract`, `executionRecordContract`, `executionTreeContract`,
+contract. Among them: `executionLeaseContract`, `executionRecordContract`, `executionTreeContract`,
 `childExecutionQueueContract`, `pausedExecutionContract`, `executionHistoryContract`,
 `costLedgerContract`, `rateLimitContract`, `meshRequestContract` and `checkpointSaverContract`. The
 in-memory defaults and the SQLite implementations pass exactly these suites in the core's CI, so a
@@ -1862,7 +1861,7 @@ lease is a holder frozen for that long.
 
 Each instance answers its orchestrator's probes through `app.checkLiveness()` and
 `app.checkReadiness()` — the project's server maps them to its endpoints ([Health checks](Health-checks)).
-Liveness does no I/O: an instance that is stopping (`app.close()`, SIGTERM) is `Unhealthy`
+Liveness does no I/O: an instance that is stopping (`app.close()`, or a SIGTERM it listens for) is `Unhealthy`
 (`stopping`) so the orchestrator stops sending it traffic while it drains, and a recovery loop whose
 last sweep ended more than three sweep intervals (90 s) ago is `Unhealthy` (`stuck: …`) — a store it
 waits on that never answers. Readiness adds one `ping()` per storage component and the circuit breakers of the
@@ -1987,7 +1986,7 @@ executionId)`, its row `Queued` with what a worker needs to run it (its first st
    removes its rows (`deleteAllByTenantIdAndRootExecutionId`) — aborts it.
 
 Name a durable `@DatabaseStorage` (its queue is the table `child_execution_queue`) or your own store `extends
-ChildExecutionQueueRepository`; on the in-memory in-memory queue only the instances of one process
+ChildExecutionQueueRepository`; on the in-memory queue only the instances of one process
 (a test's) share it — `[application.in-memory-child-queue]`. The queue, the checkpointer, the
 ledger, the leases, the paused executions and `RateLimitRepository` must be shared for a child to
 run elsewhere. For a tree that can launch on any instance (#333 PR 3, S8), `maxConcurrency`
@@ -2230,7 +2229,7 @@ class Orders {}
   `TenantLeastInFlight`, where a tenant with a run at work comes after every tenant with none.
 - **How long a tenant can wait.** Under `TenantRoundRobin` and `TenantWeighted` a waiting tenant with room under its cap is served within
   `N + 1` rounds and two claims: `N` the tenants whose rows were already older when it began to wait, a round as many claims as tenants wait
-  (by weight: the sum of their weights divided by its own). Tenants that come later are not in `N`. From 128 waiting tenants on the SQLite
+  (by weight: the sum of their weights divided by its own). Tenants that come later are not in `N`. From 128 waiting tenants on, the SQLite
   queues do not count them at each claim: after very many left together one can wait longer than that, once, by one claim for each 64 of them, 157
   after 10 000 ([ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)). The bound does not hold for `IsolatedWorker` children: their
   processes are started in the tenants' turns, but each claims its child when it comes up.
@@ -2262,7 +2261,8 @@ class Orders {}
   starts the row sooner and costs each instance a few more reads; above 30 seconds the sweep is first.
   `agboss.instance.queue.quota_skips` counts the looks at which a cap held every waiting row, these included.
 - **What a claim costs.** With 10 000 waiting tenants a claim of the SQLite queues takes 0.2 to 1.5 ms, but about 13 ms under
-  `TenantLeastInFlight`: its order begins with how many runs each waiting tenant has at work, so it reads all of them at every claim. Take
+  `TenantLeastInFlight`: its order begins with how many runs each waiting tenant has at work, so it reads all of them at every claim (on
+  PostgreSQL with about 50,000 waiting tenants such a claim takes 150 to 390 ms, #2007). Take
   another balancing when that many tenants wait at once.
 - **Stores.** The in-memory and SQLite queues claim fairly. On a queue that does not say so (`static readonly claimsFairly = true`) the
   application is refused at its start, `[application.fair-queue-required]`, when a cap is set or the balancing is not `Fifo` — with a
@@ -2320,4 +2320,4 @@ own implementation (Redis, …) `extends RateLimitRepository` and implements all
 published `rateLimitContract` (`@agboss/core/testing/contracts`, [above](#writing-your-own-store-the-published-contract-suites-481))
 is the behaviour to match.
 
-**Standalone executable proof:** [`05-cluster-work-stealing`](https://github.com/agbossjs/agboss-examples/tree/main/05-cluster-work-stealing) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).
+**Standalone executable proof:** [`05-cluster-work-stealing`](https://github.com/agbossjs/agboss-examples/tree/main/05-cluster-work-stealing) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#how-the-8-standalone-verified-applications-work-agbossjsagboss-examples).

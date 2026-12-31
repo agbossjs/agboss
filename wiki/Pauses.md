@@ -529,7 +529,7 @@ it calls it like any tool, and:
 
 `@ToolApproval({ …, respondent })` and `@ExternalTask({ …, respondent })` require it (no default): a forgotten value must not let a customer
 approve their own refund. One meaning per name (#934): **`respondent` is who _may_ answer**
-(`PauseRespondent`), **`actor` is who _did_** — the person, a string, in `app.resume`'s options, on a
+(`PauseRespondent`), **`actor` is who _did_** — the person, `{ id, orgId? }`, in `app.resume`'s options, on a
 pause's answer and in the audit trail. A target names its `respondent`; 0.1.0's `PauseAnswerer.ThreadOwner` / `.Channel`
 are `PauseRespondent.Owner` / `.Delegate` (#1307).
 
@@ -544,8 +544,8 @@ panel already knows the manager); the framework adds no permission model of its 
 **`pauseId` is the right to answer**: a cryptographically random 128-bit token made once per pause,
 before the first `send` — a retried `send` gets the same one, so it is safe as the idempotency key
 towards Slack, mail or a ticket system — and `result.pending` and `onExecutionPause` leave it out of a
-`Channel` pause, so the token never leaves the channel's server side. A `ThreadOwner` pause answered
-with `actor`, or a `Channel` pause with `ownerId` (or without `actor`), is
+`Delegate` pause, so the token never leaves the channel's server side. An `Owner` pause answered
+with `actor`, or a `Delegate` pause with `ownerId` (or without `actor`), is
 `PauseError.PermissionDenied` (`pause.permission-denied`); the pause keeps waiting. A concrete `@Channel` a tool
 names as is is answered by the thread's owner. The resumed pass runs as the
 thread's owner (`executionContext.ownerId`), whoever answered.
@@ -1351,7 +1351,7 @@ retention keeps a reassigned pause while its replacement is stored: the step's i
 ## List and watch pauses
 
 `app.listPauses({ tenantId | allTenants, status?, target?, channel?, assignee?, externalRef?, expiringBefore?, includePauseIds?, limit?, cursor? })`
-is an operator's queue of pauses, `Page<ListedPause>` ([App](App#applistpauses-tenantid--alltenants-status-target-channel-assignee-externalref-expiringbefore-includepauseids-limit-cursor-943-1307)):
+is an operator's queue of pauses, `Page<ListedPause>` ([App](App#applistpauses-tenantid--alltenants-status-target-channel-assignee-externalref-expiringbefore-includepauseids-limit-cursor--943-1307)):
 by default one tenant's `Pending` ones, by target (a class or its name), assignee, external reference and deadline,
 100 a page, each pause exactly once across pages even while others open and close. A pause shows its `pauseKey`
 and `tenantId` always and its `pauseId` only when `includePauseIds: true` is asked (default `false`: the id of
@@ -1466,7 +1466,7 @@ is decided with the clock read after the calendar answered (and the store's comp
 instant as its `at`). A deadline that passed while the calendar computed is not moved — `PauseError.Closed`,
 as for a plain timeout change, even when the expiry is still being handled (#1148).
 
-**A calendar that cannot answer fails closed.** A throw, a timeout (the calendar's `timeout`, `sec(30)` unless it says otherwise, on the application's
+**A calendar that cannot answer fails closed.** A throw, a timeout (the calendar's `timeout`, `seconds(30)` unless it says otherwise, on the application's
 clock), an answer that is not a valid `Date`, or a date not after `from`: the step fails and **nobody is
 asked, no pause record is made** — `StepError.ExternalTask` (a question step) or `StepError.Agent` (an agent's
 approval or question tool) with a `PauseError.WorkingCalendar` as its `cause` (`pause.working-calendar`;
@@ -1934,8 +1934,8 @@ first.
 
 ## Testing
 
-`app.resume(…)` in a test answers like a webhook: a `ThreadOwner` pause by
-`result.pending[0].pauseId`, a `Channel` pause by the `pauseId` your test implementation of the target
+`app.resume(…)` in a test answers like a webhook: an `Owner` pause by
+`result.pending[0].pauseId`, a `Delegate` pause by the `pauseId` your test implementation of the target
 was sent. `AutoApproveChannel` / `AutoRejectChannel` named on a tool decide at once (no pause), and
 `mockService(Implementation).send.mockResolvedValue(ChannelOutcome.decided({ approved: true }))` scripts a
 role's implementation ([Testing](Testing)). `testWith(App, { instances: 2 })` answers two pauses of
@@ -1954,5 +1954,5 @@ and its `channelSimulator` fixture, at `$0` ([Testing](Testing#channelsimulator-
 
 ## Not yet
 
-An agent asking an external task as one of its tools is #712. Choosing a channel implementation per environment (a terminal in dev, Slack in prod) is a
+Choosing a channel implementation per environment (a terminal in dev, Slack in prod) is a
 documented limit: one implementation per application.

@@ -14,8 +14,8 @@ count and — with groups — which combination wins and where the execution goe
 > **A failed join's undo (#340).** When a launch fails, the join first undoes its finished
 > branches that declare `@Action({ compensateWith })`, newest first, before `.onError` runs or
 > the branch's error fails the execution (`CompensationReason.JoinFailed`) — the join's values never
-> reach the side path, so no path could undo them. Quorums launch agents only: nothing of theirs is
-> undone. [Rollback → A failed join undoes its finished branches](Rollback#a-failed-join-undoes-its-finished-branches).
+> reach the side path, so no path could undo them. A quorum that goes on without a branch that had
+> completed undoes that branch's open actions at the join (`CompensationReason.QuorumExcluded`). [Rollback → A failed join undoes its finished branches](Rollback#a-failed-join-undoes-its-finished-branches).
 
 ## Writing it
 
@@ -166,7 +166,7 @@ Options are always an object: `.joinQuorum(2)` does not compile and the untyped 
 `.arbitratedBy(…).join()` does not compile; nothing follows `.joinQuorumGroups(…)` but its
 `.onError(E, <side path>)` — written **right after the join, before the first `.onGroup(…)`**, never after
 one — and its `.onGroup(…)`s: the join is not a path until it has at least one. A quorum follows `.inParallel([…])`, `.forEachItem(…)` (`.joinQuorum(…)`
-only: every item runs one target, so there are no groups) and `.inParallel([…])`.
+only: every item runs one target, so there are no groups).
 
 ## Groups
 

@@ -1,6 +1,6 @@
 # Decision feature sets
 
-A decision model (for example `google/gemini-decision-2`) answers many typed questions about one input in
+A decision model (for example `typesafe/jev-1.13`) answers many typed questions about one input in
 one call. A **feature set** is that catalog of questions as a value: hundreds of features, each with its own
 version, asked whole or in part, with the answers typed from the catalog (#1703).
 

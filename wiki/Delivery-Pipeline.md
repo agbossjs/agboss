@@ -1,6 +1,6 @@
 # Delivery Pipeline — the conveyor
 
-Humans routeTo _what_ and _how_ through short quizzes; agents write the code, in parallel.
+Humans decide _what_ and _how_ through short quizzes; agents write the code, in parallel.
 Every ticket's stage is the `Status` field on the repo's GitHub Project board.
 
 ```mermaid
@@ -8,7 +8,7 @@ flowchart LR
   R[requirement] --> T[Triage<br/>triage skill]
   T --> B[Backlog<br/>spec-session skill]
   B --> P[In progress<br/>implement skill]
-  P --> X[Test<br/>merged to dev]
+  P --> X[Test<br/>merged to main]
   X -->|human accepts| D[Done]
 ```
 
@@ -16,8 +16,8 @@ flowchart LR
 | --------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Triage**      | `triage`                  | why · what it does · what it does NOT do · constraints · acceptance criteria AC1… (business terms) · triage log                                                                                                                                           |
 | **Backlog**     | `spec-session`            | + spec · implementation plan (files, parallel?, dependencies) · every business **AC** proven: **automated** (→ tests) and **manual** (where / do / expect / not OK if) checks, with a coverage table AC → checks · test cases · wiki to update · spec log |
-| **In progress** | `implement` (start)       | branch `<type>-<N>` from `dev`                                                                                                                                                                                                                            |
-| **Test**        | `implement` (after merge) | PR merged to `dev` (`Refs #N`), handoff comment with the manual acceptance checklist                                                                                                                                                                      |
+| **In progress** | `implement` (start)       | branch `<type>/<N>-<slug>` from `main`                                                                                                                                                                                                                            |
+| **Test**        | `implement` (after merge) | PR merged to `main` (`Refs #N`), handoff comment with the manual acceptance checklist                                                                                                                                                                      |
 | **Done**        | **human only**            | accepted; the human closes the issue                                                                                                                                                                                                                      |
 
 ## Quizzes — built for parallel sessions
@@ -87,4 +87,4 @@ same way.
 
 ## Promotion
 
-`dev → staging → production` by PR, as a release step — never by an agent.
+A release is a tag `vX.Y.Z` on `main`, pushed by the maintainer only — never by an agent.

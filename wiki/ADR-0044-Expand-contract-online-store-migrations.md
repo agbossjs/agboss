@@ -62,6 +62,8 @@ also could not see an **idle** old pod, which holds no lease.
   effect that was undone, and undo one that another execution relies on.
   `117 → 118` (`live-fork-source`, #1621) is `StopRequired` too and raises it to `118`: an older build would collect a
   source's fence row and erase without following its live forks.
+  `118 → 119` (`tree-fences-undos`, #1341) is `StopRequired` too and raises it to `119`, the stamp of 0.1.4: an older build would
+  ignore a tree's begun undos and held stop.
 - **`liveInstances`** counts every live instance except the migrator itself, not only older builds: a `StopRequired` step
   must not run while any build is live. SQLite is one process's file and reports `0`.
 
