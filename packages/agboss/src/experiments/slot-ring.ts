@@ -56,16 +56,18 @@ function permutationOf(salt: string): readonly number[] {
   return order;
 }
 
-/** A permutation of `0..SLOT_COUNT - 1` seeded by `salt` (Fisher–Yates over hashes). */
+/** A permutation of `0..SLOT_COUNT - 1` seeded by `salt` (Fisher–Yates over hashes, from the last slot to the first). */
 function shuffledSlots(salt: string): readonly number[] {
-  const order = Array.from({ length: SLOT_COUNT }, (_, slot) => slot);
-  for (let at = SLOT_COUNT - 1; at > 0; at -= 1) {
+  const slots = Array.from({ length: SLOT_COUNT }, (_, slot) => slot);
+  // of a fixed length: a place outside the ring is never written
+  const order = Uint16Array.from(slots);
+  for (const at of slots.toReversed()) {
     const other = wordOf(salt, "permutation", String(at)) % (at + 1);
     const here = order[at] ?? at;
     order[at] = order[other] ?? other;
     order[other] = here;
   }
-  return order;
+  return [...order];
 }
 
 /** The slots `weights` ask for, as whole slots. */
