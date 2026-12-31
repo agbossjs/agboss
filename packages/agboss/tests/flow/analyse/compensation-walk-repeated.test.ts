@@ -106,14 +106,19 @@ const short = (finding: CompensationFinding): string => {
   }
 };
 
-/** What the walk finds, each once however many states show it. */
+/** More states than any graph of this file has: a walk that does not end is told at once, not when the memory is full. */
+const FEW_STATES = 100;
+
+/** What the walk finds, each once however many states show it; it saw every state. */
 const foundIn = (
   specs: readonly EdgeSpec[],
   undoables: ReadonlyMap<ComponentName, UndoableAction>,
   finishes: readonly string[] = ["f"],
-): readonly string[] => [
-  ...new Set(walkCompensations(graphOf(finishes, specs), undoables).findings.map(short)),
-];
+): readonly string[] => {
+  const walk = walkCompensations(graphOf(finishes, specs), undoables, FEW_STATES);
+  expect(walk.isTooLarge).toBe(false);
+  return [...new Set(walk.findings.map(short))];
+};
 
 /** `l` launches, `m` follows the join and fails, its side path runs `undos` and finishes. */
 const joinedThenUndone = (join: EdgeSpec, ...undos: readonly string[]): readonly EdgeSpec[] => {

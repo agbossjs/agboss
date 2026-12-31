@@ -252,12 +252,10 @@ export class LedgerIds {
     this.count(counted);
   }
 
-  /** A new id of this pass, counted from now. */
+  /** A new id of this pass: counted once the spend under it is (`count`), so spend only owed is not taken for counted. */
   mint(): string {
     // Stryker disable next-line UpdateOperator: counting down gives every id of the pass its own number as well
-    const id = `${this.#prefix}:${String(this.#next++)}`;
-    this.#counted.add(id);
-    return id;
+    return `${this.#prefix}:${String(this.#next++)}`;
   }
 
   /** Whether the entry `ledgerId` is counted in this pass. */

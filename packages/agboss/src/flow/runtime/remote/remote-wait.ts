@@ -206,7 +206,7 @@ export async function settledRow(
     const seen = await waitedRow(site, isRequeued, hasBegun);
     if (!isResting(seen.row)) return seen;
     if (handed?.isKept === false && (await isAnswerLeft(site, handed.resume))) {
-      handed = { ...handed, isKept: true };
+      handed = { resume: handed.resume, isKept: true };
       isRequeued = await requeued(site, handed.resume, true);
       continue;
     }

@@ -73,6 +73,19 @@ describe("#1843: BudgetMeter.bookOnce", () => {
     expect(meter.remaining()).toBeCloseTo(0.4, 9);
   });
 
+  it("#1609: a price with no id of its own gets one of this pass, and is written and counted all the same", async () => {
+    const { meterOf, counters, price, spent } = setup();
+    const { ledgerKey: _none, ...unnamed } = price;
+    const meter = meterOf();
+    await meter.refresh();
+
+    const kept = await meter.bookOnce(unnamed, counters, KEY);
+
+    expect(kept.ledger).toMatchObject({ state: LedgerState.Written, ledgerId: expect.any(String) });
+    expect(await spent()).toBe(0.6);
+    expect(meter.remaining()).toBeCloseTo(0.4, 9);
+  });
+
   it("booked by this pass before, by a tally or at an earlier replay: the ledger is not asked again", async () => {
     const { ledger, meterOf, counters, price, marked } = setup();
     const meter = meterOf();
