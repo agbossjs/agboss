@@ -759,8 +759,10 @@ describe("AC3: the model is told to cover every glyph of a datum (#899, 0.1.4)",
     (system) => {
       expect(system).toContain("each from 0 to 1: x and w of its width, y and h of its height");
       expect(system).toContain(
-        "A number above 1 is never valid: do not answer in pixels or on a 0 to 1000 scale (323 on that scale is 0.323).",
+        "A number above 1 is never valid: do not answer in pixels or on a 0 to 1000 scale. A place a third of the way across has x 0.333.",
       );
+      // no way to convert another scale: pixels divided by 1000 are in range and paint the wrong place
+      expect(system).not.toMatch(/divid|on that scale/iu);
       // the example is an answer the framework takes
       const example = /Reply with JSON only: (\{.*?\]\})\./u.exec(system)?.[1] ?? "";
       expect(regionsOf(example, new Set(["<kind or value>"]))).toEqual([

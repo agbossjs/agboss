@@ -18,12 +18,14 @@ export type TextSetting = string | EnvRef<string>;
 
 /**
  * An address as `agboss describe` shows it: its scheme, host, port and path, which tell two endpoints apart, never its login, query or
- * fragment, which may hold a credential; an `env(…)` by its variable, and a text that is no web address not at all.
+ * fragment, which may hold a credential; an `env(…)` by its variable, and not at all a text that is
+ * no web address or has an `@` in its path: an unescaped `/` in a login ends the host there, and the rest of the login reads as the path.
  */
 export function shownAddressOf(address: TextSetting): string {
   if (typeof address !== "string") return `$${address.variable}`;
   const url = URL.canParse(address) ? new URL(address) : undefined;
-  if (url === undefined || !/^https?:$/.test(url.protocol)) return "(invalid address)";
+  if (url === undefined || !/^https?:$/.test(url.protocol) || url.pathname.includes("@"))
+    return "(invalid address)";
   return url.origin + (url.pathname === "/" ? "" : url.pathname);
 }
 

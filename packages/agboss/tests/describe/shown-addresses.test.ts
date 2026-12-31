@@ -82,6 +82,12 @@ describe("#1609: an address as describe shows it", () => {
     expect(shownAddressOf("https://api.example.com")).toBe("https://api.example.com");
     expect(shownAddressOf("http://localhost:11434/v1/")).toBe("http://localhost:11434/v1/");
     expect(shownAddressOf(env("GATEWAY_URL"))).toBe("$GATEWAY_URL");
+    // an unescaped "/" in a login ends the host early, and the rest of the login reads as the path
+    expect(shownAddressOf("https://user/PLANTED@gateway.example/v1")).toBe("(invalid address)");
+    expect(shownAddressOf("https://gateway.example/v1/@PLANTED")).toBe("(invalid address)");
+    expect(shownAddressOf("https://gateway.example/v1/%40me")).toBe(
+      "https://gateway.example/v1/%40me",
+    );
     expect(shownAddressOf("PLANTED")).toBe("(invalid address)");
     // `user:` reads as a scheme
     expect(shownAddressOf("user:PLANTED@gateway.example")).toBe("(invalid address)");
