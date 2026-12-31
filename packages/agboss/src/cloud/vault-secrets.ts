@@ -144,11 +144,13 @@ function storeOf(
   };
 }
 
+const SHOWN_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
+
 /** The address for a person: its origin, which is all a request uses of it — a login, a path or a query in the URL may hold a secret. */
 function shownAddressOf(address: TextSetting): string {
   if (typeof address !== "string") return `$${address.variable}`;
   const url = URL.canParse(address) ? new URL(address) : undefined;
-  return url !== undefined && /^https?:$/.test(url.protocol) ? url.origin : "(invalid address)";
+  return url !== undefined && SHOWN_PROTOCOLS.has(url.protocol) ? url.origin : "(invalid address)";
 }
 
 export function VaultSecretProvider(options: VaultSecretOptions): SecretDriver {
