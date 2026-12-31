@@ -1395,15 +1395,6 @@
     "reason": "createHash(\"\") runs at module load time and throws \"Digest method not supported\" while loading redactor.test.ts, failed-step-spend.test.ts, and redaction-billing.test.ts, outside any test; Stryker counts that as a RuntimeError instead of a kill"
   },
   {
-    "shard": "flow-compensation",
-    "file": "src/flow/analyse/compensation-state.ts",
-    "mutator": "ArrowFunction",
-    "replacement": "() => undefined",
-    "anchor": "const isKnown = state.sidePaths.some((known) => sidePathKey(known) === sidePathKey(entry));",
-    "kind": "runtime-error",
-    "reason": "replacing the duplicate check predicate with () => undefined keeps every repeated side-path entry in a loop instead of deduplicating it, so the BFS grows state.sidePaths without bound until the worker dies with ERR_WORKER_OUT_OF_MEMORY (JS heap out of memory); reproduced locally as a hang on compensation-walk-repeated.test.ts"
-  },
-  {
     "shard": "http-adapter",
     "file": "src/http/app-http-handler.ts",
     "mutator": "BlockStatement",
