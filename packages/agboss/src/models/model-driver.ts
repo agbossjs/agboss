@@ -16,6 +16,17 @@ declare const driverBrand: unique symbol;
 /** A setting that is a text, or an `env(…)` reference to one. */
 export type TextSetting = string | EnvRef<string>;
 
+/**
+ * An address as `agboss describe` shows it: its scheme, host, port and path, which tell two endpoints apart, never its login, query or
+ * fragment, which may hold a credential; an `env(…)` by its variable, and a text that is no web address not at all.
+ */
+export function shownAddressOf(address: TextSetting): string {
+  if (typeof address !== "string") return `$${address.variable}`;
+  const url = URL.canParse(address) ? new URL(address) : undefined;
+  if (url === undefined || !/^https?:$/.test(url.protocol)) return "(invalid address)";
+  return url.origin + (url.pathname === "/" ? "" : url.pathname);
+}
+
 /** The headers a driver adds to every request: a value is a text, an `env(…)` or a `secret(…)`. */
 export type DriverHeaders = Readonly<Record<string, TextSetting | SecretRef | OptionalSecretRef>>;
 

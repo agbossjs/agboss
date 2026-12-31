@@ -11,6 +11,7 @@ import {
   type ChatModelDriver,
   type DriverHeaders,
   type EmbeddingsModelDriver,
+  shownAddressOf,
   type TextSetting,
 } from "../model-driver.js";
 import { ModelKind } from "../model-kind.js";
@@ -51,9 +52,6 @@ export interface AzureOpenAIEmbeddingsDriverOptions extends EmbeddingsDriverLimi
   readonly deployments?: Readonly<Record<string, TextSetting>>;
   readonly headers?: DriverHeaders;
 }
-
-const describesSetting = (setting: TextSetting): string =>
-  typeof setting === "string" ? setting : `$${setting.variable}`;
 
 function recorded<T extends object>(
   driver: T,
@@ -116,7 +114,7 @@ export function AzureOpenAIDriver(options: AzureOpenAIDriverOptions): ChatModelD
       ...(knownModels === undefined ? {} : { knownModels: [...knownModels] }),
     },
     createHandler: () => new LazyAzureHandler({ auth, mode, apiVersion, knownModels }),
-    describes: `azure-openai ${describesSetting(endpoint)} (${azure.label}, ${mode})`,
+    describes: `azure-openai ${shownAddressOf(endpoint)} (${azure.label}, ${mode})`,
     auth: azure.label,
   });
   return recorded(driver, "AzureOpenAIDriver", options, AZURE_OPENAI_DRIVER_KEYS);
@@ -142,7 +140,7 @@ export function AzureOpenAIEmbeddingsDriver(
     },
     ...(knownModels === undefined ? {} : { knownModels: Object.freeze([...knownModels]) }),
     createHandler: () => new LazyAzureEmbeddingsHandler({ auth, mode, apiVersion }, knownModels),
-    describes: `azure-openai-embeddings ${describesSetting(endpoint)} (${azure.label}, ${mode})`,
+    describes: `azure-openai-embeddings ${shownAddressOf(endpoint)} (${azure.label}, ${mode})`,
     auth: azure.label,
   });
   return recorded(

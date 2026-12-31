@@ -512,7 +512,7 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   with no envelope to send is refused too, and `result.peer.mesh` is `true` only once one rode and
   the agent echoed the extension in its answer's `A2A-Extensions` (#810, spec §4.6) — an agent that
   does not is called without the mesh, said in the tool call's record (`remote: { application,
-executionId: <task id>, mesh: false }`) and in `agboss describe` (`a2a agents`: `mesh: required` /
+executionId: <task id>, mesh: false }`) and in `agboss describe` (`a2a agents`, a written `url` without its login, query and fragment: `mesh: required` /
   `mesh: not guaranteed (foreign peer)`). The `costPerCall` is charged to the step (`a2a:<application>`)
   when the call is accepted — a call that later runs out of time or fails there is charged too; a
   call the agent refused before anything ran (its task `REJECTED` at the accept: a mesh loop, a
