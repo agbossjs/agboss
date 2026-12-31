@@ -265,6 +265,41 @@ describe("call-queue: abort listener registration and cleanup", () => {
   });
 });
 
+describe("stdio server: what is kept while the input is open", () => {
+  it("lets an answered request go instead of keeping it until the input ends", async () => {
+    // the server's set of answers under way: the first one a promise is put into once it reads a line
+    const holders: Set<unknown>[] = [];
+    const add = Reflect.get(Set.prototype, "add") as (
+      this: Set<unknown>,
+      value: unknown,
+    ) => Set<unknown>;
+    const added = vi.spyOn(Set.prototype, "add").mockImplementation(function (
+      this: Set<unknown>,
+      value: unknown,
+    ) {
+      if (value instanceof Promise) holders.push(this);
+      return add.call(this, value);
+    });
+    try {
+      const input = new PassThrough();
+      const served = serveJsonRpc({ input, write: () => undefined, handle: async () => ({}) });
+      input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" })}\n`);
+      const answers = await vi.waitFor(() => {
+        const [holder] = holders;
+        if (holder === undefined) throw new Error("the line is not read yet");
+        return holder;
+      });
+      await vi.waitFor(() => {
+        expect(answers.size).toBe(0);
+      });
+      input.end();
+      await served;
+    } finally {
+      added.mockRestore();
+    }
+  });
+});
+
 describe("call-remote: REMOTE_MISSING and isPlaced", () => {
   it("exposes REMOTE_MISSING with code and message", () => {
     expect(REMOTE_MISSING).toEqual({
