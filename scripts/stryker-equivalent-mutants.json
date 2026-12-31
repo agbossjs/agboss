@@ -4053,16 +4053,6 @@
     "package": "agboss",
     "file": "src/experiments/slot-ring.ts",
     "mutator": "EqualityOperator",
-    "line": "for (let at = SLOT_COUNT - 1; at > 0; at -= 1) {",
-    "original": "at > 0",
-    "replacement": "at >= 0",
-    "nth": 1,
-    "reason": "the one step more has at = 0 and other = word % 1 = 0: it swaps the first slot with itself"
-  },
-  {
-    "package": "agboss",
-    "file": "src/experiments/slot-ring.ts",
-    "mutator": "EqualityOperator",
     "line": "if (delta <= 0) continue;",
     "original": "delta <= 0",
     "replacement": "delta < 0",
