@@ -1557,6 +1557,69 @@
     "reason": "wholeAt returns undefined, so in placesUpTo the guard at < 1 evaluates undefined < 1 (false) and the generator yields undefined forever; callers spreading [...placesUpTo(...)] or iterating for (const at of placesUpTo(...)) in settledOf past WINDOW_CAP (where text.slice(0, undefined) and text.slice(undefined) both return text, so masked + mask(rest) === whole is false for non-empty whole) spin synchronously forever with no JS timer able to interrupt; CI rerun alone timed out at 841.0 s and reproduced locally as SIGALRM (exit 142) after 60 s on tests/execution-stream/stream-masker-edges.test.ts (stuck at 0/28)"
   },
   {
+    "shard": "stream",
+    "file": "src/run/stream/stream-mask-window.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const wholeAt = (text: string, at: number): number =>",
+    "kind": "runtime-error",
+    "reason": "the endless placesUpTo of the wall-clock entry above, spread by cutCandidates ([...placesUpTo(text, latest)]): the array grows until the worker is out of memory, when that comes before the clock; seen in CI as \"Test runner crashed\""
+  },
+  {
+    "shard": "stream",
+    "file": "src/run/stream/stream-observability-masker.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (typeof cut === \"string\") { if (window.length >= WINDOW_CAP) this.#fail();",
+    "kind": "wall-clock",
+    "reason": "without the guard a NoCut string falls through to this.#text = this.#text.slice(cut.at), where cut.at is String.prototype.at, so slice(NaN) leaves the text as it is and #drained loops for ever, awaiting only settled promises. Proven locally on stream-masker-edges, -bounds, -proof and -unbounded.test.ts: the same text 20000 times, a timer of 1 ms never fired, so no test's timeout can end it. In CI, run alone, Stryker's hit limit ended it: a loop"
+  },
+  {
+    "shard": "stream",
+    "file": "src/run/stream/stream-observability-masker.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"\"",
+    "anchor": "if (typeof cut === \"string\") { if (window.length >= WINDOW_CAP) this.#fail();",
+    "kind": "wall-clock",
+    "reason": "typeof cut === \"\" is always false, the same as the guard as false: a NoCut string falls through to this.#text = this.#text.slice(cut.at), where cut.at is String.prototype.at, so slice(NaN) leaves the text as it is and #drained loops for ever, awaiting only settled promises. Proven locally on stream-masker-edges, -bounds, -proof and -unbounded.test.ts: the same text 20000 times, a timer of 1 ms never fired, so no test's timeout can end it (run with the guard as false). In CI, run alone, Stryker's hit limit ended it: a loop"
+  },
+  {
+    "shard": "stream",
+    "file": "src/run/stream/stream-observability-masker.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "if (typeof cut === \"string\") { if (window.length >= WINDOW_CAP) this.#fail();",
+    "kind": "wall-clock",
+    "reason": "without the return a NoCut string falls through to this.#text = this.#text.slice(cut.at), where cut.at is String.prototype.at, so slice(NaN) leaves the text as it is and #drained loops for ever, awaiting only settled promises. Proven locally on stream-masker-edges, -bounds, -proof and -unbounded.test.ts: the same text 20000 times, a timer of 1 ms never fired, so no test's timeout can end it. In CI, run alone, Stryker's hit limit ended it: a loop"
+  },
+  {
+    "shard": "stream",
+    "file": "src/run/stream/stream-segment-cut.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[\"Stryker was here\"]",
+    "anchor": "const found: number[] = []; const latest = Math.min(text.length - limits.holdback, limits.openAt);",
+    "kind": "wall-clock",
+    "reason": "cutCandidates gives \"Stryker was here\" as a place to cut; slice(\"Stryker was here\") is slice(0), the text as it is, and #drained loops for ever, awaiting only settled promises. Proven locally on stream-masker-edges, -bounds, -proof and -unbounded.test.ts: the same text 20000 times, a timer of 1 ms never fired, so no test's timeout can end it"
+  },
+  {
+    "shard": "stream",
+    "file": "src/run/stream/stream-segment-cut.ts",
+    "mutator": "LogicalOperator",
+    "replacement": "at >= 1 || found.length < CUT_PLACES",
+    "anchor": "for (let at = latest; at >= 1 && found.length < CUT_PLACES; at -= 1) {",
+    "kind": "wall-clock",
+    "reason": "with || the scan goes on below the text's start: charAt(-1) is \"\", which WIDE_ENDS.includes, so 0 is found as a place to cut; provenCutOf proves it, #drained runs this.#text.slice(0) = this.#text and loops for ever, awaiting only settled promises. Proven locally on stream-masker-edges, -bounds, -proof and -unbounded.test.ts: the same text 20000 times, a timer of 1 ms never fired, so no test's timeout can end it"
+  },
+  {
+    "shard": "stream",
+    "file": "src/run/stream/stream-segment-cut.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "for (let at = latest; at >= 1 && found.length < CUT_PLACES; at -= 1) {",
+    "kind": "wall-clock",
+    "reason": "at >= 1 as true (the other operand as true is killed): the scan goes on below the text's start: charAt(-1) is \"\", which WIDE_ENDS.includes, so 0 is found as a place to cut; provenCutOf proves it, #drained runs this.#text.slice(0) = this.#text and loops for ever, awaiting only settled promises. Proven locally on stream-masker-edges, -bounds, -proof and -unbounded.test.ts: the same text 20000 times, a timer of 1 ms never fired, so no test's timeout can end it"
+  },
+  {
     "shard": "undo-registry",
     "file": "src/flow/runtime/compensation/registry.ts",
     "mutator": "ConditionalExpression",
