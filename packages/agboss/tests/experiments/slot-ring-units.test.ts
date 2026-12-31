@@ -29,11 +29,14 @@ describe("the ring of a salt", () => {
     expect(slotsOf(allocated("salt-1", { a: 50 }), "a")).toEqual([317, 327, 582, 727, 908]);
   });
 
-  it("gives its slots in the same order in every release, to the last one", () => {
+  it("gives its slots in the same order in every release, to the last one", async () => {
+    // a module that knows no order yet: this test works the order out itself, whatever ran before it
+    vi.resetModules();
+    const fresh = await import("../../src/experiments/slot-ring.js");
     const each = Object.fromEntries(
       Array.from({ length: 1_000 }, (_, at) => [`v${String(at).padStart(3, "0")}`, 10]),
     );
-    const ring = allocated("salt-1", each);
+    const ring = fresh.allocated("salt-1", each);
     expect(ring).toHaveLength(1_000);
     const order = createHash("sha256").update(ring.join()).digest("hex");
     expect(order).toBe("aa7cfa2c4f32ed32fbfe55cb594366b9acac721045a5816ea44ac24be830c5da");
