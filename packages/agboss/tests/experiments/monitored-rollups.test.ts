@@ -3,7 +3,13 @@
  * monitor of whichever instance has its turn rolls a broken variant back by those counts, its control untouched.
  */
 import { beforeEach, describe, expect } from "vitest";
-import { ExperimentMode, type CreateExperimentInput } from "../../src/experiments/types.js";
+import { variantOfSubject } from "../../src/experiments/slot-ring.js";
+import {
+  CONTROL,
+  ExperimentMode,
+  type CreateExperimentInput,
+} from "../../src/experiments/types.js";
+import { ExperimentRepository } from "../../src/infrastructure/experiment.repository.js";
 import { ReflectionRollupRepository } from "../../src/infrastructure/reflection-rollup.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { replyWith, testWith, type TestApp } from "../../src/testing/index.js";
@@ -36,12 +42,28 @@ const pairOf = (apps: readonly TestApp[]): readonly [TestApp, TestApp] => {
   return [first, second];
 };
 
-/** `count` roots queued in turn on both instances, each over before the next. */
-async function ranRoots(apps: readonly TestApp[], count: number): Promise<void> {
+/** `each` threads of control and `each` of `v1`, in turn: the salt is random, so threads of any name may all fall to one arm. */
+async function threadsOfBoth(app: TestApp, experimentId: string, each: number): Promise<string[]> {
+  const record = await app.resolve(ExperimentRepository).find(experimentId);
+  if (record === undefined) throw new Error("no such experiment");
+  const threadsOf = (arm: string): string[] =>
+    Array.from({ length: 1_000 }, (_, at) => `person-${String(at)}`)
+      .filter((thread) => variantOfSubject(record.slotMap, record.salt, thread) === arm)
+      .slice(0, each);
+  const ofVariant = threadsOf("v1");
+  return threadsOf(CONTROL).flatMap((thread, at) => [thread, ...ofVariant.slice(at, at + 1)]);
+}
+
+/** A root of each of `threads` (`undefined`: of its own) queued on both instances, two in turn on each, each over before the next. */
+async function ranRoots(
+  apps: readonly TestApp[],
+  threads: readonly (string | undefined)[],
+): Promise<void> {
   const [first, second] = pairOf(apps);
   const queue = first.resolve(RootExecutionQueueRepository);
-  for (let one = 0; one < count; one += 1) {
-    const { executionId } = await (one % 2 === 0 ? first : second).enqueue(VariantStart, task);
+  for (const [one, threadId] of threads.entries()) {
+    const app = one % 4 < 2 ? first : second;
+    const { executionId } = await app.enqueue(VariantStart, task, { threadId });
     await expect
       .poll(
         async () => (await queue.findByTenantIdAndExecutionId("default", executionId))?.endedAt,
@@ -74,12 +96,12 @@ describe("#1665: the rollups of an experiment in a running application", () => {
     const [first] = pairOf(apps);
     const { experimentId } = (await first.experiments.create(experiment())).experiment;
 
-    await ranRoots(apps, 12);
+    await ranRoots(apps, await threadsOfBoth(first, experimentId, 6));
 
     const ended = await first.resolve(RootExecutionQueueRepository).endedOfExperiment(experimentId);
     const byQueue: Record<string, number> = {};
     for (const one of ended) byQueue[one.variantId] = (byQueue[one.variantId] ?? 0) + one.ended;
-    expect(Object.keys(byQueue).sort()).toEqual(["control", "v1"]);
+    expect(byQueue).toEqual({ control: 6, v1: 6 });
     await expect.poll(() => armsOf(first, experimentId, "include-canaries")).toEqual(byQueue);
   });
 
@@ -96,7 +118,7 @@ describe("#1665: the rollups of an experiment in a running application", () => {
     const { experimentId } = (await first.experiments.create(mirror)).experiment;
     broken.isOn = true;
 
-    await ranRoots(apps, 3);
+    await ranRoots(apps, Array<undefined>(3).fill(undefined));
 
     await expect.poll(() => armsOf(first, experimentId, "shadow-only")).toEqual({ v1: 3 });
     expect(await armsOf(first, experimentId, "include-canaries")).toEqual({});
@@ -122,7 +144,7 @@ describe("#1665: the rollups of an experiment in a running application", () => {
     undeclared.isOn = true;
 
     // as many as the default guardrails need to stop a variant that fails every time
-    await ranRoots(apps, 30);
+    await ranRoots(apps, Array<undefined>(30).fill(undefined));
 
     const refused = async () => (await second.experiments.status(experimentId)).notCompared;
     await expect
@@ -144,7 +166,7 @@ describe("#1665: the rollups of an experiment in a running application", () => {
     const [first, second] = pairOf(apps);
     const { experimentId } = (await first.experiments.create(experiment())).experiment;
     broken.isOn = true;
-    await ranRoots(apps, 60);
+    await ranRoots(apps, await threadsOfBoth(first, experimentId, 30));
     // a root's end is counted after its row says ended: the monitor's turn must find all sixty
     const counted = async () =>
       Object.values(await armsOf(first, experimentId, "include-canaries")).reduce(
