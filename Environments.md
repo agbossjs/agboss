@@ -255,7 +255,7 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
 - A test reads the process and calls no cloud: `testWith` and `createTestAppWith` ignore the bindings unless they pass `cloudSecrets: true`. A profile
   takes a key back from the application's binding with `configureSecrets(appEnv, fromProcess, { key: "-" })`. The stores have a transport of their
   own (`secretsFetch`), never the model providers' `providerFetch`.
-- `agboss describe` (and `describe --json` under `application.secrets`) prints the store and the secret ids (never a value), `pinned` for an immutable version and `asked once` for `Ttl.Forever`. See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).
+- `agboss describe` (and `describe --json` under `application.secrets`) prints the store and the secret ids (never a value) — a Vault as `vault https://vault.internal:8200 (secret/agboss/llm#key) via token`: the origin of its address (never a login, a path or a query written in the URL; an `env(…)` as `$VARIABLE`), the engine's mount with the id, and how it logs in —, `pinned` for an immutable version and `asked once` for `Ttl.Forever`. See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).
 
 ### What is compared
 
