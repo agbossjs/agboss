@@ -334,20 +334,27 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
     const resultOf = ({ stdout }: AgbossCall) =>
       (JSON.parse(stdout) as { readonly result: { readonly profile?: string } }).result;
 
+    // one or two CLI runs a test: three in a row did not fit the timeout on a slow runner
     it("AC5: both proofs run on the profile named, else on test, and the result says which", async () => {
       const root = limited(COVERS);
 
       const usual = await agboss(["test", ...PROOFS], root);
       const calm = await agboss(["test", ...PROOFS, "--profile", "calm"], root);
-      const tight = await agboss(["test", ...PROOFS, "--profile", "tight"], root);
 
       expect([usual.code, calm.code], usual.stderr + calm.stderr).toEqual([0, 0]);
       expect([resultOf(usual).profile, resultOf(calm).profile]).toEqual(["test", "calm"]);
+    }, 120_000);
+
+    it("AC5: a profile that breaks a limit fails both proofs", async () => {
+      const root = limited(COVERS);
+
+      const tight = await agboss(["test", ...PROOFS, "--profile", "tight"], root);
+
       expect(tight.code, tight.stderr).toBe(3);
       expect(tight.stderr).toContain("[limits.max-steps-too-low] pay-workflow");
     }, 120_000);
 
-    it("AC5: a test that names no profile runs on the one named here, one that names its own does not", async () => {
+    const namingProfiles = () => {
       const root = limited(COVERS);
       const testOn = (options: string): string =>
         `import { expect } from "vitest";\nimport { testWith } from "@agboss/core/testing";\nimport { PayApplication } from "../pay.application.js";\ntestWith(PayApplication${options})("assembles", async ({ app }) => {\n  await app.ready();\n  expect(app.settings).toBeDefined();\n});\n`;
@@ -356,14 +363,27 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
         "tests/own.test.ts": testOn(', { profile: "calm" }'),
       });
       const run = (...args: readonly string[]) => agboss(["test", ...args, "--json"], root);
+      return { run };
+    };
+
+    it("AC5: a test that names no profile runs on the one named here", async () => {
+      const { run } = namingProfiles();
 
       const usual = await run("tests/usual.test.ts");
       const tight = await run("tests/usual.test.ts", "--profile", "tight");
+
+      expect([usual.code, tight.code], usual.stdout).toEqual([0, 7]);
+      expect(tight.stdout).toContain("[limits.max-steps-too-low] pay-workflow");
+      expect(resultOf(usual).profile).toBeUndefined();
+    }, 120_000);
+
+    it("AC5: a test that names its own profile does not run on the one named here", async () => {
+      const { run } = namingProfiles();
+
       const own = await run("tests/own.test.ts", "--profile", "tight");
 
-      expect([usual.code, tight.code, own.code], usual.stdout + own.stdout).toEqual([0, 7, 0]);
-      expect(tight.stdout).toContain("[limits.max-steps-too-low] pay-workflow");
-      expect([resultOf(usual).profile, resultOf(own).profile]).toEqual([undefined, "tight"]);
+      expect(own.code, own.stdout).toBe(0);
+      expect(resultOf(own).profile).toBe("tight");
     }, 120_000);
 
     it("AC5: a suite may choose its own profile, so its proof does not answer for the one named", async () => {
