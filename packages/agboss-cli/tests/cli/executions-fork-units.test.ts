@@ -360,7 +360,7 @@ describe("reported output", () => {
     expect(result).toHaveProperty("output", { text: "hello" });
     expect(said).toEqual([
       "finished: execution e-fork on thread t-fork",
-      JSON.stringify({ text: "hello" }, null, 2),
+      ...["{", '  "text": "hello"', "}"],
     ]);
     expect(warned[0]).toBe("kept answers: 2 given, 1 call(s) had none");
     expect(warned[1]).toContain("cost: ");

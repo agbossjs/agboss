@@ -135,6 +135,7 @@ export interface SecretDriver {
     create(resolved: Readonly<Record<string, string | undefined>>, context: SecretDriverContext): SecretSourceProvider;
     readonly defaultJsonKey?: string;
     readonly describes: string;
+    describesSecret?(id: string): string;
     isImmutableVersion?(version: string): boolean;
     // (undocumented)
     readonly kind: "aws-secrets-manager" | "gcp-secret-manager" | "vault";

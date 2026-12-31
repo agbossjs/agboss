@@ -218,7 +218,8 @@ describe("agboss reflect: what the surface is given, and what is said", () => {
       executionId: "run-1",
       showText: true,
     });
-    expect(found.said).toEqual([JSON.stringify(sample, undefined, 2)]);
+    // a line each: an operator's line shows a line feed as \u{a}, and the whole JSON on one line is not JSON
+    expect(found.said).toEqual(JSON.stringify(sample, undefined, 2).split("\n"));
     expect(gone.outcome).toMatchObject({ error: { code: "records.not-found", kind: "language" } });
     expect(gone.close).toHaveBeenCalledOnce();
   });
@@ -362,6 +363,8 @@ describe("agboss reflect on an application (#1664)", () => {
     const sample = await operator(cwd, ["reflect", "sample", executionId]);
     const gone = await operator(cwd, ["reflect", "sample", "exec-gone"]);
     expect(sample.body.result).toMatchObject({ executionId, structure: { status: "cancelled" } });
+    expect(sample.call.stderr).not.toContain("\\u{a}");
+    expect(sample.call.stderr).toContain(JSON.stringify(sample.body.result, undefined, 2));
     // the thread's owner is a person: no read shows who it is
     expect(JSON.stringify([anomalies.body, sample.body])).not.toContain("user-42");
     expect(gone.code).toBe(3);

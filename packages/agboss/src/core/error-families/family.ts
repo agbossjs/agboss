@@ -69,12 +69,14 @@ export type VariantOptions<TVariant extends AGBossError> = VariantFacts<TVariant
 /**
  * What `new Family.Variant(…)` takes when the variant fills some facts in itself (`TDefaulted`: the
  * step's coordinates from its frame, a limit's `actual` from its `limit`): those are optional.
+ * `object`: where every fact is optional a text would fit too, and its characters become facts (#1609).
  */
 export type DefaultedOptions<TVariant extends AGBossError, TDefaulted extends PropertyKey> = Omit<
   VariantOptions<TVariant>,
   TDefaulted
 > &
-  Partial<Pick<VariantOptions<TVariant>, Extract<TDefaulted, keyof VariantOptions<TVariant>>>>;
+  Partial<Pick<VariantOptions<TVariant>, Extract<TDefaulted, keyof VariantOptions<TVariant>>>> &
+  object;
 
 /** The constructor of a variant: no argument at all when it has no required fact; its static `code`. */
 export type VariantConstructor<

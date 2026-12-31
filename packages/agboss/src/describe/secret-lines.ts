@@ -13,18 +13,26 @@ import type { AssembledApplication } from "../application/assemble.js";
  * the version, and whether it is pinned to one that never changes or only asked once. The id as written (an `env(…)` is shown as `$VARIABLE`); never a value, a token or an answer.
  */
 
-/** What a binding points at: `secret/id#jsonKey (version 3)`. */
+/** The store and what a binding points at in it: `<store> secret/id#jsonKey (version 3)`, or as the store itself says it. */
 function placeOf(keyed: SecretKeyBinding): string {
   const { version, versionId } = selectorOf(keyed.target) ?? {};
   const named = version === undefined ? "" : ` (version ${version})`;
   const exact = versionId === undefined ? "" : ` (versionId ${versionId})`;
-  return placeTextOf(keyed) + named + exact;
+  const { source } = keyed;
+  const id = placeTextOf(keyed);
+  const place =
+    "create" in source && source.describesSecret !== undefined
+      ? source.describesSecret(id)
+      : `${source.describes} ${id}`;
+  return place + named + exact;
 }
 
 /** A bound cloud secret as data (#1619 AC5): store description, coordinate and renewal mode; never a value. */
 export interface DescribedSecret {
   readonly key: string;
   readonly store: string;
+  /** Vault's engine mount, which the secret's id is under. */
+  readonly mount?: string;
   readonly secretId: string;
   readonly jsonKey?: string;
   readonly version?: string;
@@ -46,6 +54,12 @@ function renewalOf(keyed: SecretKeyBinding): string {
   return mode === "asked-once" ? " · asked once" : "";
 }
 
+/** The engine mount of a store that has one. */
+function mountOf(source: SecretKeyBinding["source"]): { readonly mount?: string } {
+  const mount = "create" in source ? source.place?.mount : undefined;
+  return typeof mount === "string" ? { mount } : {};
+}
+
 /** The bound cloud secrets as data; never a value, a token or an answer. */
 export function describedSecretsOf(assembled: AssembledApplication): readonly DescribedSecret[] {
   return assembled.secretBindings.map((keyed) => {
@@ -53,6 +67,7 @@ export function describedSecretsOf(assembled: AssembledApplication): readonly De
     return {
       key: keyed.key,
       store: keyed.source.describes,
+      ...mountOf(keyed.source),
       secretId: secretIdTextOf(keyed.target),
       ...(selector?.jsonKey === undefined ? {} : { jsonKey: selector.jsonKey }),
       ...(selector?.version === undefined ? {} : { version: selector.version }),
@@ -73,8 +88,7 @@ export function describedSecretsFieldOf(assembled: AssembledApplication): {
 /** The lines of the secrets section; none without a bound secret. */
 export function secretLines(assembled: AssembledApplication): string[] {
   const lines = assembled.secretBindings.map(
-    (keyed) =>
-      "  " + keyed.key + " → " + keyed.source.describes + " " + placeOf(keyed) + renewalOf(keyed),
+    (keyed) => "  " + keyed.key + " → " + placeOf(keyed) + renewalOf(keyed),
   );
   return lines.length === 0 ? [] : ["secrets", ...lines];
 }

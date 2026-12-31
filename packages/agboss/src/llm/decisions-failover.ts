@@ -58,7 +58,7 @@ export const decideThrough =
     const { handler } = provider;
     const connection = connectionFor(provider);
     if (handler?.decide !== undefined) return handler.decide({ ...decision, connection });
-    throw new ConfigError.ModelProvider(`${provider.options.name} does not decide`);
+    throw new ConfigError.ModelProvider({ message: `${provider.options.name} does not decide` });
   };
 
 /** What decides, and which providers of the chain there are. */

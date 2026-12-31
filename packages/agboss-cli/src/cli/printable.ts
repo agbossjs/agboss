@@ -31,6 +31,9 @@ export const jsonText = (value: unknown, indent?: number): string =>
     found === "\n" ? found : unitsOf(found),
   );
 
+/** `value` as formatted JSON, a line each: for `say`, which shows a line feed inside a line of an operator's command as `\u{a}`. */
+export const jsonLines = (value: unknown): string[] => jsonText(value ?? null, 2).split("\n");
+
 /** What a reader sees nothing of: every default ignorable character (variation selectors, joiners, fillers) and the blank braille cell. */
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\u2800]/gu;
 

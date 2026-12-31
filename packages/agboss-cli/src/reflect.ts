@@ -10,6 +10,7 @@ import { CliError, usageError } from "./cli/errors.js";
 import { maxSpendOf, maxTokensOf } from "./eval/run-options.js";
 import { checkedKeyOption } from "./cli/run-context.js";
 import { idArgument, tenantOf } from "./cli/operator-options.js";
+import { jsonLines } from "./cli/printable.js";
 import { SAMPLE_KINDS } from "./cli/reflect-commands.js";
 import { sinceTimeOf } from "./cli/time-options.js";
 import { limitOf } from "./executions-shared.js";
@@ -188,7 +189,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Run>> = {
           `no sample of this execution is kept in this tenant (${executionId}): it went well, newer samples took its place, or it expired`,
           { hint: "agboss reflect anomalies shows the kept samples" },
         );
-      context.say(JSON.stringify(result, undefined, 2));
+      for (const line of jsonLines(result)) context.say(line);
       return { result };
     };
   },
