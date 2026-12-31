@@ -52,17 +52,31 @@ describe("#1619: VaultSecretProvider", () => {
     const driver = VaultSecretProvider({ address: ADDRESS, auth: tokenAuth });
     expect(Object.isFrozen(driver)).toBe(true);
     expect(driver.kind).toBe("vault");
-    expect(driver.describes).toBe("vault (token)");
+    expect(driver.describes).toBe(`vault ${ADDRESS} (token)`);
     expect(driver.refreshInterval).toBe(minutes(15));
     expect(driver.parameters).toEqual({ address: ADDRESS });
     expect(Object.keys(driver.secrets)).toEqual(["vault.token"]);
     expect(
       VaultSecretProvider({ address: ADDRESS, auth: { kind: "kubernetes", role: "app" } })
         .describes,
-    ).toBe("vault (kubernetes)");
+    ).toBe(`vault ${ADDRESS} (kubernetes)`);
     expect(
       VaultSecretProvider({ address: ADDRESS, auth: { kind: "aws-iam", role: "app" } }).describes,
-    ).toBe("vault (aws-iam)");
+    ).toBe(`vault ${ADDRESS} (aws-iam)`);
+  });
+
+  it("describes its address by the origin alone, and one that is no web address not at all", () => {
+    const describedAt = (address: string): string =>
+      VaultSecretProvider({ address, auth: tokenAuth }).describes;
+    expect(describedAt("https://root:hvs.LEAK@vault.internal/v1?t=LEAK")).toBe(
+      "vault https://vault.internal (token)",
+    );
+    expect(describedAt("http://root:LEAK@127.0.0.1:8200")).toBe(
+      "vault http://127.0.0.1:8200 (token)",
+    );
+    // `root:` reads as a scheme: the whole text is one opaque URL that holds the token
+    expect(describedAt("root:LEAK@vault.internal")).toBe("vault (invalid address) (token)");
+    expect(describedAt("LEAK")).toBe("vault (invalid address) (token)");
   });
 
   it("takes a refresh interval, a namespace and Ttl.Forever", () => {

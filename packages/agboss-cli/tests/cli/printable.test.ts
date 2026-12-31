@@ -1,6 +1,7 @@
 /** #1613 AC4: what a model or a tool said, made safe for an operator's terminal. */
 import { describe, expect, it } from "vitest";
 import {
+  jsonLines,
   jsonText,
   printable,
   printableDeep,
@@ -68,6 +69,15 @@ describe("printable (#1613 AC4)", () => {
     expect(formatted).toContain("\n  ");
     expect(formatted).toContain('"x\\u009b\\u2028\\udb40\\udc01y"');
     expect(JSON.parse(formatted)).toEqual({ a: "x\u009b\u2028\u{e0001}y" });
+  });
+
+  it("gives formatted JSON line by line, a stored line feed inside its line, so an operator's lines still parse", () => {
+    const value = { a: "x\ny\u009b", b: [1] };
+    const lines = jsonLines(value);
+
+    expect(lines).toEqual(["{", '  "a": "x\\ny\\u009b",', '  "b": [', "    1", "  ]", "}"]);
+    expect(JSON.parse(lines.map(printableLine).join("\n"))).toEqual(value);
+    expect(jsonLines(undefined)).toEqual(["null"]);
   });
 
   it("reveals default-ignorable characters and blank braille cells in revealingJson without touching normal text", () => {

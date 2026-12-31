@@ -144,20 +144,30 @@ function storeOf(
   };
 }
 
+/** The address for a person: its origin, which is all a request uses of it — a login, a path or a query in the URL may hold a secret. */
+function shownAddressOf(address: TextSetting): string {
+  if (typeof address !== "string") return `$${address.variable}`;
+  const url = URL.canParse(address) ? new URL(address) : undefined;
+  return url !== undefined && /^https?:$/.test(url.protocol) ? url.origin : "(invalid address)";
+}
+
 export function VaultSecretProvider(options: VaultSecretOptions): SecretDriver {
   const fields = loginFields(options.auth);
+  const mount = options.engine?.mount ?? DEFAULT_MOUNT;
+  const store = `vault ${shownAddressOf(options.address)}`;
   const place = {
     address: options.address,
     ...(options.namespace === undefined ? {} : { namespace: options.namespace }),
   };
   return Object.freeze({
     kind: "vault",
-    describes: `vault (${fields.label})`,
+    describes: `${store} (${fields.label})`,
+    describesSecret: (id) => `${store} (${mount}/${id}) via ${fields.label}`,
     refreshInterval: options.refreshInterval ?? DEFAULT_REFRESH_INTERVAL,
     isImmutableVersion: (version) =>
       (options.engine?.kvVersion ?? 2) === 2 && /^[1-9]\d*$/.test(version),
     defaultJsonKey: DEFAULT_JSON_KEY,
-    place: Object.freeze({ ...place, mount: options.engine?.mount ?? DEFAULT_MOUNT }),
+    place: Object.freeze({ ...place, mount }),
     parameters: Object.freeze({
       ...place,
       ...fields.parameters,

@@ -7,6 +7,7 @@ import {
 } from "@agboss/core";
 import type { CommandContext } from "../cli/context.js";
 import { costSummary, costTotal } from "../cli/finops.js";
+import { jsonLines } from "../cli/printable.js";
 import { withSimulation } from "../cli/run-dry-run.js";
 
 /** What `agboss executions fork` prints (#1621): names, counts and the fork's own answer, never a value of the source. */
@@ -78,7 +79,7 @@ export function reported(
   const answer = status === ExecutionStatus.Finished ? { output: forked.output } : {};
   context.say(`${status}: execution ${executionId} on thread ${thread}`);
   if (status === ExecutionStatus.Finished && !context.json)
-    context.say(JSON.stringify(forked.output, null, 2));
+    for (const line of jsonLines(forked.output)) context.say(line);
   if (fork.replay !== undefined)
     context.warn(
       `kept answers: ${String(fork.replay.hits)} given, ${String(fork.replay.misses)} call(s) had none`,

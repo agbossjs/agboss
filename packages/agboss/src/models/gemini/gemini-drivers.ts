@@ -11,6 +11,7 @@ import {
   defineModelDriver,
   type ChatModelDriver,
   type DriverHeaders,
+  shownAddressOf,
   type TextSetting,
 } from "../model-driver.js";
 import { ModelKind } from "../model-kind.js";
@@ -113,7 +114,7 @@ export function GeminiDriver(options: GeminiDriverOptions): ChatModelDriver {
     settings: { baseUrl, apiKey, ...(headers === undefined ? {} : { headers }) },
     requestFields: {},
     createHandler: () => new LazyGeminiHandler(undefined),
-    describes: `gemini ${describesSetting(baseUrl)}`,
+    describes: `gemini ${shownAddressOf(baseUrl)}`,
   });
   return recorded(driver, "GeminiDriver", options, GEMINI_DRIVER_KEYS);
 }

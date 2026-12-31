@@ -33,6 +33,8 @@ export interface SecretDriver {
   readonly kind: "aws-secrets-manager" | "gcp-secret-manager" | "vault";
   /** What `agboss describe` says; never a value. */
   readonly describes: string;
+  /** What `agboss describe` says of one secret, `id` or `id#jsonKey`, where its place is more than the store's name and the id (Vault's engine mount). */
+  describesSecret?(id: string): string;
   /** How often the store is asked again (a lease's own ttl may ask sooner); `Ttl.Forever` asks once, at start, and pins nothing. */
   readonly refreshInterval: RefreshInterval;
   /** The settings the application reads from the process when it starts, passed back resolved to `create`. */

@@ -444,6 +444,7 @@ export interface DescribedSecret {
     readonly jsonKey?: string;
     // (undocumented)
     readonly key: string;
+    readonly mount?: string;
     // (undocumented)
     readonly renewal: "rotating" | "asked-once" | "pinned";
     // (undocumented)

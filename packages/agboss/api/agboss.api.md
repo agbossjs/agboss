@@ -3288,7 +3288,7 @@ export interface DeclaredLimits {
 export type DecoratorRuleCode = "decorator.unknown-option";
 
 // @public
-export type DefaultedOptions<TVariant extends AGBossError, TDefaulted extends PropertyKey> = Omit<VariantOptions<TVariant>, TDefaulted> & Partial<Pick<VariantOptions<TVariant>, Extract<TDefaulted, keyof VariantOptions<TVariant>>>>;
+export type DefaultedOptions<TVariant extends AGBossError, TDefaulted extends PropertyKey> = Omit<VariantOptions<TVariant>, TDefaulted> & Partial<Pick<VariantOptions<TVariant>, Extract<TDefaulted, keyof VariantOptions<TVariant>>>> & object;
 
 // @public
 export function defineConfig(spec: ConfigSpec): ConfigOverlay;

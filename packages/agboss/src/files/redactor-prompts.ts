@@ -5,10 +5,14 @@ import { createHash } from "node:crypto";
  * for the second look (`verifyRedaction`), at the painted copy.
  */
 
-/** The answer both looks are asked for: strict JSON, fractions of the image. */
+/**
+ * The answer both looks are asked for: strict JSON, fractions of the image. The unit and its range are said outright: Gemini
+ * answers on a 0 to 1000 scale of its own when they are not, and such an answer is refused, never converted (#899). The rule gives no
+ * way to convert one either: pixels divided by 1000 are in range and paint the wrong place.
+ */
 const ANSWER_FORMAT = [
-  'Reply with JSON only: {"regions":[{"target":"<kind or value>","x":0.1,"y":0.2,"w":0.3,"h":0.05}]}.',
-  "x, y, w, h are fractions of the image width and height: x and y the top left corner, 0 at the left and top edge.",
+  'Reply with JSON only: {"regions":[{"target":"<kind or value>","x":0.125,"y":0.207,"w":0.318,"h":0.052}]}.',
+  "x, y, w, h are decimal fractions of the image, each from 0 to 1: x and w of its width, y and h of its height. x and y are the top left corner: 0 is the left or top edge, 0.5 the middle, 1 the right or bottom edge. A number above 1 is never valid: do not answer in pixels or on a 0 to 1000 scale. A place a third of the way across has x 0.333.",
 ] as const;
 
 /** What the redaction model is told. */

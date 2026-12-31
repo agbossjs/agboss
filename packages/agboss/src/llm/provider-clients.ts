@@ -158,7 +158,7 @@ function embeddingClientsOf(
       const provider = providerOf(modelProvider, request.model);
       const { handler } = provider;
       if (handler?.embed === undefined)
-        throw new ConfigError.ModelProvider(`${provider.options.name} does not embed`);
+        throw new ConfigError.ModelProvider({ message: `${provider.options.name} does not embed` });
       const embed = handler.embed.bind(handler);
       const embedded = (): Promise<EmbeddingAnswer> =>
         embed({ ...request, connection: connectionFor(provider) });

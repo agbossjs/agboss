@@ -95,7 +95,9 @@ describe("#1689: lease-erased and confirmingRead", () => {
 
   it("freeNow returns the value, turns Erased into undefined and rethrows other errors", async () => {
     expect(await freeNow(Promise.resolve(LEASE))).toBe(LEASE);
-    const erased = await freeNow(Promise.reject<ExecutionLease>(new ExecutionError.Erased("gone")));
+    const erased = await freeNow(
+      Promise.reject<ExecutionLease>(new ExecutionError.Erased({ message: "gone" })),
+    );
     expect(erased).toBeUndefined();
     const other = new Error("store down");
     await expect(freeNow(Promise.reject(other))).rejects.toBe(other);

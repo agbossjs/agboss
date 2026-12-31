@@ -9,6 +9,7 @@ import {
   type ChatModelDriver,
   type DecisionsModelDriver,
   type DriverConnectionSettings,
+  shownAddressOf,
   type TextSetting,
 } from "./model-driver.js";
 import { LazyProviderHandler } from "./lazy-chat-model.js";
@@ -166,9 +167,6 @@ const connectionOf = (
   ...(given.headers === undefined ? {} : { headers: given.headers }),
 });
 
-const describesUrl = (baseUrl: TextSetting): string =>
-  typeof baseUrl === "string" ? baseUrl : `$${baseUrl.variable}`;
-
 /**
  * Any OpenAI-compatible chat server — OpenAI, LiteLLM, vLLM, Ollama, Groq, DeepSeek, Together: the
  * Chat Completions API and `GET /models`, nothing OpenRouter-only on the wire.
@@ -182,7 +180,7 @@ export function OpenAiCompatibleDriver(options: OpenAiCompatibleDriverOptions): 
     settings,
     requestFields,
     createHandler: () => new OpenAiCompatibleHandler(requestFields),
-    describes: `openai-compatible ${describesUrl(baseUrl)}`,
+    describes: `openai-compatible ${shownAddressOf(baseUrl)}`,
   });
   return recorded(driver, "OpenAiCompatibleDriver", options, OPENAI_COMPATIBLE_DRIVER_KEYS);
 }
@@ -200,7 +198,7 @@ export function OpenRouterDriver(options: OpenRouterDriverOptions): ChatModelDri
     settings: connectionOf(baseUrl, { apiKey, headers }),
     requestFields: { ...requestFields },
     createHandler: () => new OpenRouterHandler(requestFields),
-    describes: `openrouter ${describesUrl(baseUrl)}`,
+    describes: `openrouter ${shownAddressOf(baseUrl)}`,
   });
   return recorded(driver, "OpenRouterDriver", options, OPENROUTER_DRIVER_KEYS);
 }
@@ -214,7 +212,7 @@ export function DecisionsDriver(options: DecisionsDriverOptions): DecisionsModel
     settings: connectionOf(baseUrl, { apiKey, headers }),
     requestFields: { ...(path === undefined ? {} : { path }) },
     createHandler: () => new DecisionsHandler(path, knownModels),
-    describes: `decisions ${describesUrl(baseUrl)}`,
+    describes: `decisions ${shownAddressOf(baseUrl)}`,
   });
   return recorded(driver, "DecisionsDriver", options, DECISIONS_DRIVER_KEYS);
 }
@@ -238,7 +236,7 @@ export function AnthropicDriver(options: AnthropicDriverOptions): ChatModelDrive
         const { AnthropicHandler } = await lazyLoad(import("./anthropic/anthropic-handler.js"));
         return new AnthropicHandler({ anthropicVersion, betas: [...betas] });
       }),
-    describes: `anthropic ${describesUrl(baseUrl)}`,
+    describes: `anthropic ${shownAddressOf(baseUrl)}`,
   });
   return recorded(driver, "AnthropicDriver", options, ANTHROPIC_DRIVER_KEYS);
 }

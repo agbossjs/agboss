@@ -754,6 +754,28 @@ describe("AC3: verifyRedaction looks at the painted copy once more", () => {
 });
 
 describe("AC3: the model is told to cover every glyph of a datum (#899, 0.1.4)", () => {
+  it.each([REDACTOR_SYSTEM, REDACTOR_VERIFY_SYSTEM])(
+    "both prompts name the unit and the range the answer is held to, and refuse pixels and a 0 to 1000 scale (#899 M3b)",
+    (system) => {
+      expect(system).toContain("each from 0 to 1: x and w of its width, y and h of its height");
+      expect(system).toContain(
+        "A number above 1 is never valid: do not answer in pixels or on a 0 to 1000 scale. A place a third of the way across has x 0.333.",
+      );
+      // no way to convert another scale: pixels divided by 1000 are in range and paint the wrong place
+      expect(system).not.toMatch(/divid|on that scale/iu);
+      // the example is an answer the framework takes
+      const example = /Reply with JSON only: (\{.*?\]\})\./u.exec(system)?.[1] ?? "";
+      expect(regionsOf(example, new Set(["<kind or value>"]))).toEqual([
+        { target: "<kind or value>", x: 0.125, y: 0.207, w: 0.318, h: 0.052 },
+      ]);
+    },
+  );
+
+  it("an answer in pixels or on a 0 to 1000 scale is refused, never converted by a guess", () => {
+    const scaled = '{"regions":[{"target":"card-number","x":323,"y":487,"w":400,"h":30}]}';
+    expect(() => regionsOf(scaled, new Set(["card-number"]))).toThrow("out of bounds");
+  });
+
   it("REDACTOR_SYSTEM asks for the span from before the first glyph to after the last, and wider when in doubt", () => {
     expect(REDACTOR_SYSTEM).toMatch(
       /every character, digit, separator, prefix, suffix, ascender and descender/u,

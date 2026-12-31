@@ -47,15 +47,15 @@ export async function fetchModelList(
     headers,
   });
   if (!response.ok) {
-    throw new ConfigError.ModelProvider(
-      `${connection.provider}: GET /models answered ${String(response.status)}`,
-    );
+    throw new ConfigError.ModelProvider({
+      message: `${connection.provider}: GET /models answered ${String(response.status)}`,
+    });
   }
   const parsed = ModelListSchema.safeParse(await response.json());
   if (!parsed.success) {
-    throw new ConfigError.ModelProvider(
-      `${connection.provider}: GET /models: ${z.prettifyError(parsed.error)}`,
-    );
+    throw new ConfigError.ModelProvider({
+      message: `${connection.provider}: GET /models: ${z.prettifyError(parsed.error)}`,
+    });
   }
   return new Map(parsed.data.data.map((entry) => [entry.id, entry] as const));
 }

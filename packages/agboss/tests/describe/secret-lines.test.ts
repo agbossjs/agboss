@@ -60,9 +60,31 @@ describe("#1619 AC5: describe's secrets section", () => {
     const at = lines.indexOf("secrets");
     expect(lines.slice(at, at + 3)).toEqual([
       "secrets",
-      "  apiKey → vault (token) agboss/llm#key (version 3) · pinned",
+      "  apiKey → vault https://vault.internal:8200 (secret/agboss/llm#key) via token (version 3) · pinned",
       "  dbUrl → aws-secrets-manager (aws-iam) $DESC_DB_SECRET",
     ]);
+  });
+
+  it("shows a Vault's address without what a URL can hide in it, an engine of its own, and an env(…) by its name", async () => {
+    const vaultAt = (address: string | ReturnType<typeof env>, mount?: string) =>
+      VaultSecretProvider({
+        address,
+        auth: { kind: "kubernetes", role: "app" },
+        ...(mount === undefined ? {} : { engine: { mount } }),
+      });
+    const lines = await describedWith([
+      configureSecrets(
+        appEnv,
+        vaultAt("https://root:hvs.LEAK@vault.internal:8200/v1?token=LEAK#LEAK", "team/kv"),
+        { apiKey: "agboss/llm" },
+      ),
+      configureSecrets(appEnv, vaultAt(env("DESC_VAULT_ADDR")), { dbUrl: "agboss/db" }),
+    ]);
+    expect(lines).toContain(
+      "  apiKey → vault https://vault.internal:8200 (team/kv/agboss/llm) via kubernetes",
+    );
+    expect(lines).toContain("  dbUrl → vault $DESC_VAULT_ADDR (secret/agboss/db) via kubernetes");
+    expect(lines.join("\n")).not.toContain("LEAK");
   });
 
   it("says a key is asked once, which pins no version, when its interval is Ttl.Forever", async () => {
@@ -135,7 +157,8 @@ describe("#1619 AC5: describe JSON secrets field", () => {
     expect(withData.secrets).toEqual([
       {
         key: "apiKey",
-        store: "vault (token)",
+        store: "vault https://vault.internal:8200 (token)",
+        mount: "secret",
         secretId: "agboss/llm",
         jsonKey: "key",
         version: "3",

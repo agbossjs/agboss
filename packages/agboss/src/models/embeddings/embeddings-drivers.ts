@@ -14,6 +14,7 @@ import {
   type DriverConnectionSettings,
   type DriverHeaders,
   type EmbeddingsModelDriver,
+  shownAddressOf,
   type TextSetting,
 } from "../model-driver.js";
 import { ModelKind } from "../model-kind.js";
@@ -119,7 +120,7 @@ export function OpenAiCompatibleEmbeddingsDriver(
     requestFields: fields,
     ...knownOf(knownModels),
     createHandler: () => new LazyEmbeddingsHandler("openai", requestFields, knownModels),
-    describes: `openai-compatible-embeddings ${describesSetting(baseUrl)}`,
+    describes: `openai-compatible-embeddings ${shownAddressOf(baseUrl)}`,
   });
   return recorded(
     driver,
@@ -141,7 +142,7 @@ export function GeminiEmbeddingsDriver(
     requestFields: checkedBatchSize("GeminiEmbeddingsDriver", maxBatchSize),
     ...knownOf(knownModels),
     createHandler: () => new LazyEmbeddingsHandler("ai-studio", {}, knownModels),
-    describes: `gemini-embeddings ${describesSetting(baseUrl)}`,
+    describes: `gemini-embeddings ${shownAddressOf(baseUrl)}`,
   });
   return recorded(driver, "GeminiEmbeddingsDriver", options, GEMINI_EMBEDDINGS_DRIVER_KEYS);
 }

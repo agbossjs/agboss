@@ -51,14 +51,16 @@ export function chatOfProviders(parts: ChatParts): ChatOf {
   return (provider: RegisteredModelProvider, settings: ResolvedModelSettings): BaseChatModel => {
     if (provider.handler === undefined || isTransportClass(provider.type)) {
       if (extensions === undefined)
-        throw new ConfigError.ModelProvider(
-          `${provider.options.name}: its chat models are not loaded (chatExtensionsFor)`,
-        );
+        throw new ConfigError.ModelProvider({
+          message: `${provider.options.name}: its chat models are not loaded (chatExtensionsFor)`,
+        });
       return extensions.transportChatOf(provider, settings, options);
     }
     const chat = provider.handler.chat?.bind(provider.handler);
     if (chat === undefined)
-      throw new ConfigError.ModelProvider(`${provider.options.name} has no chat models`);
+      throw new ConfigError.ModelProvider({
+        message: `${provider.options.name} has no chat models`,
+      });
     return chat({
       settings,
       reasoning: settings.reasoning ?? provider.options.reasoning,
