@@ -167,6 +167,8 @@ and the one attempt is remembered in the file store for the thread's next messag
 when its transcriber, `transcriptionModel` or `transcriptionMaxTokens` changes, and once the file policy's `ttl` has passed after
 the execution that tried it.
 
+**By default nothing looks at the painted copy.** The model that finds the regions can miss a value and answer with none: the file then reaches the agent's model unredacted, with no error. With the default model on synthetic ID cards this happened to about 1 card in 10. For data that must not leak, set `verifyRedaction`, or use a redactor of your own.
+
 `verifyRedaction: true` (`ModelFiles.of`, `defaults.files`; default `false`) adds a second look for flows where a digit left visible
 is a breach: the built-in asks its model about the painted copy, with a prompt of its own: is a whole value still readable, or a fragment
 of one beside a black box (the last digits of a number), printed labels such as "Name:" aside. Anything it reports fails the step with `StepError.FileMaskingFailed` (`step.file-masking-failed`, "redaction verification still found
