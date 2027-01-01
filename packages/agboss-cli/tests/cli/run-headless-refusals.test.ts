@@ -196,7 +196,7 @@ describe("tty refusals name their own command", () => {
     ).toEqual({
       code: "usage.tty-required",
       message: see(
-        "agboss create asks questions on a terminal: pass --yes to take the defaults without one",
+        "agboss create asks questions on a terminal: without one, a coding agent first asks the person (retention, budgets, personal data, where it runs); --yes takes the defaults for what nobody answered",
         "create",
       ),
     });

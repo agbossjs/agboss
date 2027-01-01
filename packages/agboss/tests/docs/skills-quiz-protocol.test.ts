@@ -194,6 +194,22 @@ describe("#1662: the shipped skills ask before they decide a policy", () => {
     expect(blocks.flatMap(questionProblems)).toEqual([]);
   });
 
+  it("the description loads the skill for a bare agboss create, and the entry asks language, then policies, then runs", () => {
+    const entry = shipped()["agboss/SKILL.md"] ?? "";
+    expect(/^description: (.*)$/m.exec(entry)?.[1]).toMatch(
+      /BEFORE running any agboss command, `npx agboss create <name>`/,
+    );
+    expect(entry).toMatch(
+      /## Before `npx agboss create`[\s\S]*\*\*Language\.\*\*[\s\S]*\*\*The policies\.\*\*[\s\S]*\*\*Only then\*\*[\s\S]*## The 11 invariants/,
+    );
+  });
+
+  it("every new project is asked where it runs, and the trace of a large field is its own question", () => {
+    const protocol = shipped()[PROTOCOL] ?? "";
+    expect(protocol).toContain("Ask for every new project: one process");
+    expect(protocol).toContain("two decisions, so two questions");
+  });
+
   it("a skill that breaks the protocol fails the check, naming the break", () => {
     const unlinked = withText("agboss-evolve/SKILL.md", (t) =>
       t.replaceAll("00-quiz-protocol.md", "other.md"),
