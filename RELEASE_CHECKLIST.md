@@ -8,16 +8,20 @@
 A release is a **train** of packages, one version for all, published in this order — each car only
 once the one before is on npm (#691):
 
-| #   | Repository          | Tag               | Publishes                          | Rides on                                |
-| --- | ------------------- | ----------------- | ---------------------------------- | --------------------------------------- |
-| 1   | `agbossjs/agboss`   | `vX.Y.Z`          | `@agboss/core`, then `@agboss/cli` | —                                       |
-| 2   | `agbossjs/postgres` | `postgres-vX.Y.Z` | `@agboss/postgres`                 | `@agboss/core@X.Y.Z` from npm (its pin) |
-| 3   | `agbossjs/mongodb`  | `mongodb-vX.Y.Z`  | `@agboss/mongodb`                  | `@agboss/core@X.Y.Z` from npm (its pin) |
-| 4   | `agbossjs/redis`    | `redis-vX.Y.Z`    | `@agboss/redis`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
-| 5   | `agbossjs/mysql`    | `mysql-vX.Y.Z`    | `@agboss/mysql`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
-| 6   | `agbossjs/github`   | `github-vX.Y.Z`   | `@agboss/github`                   | `@agboss/core@X.Y.Z` from npm (its pin) |
-| 7   | `agbossjs/telegram` | `telegram-vX.Y.Z` | `@agboss/telegram`                 | `@agboss/core@X.Y.Z` from npm (its pin) |
-| 8   | `agbossjs/slack`    | `slack-vX.Y.Z`    | `@agboss/slack`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
+| #   | Repository            | Tag                 | Publishes                          | Rides on                                |
+| --- | --------------------- | ------------------- | ---------------------------------- | --------------------------------------- |
+| 1   | `agbossjs/agboss`     | `vX.Y.Z`            | `@agboss/core`, then `@agboss/cli` | —                                       |
+| 2   | `agbossjs/postgres`   | `postgres-vX.Y.Z`   | `@agboss/postgres`                 | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 3   | `agbossjs/mongodb`    | `mongodb-vX.Y.Z`    | `@agboss/mongodb`                  | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 4   | `agbossjs/redis`      | `redis-vX.Y.Z`      | `@agboss/redis`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 5   | `agbossjs/mysql`      | `mysql-vX.Y.Z`      | `@agboss/mysql`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 6   | `agbossjs/github`     | `github-vX.Y.Z`     | `@agboss/github`                   | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 7   | `agbossjs/telegram`   | `telegram-vX.Y.Z`   | `@agboss/telegram`                 | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 8   | `agbossjs/slack`      | `slack-vX.Y.Z`      | `@agboss/slack`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 9   | `agbossjs/opensearch` | `opensearch-vX.Y.Z` | `@agboss/opensearch`               | `@agboss/core@X.Y.Z` from npm (its pin) |
+
+Car 9 rides from `0.1.4`. The first publish of a package npm does not have yet cannot use tokenless publishing:
+the maintainer adds `NPM_TOKEN` to the `npm` environment of `agbossjs/opensearch` before its tag.
 
 Cars 5–8 ride from `0.1.3` (#1520, #1535): each publishes with the same tokenless OIDC
 `.github/workflows/release.yml` (#1484), and the CLI's built-in provenance table
