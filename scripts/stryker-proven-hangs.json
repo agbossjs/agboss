@@ -1135,6 +1135,15 @@
   },
   {
     "shard": "execution-stream",
+    "file": "src/run/stream/stream-mask-window.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const wholeAt = (text: string, at: number): number =>",
+    "kind": "runtime-error",
+    "reason": "the endless placesUpTo of the wall-clock entry above, collected into an array: it grows until the worker is out of memory, when that comes before the clock; seen in CI as \"Test runner crashed\""
+  },
+  {
+    "shard": "execution-stream",
     "file": "src/run/stream/stream-observability-masker.ts",
     "mutator": "ConditionalExpression",
     "replacement": "false",
