@@ -2,7 +2,8 @@ import { businessKeyWriterPartOf } from "./container/fenced-reach.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
 import type { Class } from "./injection.js";
 import type { WorkflowMeta } from "./meta-types.js";
-import { containerFor, providerModulesOf } from "./runtime.js";
+import { providerModulesOf } from "./container/assembled-modules.js";
+import { containerFor } from "./runtime.js";
 import { dependencyTree } from "./container/graph-check.js";
 import { featureSetPartsOf } from "./feature-sets.js";
 

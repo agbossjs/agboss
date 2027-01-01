@@ -4,7 +4,7 @@ import { usedComponentsOf } from "../testing/workflow-parts.js";
 import { piiPolicyMetaOf } from "../pii/policy-checks.js";
 import { componentOf } from "../components/metadata.js";
 import { isModelProviderClass, modelProviderOf } from "../models/model-provider.decorator.js";
-import type { Class } from "../components/injection.js";
+import { createdClassesOf, type Class } from "../components/injection.js";
 import {
   processVariableOf,
   VariableUse,
@@ -64,9 +64,7 @@ function componentsOf(assembled: AssembledApplication): readonly Class[] {
       ...(workflow.mcpServerClasses?.keys() ?? []),
     ]),
   ];
-  return [
-    ...new Set(listed.filter((provider): provider is Class => typeof provider === "function")),
-  ];
+  return [...new Set(createdClassesOf(listed))];
 }
 
 /**

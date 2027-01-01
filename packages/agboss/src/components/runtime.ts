@@ -20,8 +20,8 @@ import { Embeddings } from "./embeddings.js";
 import { deferredEnvOf } from "../environments/define-env.js";
 import { contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { CONTEXT_TOKENS, contextValuesOf } from "./context-tokens.js";
+import { containerModulesOf } from "./container/assembled-modules.js";
 import { createContainer, type Container, type ContainerOptions } from "./container/container.js";
-import type { ProviderModule } from "./container/registrations.js";
 import type { ToolHandler } from "./decorators.js";
 import { InjectionToken, type Class, type Token } from "./injection.js";
 import { componentOf, requireComponent, type ToolMeta } from "./metadata.js";
@@ -97,17 +97,6 @@ export const rememberServers = (
   serverInstances.set(bundle, instances);
 };
 
-/** The workflow's providers as modules of the app's container (#261: one container per app). */
-export const providerModulesOf = (bundle: WorkflowMeta): readonly ProviderModule[] => [
-  bundle.services === undefined
-    ? { owner: bundle.name, providers: bundle.providers ?? [] }
-    : {
-        owner: bundle.name,
-        providers: [...(bundle.providers ?? []), ...bundle.services],
-        services: bundle.services,
-      },
-];
-
 /** `agboss check` and `describe` (#266) defer unset variables: the container's `envOf` for them, unless one was given. */
 function deferredEnvOptionOf(services: WorkflowServices): Pick<ContainerOptions, "envOf"> {
   const { deferredEnv } = services;
@@ -137,7 +126,7 @@ export const containerFor = (bundle: WorkflowMeta, services: WorkflowServices): 
     for (const [token, settings] of standaloneStorageEntriesOf(bundle)) core.set(token, settings);
   }
   const container: Container = createContainer(
-    { modules: providerModulesOf(bundle), core },
+    { ...containerModulesOf(bundle, services.container), core },
     {
       ...services.container,
       // `agboss check` and `describe` opt in (#266): types and the tool graph need no key and no variable — a

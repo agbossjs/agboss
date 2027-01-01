@@ -23,6 +23,7 @@ import {
 } from "./container/fenced-reach.js";
 import type { Token } from "./injection.js";
 import type { ResolvedAskMissingInput } from "../application/hold-policy-ask.js";
+import { rememberModules } from "./container/assembled-modules.js";
 import { CORE_TOKENS, rememberServers } from "./runtime.js";
 import { throwIfViolated, violation, type RuleViolation } from "../graph/rule-error.js";
 import { MAX_TOOL_NAME_LENGTH } from "../flow/analyse/rules/models.js";
@@ -228,6 +229,7 @@ export function checkComponents(
   ]);
   checkGraph(parts.components, parts.modules, coreTokensOf(parts.mcp, parts.contexts));
   rememberServers(bundle, parts.mcp.instances);
+  rememberModules(bundle, parts.modules);
   // #825: a component that can make a business key — its application names an idempotency key
   const roots = [...parts.components, ...listedServicesOf(parts.modules)];
   const classesOf = tokenClassesOf(parts.modules.flatMap((module) => module.providers));
