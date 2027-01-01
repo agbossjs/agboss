@@ -1,7 +1,6 @@
 /**
  * The framework's hold on an execution tree (#1458, ADR-0040): a tree the framework froze because it
- * could not continue it safely — its checkpoint cannot be unsealed (#1401), a node's required input has
- * no value, a value restored under another configuration no longer fits its DTO. It is its own slot on
+ * could not continue it safely — `HoldReason` lists why. It is its own slot on
  * the tree's fence row, beside an operator's `app.pause`: both freeze the tree, either is lifted by its
  * own call, and a bad deployment never overwrites an operator's manual pause. Reasons and ids only,
  * never a value.
@@ -22,8 +21,8 @@ export enum HoldReason {
   /** The build or the profile an experiment pinned the execution to is run by no instance (#1665): bring it back, then lift. */
   VariantUnavailable = "variant-unavailable",
   /**
-   * A step with an effect outside the application was under way when its instance was lost, and nothing says whether it took
-   * effect (#1850): the actions are named (`unknownEffects`), and a person looks where the effect would be. Lifting says "I
+   * Nothing says whether an effect outside the application took place: its step was under way when its instance was lost
+   * (#1850), or a step ended with the outcome of its calls unknown (#1843). The actions are named (`unknownEffects`), and a person looks where the effect would be. Lifting says "I
    * looked": the framework neither runs nor undoes such an action after it. What the tree does then is what it was doing —
    * one with a durable cancel ends cancelled, any other goes on. No hold policy lifts it, and none cancels it unless the
    * application says so for this reason.

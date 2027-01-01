@@ -22,8 +22,8 @@ import { isAccepted, isCanceled } from "./s18-kit.js";
  * asked; a `CancelTask` on pod b answers once the tree's mark (`lease.requestCancel`) is durable;
  * then a's write goes on. The store refuses it in the lease's transaction (no renewal needed): the
  * step stops, the tree unwinds as cancelled, its reservation undone once, `CANCELED`:
- * - 19, at the charge's fenced write (`fencedEffect.write`): nothing is charged or paid;
- * - 19b, at the payment's intent (`outboundCall.saveIfAbsent`, after the charge committed — before
+ * - 20, at the charge's fenced write (`fencedEffect.write`): nothing is charged or paid;
+ * - 20b, at the payment's intent (`outboundCall.saveIfAbsent`, after the charge committed — before
  *   the cancel, so it stands): no intent is recorded, the gateway got no request.
  * No effect is committed after the mark's answer (`no-effect-after-cancel`, `a2a-tasks-once`).
  */
@@ -112,9 +112,9 @@ async function cancelledAt(
 export const s20CancelAtCharge: RunnableFaultScenario = {
   id: "s20-cancel-at-charge",
   title:
-    "19: a live holder between its task's cancel request and its next renewal reaches the charge's fenced write — refused, nothing charged or paid, the reservation undone once, CANCELED",
+    "20: a live holder between its task's cancel request and its next renewal reaches the charge's fenced write — refused, nothing charged or paid, the reservation undone once, CANCELED",
   run: async (cluster) => {
-    const b = await cancelledAt(cluster, StoreHoldPoint.FencedEffectWrite, "o-19");
+    const b = await cancelledAt(cluster, StoreHoldPoint.FencedEffectWrite, "o-20");
     const charged = eventsOf(cluster, "charged").length;
     expectThat(cluster, charged === 0, `the canceled task charged ${String(charged)} times`);
     return b;
@@ -124,12 +124,12 @@ export const s20CancelAtCharge: RunnableFaultScenario = {
 export const s20bCancelAtPayment: RunnableFaultScenario = {
   id: "s20b-cancel-at-payment",
   title:
-    "19b: a live holder between its task's cancel request and its next renewal reaches the payment's intent — refused, no gateway request, the reservation undone once, CANCELED",
+    "20b: a live holder between its task's cancel request and its next renewal reaches the payment's intent — refused, no gateway request, the reservation undone once, CANCELED",
   run: async (cluster) => {
     const a = await a2aPod(cluster, "a");
     const b = await a2aPod(cluster, "b");
     const { SaveIfAbsent } = { SaveIfAbsent: StoreHoldPoint.OutboundSaveIfAbsent };
-    const { taskId, held } = await heldTask(cluster, a, "o-19b", SaveIfAbsent);
+    const { taskId, held } = await heldTask(cluster, a, "o-20b", SaveIfAbsent);
     // the charge committed before the cancel: it stands, and replays if asked again
     const cancel = await a2aCall(cluster, b, "CancelTask", { id: taskId });
     expectThat(cluster, isAccepted(cancel), `the cancel was refused: ${JSON.stringify(cancel)}`);

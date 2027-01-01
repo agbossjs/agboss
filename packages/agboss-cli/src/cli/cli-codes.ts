@@ -73,7 +73,7 @@ export const USAGE_CODES: readonly CliCode[] = [
   usage(
     "usage.unknown-migration",
     "agboss migrate has no such step",
-    "agboss migrate imports or agboss migrate db",
+    "agboss migrate imports; for a database: agboss db migrate",
   ),
   usage(
     "usage.not-in-project",

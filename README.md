@@ -9,9 +9,9 @@
 
 **AGBoss** ([agboss.dev](https://agboss.dev)) is **HarnessDSL**: a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). You write a harness as strictly typed decorator classes (agents, routers, tools, actions) assembled in an `@Application`; the compiler, `agboss check`, rejects a harness that would break in production before any model is called, and the runtime keeps its guarantees when things fail, proven by tests that break it on purpose. **Verified before they run. Correct when things go wrong. Built to evolve for years.**
 
-**Version 0.1.3 · Released 2026-12-16 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.3](https://github.com/agbossjs/agboss/blob/v0.1.3/CHANGELOG.md) · [Known issues of 0.1.3](https://github.com/agbossjs/agboss/wiki/Known-issues-0.1.3)
+**Version 0.1.4 · Updated 2027-01-03 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4) · [Known issues of 0.1.3](https://github.com/agbossjs/agboss/wiki/Known-issues-0.1.3)
 
-> **Current release (`v0.1.3`):** [`@agboss/core@0.1.3`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.3`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.3`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
+> **Packages of `v0.1.4`:** [`@agboss/core@0.1.4`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.4`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.4`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
 
 **Documentation:** [https://agboss.dev](https://agboss.dev) · **Quick Start:** [https://agboss.dev/getting-started/quick-start/](https://agboss.dev/getting-started/quick-start/) · **CLI Reference:** [https://agboss.dev/cli/](https://agboss.dev/cli/) · **Examples:** [https://github.com/agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples)
 
@@ -19,46 +19,69 @@
 
 ## What is AGBoss and what does it give you?
 
-AGBoss 0.1.3 is a TypeScript framework for AI agent harnesses that are checked before they run and keep
+AGBoss 0.1.4 is a TypeScript framework for AI agent harnesses that are checked before they run and keep
 their guarantees when a step or a process fails. `@agboss/core` is the runtime and `@agboss/cli` the
 compiler and tooling. The table maps each need of a production agent to what AGBoss provides for it and
 to the npm package where that feature lives.
 
-| You need                                         | AGBoss gives you                                                                                                                                        | Where it lives                                         |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A harness that cannot be wired wrong             | `agboss check` verifies the flow, the data each step reads (Path Scope), names, limits and budgets at compile time, before any model call               | `@agboss/cli`                                          |
-| Correct behaviour when a step or a process fails | Fenced execution leases, child work-stealing across instances, declared compensation (`compensateWith` / `committedBy`) with automatic LIFO rollback    | `@agboss/core`                                         |
-| A hard cap on what a run may spend               | `@Budget` per execution, tenant and application, in dollars and tokens, checked before each call                                                        | `@agboss/core`                                         |
-| A person in the loop                             | Pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                                  | `@agboss/core`                                         |
-| Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                        | `@agboss/core`                                         |
-| Many instances on one database                   | In-memory and SQLite (WAL) stores built in; PostgreSQL, MongoDB and Redis stores for production                                                         | `@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis` |
-| Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                      | `@agboss/core`                                         |
-| Proof that it works                              | `testWith` for whole applications, `testUnit` for single components, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose | `@agboss/core`, the store packages                     |
+| You need                                         | AGBoss gives you                                                                                                                                        | Where it lives                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A harness that cannot be wired wrong             | `agboss check` verifies the flow, the data each step reads (Path Scope), names, limits and budgets at compile time, before any model call               | `@agboss/cli`                                                           |
+| Correct behaviour when a step or a process fails | Fenced execution leases, child work-stealing across instances, declared compensation (`compensateWith` / `committedBy`) with automatic LIFO rollback    | `@agboss/core`                                                          |
+| A hard cap on what a run may spend               | `@Budget` per execution, tenant and application, in dollars and tokens, checked before each call                                                        | `@agboss/core`                                                          |
+| A person in the loop                             | Pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                                  | `@agboss/core`                                                          |
+| Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                        | `@agboss/core`                                                          |
+| Many instances on one database                   | In-memory and SQLite (WAL) stores built in; PostgreSQL, MySQL, MongoDB and Redis stores for production                                                  | `@agboss/postgres`, `@agboss/mysql`, `@agboss/mongodb`, `@agboss/redis` |
+| Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                      | `@agboss/core`                                                          |
+| Proof that it works                              | `testWith` for whole applications, `testUnit` for single components, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose | `@agboss/core`, the store packages                                      |
+
+## What is new in AGBoss 0.1.4?
+
+AGBoss 0.1.4 adds a durable queue with worker roles, schedules, operator commands against a running
+instance, dry runs and forks, two model drivers and deployment manifests. It has no rolling update from
+0.1.3: stop every old instance, back up, migrate, then start
+([Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)).
+
+- **Queue and roles:** `app.enqueue` accepts work that worker instances run (`createApp(App, { role })`), and
+  `@Schedule` starts workflows on time ([Schedules](https://github.com/agbossjs/agboss/wiki/Schedules)).
+- **Operations:** `agboss holds`, `pauses`, `threads`, `executions` and `schedules` work on the application's
+  store, or on a running instance with `--remote <url>` ([CLI](https://github.com/agbossjs/agboss/wiki/CLI)).
+- **Unknown outcomes:** a call to another system whose outcome is unknown holds the run instead of failing its
+  step; `app.settleOutboundCall` records what really happened ([Held executions](https://github.com/agbossjs/agboss/wiki/Held-executions)).
+- **Try before you act:** `app.simulate` runs a workflow dry, and `app.fork` starts a new execution from a
+  step of a kept one ([App](https://github.com/agbossjs/agboss/wiki/App)).
+- **Models and cloud:** `AzureOpenAIDriver` and `BedrockDriver`, cloud logins and rotating secrets
+  ([Model providers](https://github.com/agbossjs/agboss/wiki/Model-providers)).
+- **Deployment:** `agboss deploy generate`, `helm` and `check`, and `serveAppHttp` of `@agboss/core/http`
+  ([Deploying on Kubernetes](https://github.com/agbossjs/agboss/wiki/Deploying-on-Kubernetes)).
+
+**Before the first start on data of 0.1.3**, read the upgrade page: `runTtl`, `keptHistory` and `historyTtl`
+now delete data older than their limits, and that cannot be undone.
 
 ## Which AGBoss packages are there, and which are released with the core?
 
 AGBoss is split into packages that share one version line. `@agboss/core`, `@agboss/cli` and
-`@agboss/langfuse` are built from this repository and released together as 0.1.3 on 2026-12-16. The
-PostgreSQL, MongoDB and Redis stores live in repositories of their own and publish their 0.1.3 right
-after the core. The MySQL store and the GitHub, Telegram and Slack channels are not on npm yet: each is
-released separately from the core, from its own repository.
+`@agboss/langfuse` are built from this repository. The PostgreSQL, MySQL, MongoDB and Redis stores and the
+GitHub, Telegram and Slack channels live in repositories of their own and are released together with the
+core, at the same version.
 
-| Package                                                              | Release relative to the core 0.1.3    | Role                                                                                                                               |
-| -------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.3, this repository                | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                            |
-| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.3, this repository                | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                 |
-| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.3, this repository                | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans |
-| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.3, published right after the core | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))             |
-| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.3, published right after the core | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
-| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.3, published right after the core | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
-| [`@agboss/mysql`](https://github.com/agbossjs/mysql)                 | Not on npm yet; released separately   | MySQL stores: leases, checkpoints, records, queue, A2A tasks                                                                       |
-| [`@agboss/github`](https://github.com/agbossjs/github)               | Not on npm yet; released separately   | GitHub channel: Issue and PR approvals by a comment (`/approve`, `/reject`), signed webhooks and NAT-free polling, no vendor SDK   |
-| [`@agboss/telegram`](https://github.com/agbossjs/telegram)           | Not on npm yet; released separately   | Telegram channel: inline approval buttons, threaded replies, signed webhooks and NAT-free polling, no vendor SDK                   |
-| [`@agboss/slack`](https://github.com/agbossjs/slack)                 | Not on npm yet; released separately   | Slack channel: Block Kit approval cards, signed webhooks and Socket Mode behind NAT, no vendor SDK                                 |
+| Package                                                                  | Release relative to the core 0.1.4 | Role                                                                                                                               |
+| ------------------------------------------------------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)             | 0.1.4, this repository             | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                            |
+| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)               | 0.1.4, this repository             | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                 |
+| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse)     | 0.1.4, this repository             | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans |
+| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres)     | 0.1.4, its own repository          | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))             |
+| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)       | 0.1.4, its own repository          | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
+| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)           | 0.1.4, its own repository          | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
+| [`@agboss/mysql`](https://www.npmjs.com/package/@agboss/mysql)           | 0.1.4, its own repository          | MySQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/mysql))                     |
+| [`@agboss/github`](https://www.npmjs.com/package/@agboss/github)         | 0.1.4, its own repository          | GitHub channel: Issue and PR approvals by a comment (`/approve`, `/reject`), signed webhooks and NAT-free polling, no vendor SDK   |
+| [`@agboss/telegram`](https://www.npmjs.com/package/@agboss/telegram)     | 0.1.4, its own repository          | Telegram channel: inline approval buttons, threaded replies, signed webhooks and NAT-free polling, no vendor SDK                   |
+| [`@agboss/slack`](https://www.npmjs.com/package/@agboss/slack)           | 0.1.4, its own repository          | Slack channel: Block Kit approval cards, signed webhooks and Socket Mode behind NAT, no vendor SDK                                 |
+| [`@agboss/opensearch`](https://www.npmjs.com/package/@agboss/opensearch) | 0.1.4, its own repository          | OpenSearch knowledge-base index for retrieval ([repository](https://github.com/agbossjs/opensearch))                               |
 
-## Which LangGraph and LangChain versions does @agboss/core 0.1.3 support?
+## Which LangGraph and LangChain versions does @agboss/core 0.1.4 support?
 
-`@agboss/core` 0.1.3 depends on `^<floor>` of each LangChain package in the table and is tested at both
+`@agboss/core` 0.1.4 depends on `^<floor>` of each LangChain package in the table and is tested at both
 ends of that range: the **floor**, the oldest release it supports, and the **ceiling**, the newest
 release its lockfile resolves. The versions live in [`langchain-matrix.json`](langchain-matrix.json),
 and a test keeps this table equal to that file.
@@ -84,7 +107,7 @@ and a test keeps this table equal to that file.
 
 ## Which questions about AGBoss come up most often?
 
-The short answers below say what AGBoss 0.1.3 is, how it relates to LangGraph, what it needs to run,
+The short answers below say what AGBoss 0.1.4 is, how it relates to LangGraph, what it needs to run,
 how to start a project and which licence applies. Each answer stands on its own; the sections further
 down and the documentation at [agboss.dev](https://agboss.dev) give the details.
 
@@ -103,14 +126,15 @@ model boundary, fenced leases for several instances, and tests that inject failu
 
 ### What do I need to run AGBoss?
 
-`@agboss/core` 0.1.3 needs Node.js 22.16 or newer (the `engines` field of its
+`@agboss/core` 0.1.4 needs Node.js 22.16 or newer (the `engines` field of its
 [`package.json`](packages/agboss/package.json)) and TypeScript. Models come through a model
 provider you list in the `@Application`: a driver for OpenRouter, any OpenAI-compatible API, Anthropic's
-API, Gemini on Google AI Studio or Vertex AI, the Decisions API for decision models, or your own transport.
+API, Gemini on Google AI Studio or Vertex AI, AWS Bedrock, Azure OpenAI, the Decisions API for decision
+models, or your own transport.
 
 ### How do I start an AGBoss project?
 
-Run `npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app`, then `cd my-app && npm install`.
+Run `npm exec --yes --package=@agboss/cli@0.1.4 -- agboss create my-app`, then `cd my-app && npm install`.
 The generated AGBoss project comes with a working agent, a test that runs offline, and reference guides
 for AI coding agents; the [Quick Start](https://agboss.dev/getting-started/quick-start/) walks through
 the next steps.
@@ -123,24 +147,24 @@ the terms travel with every installed copy.
 
 ## How do I install and start using AGBoss?
 
-AGBoss 0.1.3 installs from npm in one of two ways: scaffold a new project with `agboss create`, or add
+AGBoss 0.1.4 installs from npm in one of two ways: scaffold a new project with `agboss create`, or add
 `@agboss/core` and `@agboss/cli` to a project you already have. Either way `@agboss/core` goes into
 `dependencies` and `@agboss/cli` into `devDependencies`. The subsections below show both paths, then the
 classes a harness is made of: an agent, a workflow, model providers and the application.
 
 ### How do I create a new AGBoss project?
 
-`agboss create` from `@agboss/cli` 0.1.3 scaffolds a complete AGBoss project whose `package.json` lists
+`agboss create` from `@agboss/cli` 0.1.4 scaffolds a complete AGBoss project whose `package.json` lists
 `@agboss/core` in `dependencies` and `@agboss/cli` in `devDependencies`, next to `AGENTS.md` and
 `CLAUDE.md` (`@AGENTS.md`). Three commands create and install it:
 
 ```bash
-npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app
+npm exec --yes --package=@agboss/cli@0.1.4 -- agboss create my-app
 cd my-app
 npm install
 ```
 
-- `npx --yes --package=@agboss/cli@0.1.3 agboss create my-app` is the same command through `npx`.
+- `npx --yes --package=@agboss/cli@0.1.4 agboss create my-app` is the same command through `npx`.
 - `npm install` runs the project's `"postinstall": "agboss check --sync-only"`, which writes
   `.agboss/types.d.ts` for TypeScript and unpacks the version-matched skills into `.agents/skills/` for
   your AI coding agent: the `agboss` skill is `SKILL.md` plus 14 reference guides
@@ -163,7 +187,7 @@ npx agboss g workflow onboarding-workflow   # a second workflow, listed in the @
 
 ### How do I add AGBoss to an existing project?
 
-An existing TypeScript project adds AGBoss 0.1.3 with two installs: the runtime `@agboss/core` as a
+An existing TypeScript project adds AGBoss 0.1.4 with two installs: the runtime `@agboss/core` as a
 dependency and the compiler `@agboss/cli` as a dev dependency. `npx agboss check` then verifies the
 application whose path the project's `package.json` names (`"agboss": { "application": "src/<name>.application.ts" }`),
 before any model is called.
@@ -449,7 +473,7 @@ The application takes it as `storage: StoreStorage` (or `{ database, cluster?, o
 to the home folder and an assembly warning. The two secrets of the application — the PII key and the
 idempotency key — are fields of the storage (`piiSecret`, `idempotencySecret`, read as `secret(…)`;
 rotation by `previous…`), and `auditLogTtl` / `ledgerEntriesTtl` are required, like a workflow's
-`historyTtl`.
+`historyTtl`, and its `runTtl` when it has no `@Memory`.
 
 With a file storage `--thread` sees what earlier processes wrote, a pause survives a restart, and
 another instance on the file recovers a run whose process died; tests run on `SqliteDriver.inMemory()`.
@@ -741,13 +765,14 @@ it by its start's full name, `--start chat-workflow-start` — optional when the
 start; with several and none given, or a name no start has, it stops with the list of starts (and a
 `Did you mean "…"?`), running nothing.
 
-Needs `OPENROUTER_API_KEY` in `.env` (dev's `openRouterApiKey: secret("OPENROUTER_API_KEY")`). Docs: [Wiki → Components](https://github.com/agbossjs/agboss/wiki/Components) ·
+Needs `OPENROUTER_API_KEY` in `.env` (the driver of the model provider reads it:
+`OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") })`). Docs: [Wiki → Components](https://github.com/agbossjs/agboss/wiki/Components) ·
 [Configuration](https://github.com/agbossjs/agboss/wiki/Configuration) · [Knowledge bases](https://github.com/agbossjs/agboss/wiki/Knowledge-bases) ·
 [Profiles and comparisons](https://github.com/agbossjs/agboss/wiki/Profiles-and-comparisons).
 
 ## How do AI coding agents learn AGBoss in my project?
 
-`@agboss/core` 0.1.3 ships its own guide for coding agents ([#305](https://github.com/agbossjs/agboss/issues/305)), written for the installed version:
+`@agboss/core` 0.1.4 ships its own guide for coding agents ([#305](https://github.com/agbossjs/agboss/issues/305)), written for the installed version:
 `skills/agboss/` in the package holds `SKILL.md` and 14 references
 ([folder](packages/agboss/skills/agboss/references)), from composition and the flow DSL to tests,
 the error catalog and migrating a LangGraph graph ([#424](https://github.com/agbossjs/agboss/issues/424)), every snippet compiled by the gate.
@@ -849,9 +874,9 @@ cd examples/flow-patterns && npx agboss describe   # every workflow of its appli
 
 More: [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) · [Wiki → Example](https://github.com/agbossjs/agboss/wiki/Example).
 
-## Which entry points does @agboss/core 0.1.3 export?
+## Which entry points does @agboss/core 0.1.4 export?
 
-`@agboss/core` 0.1.3 has one root entry, the authoring API, and subpath entries that keep integrations
+`@agboss/core` 0.1.4 has one root entry, the authoring API, and subpath entries that keep integrations
 focused; `@agboss/cli` is its dev and CI companion. The list follows the `exports` map of the package's
 [`package.json`](packages/agboss/package.json), and every entry's public surface is recorded in
 [`packages/agboss/api/`](packages/agboss/api) (`npm run api:update` after an intended API change).
@@ -1087,7 +1112,8 @@ failed verdict's `reason` goes back to the agent for its retry, and once `maxRet
 the run throws `StepError.QualityGate` (`code: "step.agent.quality-gate"`, `rejections: [{ judge, reason
 }]`).
 
-A judge without a model fails at app start (`[judge.no-model]`).
+A judge model left out is its provider's default role; a model named as an empty string fails assembly
+(`[judge.no-model]`).
 
 A judge that only asks its model needs no code: an empty class with a `prompt` (a `.prompt.md` file next
 to it, or `inline(…)`) and an optional `threshold` in `(0, 1]` is a **declarative judge**. Its model answers
@@ -1101,7 +1127,8 @@ model of OpenRouter's Decisions API: `typesafe/jev-1.13`, `openai/gpt-6-luna-dec
 `perplexity/pplx-decider-v1(.1)-27b`, `cloudflare/clef(-flash|-omni)`, `upstage/solar-decide`,
 `inception/mercury-decide` (`DECISION_MODELS`; a provider with a `DecisionsDriver` serves them).
 Questions come from `Decision.boolean` (yes/no → `probability` = P(yes)), `Decision.choice` (→ `choice`,
-`probabilities`, `confidence`) and `Decision.score` (levels lowest first → `score` = the level's index);
+`probabilities`, `confidence`) and `Decision.score` (levels lowest first → `level` = the level's
+index, `score` = the provider's fractional level);
 the answers are typed by them. `state` is a text, a JSON object, or text and media parts: `Decision.image(dataUrl)`,
 `Decision.audio(dataUrl)` (sent as `input_audio`, raw base64 and the media type's format),
 `Decision.video(dataUrl)` (`video_url`) and `Decision.file(dataUrl, filename)` (`file`) — base64 data
@@ -1193,7 +1220,7 @@ export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
         quality: Decision.score("Overall usefulness", ["useless", "partial", "complete"]),
       },
     });
-    // a.grounded.probability: number; a.tone.choice: "neutral" | "pushy"; a.quality.score: number
+    // a.grounded.probability: number; a.tone.choice: "neutral" | "pushy"; a.quality.level: number (0, 1 or 2)
     return a.grounded.probability > 0.7 && a.tone.choice === "neutral"
       ? JudgeVerdict.passed({ metrics: { quality: a.quality.score } })
       : JudgeVerdict.failed("Only report jobs from the search results, neutrally.");
@@ -1453,7 +1480,7 @@ An AGBoss component reads the execution it runs in through an injected `Executio
 Every component reads the execution it runs in through its constructor ([#280](https://github.com/agbossjs/agboss/issues/280)): `deps:
 [ExecutionContext]`, a parameter named `executionContext` — tools, actions, judges and services alike;
 there is no `ctx` parameter. It is data only and read-only, and every read gives the current execution
-and step (one frame per node visit and per tool call), so it is safe in an component (one instance for
+and step (one frame per node visit and per tool call), so it is safe in a component (one instance for
 the app) and in parallel branches. One execution has one id: its observer events (`event.executionId`),
 `executionContext.executionId`, its record, its trace and its result (`ExecutionOutput.executionId`)
 carry the same one, also after a resume.
@@ -1536,7 +1563,7 @@ An id that cannot be one (empty, over 200 characters, a control character) is
 not have is `ExecutionError.UnknownThread`. `resume` and `cancel` take the tenant by its id (omitted →
 `"default"`), and a resumed execution runs on the context values it started with.
 
-With nothing declared `tenant: { tenantId?, weight? }` is all there is (`weight`, a positive integer,
+With nothing declared `tenant: { tenantId?, weight? }` is all there is (`weight`, a whole number from 1 to 1000,
 default 1, is the tenant's share for [#266](https://github.com/agbossjs/agboss/issues/266)'s `TenantWeighted`); an application that declares
 `@Application({ tenantContext: ShopTenantContext, executionContext: ShopExecutionContext })` — its own
 subclasses with DTO field decorators, identity only, never secrets — gets their values typed per start
@@ -1559,7 +1586,7 @@ pause (`PendingPause`: `kind`, `respondent`, `target`, `step`, `channel?`, `item
 
 A pause is answered by its id, never by its thread — `app.resume({ pauseId, decision }, options)` —
 found by `(tenantId, pauseId)` anywhere in the tree (unknown, or another tenant's →
-`PauseError.UnknownPause`, `pause.unknown`); with other pauses left the execution pauses again with the
+`PauseError.UnknownPause`, `pause.unknown-pause`); with other pauses left the execution pauses again with the
 rest; the result carries `threadId` and `executionId`.
 
 Who may answer is the pause target's `respondent`: a `PauseRespondent.Owner` pause lists its `pauseId`
@@ -1567,7 +1594,8 @@ in `result.pending` and is resumed with the thread's `ownerId` (another →
 `ExecutionError.ThreadOwnerMismatch`); a `PauseRespondent.Delegate` pause's id is the right to answer it
 — only its channel got it (`ask.pauseId`), `result.pending` leaves it out — and it is resumed with `{
 actor: "manager-17" }`, recorded on the pause and in `onExecutionResume`; the other credential (or an
-empty `actor`) is a `pause.wrong-respondent` error.
+empty `actor`) is `PauseError.PermissionDenied` (`pause.permission-denied`). A pause that names assignees
+is answered by one of them only ([Wiki → Pauses](https://github.com/agbossjs/agboss/wiki/Pauses)).
 
 The decision is validated before it is recorded — a `ToolCallApprovalDecisionDto` (`approved`,
 `reason?`, `overrideInput?` only with `approved: true`, checked by the tool's input), else
@@ -1610,7 +1638,7 @@ the answer, and traced (`channel-interpreter:<name>`). A **code interpreter** ha
 `model` — the class's `interpret(input)` (`implements ChannelInterpreterHandler<Self>`, `deps` like any
 component), created by the container, returns its outcome ([#267](https://github.com/agbossjs/agboss/issues/267) S124):
 `ChannelInterpretation.understood(decision)` — validated like any decision — or
-`ChannelInterpretation.notUnderstood({ reason })` for a reply it cannot read (a plain object does not
+`ChannelInterpretation.notUnderstood(reason)` for a reply it cannot read (a plain object does not
 compile); a `throw` is for an unexpected crash only.
 
 Either kind reads in the pause's execution frame — its `ExecutionContext` has the tenant, the owner and
@@ -1698,7 +1726,7 @@ export class DepositToolApproval {}
 ```
 
 A code interpreter returns its outcome: `ChannelInterpretation.understood({ approved: true })` for a
-button value it knows, `ChannelInterpretation.notUnderstood({ reason: "not a button value" })` for
+button value it knows, `ChannelInterpretation.notUnderstood("not a button value")` for
 anything else (Wiki → Pauses has the whole class).
 
 ### How do I see who answered each pause?
@@ -1993,7 +2021,7 @@ false`), and a task that ends FAILED, CANCELED or REJECTED after streamed text r
 last chunk before its final status. `agboss run` prints `[Retracted: <reason>]` to stderr.
 
 The stream is **revealed and trimmed as the reply is** ([#1007](https://github.com/agbossjs/agboss/issues/1007)): when the agent has PII policies, a
-token the model wrote (`<email:9cf08e>`) is shown as the value the run's map holds, also when the
+token the model wrote (`<email:9cf08e2b7a4d1c35>`) is shown as the value the run's map holds, also when the
 model writes it in pieces — a `<` is held back only while what follows can still be a token, so a
 `<` in code text costs one character of delay; a token the run never minted is shown as its kind
 (`<email>`) and the attempt is refused as an invalid answer. Leading whitespace of a reply is not
@@ -2044,7 +2072,9 @@ other statement of the file waits for it, lease renewals excepted; the hold is c
 `execute` is handed no transaction: a repository writes through `connection.requireTransaction()`, a
 guarded handle that dies with the attempt and poisons itself on the first failed statement
 (`IdempotencyError.TransactionPoisoned`; a `connection.transaction()` inside is
-`IdempotencyError.NestedTransaction`):
+`IdempotencyError.NestedTransaction`). A call that leaves the process, counts a spend, or starts or moves
+an execution is refused inside `execute` with `IdempotencyError.ExternalCallInTransaction`; make it before
+or after `runOnce`:
 
 <!-- snippet-context
 import { Action, Idempotency } from "@agboss/core";
@@ -2123,8 +2153,8 @@ persistent storage — the SQLite one on one machine.
 timeout — `@Application({ executionLimits: { shutdownTimeout } })`, `app.close({ timeout })`, default
 `seconds(25)` — then interrupts them: each call rejects with `ApplicationStoppingError`, without
 `onExecutionError`, releases its lease at once and stays `running`, so another instance continues it
-without waiting for the lease to expire. `createApp` calls `app.close()` on SIGTERM / SIGINT (a second
-signal interrupts at once) until the close finishes; `testWith` never listens.
+without waiting for the lease to expire. With `handleSignals: true` (default `false`)
+`createApp` calls `app.close()` on SIGTERM / SIGINT (a second signal interrupts at once) until the close finishes; `testWith` never listens.
 
 <!-- snippet-context
 import type { App } from "@agboss/core";
@@ -2144,12 +2174,13 @@ An AGBoss instance exposes two probes for an orchestrator such as Kubernetes: `a
 **Health checks** ([#300](https://github.com/agbossjs/agboss/issues/300)): `app.checkLiveness()` and `app.checkReadiness()` are the instance's probes for
 an orchestrator (Kubernetes, Cloud Run). By default nothing is opened: expose the two methods from your
 own server, or use `serveAppHttp(app)` from `@agboss/core/http`. Liveness does no I/O: the instance (`Unhealthy`, `stopping`, from `app.close()` on) and its
-recovery loop (`Unhealthy` when its last sweep ended more than three sweep intervals ago on the
-`Clock`).
+recovery loop and pause timers (`Unhealthy` when the last sweep or tick ended more than three intervals
+ago on the `Clock`).
 
 Readiness adds one `ping()` per storage component (each [#265](https://github.com/agbossjs/agboss/issues/265) contract has one — a project's own
 implementation adds it; the SQLite ones run `SELECT 1`), every model provider's circuit breaker as
-`RateLimitRepository` keeps it (open → `Degraded`; never a model call) and the project's
+`RateLimitRepository` keeps it (open or half-open → `Degraded`; never a model
+call) and the project's
 `@HealthCheck`s, listed in `@Application({ healthChecks })` — all at once, each under its timeout
 (stores and providers `seconds(2)`). A check that throws or passes its timeout is that component's
 `Unhealthy` with its `reason`; neither call ever rejects.
@@ -2468,7 +2499,7 @@ Masking happens only at the model boundary: what a model reads is masked, what i
 before any DTO is validated, so the scope, the checkpoint, every tool, action and finish see real
 values.
 
-`tokenize()` is the reversible one — a tool gets the address the model only saw as `<email:7f3a91>` (an
+`tokenize()` is the reversible one — a tool gets the address the model only saw as `<email:7f3a91c2d4e5b608>` (an
 HMAC of the value with the policy's `secret`, else the storage's `piiSecret`; the token map is kept in
 the execution's checkpoint). A `block` rule fails the execution with `PiiError.Refused` (`kind`,
 `refusal`) when the value comes in or is in an answer, and rejects only the call when it is in tool
@@ -2650,7 +2681,8 @@ A thread's turns are its finished executions (`start <name>: <input>` / `finish 
 What a workflow, an agent or a model router remembers of its thread is a `@Memory` class, named by
 `memory` on `@Workflow`, `@Agent` or `@Router` (the lowest level that sets one wins; a workflow
 without `memory` is stateless). `ttl` says how long an idle thread is kept (a duration, or
-`Ttl.Forever`), `uncompactedTurns` how many recent turns a reader sees in full (default 5,
+`Ttl.Forever`), `keptHistory` how much of it (a size, a number of turns or both, or
+`KeptHistory.Unlimited`; required), `uncompactedTurns` how many recent turns a reader sees in full (default 5,
 `TurnLimit.All` = every turn), and what is older is summarised by its `compaction`, or by a
 `compact(input)` method of its class; neither → the window only. `NoMemory` on an agent or a router
 sees no earlier turn:
@@ -2763,7 +2795,7 @@ each works.
 - [`CHANGELOG.md`](CHANGELOG.md) — what each release changes; the per-pull-request log with every
   breaking change is the [Wiki's Changelog](https://github.com/agbossjs/agboss/wiki/Changelog).
 - [Known issues of 0.1.3](https://github.com/agbossjs/agboss/wiki/Known-issues-0.1.3) — the defects of
-  the released version and what to do about each of them.
+  that version and what to do about each of them.
 
 ## Which licence covers AGBoss?
 

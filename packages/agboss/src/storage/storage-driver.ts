@@ -59,7 +59,7 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
   /** A database driver's durable lease store: where a cluster's lease keeps its ids and its marks. */
   readonly leaseStore?: Class | undefined;
   /**
-   * A database driver's migration (#1321f): what `agboss migrate db` runs on the settings of the
+   * A database driver's migration (#1321f): what `agboss db migrate` runs on the settings of the
    * application's driver — resolved after its profile's config is loaded, so a profile's driver is
    * the one migrated. It refuses with `StoreError.LiveLeases` (`store.live-leases`) while leases are
    * live unless `allowLiveLeases`. A driver with none is
@@ -128,7 +128,7 @@ export interface StorageSchemaReport {
 /** A database driver's schema read: its settings as resolved, the report of what the database is at. */
 export type StorageInspectSchema = (settings: ResolvedSettings) => Promise<StorageSchemaReport>;
 
-/** What `agboss migrate db` gives a database driver's migration (#1321f). */
+/** What `agboss db migrate` gives a database driver's migration (#1321f). */
 export interface StorageMigrationOptions {
   /**
    * Migrate although leases are live (`--allow-live-leases`): only the command line says so — never a

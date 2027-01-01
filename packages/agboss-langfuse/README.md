@@ -1,9 +1,11 @@
 # @agboss/langfuse
 
-Langfuse tracing for [AGBoss](https://agboss.dev): `LangfuseTracer`, a `TracingAdapter` for
-`createApp({ tracerProvider })`.
+`@agboss/langfuse` sends the traces of an [AGBoss](https://agboss.dev) application to
+[Langfuse](https://langfuse.com). Its `LangfuseTracer` is a `TracingAdapter` you pass to
+`createApp({ tracerProvider })`; the spans it exports are OpenTelemetry spans that your PII policies have
+already masked.
 
-**Version 0.1.3 · Released 2026-12-16 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.3](https://github.com/agbossjs/agboss/blob/v0.1.3/CHANGELOG.md)
+**Version 0.1.4 · Updated 2027-01-03 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
 
 ## What does @agboss/langfuse do?
 
@@ -62,12 +64,12 @@ the run. The provider is isolated: the process's global OpenTelemetry is not tou
 ## Which @agboss/core version does @agboss/langfuse need?
 
 `@agboss/langfuse` has the same version as `@agboss/core` and takes it as a peer dependency: version
-0.1.3 asks for `@agboss/core` `^0.1.3` and `@opentelemetry/api` `^1.9.0`, and runs on Node.js 22.16 or
-newer, as its [`package.json`](https://github.com/agbossjs/agboss/blob/v0.1.3/packages/agboss-langfuse/package.json)
+0.1.4 asks for `@agboss/core` `^0.1.4` and `@opentelemetry/api` `^1.9.0`, and runs on Node.js 22.16 or
+newer, as its [`package.json`](https://github.com/agbossjs/agboss/blob/v0.1.4/packages/agboss-langfuse/package.json)
 declares.
 
 ## Which licence covers @agboss/langfuse?
 
 `@agboss/langfuse` is licensed under the Apache License 2.0, like the rest of AGBoss. The full terms are
-in [`LICENSE`](https://github.com/agbossjs/agboss/blob/v0.1.3/LICENSE) and the attribution notices in
-[`NOTICE`](https://github.com/agbossjs/agboss/blob/v0.1.3/NOTICE), both shipped in the npm package.
+in [`LICENSE`](https://github.com/agbossjs/agboss/blob/v0.1.4/LICENSE) and the attribution notices in
+[`NOTICE`](https://github.com/agbossjs/agboss/blob/v0.1.4/NOTICE), both shipped in the npm package.

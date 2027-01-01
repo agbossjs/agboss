@@ -70,13 +70,15 @@ async function pausedRunOf(
 }
 
 /**
- * `app.cancel` of a thread whose tree rests paused on this application (#340 PR 3, Q6): under the
- * tree's lease its paused run is dropped — its pauses withdrawn first (#337) — then its open
- * undoable actions are undone (each bounded by `compensationTimeout`) while its record is `running`
- * (S7 3), then its record is failed as cancelled, its keys removed and `onExecutionError` observed.
- * The cancel returns after the undo, or at its `bound` (#1850) while the end goes on; `false` when the thread rests paused
- * no more. An undo that failed — the others ran — rejects the cancel with `ExecutionError.CompensationFailed`, its cause the
- * `ExecutionCancelledError` (S7 1), unless the cancel had answered by then. With `runId`, only that execution's paused run (#807).
+ * `app.cancel` or `app.stop` of a thread whose tree rests paused on this application (#340 PR 3, Q6): under
+ * the tree's lease its record is set `running` (S7 3) and its paused run dropped — its pauses withdrawn (#337) —;
+ * a cancel then undoes its open undoable actions (each bounded by `compensationTimeout`), a stop undoes
+ * nothing (#1341b); then its record is ended, its keys removed and `onExecutionCancel` / `onExecutionStop`
+ * observed (#1341). The call returns after that, or at its `bound` (#1850) while the end goes on; `false` when
+ * the thread rests paused no more. An undo that failed — the others ran — ends the tree with
+ * `ExecutionError.CompensationFailed` (`onExecutionError`), its cause the `ExecutionCancelledError` (S7 1),
+ * and rejects the cancel with it unless the cancel had answered by then. With `runId`, only that execution's
+ * paused run (#807).
  */
 export async function cancelledPaused(
   parts: CancelParts,
