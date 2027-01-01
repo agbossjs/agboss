@@ -56,7 +56,7 @@ checked; here the source is compiled again at every start.
    nothing in it can be compared, so that start is refused (`[build.format-unsupported]`) until the build is written
    and attested again with this version; a profile that manifest does not list as attested still starts where the
    root is not pinned. The reason (one line, bounded) is in the start log, the health report
-   (`build` component, `Degraded`); a metric of the build is owed; a switch with no reason is refused.
+   (`build` component, `Degraded`); the metric `agboss.instance.build` carries it too; a switch with no reason is refused.
 7. **A model served as another snapshot is held, not trusted.** Start stays offline: no probe. Where a provider
    reports the model it served and the attested manifest sealed an explicit `modelSnapshot` for the agent's slot,
    a reply from any other is discarded before a tool or an effect sees it, its spend is counted, and the tree is
@@ -110,7 +110,7 @@ checked; here the source is compiled again at every start.
    attestation covers `packageProvenance`, so it cannot be edited away. `agboss check`, `agboss gate check` and
    start make no network call; third-party dependencies are not checked in 0.1.2.
 
-## Not decided here
+## Decided elsewhere
 
-`buildSequence` (#1465) and the `liftHold` rule that never bypasses
-`[model.snapshot-mismatch]` (it lands with `app.liftHold`).
+`buildSequence` is in [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots) (#1465). A tree held for
+`[model.snapshot-mismatch]` is lifted on its own only by an attested build or an explicit override ([Held executions](Held-executions)).

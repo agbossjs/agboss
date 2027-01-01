@@ -64,7 +64,7 @@ what the step still completes is undone too, once. It waits as long as the insta
 could undo later what that step does. After `compensationTimeout` the wait is logged once
 (`compensation.child-still-running`). When the instance is lost while it ran an undoable action, nobody can tell whether
 the action took effect: everything known is undone, and the tree is held with the action's name
-([Held executions → `effect-outcome-unknown`](Held-executions#the-reasons-and-their-runbooks)).
+([Held executions → `effect-outcome-unknown`](Held-executions#the-eleven-reasons-and-their-runbooks)).
 
 The wait holds for every queued child, whatever its own workflow does: the tree can take as long to end as a child's
 running step. A tree with no undoable action at all waits once up to one lease (30 s) from the stored cancel mark for a

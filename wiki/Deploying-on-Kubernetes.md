@@ -20,10 +20,10 @@ stores' state. The pages it builds on: [Several instances](Several-instances),
 | --- | --- | --- | --- |
 | **R1** | **A long-lived process with CPU between requests** | An instance renews each lease it holds every 7.5 s (a 30 s lease, not a setting), sweeps for orphaned trees every 30 s, and claims queued children while it has a free step slot. With no CPU outside a request none of that runs: its leases expire under it and nothing it queued is picked up. | Kubernetes: any Deployment. Cloud Run: instance-based billing. Lambda: impossible (below). |
 | **R2** | **One shared transactional store per application, no shared disk** | Every instance reads and writes the same leases, trees, child queue, checkpoints and fenced effects; a fencing store checks its lease in its own transaction, so it lives in the lease store's database ([Guarantees](Guarantees) A2). SQLite on a `ReadWriteMany` volume, an NFS lock, or a file per pod is not a shared store. | `@agboss/postgres` ([Running on PostgreSQL](Running-on-PostgreSQL)), or MongoDB ([MongoDB](MongoDB)). |
-| **R3** | **A SIGTERM grace of at least preStop + the HTTP drain + `shutdownTimeout` + a margin** | On SIGTERM `serveAppHttp`, when the instance serves HTTP, first drains its requests (`drainTimeout`, 10 s at most), then `createApp` closes the app: readiness turns `Unhealthy`, running steps get `shutdownTimeout`, what still runs is handed over. A SIGKILL inside that window is a crash: recovered, but only after the lease expires, with the step run again. | `terminationGracePeriodSeconds`, ECS `stopTimeout`, Nomad `kill_timeout`, … ([the platforms](#kubernetes-like-platforms)). |
+| **R3** | **A SIGTERM grace of at least preStop + the HTTP drain + `shutdownTimeout` + a margin** | On SIGTERM `serveAppHttp`, when the instance serves HTTP, first drains its requests (`drainTimeout`, 10 s at most), then closes the app. Without it, `createApp` closes the app only with `handleSignals: true` (the default is `false`); with neither, your own handler must call `app.close()`, or the SIGTERM is a crash. In the stop readiness turns `Unhealthy`, running steps get `shutdownTimeout`, what still runs is handed over. A SIGKILL inside that window is a crash: recovered, but only after the lease expires, with the step run again. | `terminationGracePeriodSeconds`, ECS `stopTimeout`, Nomad `kill_timeout`, … ([the platforms](#kubernetes-like-platforms)). |
 | **R4** | **Probes on `app.checkLiveness()` and `app.checkReadiness()`** | Readiness takes a stopping pod (and one whose stores do not answer) out of the endpoints — a pod with every step slot busy reports `isBusy` and `isReady: false` (its `status` unchanged), so a balancer that reads `isReady` skips it; liveness restarts a dead one. Liveness must outlast a short freeze: the lease keeps correctness while a pod is frozen, and a restart turns every GC pause into a crash. | `/health/live`, `/health/ready` ([Health checks](Health-checks)). |
 | **R5** | **The database's clock slewed, never stepped; the hosts' clocks synchronized** | A lease's expiry is the database's time ([Guarantees](Guarantees) A3); a holder's fence counts on its own monotonic and wall clocks, within 1 s per 30 s of drift (A4). | NTP / chrony slewing on the database host (no `makestep` after start-up); the platform's time service. |
-| **R6** | **A connection budget** | Each instance opens one pool. Pods × `postgresPoolSize` + the migration Job + a margin must stay under the database's `max_connections`, at the autoscaler's maximum. | `postgresPoolSize`, `maxReplicaCount`. |
+| **R6** | **A connection budget** | Each instance opens one pool. Pods × `poolSize` + the migration Job + a margin must stay under the database's `max_connections`, at the autoscaler's maximum. | `PostgresDriver({ poolSize })`, `maxReplicaCount`. |
 | **R7** | **Optional: autoscaling on queued work** | The scale signal is the core's slot demand, the cluster gauges with `max`, the instance gauges with `sum` ([Metrics](Metrics), [Autoscaling](Autoscaling)). | KEDA, an HPA on prometheus-adapter, or the platform's own autoscaler on the same metric. |
 
 ## What happens on each failure, and who handles it
@@ -103,7 +103,7 @@ spec:
   When the upgrade changes a store schema, the Job runs **after the old pods are stopped**
   ([below](#upgrading-across-a-schema-change)).
 - **PID 1**: run node under an init (`tini`) or make sure node is PID 1 and handles SIGTERM — it does
-  (`createApp` listens). An init also lets `kubectl exec … kill` reach node, which a PID 1 of a
+  with `createApp(App, { handleSignals: true })` or `serveAppHttp` (`createApp` alone takes no signal). An init also lets `kubectl exec … kill` reach node, which a PID 1 of a
   namespace ignores.
 - **`maxConcurrentSteps`** is the pod's capacity, the autoscaler's target per pod (4 in #487). Size
   it to the pod's CPU and memory requests for the steps the application runs; a step waiting on a
@@ -116,7 +116,7 @@ spec:
   ([KEDA: pausing autoscaling](https://keda.sh/docs/latest/concepts/scaling-deployments/)).
 - **A `PodDisruptionBudget`** with `maxUnavailable: 1` makes a node drain stop one pod at a time —
   each a SIGTERM with its grace, each recovered.
-- **The pool**: `postgresPoolSize` × the autoscaler's maximum + the coordinator + the Job, under
+- **The pool**: `poolSize` × the autoscaler's maximum + the coordinator + the Job, under
   `max_connections` (R6).
 - **Kubernetes' own termination**: SIGTERM to PID 1 after the preStop hook; the grace counts from the
   start of the preStop; SIGKILL when it ends (the default grace is 30 s, too short for the default
@@ -282,7 +282,7 @@ it again. Take the line out first, once: `kubectl apply edit-last-applied deploy
 | Readiness | every 5 s, 2 failures | a stopping pod leaves the endpoints within 10 s |
 | Liveness | every 10 s, timeout 2 s, ≥ 7 failures (≥ 70 s) | R4: longer than a takeover |
 | `maxConcurrentSteps` | the pod's capacity; the autoscaler's target per pod | [Autoscaling](Autoscaling) |
-| `postgresPoolSize` | 5–10; pods × it < `max_connections` | R6 |
+| `poolSize` | 5–10; pods × it < `max_connections` | R6 |
 | `piiSecret`, `idempotencySecret` (`@DatabaseStorage`) | one `Secret` each, the same for every pod (#825: never one another, nor a provider's key) | [Guarantees](Guarantees) A8 |
 | `runOnce({ ttl })` / `sendOnce({ ttl })` | per call, required; longer than any retry of the step | [Guarantees](Guarantees) A12 |
 | `sendOnce({ timeout })` | per call, required; above the other system's own timeout | [Guarantees](Guarantees) A6 |
@@ -517,8 +517,9 @@ spec:
   but its in-memory work is lost; size liveness above a takeover.
 - **At zero instances nothing recovers, expires or claims** until one starts. Scale a pool to zero only on the wake
   demand ([below](#scaling-a-worker-pool-to-zero)).
-- **Every instance claims children**: an instance cannot opt out (a "coordinator" claims too); the
-  autoscaler's demand counts its slots.
+- **Every instance of the roles `All` and `Worker` claims children** (a "coordinator" of these roles
+  claims too); the autoscaler's demand counts its slots. `Ingress` and `Api` instances claim nothing
+  in the background.
 - **A single database**: one primary at a time, its clock the leases' clock; a failover to a host
   whose clock differs is a step (A3).
 

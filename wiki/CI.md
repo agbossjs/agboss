@@ -1,7 +1,8 @@
 # Continuous Integration and Gating
 
 An AGBoss project runs its CI through one entry point — `agboss gate run <trigger>` — across four
-triggers defined in `gates.yaml`: `pull-request`, `protected`, `release`, and `schedule`
+triggers defined in `gates.yaml`: `pull-request`, `protected`, `release`, and `schedule` (the fifth gate, `model-switch`, is in
+[Eval-Discipline](Eval-Discipline#the-model-switch-gate))
 ([ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface),
 [ADR-0039](ADR-0039-Three-layers-the-language-compatibility-and-the-project-gate),
 [ADR-0042](ADR-0042-A-build-is-a-manifest-that-start-verifies)). The shipped procedural skill

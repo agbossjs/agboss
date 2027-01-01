@@ -202,7 +202,7 @@ test("saving waits for approval; after it the agent's answer ends the turn", asy
 
 Components are referenced **by class** everywhere; strings only for data.
 
-## `testWith(Application, { real?, allowNetwork?, seal?, storage?, instances?, concurrency?, overrides?, profile? })`
+## `testWith(Application, { real?, allowNetwork?, seal?, storage?, instances?, concurrency?, services?, profile?, … })`
 
 A Vitest `test` whose fixtures are:
 
@@ -628,8 +628,8 @@ its container creates `Replacement` instead, over any class the application list
 replacement's own `deps`; `provide(TOKEN, value)` binds a value to an `InjectionToken`. They are the
 same `services` the [unit runners](#unit-runners--one-component-on-its-own) take. A channel role is
 answered in a test without its transport with `AutoApproveChannel.for(Role)` (or `AutoRejectChannel`),
-or with a channel class that `extends` the role. There is no `channels` option; `mockService(Implementation).send`
-scripts the role's own implementation instead.
+or with a channel class that `extends` the role. To script the role's own implementation, use `mockService(Implementation).send`;
+the `channels` option only replaces the application's `channels` list.
 
 `testWith(App, { only: [CreditWorkflow] })` assembles the application with those workflows and the
 child workflows they launch: a large application's siblings stay out of the test. A class that is
@@ -1286,30 +1286,30 @@ it("looks the order up in the book it is given", async () => {
 });
 ```
 
-- **`testUnit`** runs `execute` as an agent's tool call runs it: the input validated against its input
+- **A tool**: `testUnit` runs `execute` as an agent's tool call runs it: the input validated against its input
   DTO (`ValidationError.DtoInvalid`), the call's `step.callId`, its timeout (`ToolTimeoutError` — move
   `runStatus.clock` past it), the output validated; `SpendRecorder` records as `tool:<name>`.
-- **`testUnit`** takes what `execute` takes — `{ order: { … } }`, DTOs as plain objects (tracked by default; `Metadata.with(dto, { createdBy: … })` states a producer)
+- **An action**: `testUnit` takes what `execute` takes — `{ order: { … } }`, DTOs as plain objects (tracked by default; `Metadata.with(dto, { createdBy: … })` states a producer)
   — and checks the result against its `output`, spend as
   `action:<name>`.
-- **`testUnit`**: a code router's `route(input)` on its container, at no cost; a model router's
+- **A router**: a code router's `route(input)` on its container, at no cost; a model router's
   texts loaded (`prompt`, the route prompts, checked like at assembly) and its input
   message built from the fields, its model answering from `model` — `routeTo(X)` after
   `.onRoute(…)`, `decideWith({ "<target>": 0.9 })` / `routeTo(…)` for the `OnDemand` routes of a
   launch; a target outside its routes is `StepError.RouterDecision`, a failed call `StepError.Router`.
   A model router without its own `model` decides on a decision model, as `defaults.router` does.
-- **`testUnit`**: a code arbiter's `@Arbitrate(Target)` method gets the answer, tracked as the target
+- **An arbiter**: a code arbiter's `@Arbitrate(Target)` method gets the answer, tracked as the target
   gave it; one that injects `ArbiterChatModel` asks its model, and a declarative arbiter asks its model
   with the target's criterion (`model: decideWith({ counts: 0.9 })`, spend as `arbiter:<name>`). One that throws, answers no boolean or whose model does not answer is
   `StepError.Arbiter`, never a rejection.
-- **`testUnit`** calls `retrieve(query, { topK, signal })` (`topK` default the `@Rag`'s); its reported
+- **A knowledge base**: `testUnit` calls `retrieve(query, { topK, signal })` (`topK` default the `@Rag`'s); its reported
   `costUsd` is the spend, as `rag:<name>`.
   `testUnit(Rag, { documents: [{ id, source, text, title?, url?, metadata?, tenantId?, scopeId? }] })`
   replaces only that read with an in-memory SQLite FTS5 index of the documents (the chunking and
   BM25 of `SqliteFtsRagSource`; `retrieve` is not called): the call's scope (`Shared`, `Tenant`,
   `Owner`, `Custom`) picks the documents of its `tenantId` / `scopeId`, and the reranker and the
   spend stay the pipeline's (#996).
-- **`testUnit`**: `output` is a plain object of the judge's `output` (`JudgeHandler<TOutput>`: a
+- **A judge**: `output` is a plain object of the judge's `output` (`JudgeHandler<TOutput>`: a
   `JobReportDto`, `OfferDto | RefusalDto`, `{ text }` for `PlainTextDto`; the items of a `listOf(A, B)`),
   passed to it as an instance of its class, which a `oneOf` or a list of several classes finds by their
   strict schemas — another shape does not compile (#262 S115, #1290); the injected `JudgeChatModel` is the judge's own model
@@ -1318,7 +1318,7 @@ it("looks the order up in the book it is given", async () => {
   `JudgeVerdict.passed(…)` / `JudgeVerdict.failed(reason)`. A code judge (`decidedBy:
   DecidedBy.Code`, #396) runs its `judge(input)` alone: no `model` (one is a `TestSetupError`), no
   spend; the judge's assembly rules apply (`[judge.model-on-code-judge]`).
-- **`testUnit`** (#395 PR 5) — a `CompactionRunner` — checks the memory's rules first, then
+- **A memory** (#395 PR 5): `testUnit` — a `CompactionRunner` — checks the memory's rules first, then
   compacts one `CompactionInput`. A model strategy writes on `model` (`replyWith("…")`, `{ truncated:
   true }` for a summary cut at `summaryMaxTokens`, `{ cost }` for its spend `memory:<name>`):
   `requests` is what its model was sent — its `instructions` (its prompt, or the built-in one) and
@@ -1332,7 +1332,7 @@ it("looks the order up in the book it is given", async () => {
   `TestSetupError`), no requests. A memory with neither `compaction` nor `compact()` writes nothing: a `TestSetupError`. No
   PII policies apply. It checks the request and the plumbing — whether a fact survives compaction is
   an eval case ([Testing suites and comparisons](Testing-Suites-And-Comparisons)).
-- **`testUnit`** (#120 PR 2) checks the guardrail's own rules first (kebab-case name, one refusal, a
+- **A guardrail** (#120 PR 2): `testUnit` checks the guardrail's own rules first (kebab-case name, one refusal, a
   question, a threshold — a `ConfigError.GraphRules`), then asks its model on the text under its heading
   (`element` names the agent or router, default `test-agent`): `model: decideWith({ blocks: 0.9 })`
   (`{ cost }` for its spend, `guardrail:<name>`), unscripted it passes; a model that does not answer
@@ -1340,7 +1340,7 @@ it("looks the order up in the book it is given", async () => {
   — the decorator's text or the class's `refusal()`, computed in the step's frame (`executionContext`
   / `execution` as given) — never a thrown `GuardrailError.Blocked`. A guardrail without its own
   `model` decides on a decision model, as `defaults.guardrail.model` does.
-- **`testUnit`** checks the policies' own rules first (`[name.not-kebab-case]`,
+- **PII policies**: `testUnit` checks the policies' own rules first (`[name.not-kebab-case]`,
   `[pii.duplicate-target]`, `[pii.conflicting-rules]`, …: one `ConfigError.GraphRules` with all of them), then
   `mask(text)` gives what a model would read — tokens made with a fixed test key and kept across
   calls, as an execution's `piiTokens` are; a block rule rejects with `PiiError.Refused` — and

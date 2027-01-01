@@ -291,6 +291,7 @@ model?, modelProvider?, secret?, previousSecret? })`, `name?` (kebab-case, the c
   `implements PiiPolicyHandler`: `findMatches(text)` returns `PiiMatch { start, end }` ranges (or a
   promise of them), and the framework applies `action` (a masking one) to each. Its label is its
   name without `-pii-policy` (`<employee-id:…>`).
+  A detector (or `refusal`) that runs past the policy's `timeout` (default 5 s) refuses the model call.
 
 <!-- snippet-context
 import { Injectable, PiiAction, PiiGroup, PiiKind, PiiPolicy, secret, type PiiMatch, type PiiPolicyHandler, type PiiRefusal } from "@agboss/core";
@@ -478,10 +479,10 @@ execution's files, no secret in them.
 tenant id: `HMAC(HKDF(HMAC(HKDF(secret, purpose), tenantId), purpose), value)`. Two tenants that hold one e-mail address hold two
 tokens, so nobody joins their logs, events or stored records on it. To compare values across tenants, use the values in your own store.
 
-**From 0.1.3.** The key of a token had no tenant in it. After the upgrade one value has another token, so a lookup or a join over
+**Upgrading from 0.1.3.** The key of a token had no tenant in it. After the upgrade one value has another token, so a lookup or a join over
 stored tokens is rebuilt once. A paused execution still turns its old tokens back: they are looked up in its `piiTokens`, never derived.
 
-**From 0.1.0.** Tokens were the HMAC of the value under the key itself; from 0.1.1 they are under the
+**Upgrading from 0.1.0.** Tokens were the HMAC of the value under the key itself; from 0.1.1 they are under the
 pseudonym key, so one value has another token after the upgrade (in logs and traces too: a token of
 0.1.0 does not match its 0.1.1 one). A kept token map is still read as it is: a 0.1.0 token in a paused
 execution's `piiTokens` is revealed as before (tokens are looked up, never derived again), and a new
@@ -571,4 +572,4 @@ Under `testWith` a `secret` (a policy's, or the storage's `piiSecret`) whose var
 fixed test key (a `previousSecret` another one), and
 `mockModel(ContactPiiPolicy)` scripts a policy's model detection like any model.
 
-**Standalone executable proof:** [`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).
+**Standalone executable proof:** [`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#how-the-standalone-verified-applications-work-agbossjsagboss-examples).

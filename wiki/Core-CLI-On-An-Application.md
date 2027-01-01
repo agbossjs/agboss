@@ -36,6 +36,7 @@ it by its start's full name, `--start chat-workflow-start` — optional when the
 start; with several and none given, or a name no start has, it stops with the list of starts (and a
 `Did you mean "…"?`), running nothing.
 
-Needs `OPENROUTER_API_KEY` in `.env` (dev's `openRouterApiKey: secret("OPENROUTER_API_KEY")`). Docs: [Wiki → Components](https://github.com/agbossjs/agboss/wiki/Components) ·
+Needs `OPENROUTER_API_KEY` in `.env` (the driver of the model provider reads it:
+`OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") })`). Docs: [Wiki → Components](https://github.com/agbossjs/agboss/wiki/Components) ·
 [Configuration](https://github.com/agbossjs/agboss/wiki/Configuration) · [Knowledge bases](https://github.com/agbossjs/agboss/wiki/Knowledge-bases) ·
 [Profiles and comparisons](https://github.com/agbossjs/agboss/wiki/Profiles-and-comparisons).

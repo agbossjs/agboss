@@ -9,16 +9,21 @@ behaves differently.
 instance, migrate the database, start 0.1.4. This holds for SQLite, PostgreSQL, MySQL and MongoDB
 ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)). There is no way back except a restored backup.
 
-**Warning: the first start of 0.1.4 deletes runs and turns that 0.1.3 left.** It cannot be undone. Two settings decide what stays, so set them
-before that start:
+**Warning: the first start of 0.1.4 deletes data that 0.1.3 left: finished runs, turns of threads and kept execution history.** It cannot be
+undone. Check these settings, and back up, before that start:
 
 | What is deleted | When | What keeps it |
 | --- | --- | --- |
-| a finished run older than `runTtl`, of a workflow with no `@Memory` | the first retention sweeps | `retention: { runTtl: Ttl.Forever }` on `@Application`, or a duration that is long enough |
+| a finished run older than `runTtl`, of a workflow with no `@Memory` | the first retention sweeps | `retention: { runTtl: Ttl.Forever }` on `@Application`, or a duration that is long enough; a `@Workflow({ runTtl })` wins over it, so check those too |
 | the older turns of a thread with a `@Memory`, past the `keptHistory` you set on it | the next run of that thread | `keptHistory: KeptHistory.Unlimited` on the `@Memory` |
+| kept execution history of ended runs older than the workflow's `historyTtl` duration, where it is shorter than `retention.executionRecords`; 0.1.3 did not apply it | from the first retention sweep, which runs at the start | `historyTtl: Ttl.Forever` (the application's `executionRecords` still applies) or a long enough duration, also in the profiles that set it |
+| every kept record of ended runs of a workflow with `historyTtl: Ttl.None`, those written before it was switched to `Ttl.None` too | from the first retention sweep | another `historyTtl` |
+| runs held longer than the `ttl` of a hold policy: they are cancelled and undone, which 0.1.3 never did | soon after the start | look at `app.listHeld` before the upgrade |
 
-The execution history (`retention.executionRecords`) is not touched by either. Details: [`runTtl`](#every-workflow-without-a-memory-needs-runttl),
-[`keptHistory`](#every-memory-needs-kepthistory).
+The history rows apply when the application sets `retention.executionRecords`. A run that is paused or running keeps its record until it
+ends. `runTtl` and `keptHistory` delete threads and runs, not the execution history, and `historyTtl` deletes only the history.
+Details: [`runTtl`](#every-workflow-without-a-memory-needs-runttl), [`keptHistory`](#every-memory-needs-kepthistory),
+[history](#what-behaves-differently) (#1318).
 
 What was removed or renamed has no alias unless this page names one.
 
@@ -46,7 +51,7 @@ The defects of 0.1.3, each with what to do after the upgrade, are on [Known issu
 - Upgrade `@agboss/core`, `@agboss/cli` and every store and channel package you use to 0.1.4 together.
 - Make the changes of [What you change in your code](#what-you-change-in-your-code) that apply to you. Do it before the
   migration: `agboss db migrate` builds your application, so an application that does not assemble cannot migrate.
-- Set `runTtl` and `keptHistory` as you want them (the warning at the top).
+- Set `runTtl`, `keptHistory` and `historyTtl` as you want them (the warning at the top).
 - Run `agboss check` until it passes.
 - If you attest your builds, build and attest again ([CLI, gates and evals](#cli-gates-and-evals)). A manifest of 0.1.3 stops the start.
 - Leave `idempotencySecret` and `piiSecret` as they are. A new `idempotencySecret` goes out later, in two rollouts, once every
@@ -61,7 +66,8 @@ instance hands it over, and 0.1.4 goes on from its last checkpoint, if the new b
 #### Finish the calls that left the system
 
 **Who is affected.** An application with `@DatabaseStorage({ piiSecret })` that uses `Idempotency.sendOnce` or calls an `@A2AAgent`. Without a
-`piiSecret` nothing changes: 0.1.4 reads the calls of 0.1.3 and replays them.
+`piiSecret` 0.1.4 reads the calls of 0.1.3 and replays them; only a call whose outcome stays unknown holds the execution
+(`effect-outcome-unknown`, [below](#what-behaves-differently)).
 
 0.1.4 seals the stored request, result and error text of such a call. 0.1.3 stored them in clear. The migration does not seal them, and 0.1.4
 does not read a call in clear when there is a `piiSecret`. Two kinds of execution meet such a call:
@@ -129,8 +135,8 @@ application had a `piiSecret`, gets that same line, but no secret opens it: end 
 
 #### Answer the open pauses, where you can
 
-A pause that 0.1.3 opened for a group (a Telegram chat, a Slack channel, a GitHub team) can be answered by nobody on 0.1.4 until you
-[reassign it](#only-an-assignee-answers). The fewer are open, the less there is to do.
+A pause that 0.1.3 opened for a group (a Telegram chat, a Slack channel, a GitHub team) cannot be answered by the group on 0.1.4 until you
+[reassign it](#only-an-assignee-answers); the thread's owner can still answer a pause that was theirs to answer. The fewer are open, the less there is to do.
 
 ### 3. Stop every instance
 
@@ -144,8 +150,10 @@ kubectl scale deployment/agboss --replicas=0 && kubectl wait --for=delete pod -l
 - Pause an autoscaler first (a KEDA `ScaledObject`), or it starts the old version again.
 - Do not run the migration from a Helm `pre-upgrade` hook or an Argo CD `PreSync` job here: the old pods still run then
   ([Deploying on Kubernetes](Deploying-on-Kubernetes#upgrading-across-a-schema-change)).
-- An instance that gets `SIGTERM` gives its running steps `shutdownTimeout` and hands the rest over. One that is killed leaves its
+- An instance that gets `SIGTERM` and closes the app (`handleSignals: true`, `serveAppHttp` or your own handler) gives its running steps `shutdownTimeout` and hands the rest over. One that is killed leaves its
   leases behind: they run out after 30 seconds.
+
+- With Redis leases or a Redis child queue: delete the old keys now, before 0.1.4 starts ([Running on Redis](Running-on-Redis) lists them).
 
 **What may stay running:** the database server, a Redis server, and other applications that have a database of their own, those you call
 over A2A or MCP too.
@@ -226,6 +234,23 @@ Rolling updates are possible again from 0.1.4 on, whenever `agboss db check --on
 
 ### Workflows and the application
 
+#### Removed names and changed types
+
+| 0.1.3 | 0.1.4 |
+| --- | --- |
+| `prompt: file("./agent.prompt.md")`, the type `PromptInput` | `prompt: "./agent.prompt.md"`, `string`; read any other text file with `readFileSync` (#1347) |
+| `input.variant === OfferDto` in a judge | `input.output instanceof OfferDto`; `testUnit(Judge)` takes no `variant` (#1290) |
+| `PiiRefusalShape` | removed; declare `@PiiPolicy` without it (#1301) |
+| `interface X extends EndedChildRecord` or `ChildExecutionRecord` | both are unions on `status`: use an intersection (#1341) |
+| `temperature` of `AgentsConfig` and `ResolvedModelSettings`, `probability` of a guardrail record | optional: handle `undefined` (#1703) |
+| `holderInstanceId`, `scopeKey`, `token` on `ExecutionAuditEventBase` | they are on `LeaseAuditEventBase`; narrow by `kind` first |
+
+#### `testWith` runs on stores in memory
+
+`testWith(App)` no longer opens the database that `@Application` lists (#1625). Add `storage: "listed"` to the tests of the database itself, to
+those whose application has a repository on the storage's connection, to those that spy on a store they list, and to those whose profile names a
+test database. See [Testing](Testing).
+
 #### Every workflow without a memory needs `runTtl`
 
 A workflow with no `@Memory` must say how long its finished runs stay (#1661). Without it the application does not assemble:
@@ -299,9 +324,14 @@ try {
 }
 ```
 
-#### No call to the application inside `runOnce`
+#### Nothing leaves the process inside `runOnce`
 
-A call that starts or moves an execution is refused inside `Idempotency.runOnce` with `IdempotencyError.ExternalCallInTransaction` (#1894): the
+Inside `Idempotency.runOnce` only the effect's own write and reads of the same database are allowed. These are now refused with
+`IdempotencyError.ExternalCallInTransaction`, before anything is sent or changed: MCP and A2A calls, `Files.save` and `Files.read`, the `search` of a
+`@Rag` and every model call (#1317; a local file store, a SQLite index and a cached answer count too). Make such a call before `runOnce` and use
+its result inside, or use `sendOnce`.
+
+A call that starts or moves an execution is refused the same way (#1894): the
 transaction does not cover what another execution does. This holds for `app.execute`, `app.enqueue`, `app.resume`, `app.cancel` and the others that
 change something. Calls that only read are allowed.
 
@@ -410,12 +440,20 @@ A `switch` that covers every value of one of these no longer compiles, or falls 
 
 | Enum | New value |
 | --- | --- |
-| `StoreErrorKind` | `Unavailable`, `PayloadTooLarge`, `UnknownCompressionCodec` |
+| `StoreErrorKind` | `Unavailable`, `PayloadTooLarge`, `UnknownCompressionCodec`, `CredentialsUnavailable`, `DatabaseAuthFailed` |
 | `StoreOutcomeSource` | `Store` |
 | `ExecutionErrorKind` | `UnknownExecution`, `RoleForbidden` |
 | `StepErrorKind` | `TranscriptionIncomplete` |
 | `ConfigErrorKind` | `CredentialsUnavailable` |
-| `HoldReason` | `AnswerNotTaken`, `TakeoverLimit`, `TakeoverCeiling`, `Unrecognised` |
+| `HoldReason` | `EffectOutcomeUnknown`, `VariantUnavailable`, `AnswerNotTaken`, `TakeoverLimit`, `TakeoverCeiling`, `Unrecognised` |
+| `ExecutionAuditEventKind` | `Forked`, `OutboundCallLeft`, `OutboundCallSettled`, `ToolAnswerWithheld`, `Unrecognised` |
+| `OutboundCallErrorKind` | `NotExecuted`, `NotFound`, `NotPending` |
+| `OutboundCallEventOutcome` | `AnsweredAfterSettlement` |
+| `IdempotencyErrorKind` | `EffectUndone` |
+| `CompensationStatus` | `Skipped` |
+| `EraseStatus` | `WaitingForForks` |
+| `CostCategory` | `ShadowExperiment` |
+| `InterruptReason` | `Dropped` |
 | `PauseErrorKind` | `OwnExecution` |
 | `CostSource` | `Estimated`: the provider billed a call and reported no usage |
 | `ThreadStatus`, `StatusTrigger` | `Queued`, `Enqueue` |
@@ -521,7 +559,7 @@ assign() {
 
 A target's `permitAnswer` decides alone, as before.
 
-A pause that 0.1.3 opened for a group still has the group's id as a person, so nobody can answer it. Find its id and move it:
+A pause that 0.1.3 opened for a group still has the group's id as a person, so the group cannot answer it (the thread's owner still can, where the owner could before). Find its id and move it:
 
 ```sh
 agboss pauses list --all-tenants --include-pause-ids
@@ -603,6 +641,10 @@ Nothing here breaks your build. Read it before somebody asks why.
 
 **Executions wait where they failed or went on before**
 
+- A call through `Idempotency.sendOnce` or to an A2A agent whose outcome nobody can tell now holds the execution (`effect-outcome-unknown`)
+  instead of failing its step: no `.onError` for a wider error, no retry and no undo runs (#1843). Look the call up in the other system, then use
+  `app.settleOutboundCall`. To keep the failure, say `onUnknown: "fail"` on the call, or route exactly `OutboundCallError.Unreconciled`
+  ([Held executions](Held-executions)).
 - A lost connection to the store no longer ends a run as `failed`. The error is `StoreError.Unavailable`, the next holder goes on from the last
   checkpoint (#1609).
 - An execution whose stored call cannot be read is held (`checkpoint-unreadable`). Keep `previousPiiSecret` until every call sealed under it is past
@@ -722,6 +764,13 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | --- | --- | --- |
 | `ExecutionLeaseRepository` | `treeGoneOf(execution)` | says whether a tree was erased or collected, for any execution id of the tree |
 | | `isLeaseRemoved(tree)`, with `deleteEndedTreeMetadataBefore` | says that the lease of an ended tree was removed for good, so nobody waits for it. An ended tree with an open pause keeps its lease and its record |
+| `ExecutionLeaseRepository` | `beginUndo`, `finishUndo`, `forksOf` | required: an undo is registered under the lease and released, and the forks of a tree are listed |
+| | `requestStop`, `clearFrameworkHold`, `latchHoldLift` | `requestStop` answers a boolean; the two others take the epoch of the hold and change nothing when another hold stands |
+| `ExecutionRecordRepository` | `completeUnderLease`, `completeUnlessInterrupted(…, lease)` | a run is ended only under the lease that runs it |
+| `ExecutionHistoryRepository` | `recordOwedEffects` | keeps what an execution still owes |
+| `ChildExecutionQueueRepository` | `findAllByTenantIdAndRootExecutionId` | the children of one tree |
+| `OutboundCallRepository`, `FencedEffectRepository` | `markUndoBegun`, `relyOn` | an undo and a replay of one effect cannot both win |
+| `OutboundCallRepository` | `findByKeyAndAttemptOwner` | the call of one attempt |
 | `ChildExecutionQueueRepository` | `requeueIfClaimed(tenantId, executionId, claimedAt, queuedAt)` | one conditional update: the row is queued again only while it is `running` with this `claimedAt`. Never an insert |
 | | `findOpen(limit, after?)` | the ids of the queued and running children of every tenant, a page at a time |
 | | `hasClaimable(eligibility?, fairness?)` | whether `claimFirstByStatusQueuedOrderByDepthDesc` with the same arguments would claim a child for this instance now; a read (#1609). The roots of an instance wait only for such a child |

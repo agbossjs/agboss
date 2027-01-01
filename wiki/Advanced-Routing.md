@@ -3,7 +3,7 @@
 Patterns of routers on the paths (#272, #280): one choice, routers in a chain, a router in a loop,
 a branch by the result of the chosen step, a router's failure, a rule decided by code. The grammar
 is on [Workflow](Workflow), the router component on [Routers](Routers). Everything here is in the
-root entry `agboss` (`onStart`, `onRouter`, `toAgent`, `toAction`, `toFinish`, …); parallel
+root entry `@agboss/core` (`onStart`, `onRouter`, `toAgent`, `toAction`, `toFinish`, …); parallel
 launches, quorums and child workflows build on these paths ([Parallel](Parallel), [Workflow as a step](Workflow-as-a-step)).
 
 The nodes used below (ordinary components):
@@ -356,7 +356,7 @@ At run time (#273 PR 2, S21, S23):
 | `skip()` | `.onError(E, skip())` drops only the branch's own step failure — `error instanceof StepError` (`StepError.Agent`, `StepError.AgentAnswerInvalid`, `StepError.QualityGate`, …): the branch ends `BranchStatus.Skipped`, its siblings go on; a limit error (`LimitError`), a cancel or a pause is never dropped |
 | In a test | script the router's decision by target name: `mockModel(SupportRouter).thenReturn(decideWith({ "refund-policy-agent": 0.9 }))` — also for a chat-model router (P(yes) above 0.5 is `true`) |
 
-## Not in the core yet
+## Gone from the transition DSL
 
 Quorum joins (`.joinQuorum(…)`), groups and arbiters run ([Parallel](Parallel)); so do child
 workflows (`.toWorkflow(W)`, `.toOneOf([…])` per child finish — [Workflow as a step](Workflow-as-a-step)).

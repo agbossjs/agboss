@@ -16,7 +16,7 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0009 — Angular-style components with constructor injection](ADR-0009-Angular-style-components-with-constructor-injection) | Accepted |
 | [0010 — RAG as a contract, implementations by the developer](ADR-0010-RAG-as-a-contract)                                   | Accepted |
 | [0011 — GraphCompose: framework package and examples apart](ADR-0011-graphInject-framework-package-and-examples-apart)    | Accepted (its in-repo job-scout superseded by 0025) |
-| [0012 — Rename to GraphCompose](ADR-0012-Rename-to-GraphCompose)                                                           | Accepted |
+| [0012 — Rename to GraphCompose](ADR-0012-Rename-to-GraphCompose)                                                           | Superseded by 0018 |
 | [0013 — DTO classes instead of zod](ADR-0013-DTO-classes-instead-of-zod)                                                    | Accepted |
 | [0014 — The workflow file is the graph (transitions), the hub router removed](ADR-0014-Graph-as-transitions)               | Superseded by 0019 |
 | [0015 — Own agent loop instead of `createAgent`](ADR-0015-Own-agent-loop)                                                   | Accepted |
@@ -25,7 +25,7 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0018 — Rename to AGBoss](ADR-0018-Rename-to-AGBoss) | Accepted |
 | [0019 — The flow as paths, with a path scope and generated types](ADR-0019-Flow-as-paths-with-path-scope) | Accepted (its rollback bullet replaced by 0020) |
 | [0020 — Declared compensation: explicit where a path can say it, automatic where none can](ADR-0020-Declared-compensation) | Accepted |
-| [0021 — Project skills shipped with the framework](ADR-0021-Project-skills-shipped-with-the-framework) | Accepted |
+| [0021 — Project skills shipped with the framework](ADR-0021-Project-skills-shipped-with-the-framework) | Accepted; folder superseded by 0029 |
 | [0022 — Child workflows as runs of their own](ADR-0022-Child-workflows-as-runs-of-their-own) | Accepted (reverses #263 S24) |
 | [0023 — The execution fence on the context](ADR-0023-Execution-fence-on-the-context) | Accepted |
 | [0024 — Published store contract suites](ADR-0024-Published-store-contract-suites) | Accepted |
@@ -43,11 +43,14 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0036 — Files reach models through sources and views](ADR-0036-Files-reach-models-through-views) | Accepted |
 | [0037 — Erasure is a two-phase fence on the tree-fence row](ADR-0037-Erasure-is-a-two-phase-fence-on-the-tree-fence-row) | Accepted |
 | [0038 — Approval is a signed ledger bound to the protected surface](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface) | Accepted |
+| [0039 — Three layers: the language, compatibility and the project gate](ADR-0039-Three-layers-the-language-compatibility-and-the-project-gate) | Accepted |
 | [0040 — A tree the framework cannot continue is held, not failed](ADR-0040-A-tree-that-cannot-be-continued-is-held-not-failed) | Accepted |
 | [0041 — A write is checked twice: by the source, and by a guard in the call](ADR-0041-A-write-is-checked-twice) | Accepted |
 | [0042 — A build is a manifest, and start verifies it](ADR-0042-A-build-is-a-manifest-that-start-verifies) | Accepted |
 | [0043 — Resume across a deployment is a proof between two snapshots](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots) | Accepted |
 | [0044 — Store migrations are expand or contract; an N-1 build reads what an expand adds](ADR-0044-Expand-contract-online-store-migrations) | Accepted |
+| [0045 — Execution roles and a durable root queue](ADR-0045-Execution-roles-and-durable-root-queue) | Accepted |
 | [0046 — A dry run intercepts writes at the effect and Idempotency seams](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams) | Accepted |
+| [0047 — The remote control plane derives the actor from the authenticated identity](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity) | Accepted |
 | [0048 — Online experiments, per-variant auto-rollback and build-pinned canaries](ADR-0048-Online-experiments-auto-rollback-and-build-pinned-canaries) | Accepted (local part) |
 | [0049 — Profile-bound rotating secrets and IAM database credentials](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools) | Accepted |

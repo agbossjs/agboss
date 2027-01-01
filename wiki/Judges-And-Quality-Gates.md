@@ -198,7 +198,7 @@ no `model` (one is a `TestSetupError`) and no spend.
 ## A judge of a DTO answer
 
 An agent with `output` answers a DTO; its judge declares that class and reads the fields — no
-parsing, no text matching. A judge may need no model call at all (its model stays required):
+parsing, no text matching.
 
 ```ts file=judges/answer-grounded.judge.ts
 import { Injectable, Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
@@ -478,7 +478,8 @@ on exported execution records (`--traces`), metered by `--max-spend` / `--max-to
 (see [Eval Suites](Eval-Suites#calibrating-a-judge-agboss-eval-calibrate)); offline
 `agboss eval calibrate --traces <score-traces.jsonl> --labels <file-or-dir>` joins `score-traces` verdicts
 with `mine-traces --export-judge-labels` at `$0`. `agboss eval certify --suite <name> --out <dir>` runs the strict gate and writes
-the certificate a judge needs to score [kept production runs](Observability#judges-on-kept-runs). Still to come: `agboss eval seed-judge`'s project check.
+the certificate a judge needs to score [kept production runs](Observability#judges-on-kept-runs). `agboss gate check` does not look at fixtures: they are
+checked where the Judge Gate runs (`eval run`, the `eval` stage of `gate run`, `eval certify`).
 
 ## `[judge.wrong-output]`
 
