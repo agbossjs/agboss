@@ -9,7 +9,7 @@
 
 **AGBoss** ([agboss.dev](https://agboss.dev)) is **HarnessDSL**: a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). You write a harness as strictly typed decorator classes (agents, routers, tools, actions) assembled in an `@Application`; the compiler, `agboss check`, rejects a harness that would break in production before any model is called, and the runtime keeps its guarantees when things fail, proven by tests that break it on purpose. **Verified before they run. Correct when things go wrong. Built to evolve for years.**
 
-**Version 0.1.4 · Updated 2027-01-01 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
+**Version 0.1.4 · Updated 2027-01-03 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
 
 > **Packages of `v0.1.4`:** [`@agboss/core@0.1.4`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.4`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.4`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
 

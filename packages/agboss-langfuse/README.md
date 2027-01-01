@@ -5,7 +5,7 @@
 `createApp({ tracerProvider })`; the spans it exports are OpenTelemetry spans that your PII policies have
 already masked.
 
-**Version 0.1.4 · Updated 2027-01-01 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
+**Version 0.1.4 · Updated 2027-01-03 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
 
 ## What does @agboss/langfuse do?
 

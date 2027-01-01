@@ -6,7 +6,7 @@
 
 `@agboss/cli` is the command line of [**AGBoss**](https://agboss.dev) — HarnessDSL, a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). It provides the `agboss` command (`agboss c` and `agboss g` are short for `create` and `generate`): the compiler check (`agboss check`) that rejects the harness that would break in production before any model is called, the project scaffolder (`agboss create`), the code generator (`agboss generate`), the evaluation runner (`agboss eval`), and the local Mesh Hub UI (`agboss hub`).
 
-**Version 0.1.4 · Updated 2027-01-01 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
+**Version 0.1.4 · Updated 2027-01-03 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
 
 > **Packages of `v0.1.4`:** [`@agboss/core@0.1.4`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.4`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.4`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
 
