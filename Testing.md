@@ -501,7 +501,7 @@ approves (P(yes) > 0.5), `decideWith({ approved: 0.2 })` refuses, `{ cost: usd(�
 request is `{ kind: "decide", state, questions: { approved: { type: "boolean", … } } }`, the state the
 masked `### ask` / `### reply`. A code interpreter calls no model (`mockModel` of it is a setup error) —
 the container creates it as written, and `mockService(Interpreter).interpret.mockReturnValue(ChannelInterpretation.understood({ approved: false }))`
-(or `ChannelInterpretation.notUnderstood({ reason })`) replaces it; a plain object does not compile.
+(or `ChannelInterpretation.notUnderstood(reason)`) replaces it; a plain object does not compile.
 
 ### What a component sent its model
 
