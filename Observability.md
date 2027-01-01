@@ -525,7 +525,7 @@ root's ([Guards → Levels](Guards#levels)). What belongs to no one run — the
 application's own log (an observer's failure, a startup line) and its audit log — is masked by the
 union of the application's and every workflow's policies, as is a span that names none of its
 application's workflows: fail closed, never weaker than any run's own mask
-([Tracing → Off by default](Tracing#off-by-default)). The masking uses the formats and a project's own detectors, never a model (nothing
+([Tracing → PII never reaches the provider](Tracing#pii-never-reaches-the-provider)). The masking uses the formats and a project's own detectors, never a model (nothing
 outside a step calls one); a `block` kind is shown as `<kind>` and fails nothing. An
 event keeps its shape, and every text in it is masked wherever the value holds it: a model call's `messages` (plain
 `ShownModelMessage`s, #1313f), the keys of an object (two that become the same are `<email>` and `<email>#2`), the
@@ -561,7 +561,7 @@ meter the app is given, by a built-in observer called before yours: [Metrics](Me
 
 An application can record each execution tree's timeline — the streamed text, tool calls, steps, pauses, lease takeovers,
 the end — in its `ExecutionStreamRepository`, so that **any** instance (and any tool) reads it from any cursor:
-[`app.watchExecution`](App#appwatchexecutionrootexecutionid--tenantid-ownerid-aftersequence-view-follow-signal-1613), the
+[`app.watchExecution`](App#appwatchexecutionrootexecutionid--tenantid-ownerid-aftersequence-view-follow-signal--1613), the
 server-sent events helpers, `agboss executions watch`, the live inspector.
 
 **It is opt-in.** Recording starts only when the application sets `@Application({ retention: { executionStream } })` — a

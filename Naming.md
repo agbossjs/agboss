@@ -6,9 +6,10 @@ CLI, traces, records, `agboss describe` and errors. What [Components](Components
 
 ## A name ends with its kind
 
-Every component's `name` is kebab-case, its qualifier in front and its kind last, and unique in the
-application (`[name.kind-suffix]`, `[graph.duplicate-node-name]`); its class is the same in
-PascalCase:
+Every component's `name` is kebab-case, its qualifier in front and its kind last; its class is the
+same in PascalCase. Assembly checks the suffix (`[name.kind-suffix]`) of the application, workflows,
+starts, finishes, agents, actions, routers, external tasks, tool approvals, memories, budgets,
+schedules and eval suites; for tools, knowledge bases and arbiters it is a convention:
 
 | Kind | `name` | Class |
 | --- | --- | --- |
@@ -17,7 +18,7 @@ PascalCase:
 | `@WorkflowStart` / `@WorkflowFinish` | `chat-workflow-start` / `chat-workflow-finish` | `ChatWorkflowStart` / `ChatWorkflowFinish` |
 | `@Agent`, `@Router`, `@Action`, `@Arbiter` | `ranker-agent`, `main-router`, `enrich-company-action`, `in-range-arbiter` | `RankerAgent`, `MainRouter`, … |
 | `@Tool` | `save-shortlist-tool` | `SaveShortlistTool` |
-| `@Rag` | `jobs-rag` (its tool: `search-jobs-rag-tool`) | `JobsRag` |
+| `@Rag` | `jobs-rag` | `JobsRag` |
 | `@Schedule` | `morning-digest-schedule` | `MorningDigestSchedule` |
 | `@Budget`, `@ModelProvider`, `@HealthCheck`, … | `tenant-daily-budget`, `openrouter-model-provider`, `crm-health-check` | … |
 
@@ -65,10 +66,8 @@ The same for the application: `@Application({ name: "desk-application", … }) c
 
 ## Tool names
 
-A project's tool follows the kind-suffix rule like every other component: `name:
-"save-shortlist-tool"`, kebab-case, checked at assembly with the name to use
-(`"save_shortlist" on @Tool — name it "save-shortlist-tool"`). A knowledge base's automatic tool is
-`search-<rag name>-tool`; the framework's answer tools are `answer-<dto>`. Tools of an external MCP
+A project's tool follows the same convention: `name: "save-shortlist-tool"`, kebab-case (the suffix
+is not checked). The framework's answer tools are `answer-<dto>`. Tools of an external MCP
 server keep the names the server gives (`read_text_file`, in `@McpServer({ tools })`) — the model sees
 the `@Tool` that calls them. Every name a model sees fits the providers' limit (OpenAI, Anthropic,
 Gemini): `[a-zA-Z0-9_-]`, at most 64 characters (`[tool.name-too-long]`, `[tool.name-invalid]`).
@@ -113,4 +112,4 @@ screening-workflow-start`, `--workflow job-scout-workflow`, `agboss generate age
 is completed or guessed: a name not found is exit 2 with `Did you mean "…"?` and the list, and
 nothing runs or is written. [CLI](CLI).
 
-**Standalone examples of canonical `1 class = 1 file` component subfolder layout and symmetric `tests/`:** [`01-hello-agboss`](https://github.com/agbossjs/agboss-examples/tree/main/01-hello-agboss) through [`07-langgraph-migration`](https://github.com/agbossjs/agboss-examples/tree/main/07-langgraph-migration) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).
+**Standalone examples of canonical `1 class = 1 file` component subfolder layout and symmetric `tests/`:** [`01-hello-agboss`](https://github.com/agbossjs/agboss-examples/tree/main/01-hello-agboss) through [`07-langgraph-migration`](https://github.com/agbossjs/agboss-examples/tree/main/07-langgraph-migration) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#how-the-standalone-verified-applications-work-agbossjsagboss-examples).

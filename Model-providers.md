@@ -491,7 +491,7 @@ deployment name (a text or an `env(…)`): the request body is shaped by the can
 `OpenAiCompatibleEmbeddingsDriver({ baseUrl, apiKey?, headers?, requestFields?, maxBatchSize?, knownModels? })`
 (`POST {baseUrl}/embeddings`: OpenAI, Ollama, vLLM, TEI, LiteLLM, Jina), `GeminiEmbeddingsDriver({ apiKey,
 baseUrl?, headers?, maxBatchSize?, knownModels? })` (AI Studio's `:batchEmbedContents`) and
-`VertexGeminiEmbeddingsDriver({ project, location, credentials, tokenUrl?, headers?, maxBatchSize?, knownModels? })`
+`VertexGeminiEmbeddingsDriver({ project, location, auth?, credentials?, tokenUrl?, headers?, maxBatchSize?, knownModels? })`
 (Vertex AI's `:predict`, signed in as #1518's Gemini driver is), and, on the clouds (#1618),
 `BedrockEmbeddingsDriver({ region, auth?, baseUrl?, headers?, normalize?, maxBatchSize?, knownModels? })` and
 `AzureOpenAIEmbeddingsDriver({ endpoint, auth, mode?, apiVersion?, deployments?, headers?, maxBatchSize?, knownModels? })`.
@@ -827,8 +827,9 @@ export class AppChatModels {}
 
 ## Reasoning
 
-`Reasoning.on({ budget: { tokens }, effort?: ReasoningEffort.Low | Medium | High | Minimal | ExtraHigh })`
-(the budget is required — thinking has a bound, `[limits.reasoning-unbounded]`; an effort goes with it where the model takes both) · `Reasoning.off()`.
+`Reasoning.on({ budget: { tokens }, effort? })` or `Reasoning.on({ effort })`, with
+`ReasoningEffort.Minimal | Low | Medium | High | ExtraHigh`, · `Reasoning.off()`. Thinking has a bound (`[limits.reasoning-unbounded]` when
+neither is given): a budget is counted on top of `maxTokens`; an effort alone is for a model whose `maxTokens` already holds the thinking and the answer.
 There is no `Reasoning.modelDecides()` (#1462).
 
 Required on the provider; a component overrides it with `reasoning: Reasoning.…` on `@Agent` /

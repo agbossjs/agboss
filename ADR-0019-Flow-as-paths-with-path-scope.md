@@ -3,6 +3,8 @@
 - **Status:** Accepted (supersedes the transition DSL of [ADR-0014](ADR-0014-Graph-as-transitions) and the parallel forms of [ADR-0017](ADR-0017-Fork-Join-and-Parallel-Execution))
 - **Issue:** #272 (with #270, #271; parent #260; design #258)
 
+> **Today (0.1.4):** the decision stands; the words of the DSL changed later. A path starts with `onStart(S)`, a router's choices are `.onRoute(toAgent(A)…)`, a branch by result is `.toOneOf([…])`; `start(…)`, `.returns(…)`, `.switch(caseOf(…))` and `.chooseOne(route(…))` no longer exist. The three points under "Not yet" are done ([Workflow](Workflow), [Parallel](Parallel), [Workflow as a step](Workflow-as-a-step)).
+
 ## Context
 
 The transition DSL — `from(A).next(B)`, `from(Router).routes()`, `chain(…)`, `node(Class, "name")`,

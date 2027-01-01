@@ -3,6 +3,8 @@
 - **Status:** Accepted (#471)
 - **Issue:** #471
 
+> **Today (0.1.4):** the fence is no longer public on the context (#1317). A component writes through `Idempotency` (`runOnce`, `sendOnce`, `fenced`), which checks the lease for it. `AnyInstance` is `ChildPlacement.AnyWorker` now, `ParentInstance` is `CurrentProcess`, and the refusal is `ExecutionError.Fenced` ([Several instances](Several-instances#fencing-external-writes-471)).
+
 ## Context
 
 A step runs at least once (#265): an instance frozen past its 30 s lease (a GC pause, `SIGSTOP`, a

@@ -3,6 +3,8 @@
 - **Status:** Accepted (replaces the rollback bullet of [ADR-0019](ADR-0019-Flow-as-paths-with-path-scope))
 - **Issue:** #339 (the contract and the checks), #340 (the automatic undo)
 
+> **Today (0.1.4):** the decision stands. The failure is `ExecutionError.CompensationFailed`, and while nobody knows whether an effect happened the execution is held instead of undone ([Held executions](Held-executions)). The undo with every later rule: [Rollback](Rollback).
+
 ## Context
 
 ADR-0019 made rollback explicit: `.onError(Err, toAction(UndoAction)…)`, no automatic

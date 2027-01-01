@@ -34,8 +34,8 @@ Open <http://localhost:3000>; login and password are in `~/langfuse/.env`
 
 Inside a trace: one span per flow node, named `<kind>.<name>` — `workflow-start.chat` (input guards),
 `router.main`, `agent.scout` (its loop: model requests, tool calls, the approval),
-`workflow-finish.chat` (the answer and output guards). Jev decisions (routing, guards, quality scores, job ratings) use Jev's own HTTP client,
-not LangChain, so they are **not** in the trace — their cost is in the turn financials under every
+`workflow-finish.chat` (the answer and output guards). Decision-model calls (Jev: routing, guards, quality scores) use an HTTP client of their own,
+not LangChain: they are not among the model runs; a step's decision has a span of its own (below), and the cost is in the turn financials under every
 answer ([FinOps](FinOps)).
 
 ## One trace across processes, queues, pauses and takeovers

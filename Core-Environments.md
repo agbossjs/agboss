@@ -119,7 +119,7 @@ export default defineConfig({
   start creates on placeholders for the variables nothing sets (it needs no variable and no key), and
   lists the process variables the `defineEnv` references need — names only, each `value` or `secret`,
   `optional` or `has a default` when unset is fine, never a value and never whether the process
-  sets it (the list for `--set-env-vars` / `--set-secrets` at deploy, #268). `agboss gate check` fails on a
+  sets it (the list for `--set-env-vars` / `--set-secrets` at deploy, #268). `agboss gate check <trigger>` fails on a
   required one that is unset (a secret's only together with `--models`).
 - Dev / prod parity (12-factor): the same `providers` — the same implementations and code — in
   every profile; only values differ.
@@ -127,7 +127,7 @@ export default defineConfig({
   `OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: env("OPENROUTER_BASE_URL",
 { default: "https://openrouter.ai/api/v1" }) })` — from the process when the application starts. A
   missing key fails the start of an app that calls the provider, naming the variable, never a value;
-  `agboss check` reads the shape and writes the types without one (`agboss gate check --models` demands it). The same holds
+  `agboss check` reads the shape and writes the types without one (`agboss gate check pull-request --models` demands it). The same holds
   for the storage's keys (`piiSecret`, `idempotencySecret`) and its driver's connection. A test app
   scripts or replays its models and needs none.
 - `env.optional("X")` (`env.integer.optional`, `env.boolean.optional`) reads a variable that may be

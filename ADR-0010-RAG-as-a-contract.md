@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Issue:** #88
 
+> **Today (0.1.4):** the names moved on. A knowledge base says whose content it serves with `@Rag({ scope })` (`RagScope`, was `tenancy: RagTenancy`), how it retrieves with `retrieval`, how many passages with `topK` (was `k`), and is reranked by `reranker`, a `@RagReranker` class (was `rerank`, `@Reranker`). An agent lists its bases in `rag` ([Knowledge bases](Knowledge-bases)).
+
 ## Context
 
 Agents could only read whole files (MCP) or call APIs. Every project embeds and stores documents

@@ -1,7 +1,7 @@
 # Tools
 
 A tool is a `@Tool` class in its workflow's `tools/` folder — see [Components](Components) for the
-pattern (constructor dependencies, an `execute` method, tests with `new`).
+pattern (constructor dependencies, an `execute` method, tests with `testUnit`).
 
 <!-- snippet-context
 import { InjectionToken } from "@agboss/core";
@@ -360,7 +360,7 @@ export class FetchPageTool {
 ```
 
 - The bound applies to the **rendered** result — the JSON of the output DTO, or `Tool error: …` for a
-  failed call — of a `@Tool` and a knowledge base's `search-<rag>-tool` alike. Over
+  failed call — of a `@Tool`. Over
   it, the text is cut at the last whitespace (space, tab, line break) within the final 256 bytes it
   keeps, else at the bound, never inside a character, and ends with
   `\n[result truncated: 1,048,587 bytes, the first 262,144 kept]` — a framework text the model reads,
@@ -608,7 +608,7 @@ successful answer can change the answer, not refuse the call: a `ToolCallDecisio
 end the run after an answer cancels its thread (`app.cancel(threadId, …)`), from the hook too.
 
 **What is intercepted**: an agent's calls to the project's `@Tool` classes — never
-its answer tools, a knowledge base's `search-…-tool`, or a tool called on its own (over MCP,
+its answer tools, or a tool called on its own (over MCP,
 `connectMcp`).
 
 **Visible**: `agboss describe` prints
@@ -722,13 +722,14 @@ An agent's `tools` lists **class references**, so a missing or not-imported tool
 To see it all at once — no API key or network needed:
 
 ```bash
-npm run describe
+npx agboss describe
 ```
 
+Under each agent, one line per tool (shortened here):
+
 ```
-  notes  moonshotai/kimi-k2.6 · reasoning off · history 5 turns + 10 summaries
-    · note_search (read, local) ← NOTES_FILE — Find the user's saved notes …
-    · note_save (write, local, waits for approval) ← NOTES_FILE — Save a note for the user.
+    · note-search-tool (local) ← NOTES_FILE — Find the user's saved notes · maxResultSize 128 KB (built-in)
+    · note-save-tool (approval:note-save-tool-approval, local, waits for approval) ← NOTES_FILE — Save a note for the user · maxResultSize 128 KB (built-in)
 unassigned tools: none
 ```
 

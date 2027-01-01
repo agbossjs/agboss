@@ -3,6 +3,8 @@
 - **Status:** Accepted (#505)
 - **Issue:** #505 (part of #479; business keys #508; PostgreSQL in #482)
 
+> **Today (0.1.4):** the decision stands, the names changed (#1317). The call is `Idempotency.sendOnce({ name, key?, target, request, timeout, ttl, send, recovery })`. Its `recovery` is made by `OutboundRecovery`, a lookup answers `Reconciliation.completed`, `.notExecuted` or `.unknown`, and the errors are `OutboundCallError.*`. The key sent out is an HMAC of 43 characters, an ended intent is kept for the call's `ttl` instead of a week, and an unknown outcome holds the execution by default (#1843) ([Several instances](Several-instances#calls-that-leave-the-system-505), [Payment gateways](Payment-gateways)).
+
 ## Context
 
 The fenced effect (#500, [ADR-0026](ADR-0026-Fenced-effects-check-the-lease-in-the-same-transaction))

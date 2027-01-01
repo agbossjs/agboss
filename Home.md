@@ -1,6 +1,6 @@
 # AGBoss
 
-[![CI](https://github.com/agbossjs/agboss/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/agbossjs/agboss/actions/workflows/ci.yml)
+[![CI](https://github.com/agbossjs/agboss/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agbossjs/agboss/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/agbossjs/agboss/badges/coverage.json)](https://github.com/agbossjs/agboss)
 
 Typed agent workflows on LangGraph, in TypeScript. Agents, tools, MCP servers and knowledge bases are
@@ -10,7 +10,7 @@ FinOps on every call, Turns and evaluation, profiles and comparisons, tracing.
 
 The repository holds two things:
 
-1. **The framework** — the npm package `agboss` (`packages/agboss`), its CLI `agboss`
+1. **The framework** — the npm package `@agboss/core` (`packages/agboss`), its CLI package `@agboss/cli` (the command `agboss`)
    (`packages/agboss-cli`), the in-repo example `examples/flow-patterns`, and the eight standalone
    reference applications in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples)
    (`01-hello-agboss` through [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout), #489).
@@ -100,7 +100,7 @@ More: [Example](Example) (covering [`agbossjs/agboss-examples`](https://github.c
 `@agboss/core` (decorators, DI, flow DSL, settings, profiles, observers, judges and decisions,
 `createApp`, errors, types), its `/dto`, `/units`, `/models`, `/testing` (+ `/testing/setup`,
 `/testing/vitest`, `/testing/contracts`, `/testing/faults`), `/stores`, `/describe`, `/eval`,
-`/eslint`, `/http` and `/cloud`, and the integrations `/mcp`, `/rag` and `/a2a`. The older entries
+`/eslint`, `/http`, `/cloud` and `/channel-transport`, and the integrations `/mcp`, `/rag` and `/a2a`. The older entries
 were removed in 0.1.1; `agboss migrate imports` rewrites them.
 
 ### Code map (`packages/agboss/src/`)
@@ -146,8 +146,8 @@ No specs, plans or docs are stored as files in the repository.
 
 **Board**: [Project](https://github.com/users/PavelRavvich/projects/5) — stage of every ticket; Done is set by a human.
 
-**Branches**: `production ← staging ← dev ← <type>-<issue>` (e.g. `feature-12`). Work starts and
-ends in `dev` through a PR; the gate is `make check` (build, API reports, compiled docs, format,
+**Branches**: `main` is the default branch; work branches are `<type>-<issue>` (e.g. `feature-12`), start from
+`main` and return to it through a PR; releases are tags on `main`. The local gate is `make check` (build, API reports, compiled docs, format,
 lint, types, tests with coverage).
 
 **Try it:** [Example](Example).

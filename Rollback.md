@@ -5,7 +5,7 @@ when a later step fails. The undo is an ordinary `@Action`, and the action that 
 `@Action({ compensateWith: ReleaseStockAction })` (#339,
 [ADR-0020](ADR-0020-Declared-compensation)). Where a path can say what happens after a failure —
 an `.onError(ErrorClass, <side path>)` right after the step that throws, or a join's
-the join's `.onError(…)` — the side path runs the undo actions itself, newest first, and `agboss check`
+`.onError(…)` — the side path runs the undo actions itself, newest first, and `agboss check`
 proves it does. Where no path can say it, the framework runs them itself: a failed join's finished
 branches (#340 PR 2, below); a cancel, an uncaught failure or limit, an aborted child workflow
 (#340 PR 3, [below](#an-execution-that-ends-without-a-finish)).
@@ -266,7 +266,7 @@ beside another one and in a fork alike:
 - A record does not say who made its last attempt when a node of 0.1.3 or older sent it after an earlier attempt, and a
   `runOnce` row does not when a version before 0.1.1 wrote it. That matters only when the execution fails.
 - A held execution goes on when a person has undone the step's own effect by hand and lifted the hold
-  ([Held executions](Held-executions#the-reasons-and-their-runbooks)). No undo action runs after that.
+  ([Held executions](Held-executions#the-eleven-reasons-and-their-runbooks)). No undo action runs after that.
 - **An undo action on a side path** (`.onError(NoStockError, toAction(Refund)…)`) follows the same rule. When every effect it
   would undo is another execution's, the node is skipped and the flow goes on along its next edge; the step's record says so in
   `undoSkipped` (the step it would have undone, and whose the effects are), and the log has `compensation.undo-skipped`. With an
@@ -583,4 +583,4 @@ ends without a finish — a cancel, an uncaught failure or limit, an aborted chi
 ([above](#an-execution-that-ends-without-a-finish)), and finishing an undo a stop, a crash or a
 lost lease interrupted with #340 PR 4.
 
-**Standalone executable proofs:** [`04-travel-booking-saga`](https://github.com/agbossjs/agboss-examples/tree/main/04-travel-booking-saga) and [`02-path-scope-proof`](https://github.com/agbossjs/agboss-examples/tree/main/02-path-scope-proof) (`04-uncompensated-action`) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).
+**Standalone executable proofs:** [`04-travel-booking-saga`](https://github.com/agbossjs/agboss-examples/tree/main/04-travel-booking-saga) and [`02-path-scope-proof`](https://github.com/agbossjs/agboss-examples/tree/main/02-path-scope-proof) (`04-uncompensated-action`) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#how-the-8-standalone-verified-applications-work-agbossjsagboss-examples).

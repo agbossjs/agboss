@@ -2,8 +2,8 @@
 
 Any database can back an AGBoss application if its stores pass the contract suites the core's
 in-memory and SQLite stores pass ([Several instances](Several-instances#writing-your-own-store-the-published-contract-suites-481)).
-This page is for the author of such a store — agbossjs/postgres is the first, agbossjs/mongodb and
-agbossjs/redis are next. It covers:
+This page is for the author of such a store — agbossjs/postgres, agbossjs/mongodb and
+agbossjs/redis are written this way. It covers:
 
 - what each contract must do in **one atomic step**;
 - why that step is what stands between a crash and a **double charge** or a **second owner**;
@@ -13,8 +13,7 @@ agbossjs/redis are next. It covers:
 A store imports what it is written with from **`@agboss/core/stores`** (#890): the contracts it
 extends, every type their members name, the rows at a store's boundary an application never reads
 (`OutboundCallIntent`, `OutboundCallClaim`, `OutboundCallState`, `OutboundCallLease`,
-`OutboundCallLeaseState`, `OutboundCallStep`, `OutboundCallStatusQuery`,
-`InMemoryFencedEffectTransaction`) and the core's store helpers below — none of which the root
+`OutboundCallLeaseState`, `OutboundCallStep`, `OutboundCallStatusQuery`) and the core's store helpers below — none of which the root
 entry `@agboss/core` has: an application lists your store in `@Application({ providers })` and
 injects the core's service `Idempotency`, never your class. Its records are
 the core's own types (`Turn`, `NewTurn`, `TurnOutcome`, `Summary`, …): sign your methods with them,
@@ -78,7 +77,7 @@ it give two charges. The contract suites race exactly those gaps, so a store wit
 | `ExecutionTreeRepository`, `MeshRequestRepository` | `saveIfAbsentInTree`, `saveIfAbsent`                                            | insert if no row has the key (a unique key)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | a request retried on another pod runs twice                                                                                                                                                                                                                                                                                                                                 |
 | `A2ATaskRepository` (#807)                         | `saveIfAbsent`, `saveMessageIfAbsent`                                           | insert the task and its first message only if no message has the key `(tenantId, ownerId, messageId)` — both or neither, in **one transaction**; a taken task id saves nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | a resent A2A message on another pod is accepted twice: **two executions of one task**                                                                                                                                                                                                                                                                                       |
 | `A2ATaskRepository` (#824)                         | `list`, `static store` (#825)                                                   | `totalSize` counts every task the query's filters match (`statusAtAfter` too), whatever the page token; the backend declared                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `ListTasks.totalSize` is a page's count; beside shared leases the application does not assemble (`[a2a.task-store-not-shared]`)                                                                                                                                                                                                                                             |
-| `A2ATaskRepository` (#960)                         | `deleteTerminalByStatusAtBefore`, `compareAndSetStatus`                         | the sweep also removes a message whose task is gone once its `savedAt` is before the cutoff (a follow-up saved while its task was removed) — never a direct message's claim (`DIRECT_MESSAGE_CLAIM`, no task by design); a status key the store does not know comes back as written, never dropped                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | an orphan message row stays for ever, and its id reads as accepted before; a sweep of the claims lets a resent direct message run again; a later core's status field vanishes silently                                                                                                                                                                                      |
+| `A2ATaskRepository` (#960)                         | `deleteExpired`, `compareAndSetStatus`                         | the sweep also removes a message whose task is gone once its `savedAt` is before the cutoff (a follow-up saved while its task was removed) — never a direct message's claim (`DIRECT_MESSAGE_CLAIM`, no task by design); a status key the store does not know comes back as written, never dropped                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | an orphan message row stays for ever, and its id reads as accepted before; a sweep of the claims lets a resent direct message run again; a later core's status field vanishes silently                                                                                                                                                                                      |
 |                                                    | `compareAndSetStatus`                                                           | write only at the expected `version` and never over a terminal status, in the write's own statement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | a stale writer's late `WORKING` overwrites `COMPLETED`; a task reads as running after it ended                                                                                                                                                                                                                                                                              |
 | `RateLimitRepository`                              | slots, windows, pauses                                                          | count and take under one lock                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | the limit is exceeded under load                                                                                                                                                                                                                                                                                                                                            |
 | `ExecutionAuditLogRepository`                      | `save`                                                                          | an append, read back as it was                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | an operator cannot tell a zombie from a takeover — no atomicity with the lease is needed                                                                                                                                                                                                                                                                                    |
@@ -226,9 +225,9 @@ export class PostgresFencedEffectRepository extends FencedEffectRepository {
   payments. `storeConformance` proves only what it does not give up
   ([An opted-out store and `storeConformance`](#an-opted-out-store-and-storeconformance-543)).
 - **Not bound:** rate limits, the child queue and the audit log. `@agboss/redis` keeps
-  **coordination** stores: leases, rate limits, the queue ([Running-on-Redis](Running-on-Redis)). An
-  application on Redis leases lists no fenced-effect or outbound-call store (none is on Redis); one
-  on PostgreSQL beside Redis leases is refused.
+  **coordination** stores: leases, rate limits, the queue ([Running-on-Redis](Running-on-Redis)). Under
+  `@ClusterStorage` the database's lease row stays the authority for the fence, so the database's
+  fenced-effect and outbound-call stores work beside Redis leases.
 - **An unlisted default fencing store** (the in-memory one beside listed SQLite leases) is not an
   assembly error, so an application that never uses fenced effects need not list one. Its first
   call fails with `IdempotencyError.StoreMismatch`.
@@ -399,7 +398,9 @@ holder takes its tree again only by `acquire`, at the next epoch, a takeover fro
 each of these operations.
 
 **A fenced effect, one transaction**: the lease row is locked first, so a takeover waits for the
-commit, or the commit sees the takeover.
+commit, or the commit sees the takeover. The statements below leave out the tree's marks: after the lease,
+lock and read the fence row of the key's root (cancel, stop, pause fence, erasure) in the same transaction, as
+the contract table above says. Without it a cancelled tree can still charge.
 
 ```sql
 BEGIN;
@@ -415,7 +416,8 @@ INSERT INTO agboss_fenced_effect_results (…) VALUES (…);
 COMMIT;                                                         -- any refusal or throw: ROLLBACK
 ```
 
-The work gets the transaction (a `PoolClient`) and runs its business statements in it. A business
+The work takes the transaction (a `PoolClient`) from the connection's `requireTransaction()` and runs
+its business statements in it. A business
 key's row is the same for every scope of the tenant, so two leases can race on it: give it a
 unique key and lock it (`FOR UPDATE`), never only the lease.
 
@@ -461,7 +463,8 @@ agbossjs/mongodb is the reference ([MongoDB](MongoDB)); what it learnt:
   not yet made waits for the transaction. The touch must **change** the document — `$set` of a
   value it already has is skipped by the server and locks nothing (a test's fixed clock writes the
   same `checkedAt` twice): count a field up as well. Set the time it writes from `$$NOW` and read it
-  back: that is the store's now of the check.
+  back: that is the store's now of the check. Touch and read the tree's fence document the same way,
+  or a cancel cannot stop a write; the code below shows the lease alone.
 - A business key's row is one for every scope of the tenant: lock it the same way (a write to a
   document of its identity) **before** the work runs, else two executions both run it and one
   aborts at its commit — the work ran twice.
@@ -501,13 +504,13 @@ await session.withTransaction(async () => {
   `{default:root-1}:lease`, `{default:root-1}:mark`. A business key's row (one per tenant and
   name) is in another slot than the lease. So a Redis store can't make a business-key effect and
   its lease check one script across a cluster.
-- **The durability caveat.** Redis acknowledges a write before it is on disk (`appendfsync
-everysec` loses up to about a second on a crash), and replication is asynchronous. A failover can
+- **The durability caveat.** Redis acknowledges a write before it is on disk (`appendfsync everysec`
+  loses up to about a second on a crash), and replication is asynchronous. A failover can
   lose an acknowledged lease or result. Then two instances may each hold the lease: **two owners**
   after a failover, even with a correct script. `WAIT` narrows this window but does not close it.
   Run Redis with AOF `always` and a single primary for leases, or accept the window. For effects
-  whose business rows live elsewhere, keep the fenced effects on that database. The backend check
-  then refuses them beside Redis leases, which is the point: fencing on Redis protects only writes
+  whose business rows live elsewhere, keep the fenced effects on that database and give the leases a
+  lease row there, as a `ClusterExecutionLeaseRepository` does: fencing on Redis protects only writes
   that are in the same Redis.
 
 ```lua
@@ -1382,8 +1385,8 @@ faultSuite({
   broken on purpose (`FAULT_SABOTAGE_SCENARIOS`), each case passing only when the run breaks its
   invariant (`effects-once`: a second payment). They prove the suite bites on your database too.
   `sabotages: false` skips them — visibly.
-- **Nothing is left out without a trace.** The first case counts what runs (`runs 7 of 28 cases: 6
-of 26 scenarios, 1 of 2 sabotages (shard 2/4)`), and every case a selection, a shard or
+- **Nothing is left out without a trace.** The first case counts what runs (`runs 22 of 89 cases:
+  20 of 81 scenarios, 2 of 8 sabotages (shard 2/4)`), and every case a selection, a shard or
   `sabotages: false` leaves out is a skipped case with its reason.
 - The scenarios run one after another. Each starts at most three pods and kills every pod it
   started at its end. With `AGBOSS_FAULT_DUMP_DIR` set, a failed scenario writes its pods' events,
@@ -1612,7 +1615,7 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   a held tree is asked about again only a horizon later, so an object store is not listed per execution at every tick.
 - The "holds" verdicts are kept for at most one ask's page (`FENCE_ROWS_PER_ASK`), the oldest dropped first: a dropped
   verdict is only asked again.
-- A SQLite file a build with this GC opened is stamped `111` or above; a 0.1.3 build refuses it (`StoreError.SchemaTooNew`), so no
+- A SQLite file a build with this GC opened is stamped `111` or above (0.1.4: `119`); a 0.1.3 build refuses it (`StoreError.SchemaTooNew`), so no
   older instance ignores a collected tree's last token. `agboss db status` shows the step `tree-ends-fence-gc`
   (stop-required): stop the older instances first.
 - Assumptions: `TREE_CLOCK_SKEW_MARGIN` (one lease, 30 s) bounds how far an instance's clock runs from the store's — the
@@ -1628,6 +1631,25 @@ refuses a marked tree; and `eraseData({ ownerId })` /
 cases in `ended trees' lease rows (<name>)` (erased and held rows kept, the thread locator, a takeover and the sibling row
 racing the removal, the last holder's calls after it; a child's lease judged by its root), and the fenced-effect and outbound-call contracts each run `a late
 write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/contracts/fence-gc-sabotage.test.ts`, `tree-data-probe-sabotage.test.ts`).
+
+## Methods added in 0.1.4 that a store must have
+
+A store written for 0.1.3 does not compile until it has the new abstract methods. Run `storeConformance`
+first. Besides those described above (`forksOf`, `treeGoneOf`, `findOpenRootsByThread`,
+`markUndoBegun`, `relyOn`, `findOpen`, `requeueIfClaimed`):
+
+| Contract | Method | What it does, in one atomic step |
+| --- | --- | --- |
+| `ExecutionLeaseRepository` | `beginUndo`, `finishUndo` | records and ends an undo on the tree's fence row under the caller's lease, so an undo and `app.stop` have an order |
+| | `markedOf` | every mark of the tree's lease row in one read, from where the marks are written, never a lagging replica |
+| `ExecutionHistoryRepository` | `recordOwedEffects` | writes what a wait of an ending tree still owes; a holder of an older lease token is refused |
+| `ChildExecutionQueueRepository` | `findAllByTenantIdAndRootExecutionId` | every child of a tree that still has a row, in any status |
+| `OutboundCallRepository` | `findByTenantIdAndIdempotencyKey` | what an operator reads before settling a call |
+| | `settle` | a compare-and-set that ends a call outside its lease: exactly one of two settlements wins |
+| | `pendingSince` | the count and the oldest of the pending calls started before a time |
+| | `findByKeyAndAttemptOwner` | the intent one attempt owns, fenced as `findByKey` |
+
+The exact rules are in the doc comment of each method, and `storeConformance` checks them.
 
 ## Checklist
 

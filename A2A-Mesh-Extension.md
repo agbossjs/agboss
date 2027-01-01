@@ -41,14 +41,24 @@ A compact JWS of type `agboss-mesh`: signed `EdDSA` with the caller's Ed25519 ke
 | --- | --- |
 | `issuer` | the calling application |
 | `audience` | the receiving application — **required when signed** |
-| `origin` | the calling execution: `rootExecutionId`, `executionId`, `workflow`, `step.idempotencyKey` |
+| `tenantId` | the caller's tenant, when the receiver is a peer with `propagateTenant` (#1320): the tenant its `X-AGBoss-Mesh` header signed |
+| `origin` | the calling execution: `rootExecutionId`, `executionId`, `parentExecutionId` (a child's), `workflow` (`name`, `version`), `step` (`component`, `idempotencyKey`, and `tool` when a tool called) |
 | `callChain` | `[{ application, start, executionId }]`, the first caller first, the caller last |
-| `issuedAt`, `expiresIn` | the replay window (`PT60S`) |
+| `issuedAt`, `expiresIn` | the replay window (`PT60S` by default, `@Mesh({ envelopeTtl })`); the receiver allows `maxClockSkew` (30 s by default) and never more than its own `envelopeTtl` |
 | `bodyHash` | `sha256:<hex>` of the RFC 8785 canonical JSON of the `Message` as sent, with `metadata[uri]` removed (and `metadata` when it is then empty) |
-| `budget` | `{ remaining: "<USD decimal>", currency: "USD" }` — what the caller may still spend |
+| `budget` | `{ remaining: "<USD decimal>", currency: "USD", remainingTokens? }` — what the caller may still spend, in dollars, in tokens (#1318), or both; a caller with token budgets alone sends no `remaining` |
 | `deadline` | `{ remaining: "<ISO 8601 duration>" }` — how long the caller still waits |
 
-## The receiver's checks, in order, before anything runs
+## The signed request — `X-AGBoss-Mesh`
+
+An AGBoss client with a signing key also signs **every HTTP request** to a peer (#1320): the header is a compact JWS of
+type `agboss-mesh-http` over `{ issuer, audience, origin, jti, method, path, bodyHash, issuedAt, expiresIn, tenantId? }`.
+The receiver checks it before it reads the envelope: `401` (`mesh.signature-missing`, `mesh.signature-invalid`,
+`mesh.peer-unknown`, `mesh.audience-mismatch`, `mesh.envelope-expired`, `mesh.request-mismatch`, `mesh.replayed`), `403`
+(`mesh.endpoint-forbidden`, `mesh.tenant-mismatch`) or `503 mesh.replay-check-unavailable`. A request without the header is served only where the
+receiver also admits external callers: [A2A → Trusted peers](A2A#trusted-peers--signed-envelopes-398-pr-2).
+
+## The receiver's checks of the envelope, in order, before anything runs
 
 1. The **audience**: addressed to another application → `401 { "code": "mesh.audience-mismatch" }`;
    signed and addressed to none → `401 mesh.audience-missing` — before any signature is looked at.
@@ -58,7 +68,7 @@ A compact JWS of type `agboss-mesh`: signed `EdDSA` with the caller's Ed25519 ke
    chain as long as its `maxMeshHops` → a `REJECTED` task, nothing run, with
    `status.message.metadata[uri] = { "code": "limit.mesh-loop" | "limit.hops", "details": { "entry",
    "chain", "maxMeshHops"? } }`.
-4. Trusted — the authenticated caller is the envelope's verified issuer — its `budget` and
+4. Trusted — the authenticated caller (the peer of `X-AGBoss-Mesh`, or the one the authenticator names) is the envelope's verified issuer — its `budget` and
    `deadline` bind the execution, its `origin` is the execution's.
 
 A failed task's stable code is in `status.message.metadata[uri].code`; only the two mesh limits
@@ -68,8 +78,9 @@ carry `details`, no other error's facts leave the application.
 
 On a completed task of a trusted caller (and on its stream's last status update): a compact JWS of
 type `agboss-mesh-report`, signed by the receiver, payload `{ schema: 1, issuer, executionId (the
-task's id), spend: { total, currency: "USD" }, bodyHash (the first message's), issuedAt }`. The
+task's id), spend: { total, currency: "USD", totalTokens? }, bodyHash (the first message's), issuedAt }`. The
 caller verifies it with the issuer's key, its own `bodyHash` and its task's id, and charges
-`max(verified spend, contract price)` — once, whichever of its passes reads it.
+`max(verified spend, contract price)` — once, whichever of its passes reads it — and the reported tokens to its token
+budgets.
 
 See [A2A → §6.1](A2A#61-the-mesh-on-the-a2a-v10-listener-810) for the framework's side.

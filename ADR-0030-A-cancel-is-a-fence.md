@@ -98,6 +98,5 @@ table: migrate first, then roll out (SQLite refuses an older build by its stamp)
 The mark, the stop, the external pause and the pause's fence moved off the lease row onto
 `agboss_tree_fences` (one row per tree; ADR-0037 lays its whole schema). No lease operation writes that row,
 so a root's renewal never waits for a child's fenced transaction on the mark, and a tree cancelled before
-its first acquire has the fence row and no seed lease row. The mark is as permanent as before. SQLite and
-the in-memory stores are done; PostgreSQL and MongoDB follow (their share lock or conflicting write is taken
-on the fence row), and a file or database of 0.1.1 is not migrated (0.1.2 starts clean).
+its first acquire has the fence row and no seed lease row. The mark is as permanent as before. SQLite, the
+in-memory stores, PostgreSQL and MongoDB take their share lock or conflicting write on the fence row, and a file or database of 0.1.1 is not migrated (0.1.2 starts clean).

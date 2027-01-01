@@ -185,7 +185,7 @@ export const ownPaths = [
 
 | Form                                                         |                                                                                                                                                                                                                                                                       |
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.toWorkflow(W)`                                             | one child execution of `W`; also `route(W)` among a router's routes                                                                                                                                                                                                   |
+| `.toWorkflow(W)`                                             | one child execution of `W`; also `.onRoute(toWorkflow(W))` among a router's routes                                                                                                                                                                                                   |
 | `.forEachItem(toWorkflow(W), { takeFirst, maxConcurrency })` | one child per item, right after a step whose output is `listOf(ItemDto)`; one workflow class; `takeFirst` (or `maxItems`) required; followed by `.join()` like any launch ([Workflow → Parallel launches](Workflow#parallel-launches)); a router launches agents only |
 | One way in → inline                                          | a child reached from one place is continued right after `.toWorkflow(W)` (`.onError(…)`, `.toOneOf([…])`); an own path for it → `[flow.single-entry-own-path]`                                                                                                        |
 | Two or more ways in → own path                               | `onWorkflow(W).onError(…).toOneOf([…])`; every path into it ends with `.toWorkflow(W)`; inline → `[flow.shared-node-inline]`                                                                                                                                          |
@@ -201,7 +201,7 @@ The start is chosen **per edge into the child**, by class — it is never named,
 
 | Edge                                           | Start                                                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| The child has one start                        | it — also after an action without `output` or from `route(W)`, where the chain carries no value  |
+| The child has one start                        | it — also after an action without `output` or from a router's route to `W`, where the chain carries no value  |
 | Per item (`.forEachItem(toWorkflow(…))`)       | the start with a required field of the item's type; the item fills it                            |
 | Single launch (`.toWorkflow`, a join's `.to…`) | the start with a required field of the chain's current value — the step's output or right before |
 | Several such starts                            | the one whose other required fields are all on the parent's path                                 |
@@ -572,7 +572,7 @@ export const anyInstancePaths = [
 
 A workflow launches **itself** with a thunk of its own class — a decorator's arguments are
 evaluated before its class exists, so the class cannot name itself, but `() => Self` is read later,
-at assembly: `.toWorkflow(() => Self)`, `route(() => Self)`,
+at assembly: `.toWorkflow(() => Self)`, `.onRoute(toWorkflow(() => Self))`,
 `.forEachItem(toWorkflow(() => Self), { takeFirst, maxConcurrency })`. Everything else is a child's: its
 start chosen by class, its scope its start input only, its result one of its finishes' outputs, its
 errors and limits. It is one node, named by the workflow itself (from two places: its own path

@@ -163,16 +163,15 @@ flowchart LR
 | 4   | Guardrails, limits, agent limits, history apply to the paused-and-resumed run as one run  |
 | 5   | A rejection reaches the model as a tool error                                             |
 
-After the decision and the agent's answer the router sends the turn to its workflow finish without a
-model call (#100). Answering a pause that is closed (twice, after it was withdrawn) →
+Answering a pause that is closed (twice, after it was withdrawn) →
 `PauseError.Closed` with its `reason` (`answered`, `withdrawn`, …). A failure after resume completes
 the same Turn as `failed`. Decision recorded in [ADR-0004](ADR-0004-Pause-seam).
 
 ## After the decision
 
 The loop goes on after the decision: the model reads the call's result (or the rejection) and
-answers. **Then the turn ends** — the router is not asked again
-(`stop: the agent answered after the approval decision`); a follow-up goes to the next turn (#100).
+answers. The flow then goes on from the agent's step, as after any answer of that agent; no router is
+asked anything because a call waited for a decision.
 
 ## Its notices (#940)
 

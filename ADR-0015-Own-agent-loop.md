@@ -3,6 +3,8 @@
 - **Status:** Accepted (supersedes the agent-loop parts of [ADR-0003](ADR-0003-Typed-tools-and-MCP-facades) and [ADR-0006](ADR-0006-Quality-gated-reasoning-attempts))
 - **Issue:** #150 (spike #114, parent #119)
 
+> **Today (0.1.4):** the bounds of a visit are `executionLimits.maxModelCalls` and `executionLimits.maxToolCalls`; an answer the agent's `judges` reject is tried again up to `executionLimits.maxRetries` ([Agents](Agents), [Judges and quality gates](Judges-And-Quality-Gates)). `BeforeAgentAnswerJudge` and `maxSendBacks` do not exist.
+
 ## Context
 
 Agents ran LangChain's `createAgent` with middlewares for usage, budget, approval and the tool call

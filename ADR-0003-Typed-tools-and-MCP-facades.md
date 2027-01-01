@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Issue:** #17 (sub-issues #18–#21)
 
+> **Today (0.1.4):** a tool is a `@Tool` class ([ADR-0009](ADR-0009-Angular-style-components-with-constructor-injection)) with DTO classes instead of zod ([ADR-0013](ADR-0013-DTO-classes-instead-of-zod)), and approval by a person exists (`@Tool({ approval })`, [Pause seam](Pause-seam)). There is no `effect: "write"`: the values of `effect` are on [Tools](Tools). MCP as it is now: [MCP](Mcp).
+
 ## Context
 
 Agents need tools — own functions and MCP servers. Without one typed mechanism every project would

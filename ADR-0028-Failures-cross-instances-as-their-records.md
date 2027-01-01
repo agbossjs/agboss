@@ -3,6 +3,8 @@
 - **Status:** Accepted (#598)
 - **Issue:** #598 (part of #479; found while fixing #596)
 
+> **Today (0.1.4):** the decision stands; a failed child is `StepError.Child` (was `ChildExecutionFailedError`), and `AnyInstance` is `ChildPlacement.AnyWorker`.
+
 ## Context
 
 `.onError(E, …)` picks a side path by the failure's class line: the `static code` of the error's

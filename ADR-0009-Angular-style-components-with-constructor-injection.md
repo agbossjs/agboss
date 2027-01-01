@@ -3,6 +3,8 @@
 - **Status:** Accepted (replaces config-based wiring: `agents.config.ts`, tool catalog, `defineBundle`)
 - **Issue:** #87
 
+> **Today (0.1.4):** `@Bundle` became `@Workflow`, listed by an `@Application`, and there is no `@McpTool` decorator ([Components](Components), [MCP](Mcp)).
+
 ## Context
 
 Adding a tool, an agent or an MCP server touched several places (catalog, config entry, a type list);

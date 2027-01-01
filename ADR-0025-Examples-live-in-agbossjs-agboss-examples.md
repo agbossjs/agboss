@@ -5,6 +5,8 @@
 - **Supersedes:** the part of [ADR-0011](ADR-0011-graphInject-framework-package-and-examples-apart)
   that keeps `examples/job-scout` in the monorepo as "the only example"
 
+> **Today (0.1.4):** agboss-examples has 17 examples ([Example](Example)).
+
 ## Context
 
 ADR-0011 put the framework and its example in one monorepo as npm workspaces: `examples/job-scout`

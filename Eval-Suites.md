@@ -204,7 +204,7 @@ export class RefundsEvalSuite {}
   last. At least one. Each turn is the start's input (`turn({ text })`), typed by the generated
   `.agboss/types.d.ts`.
 - **`history`** — past turns written into the thread before the first turn, not run (no model cost):
-  `pastTurn(Start, input, Finish, output)`, the input typed by that start, the output by that finish.
+  `pastTurn({ start, input, finish, output })`, the input typed by that start, the output by that finish.
 - **`tenant` / `execution`** — the execution's context values, typed and required as at
   `app.execute` (an application that declares its own `TenantContext` subclass needs its fields).
 - **`tools`** — what the tool check reads: `required` (`toolCall(Tool, partial?)` — a deep
@@ -254,7 +254,7 @@ When a DTO, a context or a tool schema changes, `agboss eval migrate-cases --sui
 the dataset's records with your script (`--dry-run` first). The migration never signs: every case whose surface changed is
 `stale` until a person signs the batch with `agboss eval approve`, a renamed case is a new draft and the old one orphaned,
 and a change of `expected`, `pauses`, `tools`, `judges` or cohorts is signed under an approved intent change
-([CLI](CLI#agboss-eval)). `agboss eval diff <base.json> <candidate.json>` compares two runs of the suite across a
+([CLI](CLI#agboss-eval-subcommands-396)). `agboss eval diff <base.json> <candidate.json>` compares two runs of the suite across a
 refactoring of the graph, at the workflow's boundary.
 
 ## The cascade: cheapest check first
@@ -330,7 +330,7 @@ A case is in **cohorts**, `<dimension>:<value>` ids a run reports its pass rate 
 })
 ```
 
-Against a baseline ([below](#against-a-baseline-baselines-all-and-the-limits)) a run is **regressed**
+Against a baseline ([below](#against-a-baseline-baselines---all-and-the-limits)) a run is **regressed**
 (exit 5) when a case's pass^k falls (`eval.regressed`), a cohort's pass rate falls past its tolerance
 over the cases both have (`eval.slice-regressed`), or a Pareto budget is over: `maxCostDelta`,
 `maxTokenDelta`, `maxLatencyDelta` are the share more a run may cost, spend in tokens or take than the
@@ -442,8 +442,8 @@ report → .artifacts/eval/main.json
 ```
 
 The exit code says whether the suite ran (0), never how well — unless the suite has a baseline
-([below](#against-a-baseline-baselines-all-and-the-limits)), which gates it by default.
-`--profile <name>` runs the suite on `profiles/<workflow>/<name>.yaml`. The history a case writes is
+([below](#against-a-baseline-baselines---all-and-the-limits)), which gates it by default.
+`--profile <name>` runs the suite on the profile `src/config/<name>.config.ts|yaml` ([Profiles](Profiles-and-comparisons)). The history a case writes is
 kept `ExecutionRecordStatus.Written` (#396 S6): turns of their thread, which its memory reads, never
 a run that `agboss eval mine-traces` mines.
 
@@ -474,7 +474,7 @@ against, so it says what it is and the version of its shape (#396 S3):
 
 The artifact's types are public in `@agboss/core/eval` (#396 S6): `EvalRunReport`, `EvalCaseReport`,
 `EvalRunResult`, `EvalCheckResult`, `EvalRunError`, `EvalRunSummary`, `EvalRunComponent`,
-`EvalRunSpend`, with `EVAL_RUN_KIND` and `EVAL_RUN_SCHEMA_VERSION`; `EvalRunSchemaVersion` is `1 | 2`.
+`EvalRunSpend`, with `EVAL_RUN_KIND` and `EVAL_RUN_SCHEMA_VERSION`; `EvalRunSchemaVersion` is that version, `6`.
 
 ### Browsing runs: `agboss eval ui` (#397)
 
@@ -619,7 +619,7 @@ above 16 MB with every timeline leaves timelines out — first those of the case
 all — and says so in its footer and on the CLI line (`html → … (… MB, self-contained; timelines of
 cases without pass^k only)`); only a page above the bound without any timeline is
 `eval.report-too-large`. A version 1 artifact renders
-as before, each run saying it has no timeline. Not yet on the page: labels and failure tags (#397 PR 4).
+as before, each run saying it has no timeline. Labels and failure tags are not on the page; `agboss eval ui` has them.
 
 ## Against a baseline: baselines, `--all` and the limits
 
@@ -1563,7 +1563,7 @@ evalCase({
   name: "refund-from-prod",
   tenant: { tenantId: "acme", plan: "pro" },
   execution: { userId: "u-1" },
-  history: [pastTurn(DeskWorkflowStart, { text: "Where is order 7?" }, DeskWorkflowFinish, { text: "Order 7 arrived broken." })],
+  history: [pastTurn({ start: DeskWorkflowStart, input: { text: "Where is order 7?" }, finish: DeskWorkflowFinish, output: { text: "Order 7 arrived broken." } })],
   turns: [turn({ text: "Refund order 7 for <email>" })],
   tools: { required: [toolCall(GetOrderTool, { orderId: "7" }), toolCall(RefundTool, { orderId: "7", amountCents: 5000 })] },
 }),
@@ -1677,4 +1677,4 @@ or missing `--traces` / `--fixtures` files are `eval.traces-not-found` / `eval.t
 `tnr?`), all public types in `@agboss/core/eval` (plus `live: true`, `judge`, `evaluated`, and `spent`
 in `--live` mode).
 
-**Standalone executable proof:** [`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) (`src/eval-suites/refund-desk.eval-suite.ts`, compact `eval/baseline/main-baseline.json`, and `eval/human-labels/refund-desk-eval-suite.jsonl`) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).
+**Standalone executable proof:** [`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) (`src/eval-suites/refund-desk.eval-suite.ts`, compact `eval/baseline/main-baseline.json`, and `eval/human-labels/refund-desk-eval-suite.jsonl`) — see [Example](Example#how-the-8-standalone-verified-applications-work-agbossjsagboss-examples).

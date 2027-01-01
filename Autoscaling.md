@@ -21,7 +21,7 @@ const meterProvider = new MeterProvider({
   resource: resourceFromAttributes({ "service.name": "agboss-worker" }),
   readers: [exporter],
 });
-const app = await createApp(WorkerApplication, { meterProvider });
+const app = await createApp(WorkerApplication, { meterProvider, handleSignals: true });
 // at the very end of the process: await meterProvider.shutdown()
 ```
 
@@ -41,20 +41,24 @@ proven by the example's `tests/telemetry/prometheus-scrape.test.ts`.
 | **Idle — the floor** | `max(agboss_cluster_children_queued) + max(agboss_cluster_children_running) + sum(agboss_instance_leases_held) + sum(agboss_instance_step_slots_busy) + sum(agboss_instance_steps_waiting) == 0` | nothing queued, running or held anywhere — but not work waiting for recovery: see below (#751) |
 
 `agboss_cluster_*` comes from the shared store and every pod reports the same value: **`max`,
-never `sum`**. The pod-level series sum. Roots arrive through your own endpoint (a Service balances
-them), not through a queue: they count once they run, through their slots and leases.
+never `sum`**. The pod-level series sum. A root started with `app.execute` arrives through your own endpoint (a Service
+balances it) and counts once it runs, through its slots and leases. A root accepted by `app.enqueue`, or started by a
+[schedule](Schedules), waits in the store for a worker (#1614): when you use either, add
+`max(agboss_cluster_roots_queued)` to the scale-out and the idle query
+([roles](Deploying-on-Kubernetes)). For everything that needs a worker, pauses that are due and
+erasures included, there is `sum(max by (queue, tier) (agboss_cluster_wake_demand))` ([Metrics](Metrics)).
 
 **What idle does not see (#751).** A root handed over by a stop (a scale-in's SIGTERM past
-`shutdownTimeout`), or left by a crash, is on no gauge until another pod's recovery sweep takes it:
+`shutdownTimeout`), or left by a crash, is on none of the gauges of this query until another pod's recovery sweep takes it:
 its record is `running`, but its lease is released (or expired) and none of its steps is at work.
 Idle reads true in that window, for up to one sweep (30 s) after a hand-over and the lease (30 s)
-plus a sweep after a crash. It is only the live pods' sweeps that continue such a root, so keep
-`minReplicaCount ≥ 1`. Scale to zero only if a root stranded until the next pod starts is
-acceptable.
+plus a sweep after a crash. It is only the live pods' sweeps that continue such a root, so with this query keep
+`minReplicaCount ≥ 1`. `agboss_cluster_roots_unleased` does show it (#786). To rest at zero pods, let KEDA ask the database
+instead: [Scaling a worker pool to zero](Deploying-on-Kubernetes#scaling-a-worker-pool-to-zero).
 
 ## KEDA (recommended)
 
-KEDA reads Prometheus itself — no adapter to run — and can scale to zero. `deploy/keda-scaledobject.yaml`:
+KEDA reads Prometheus itself, with no adapter to run. `deploy/keda-scaledobject.yaml`:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -81,10 +85,12 @@ spec:
         activationThreshold: "0"
 ```
 
-With `minReplicaCount: 0`, KEDA wakes the Deployment when the demand passes `activationThreshold`
+With this trigger and `minReplicaCount: 0`, KEDA wakes the Deployment when the demand passes `activationThreshold`
 — but the demand is reported by the pods, so with none running nothing wakes it; a root arriving
 through your Service needs a pod first, and a root handed over or left by a crash waits for one
-(#751): keep 1. [KEDA Prometheus scaler](https://keda.sh/docs/latest/scalers/prometheus/) ·
+(#751): keep 1. A pool that rests at zero needs a trigger on the database, with the query of
+`kedaWakeQueryOf(driver)`, which `agboss deploy generate --keda` writes
+([Scaling a worker pool to zero](Deploying-on-Kubernetes#scaling-a-worker-pool-to-zero)). [KEDA Prometheus scaler](https://keda.sh/docs/latest/scalers/prometheus/) ·
 [ScaledObject spec](https://keda.sh/docs/latest/reference/scaledobject-spec/).
 
 ## An HPA through prometheus-adapter
@@ -101,9 +107,10 @@ A scale-in sends SIGTERM to a pod the controller chose — not necessarily an id
 safe is the stop (#265, #367), not the choice:
 
 1. `preStop: sleep 5` — endpoints and load balancers drop the pod while it still serves.
-2. SIGTERM → `createApp`'s listener calls `app.close()`: readiness turns `Unhealthy`, no new
-   execution is accepted, running steps get `shutdownTimeout` (`@Application({ shutdownTimeout })`,
-   `app.close({ timeout })`; the example's 30 s) to end or pause.
+2. SIGTERM → `app.close()`, called by `createApp`'s own listener with `handleSignals: true` (the default is `false`), by
+   `serveAppHttp`, or by your own handler. With none of them the process just dies, which is a crash. In the stop readiness turns `Unhealthy`, no new
+   execution is accepted, running steps get `shutdownTimeout` (`@Application({ executionLimits: { shutdownTimeout } })`, default 25 s,
+   or `app.close({ timeout })`; the example's 30 s) to end or pause.
 3. Whatever still runs is interrupted and **handed over**: its record stays `running`, its lease is
    released, another pod's recovery sweep continues it from its last checkpoint
    ([Several instances → Recovery](Several-instances#recovery)); a child it claimed stays `Running`

@@ -11,8 +11,8 @@ the first. The golden sets and the profile comparison of 0.1.1 are gone (#863): 
 
 - **Cases** — what each side runs: the suite's `cases`, each with its `turns`, `tools`, `judges` and,
   for a metamorphic run, `variants`.
-- **Profiles** — the sides of the comparison: `base` (the workflow as written) and any
-  `profiles/<workflow>/<name>.yaml`.
+- **Profiles** — the sides of the comparison: a variant without a profile (the default one) and any
+  profile of `src/config/` ([Profiles and comparisons](Profiles-and-comparisons)).
 - **Checks and judges** — a code judge is free and deterministic, a model judge is paid; both come with
   the suite, and a baseline is signed ([Judges and quality gates](Judges-And-Quality-Gates)).
 - **Report** — per variant: the run's artifact, its own spend and the judges' spend, the latency's

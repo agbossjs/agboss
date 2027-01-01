@@ -2,6 +2,8 @@
 
 Status: accepted (#910, #941)
 
+> **Today (0.1.4):** the setting is `timeout` (was `expiresIn`), the pause's target class decides in `onExpired(ctx)` (was the channel's `onPauseExpired`), and the errors are `PauseError.Closed` and `StepError.PauseExpired` ([Pauses](Pauses#a-deadline-for-the-answer-941)). Working-time deadlines: [ADR-0035](ADR-0035-Working-time-deadlines-are-computed-once-at-pause-open).
+
 ## Context
 
 A pause nobody answers waited forever. A deadline needs three things at once: a clock every instance

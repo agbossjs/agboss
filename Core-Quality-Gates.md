@@ -19,8 +19,8 @@ class, a `oneOf` variant the judge does not cover, a list agent with a judge of 
 other way round. A verdict is built with `JudgeVerdict.passed({ metrics? })` or
 `JudgeVerdict.failed(reason, { metrics? })` — the only way; a failed verdict's `reason` goes back to
 the agent for its retry, and once `maxRetries` retries are spent the run throws `StepError.QualityGate`
-(`code: "step.agent.quality-gate"`, `rejections: [{ judge, reason }]`). A judge without a model
-fails at app start (`[judge.no-model]`).
+(`code: "step.agent.quality-gate"`, `rejections: [{ judge, reason }]`). A judge model left out is its
+provider's default role; a model named as an empty string fails assembly (`[judge.no-model]`).
 
 A judge that only asks its model needs no code: an empty class with a `prompt` (a `.prompt.md` file next
 to it, or `inline(…)`) and an optional `threshold` in `(0, 1]` is a **declarative judge**. Its model answers

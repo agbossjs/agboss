@@ -245,8 +245,7 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
 3. **Judges** are found statically as the `@Judge` classes the suites' closures reach: the class with its closure,
    the prompt files its `prompt` names (paths and `inline(…)` texts; anything else is incomplete) and
    `judges/<judge>.fixtures.jsonl` (`absent`, or two suites with different files: a conflict).
-4. **Datasets** (`casesFrom`, #888) are data and are to be digested record by record; until #888 lands a suite
-   that names one is incomplete and fails closed.
+4. **Datasets** (`casesFrom`, #888) are data and are digested record by record (rule 2).
 5. **Suite files are one strict shape.** The loader imports every `eval-suites/*.eval-suite.(ts|mts|js|mjs)` and
    takes each exported value that is a suite; the analyzer reads the decorated classes it finds. A file the two read
    differently is code nobody digested, so a suite file is TypeScript (`.js` and `.mjs` are incomplete), has at least

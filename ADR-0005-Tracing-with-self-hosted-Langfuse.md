@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Issue:** #59
 
+> **Today (0.1.4):** tracing is any OpenTelemetry provider given to `createApp(App, { tracerProvider })`; Langfuse is one, through the package `@agboss/langfuse` ([Tracing](Tracing)). `RunTracing` is gone, and the `LANGFUSE_*` variables alone switch nothing on. The local stack of `scripts/langfuse.sh` stays.
+
 ## Context
 
 We want to see each turn as a trace (graph steps, model calls with prompts and tokens, tool

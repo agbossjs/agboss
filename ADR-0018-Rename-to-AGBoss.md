@@ -3,6 +3,8 @@
 - **Status:** Accepted (renames GraphCompose from ADR-0012)
 - **Issue:** #167, #249
 
+> **Today (0.1.4):** the packages of this repository are `@agboss/core`, `@agboss/cli` and `@agboss/langfuse`; the deprecated re-exports (`/core`, `/graph`, `/router`, `/tool`, `/channels`, `/concurrency`) and the alias `agb` are gone.
+
 ## Decision
 
 - The framework is **AGBoss** — Agent Graph Builder Open Source Software: npm package `agboss`

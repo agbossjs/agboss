@@ -4,8 +4,8 @@
 
 ## Threads and history
 
-- `app.execute(Start, input)` without `thread` = **first contact**: a new thread is created, its id
-  comes back in the result (`thread`). The client sends it with every next question.
+- `app.execute(Start, input)` without `threadId` = **first contact**: a new thread is created, its id
+  comes back in the result (`threadId`). The client sends it with every next question.
 - `app.execute(Start, input, { threadId })` with an id the tenant does not have → `ExecutionError.UnknownThread` before any call.
 - Each model router and agent sees the last **`uncompactedTurns`** turns of the thread in full
   (finished executions only, oldest first), before its input message — see
@@ -33,7 +33,8 @@ class compacts in code (`compact(input)`). A failed compaction fails the executi
 
 ## What a Turn stores
 
-task · answer · status (`answered` | `guarded` | `failed` | `paused`) · stop reason · route · steps
+task · answer · status (`running` | `answered` | `guarded` | `failed` | `stopped` | `cancelled` | `paused` |
+`queued` | `written`) · stop reason · route · steps
 (what each agent answered) · cost · `prompt_version` · `model_version` · `replay_of`.
 
 - Every run writes a Turn — answered or failed.

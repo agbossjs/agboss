@@ -83,7 +83,7 @@ import { ExecutionStatus, createApp } from "@agboss/core";
 const app = await createApp(JobScoutApplication);
 
 const first = await app.execute(ChatWorkflowStart, { text: "save the first job" });
-const [waiting] = first.pending; // a ThreadOwner pause lists its id (Pauses)
+const [waiting] = first.pending; // an Owner pause lists its id (Pauses)
 if (first.status === ExecutionStatus.Paused && waiting?.pauseId !== undefined) {
   await app.resume({ pauseId: waiting.pauseId, decision: { approved: true } });
 }
@@ -325,7 +325,9 @@ Another prompt or model on the state a kept, paused or exported execution had ri
 | Field                                  | What it holds                                                                                                                                                                                                                                              |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `thread`                               | the conversation id — pass it to the next `execute` or to `resume`                                                                                                                                                                                         |
-| `status`                               | `ExecutionStatus.Finished` or `ExecutionStatus.Paused`                                                                                                                                                                                                     |
+| `status`                               | `ExecutionStatus.Finished`, `Paused`, `Stopped` (`app.stop`) or `Cancelled` (`app.cancel`, the caller's `signal`)                                                                                                                                                                                                     |
+| `reason`                               | why it was stopped or cancelled, when given |
+| `isHeld`, `holdReason`                 | a `Paused` result the framework [holds](Held-executions) |
 | `finish`                               | the `@WorkflowFinish` the run reached, as `{ name }` (absent when paused)                                                                                                                                                                                  |
 | `output`                               | the finish's DTO — the business result only (`WorkflowFinishTextDto`: `{ text }`), typed by the finishes of the start's paths                                                                                                                              |
 | `record`                               | with `execute(…, { includeRecord: true })`: the execution record (path scope, last error)                                                                                                                                                                  |
@@ -396,7 +398,7 @@ target's `permitTimeoutChange` when it has one (fail closed: `PauseError.Permiss
 below `seconds(1)` (`PauseError.InvalidTimeout`), a closed or expired pause (`PauseError.Closed`), a deadline past the one
 the pause was made under or past its `escalationLimits` (`PauseError.EscalationLimitExceeded`), a pause whose first
 send is still in flight (`PauseError.UpdateContended`), another tenant's pause (`PauseError.UnknownPause`). Atomic in
-the store against the expiry look; no lease is taken. [Pauses → Changing a pause's deadline](Pauses#changing-a-pauses-deadline-and-reminding-before-it-942).
+the store against the expiry look; no lease is taken. [Pauses → Changing a pause's deadline](Pauses#changing-a-pauses-deadline-and-reminding-before-it-942-1307).
 
 ## `app.listPauses({ tenantId | allTenants, status?, target?, channel?, assignee?, externalRef?, expiringBefore?, includePauseIds?, limit?, cursor? })` (#943, #1307)
 
@@ -440,8 +442,8 @@ naming it, a name that is no key's text is `ValidationError.DtoInvalid`.
 
 ## `app.cancel(threadId, { tenantId, ownerId })`
 
-Aborts a running run — it stops before its next model or tool call and `execute` rejects with
-`ExecutionCancelledError` — or drops a paused one, whose pauses are withdrawn (their `resume` then
+Aborts a running run — it stops before its next model or tool call and `execute` resolves with
+`status: ExecutionStatus.Cancelled` — or drops a paused one, whose pauses are withdrawn (their `resume` then
 throws `PauseError.Closed`, `reason: cancelled`);
 `cancelled` is `false` when the thread had neither ([Cancellation and idempotency](Saga-And-Cancellation)).
 `isUndoPending: true` (#1850): the call answered before the tree had ended — it runs, or its end takes longer than
@@ -622,6 +624,22 @@ role may call it. How a pool rests at zero: [Deploying on Kubernetes](Deploying-
 `app.triggerScheduleNow(name, { idempotencyKey, actor })` and `app.readmitTenant(tenantId, { actor })` control the schedules of the
 application from an instance of any role, every tenant's. What each does and refuses: [Schedules](Schedules#what-an-operator-can-do).
 
+## The other calls
+
+| Call                                                                                   | Where it is described                                                                                     |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `app.enqueue`, `app.enqueueResume`                                                     | [Several instances → Roles and the root queue](Several-instances#roles-and-the-root-queue-1614)           |
+| `app.stop`, `app.pause`, `app.unpause` (`unpause` can answer `queued`)                 | [App → cancel](#appcancelthreadid--tenantid-ownerid-), [Several instances → Roles and the root queue](Several-instances#roles-and-the-root-queue-1614) |
+| `app.steer`                                                                            | [Pauses → Steering an execution](Pauses#steering-an-execution-appsteer-1529)                              |
+| `app.listHeld`, `app.liftHold`, `app.cancelHeld`                                       | [Held executions](Held-executions)                                                                        |
+| `app.settleOutboundCall`                                                               | [Several instances](Several-instances)                                                                    |
+| `app.eraseData`                                                                        | [Erasure](Erasure)                                                                                        |
+| `app.getExecution`, `app.listExecutions`, `app.recordFeedback`, `app.fork`             | [Execution history](Execution-history)                                                                    |
+| `app.outboundCallsOf`, `app.pendingOutboundCallsOf`, `app.auditLogOf`                  | [Observability](Observability#outbound-calls-505), [Several instances](Several-instances#the-audit-log-501) |
+| `app.reflection`                                                                       | [Observability → Reflection](Observability#reflection-what-the-runs-add-up-to-1664)                       |
+| `app.experiments`                                                                      | [Profiles and comparisons](Profiles-and-comparisons)                                                      |
+| `app.exportLiveSnapshots`, `app.activateBuild`                                         | [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)                          |
+
 ## Lifecycle hooks
 
 Four hooks, per application instance, for every component the container creates (services,
@@ -632,7 +650,7 @@ OnStop, OnDestroy`, each optional (#261):
 | ----------- | --------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `onInit`    | the component is created, its dependencies injected and past their own `onInit`   | opening its own: a connection, a pool, a warm-up |
 | `onStart`   | every component is past `onInit`; the app is ready; no `execute` yet              | what needs the whole app: a check, a log line    |
-| `onStop`    | `app.close()` or SIGTERM: no new executions are accepted, running ones go on      | stop taking work, finish its own operations      |
+| `onStop`    | `app.close()` (SIGTERM with `handleSignals`): no new executions, running ones go on      | stop taking work, finish its own operations      |
 | `onDestroy` | the running executions on this instance have finished, paused or been interrupted | closing connections, releasing resources         |
 
 <!-- snippet-context
@@ -700,6 +718,9 @@ default. Infrastructure is not an option: it is listed in `@Application({ provid
 | `processEnv`     | `process.env` (provider keys, the `env()` / `secret()` variables)                                       |
 | `meterProvider`  | none: no metrics ([Metrics](Metrics))                                                                   |
 | `tracerProvider` | none: no tracing; a `TracerProvider` or a `TracingAdapter` ([Tracing](Tracing))                         |
+| `loggerProvider` | none: log records go to the `Logger` only; an OpenTelemetry `LoggerProvider` or a `LoggingAdapter` ([Observability](Observability)) |
+| `role`           | `ExecutionRole.All`: which execution duties this process runs ([Several instances → Roles](Several-instances#roles-and-the-root-queue-1614)) |
+| `canary`         | `AGBOSS_CANARY`, else `false` ([ADR-0048](ADR-0048-Online-experiments-auto-rollback-and-build-pinned-canaries)) |
 | `handleSignals`  | `false`: no SIGTERM / SIGINT handling (see below)                                                       |
 
 The model gateway, the transports, the clock and the ids are not options: the model providers, the

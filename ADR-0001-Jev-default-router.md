@@ -2,6 +2,8 @@
 
 - **Status:** Accepted
 
+> **Today (0.1.4):** routing by a decision model stays. The project chooses the model: a router's own `model`, else `defaults.router.model`, served by a provider with a `DecisionsDriver`. The config key `kind: "llm"` is gone: a chat model named as `model` works too, and a rule needs no model at all ([Routers](Routers)). A failed decision fails the step (`StepError.Router`), which `.onError` can take.
+
 ## Context
 
 Routing is classification over a fixed set of options. Chat models do it by generating text that

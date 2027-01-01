@@ -10,8 +10,8 @@ payment (#652). This section has three pages:
 - **[Payment gateways](Payment-gateways):** the contract (G1–G6) in full, what each requirement
   gives and what breaks without it, and the capability table of ten gateways.
 
-Nothing here claims more than [Guarantees](Guarantees), which states every guarantee (P1–P5) and
-the assumptions (A1–A12) it rests on. The mechanisms are on [Several instances](Several-instances),
+Nothing here claims more than [Guarantees](Guarantees), which states every guarantee (P1–P9) and
+the assumptions (A1–A22) it rests on. The mechanisms are on [Several instances](Several-instances),
 the fault scenarios that prove them on [Guarantees across processes](Guarantees-across-processes).
 
 ## The notice
@@ -75,7 +75,7 @@ AGBoss or named as the gateway's or your application's.
   state machine (a void after a capture), signing its webhooks.
 - **The application's side:**
   - building the business key once, from the order, in one form (PS7, PS19);
-  - routing `OutboundCallInFlightError` to "payment in progress", never to a new charge (PS8);
+  - routing `OutboundCallError.InFlight` to "payment in progress", never to a new charge (PS8);
   - the aggregate's invariants, such as a balance (PS9);
   - checking a webhook's signature and reading the current status instead of trusting the event
     (PS15, PS16);
@@ -166,12 +166,12 @@ export class ChargeOrderAction {
 
 - **The key that goes out** is `call.idempotencyKey`, the same on every attempt, replay and pod.
   A gateway with a shorter limit gets a fixed-length digest of it from your adapter, never a cut
-  ([Payment gateways](Payment-gateways#rules-that-follow)).
+  ([Payment gateways](Payment-gateways#the-requirements)).
 - **An error is "not charged" only when you say so** (#657). `isDefiniteFailure(error)` returning
   `true` makes the intent `Failed`, sent again under the same key with no lookup; every other error
   — the default — leaves it pending, so the next attempt calls `reconcile` first, as after a crash.
   Mark only the gateway's refusals that moved no money
-  ([Payment gateways](Payment-gateways#rules-that-follow)).
+  ([Payment gateways](Payment-gateways#the-requirements)).
 - **`notExecuted()` only when you know.** A lookup that may lag (a search index) cannot prove a
   payment does not exist. Answer `Reconciliation.unknown(reason)`, or declare how the recovery works
   (#658, #795, #1325): `OutboundRecovery.permanentLookup(reconcile)` for a lookup that proves the

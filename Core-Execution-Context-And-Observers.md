@@ -87,14 +87,15 @@ stop its siblings, the execution pauses only when nothing else can move, and `re
 lists every waiting pause (`PendingPause`: `kind`, `respondent`, `target`, `step`, `channel?`, `itemIndex`,
 `childExecutionId`, the `input` asked with — and a `toolCall` — read after narrowing on `kind`). A pause is answered by its id, never by its thread —
 `app.resume({ pauseId, decision }, options)` — found by `(tenantId, pauseId)` anywhere in the tree
-(unknown, or another tenant's → `PauseError.UnknownPause`, `pause.unknown`); with other pauses left the
+(unknown, or another tenant's → `PauseError.UnknownPause`, `pause.unknown-pause`); with other pauses left the
 execution pauses again with the rest; the result carries `threadId` and `executionId`. Who may answer is
 the pause target's `respondent`: a `PauseRespondent.Owner` pause lists its `pauseId` in
 `result.pending` and is resumed with the thread's `ownerId` (another → `ExecutionError.ThreadOwnerMismatch`); a
 `PauseRespondent.Delegate` pause's id is the right to answer it — only its channel got it
 (`ask.pauseId`), `result.pending` leaves it out — and it is resumed with `{ actor:
 "manager-17" }`, recorded on the pause and in `onExecutionResume`; the other credential (or an empty
-`actor`) is a `pause.wrong-respondent` error. The decision is validated before
+`actor`) is `PauseError.PermissionDenied` (`pause.permission-denied`). A pause that names assignees is
+answered by one of them only (Wiki → [Pauses](Pauses#who-may-answer-a-pause-that-names-assignees-1520)). The decision is validated before
 it is recorded — a `ToolCallApprovalDecisionDto` (`approved`, `reason?`, `overrideInput?`
 only with `approved: true`, checked by the tool's input), else `ValidationError.DtoInvalid` and the pause
 keeps waiting:
@@ -129,7 +130,7 @@ and in the execution's spend when the step takes the answer, and traced (`channe
 A **code interpreter** has no `prompt` and no `model` — the class's `interpret(input)` (`implements
 ChannelInterpreterHandler<Self>`, `deps` like any component), created by the container, returns its
 outcome (#267 S124): `ChannelInterpretation.understood(decision)` — validated like any decision — or
-`ChannelInterpretation.notUnderstood({ reason })` for a reply it cannot read (a plain object does not
+`ChannelInterpretation.notUnderstood(reason)` for a reply it cannot read (a plain object does not
 compile); a `throw` is for an unexpected crash only. Either kind reads in the pause's execution frame — its
 `ExecutionContext` has the tenant, the owner and the waiting step, and the rate limits see the
 tenant. A model interpreter reads the question and the reply through the application's and the
@@ -215,7 +216,7 @@ export class DepositToolApproval {}
 ```
 
 A code interpreter returns its outcome: `ChannelInterpretation.understood({ approved: true })` for a
-button value it knows, `ChannelInterpretation.notUnderstood({ reason: "not a button value" })` for
+button value it knows, `ChannelInterpretation.notUnderstood("not a button value")` for
 anything else (Wiki → Pauses has the whole class).
 
 **Who answered each pause (#267 S107).** `app.resume(…, { record: true })` (or `execute`) returns
@@ -566,7 +567,7 @@ the sweep, runs `onStop`, waits for the running executions up to the shutdown ti
 `@Application({ executionLimits: { shutdownTimeout } })`, `app.close({ timeout })`, default `seconds(25)` — then
 interrupts them: each call rejects with `ApplicationStoppingError`, without `onExecutionError`, releases its
 lease at once and stays `running`, so another instance continues it without waiting for the lease
-to expire. `createApp` calls `app.close()` on SIGTERM / SIGINT (a second signal interrupts at once)
+to expire. With `handleSignals: true` (default `false`) `createApp` calls `app.close()` on SIGTERM / SIGINT (a second signal interrupts at once)
 until the close finishes; `testWith` never listens.
 
 <!-- snippet-context

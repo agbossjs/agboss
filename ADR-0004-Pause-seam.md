@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Issue:** #32 (epic #26)
 
+> **Today (0.1.4):** replaced in practice. Pauses, their stores and the channels that ask are part of the core: `@Tool({ approval })`, `.toExternalTask(…)`, `app.resume` ([Pause seam](Pause-seam), [Pauses](Pauses)). An approval waits inside the agent's loop, and a resume goes on from there ([ADR-0015](ADR-0015-Own-agent-loop)).
+
 ## Context
 
 The core ends a run at a terminal node; a follow-up is a new run in the thread. Some projects need

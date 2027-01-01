@@ -3,6 +3,8 @@
 - **Status:** Accepted (#500)
 - **Issue:** #500 (part of #479; PostgreSQL in #482)
 
+> **Today (0.1.4):** an application calls `Idempotency.runOnce({ name, key?, ttl, execute })`, not the repository. `execute` is asynchronous on every store, SQLite included, and is handed no transaction: a repository writes through its connection's `requireTransaction()`. `SyncWorkRequiredError` is gone; `ttl` and `maxResultSize` belong to each call, not to the application ([Several instances](Several-instances#the-fenced-effect-500)).
+
 ## Context
 
 #471 gave every step a fencing token (`executionContext.fence`). An application that writes business

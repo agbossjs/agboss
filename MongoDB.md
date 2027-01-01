@@ -10,39 +10,40 @@ transactions — so it is also the proof that the store contracts are not shaped
 
 ## The stores
 
-The lease, fenced-effect and outbound-call stores declare `static store = { backend: "mongodb" }`: list the
-three together ([Your own store → One transactional backend](Your-own-store#one-transactional-backend-526)).
+The lease, fenced-effect and outbound-call stores declare `static store = { backend: "mongodb" }`: the
+three go together ([Your own store → One transactional backend](Your-own-store#one-transactional-backend-526)).
 
-```ts no-check: needs @agboss/mongodb — the providers of an application on MongoDB alone
+```ts no-check: needs @agboss/mongodb — an application on MongoDB alone
+import { Application, DatabaseStorage, secret } from "@agboss/core";
+import { days } from "@agboss/core/units";
+import { MongoDriver } from "@agboss/mongodb";
+
+@DatabaseStorage({
+  driver: MongoDriver({ url: secret("MONGODB_URL") }),
+  auditLogTtl: days(30),
+  ledgerEntriesTtl: days(30),
+})
+export class DeskDatabaseStorage {}
+
 @Application({
   name: "desk",
   version: "1.0.0",
-  providers: [
-    MongoCheckpointSaver,
-    MongoChildExecutionQueueRepository,
-    MongoCostLedgerRepository,
-    MongoExecutionHistoryRepository,
-    MongoExecutionAuditLogRepository,
-    MongoExecutionLeaseRepository,
-    MongoExecutionRecordRepository,
-    MongoExecutionTreeRepository,
-    MongoFencedEffectRepository,
-    MongoMeshRequestRepository,
-    MongoOutboundCallRepository,
-    MongoPausedExecutionRepository,
-    MongoRateLimitRepository,
-  ],
+  storage: DeskDatabaseStorage, // none of the stores is listed in `providers`
 })
 export class DeskApplication {}
 ```
 
-A fenced effect's work gets the transaction, `{ session, db }`, and writes its business documents
-with `{ session }` — a write without it is outside the guarantee.
+The driver creates every store of the package on the instance's one client: the durable root queue of
+`app.enqueue` (`MongoRootExecutionQueueRepository`), execution streams and the A2A task and message
+stores among them.
 
-An application that serves A2A (`@A2AEndpoint`) also lists `MongoA2ATaskRepository` (#824): a message
-and its task are accepted in one transaction, so the same `messageId` sent to two pods at once
-starts one execution; without it the application does not assemble (`[a2a.task-store-not-shared]`,
-[A2A](A2A)).
+`execute` of `runOnce` is handed nothing: a repository takes the transaction, `{ session, db }`, from
+`MongoConnection`'s `requireTransaction()` and writes its business documents with `{ session }` — a
+write without it is outside the guarantee.
+
+For an application that serves A2A (`@A2AEndpoint`), `MongoA2ATaskRepository` (#824) accepts a message
+and its task in one transaction, so the same `messageId` sent to two pods at once
+starts one execution ([A2A](A2A)).
 
 ## What the deployment must give
 

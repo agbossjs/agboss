@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Issue:** #78
 
+> **Today (0.1.4):** a profile is a file of `src/config/` (`<name>.config.ts` or `<name>.config.yaml`), selected by `--profile` or `createApp(App, { profile })`; it changes settings, never the flow ([Profiles and comparisons](Profiles-and-comparisons), [Configuration](Configuration)).
+
 ## Context
 
 Turn versions were opaque hashes; comparing two configurations meant remembering what changed and

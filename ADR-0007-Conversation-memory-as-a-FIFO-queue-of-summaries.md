@@ -7,6 +7,8 @@
   its thread, never after a turn (S132, [Memory Management](Memory-Management))
 - **Issue:** #77
 
+> **Today (0.1.4):** the settings have other names: `turnsBetweenCompactions` (was `every`), `summaryQueueLength` (was `keep`), `uncompactedTurns` (was `historyLimit`). How much of a thread is stored is set by the required `keptHistory` ([Memory Management](Memory-Management)).
+
 ## Context
 
 Readers saw only the last `historyLimit` turns verbatim: long conversations forgot their start, and

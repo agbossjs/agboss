@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Issue:** #151 (parent #119, decisions of #112, #113, #115)
 
+> **Today (0.1.4):** a provider is a `@ModelProvider({ driver, … })` class: its driver (`OpenRouterDriver`, `AnthropicDriver`, `OpenAiCompatibleDriver`, `DecisionsDriver`, …) replaces `serves` and the provider base classes. Providers are listed in `@Application({ providers })` ([Model providers](Model-providers)).
+
 ## Context
 
 Models came from one hard-wired OpenRouter factory and a Jev client; timeouts and retries were

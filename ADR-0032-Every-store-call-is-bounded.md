@@ -3,6 +3,8 @@
 - **Status:** Accepted (#928)
 - **Issue:** #928 (after #923, #720, #909; followed by #1017)
 
+> **Today (0.1.4):** the errors are `StoreError.OutcomeUnknown` and `StoreError.CallTimeout` (were `StoreOutcomeUnknownError` and `StoreCallTimeoutError`).
+
 ## Context
 
 A store that accepts a connection and never answers held a step, its promise and — on PostgreSQL —

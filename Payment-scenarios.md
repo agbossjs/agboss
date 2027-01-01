@@ -5,8 +5,8 @@ in each (#653). For each scenario, five things:
 
 - **Wrong:** what goes wrong without protection. The full example does exactly this.
 - **AGBoss:** the mechanism that stops it.
-- **Guarantee:** the guarantee it rests on, `P1`–`P5` of [Guarantees](Guarantees), with the
-  assumptions (`A1`–`A12`) it needs. When an assumption does not hold, the guarantee does not
+- **Guarantee:** the guarantee it rests on, `P1`–`P9` of [Guarantees](Guarantees), with the
+  assumptions (`A1`–`A22`) it needs. When an assumption does not hold, the guarantee does not
   either.
 - **Boundary:** where the framework's job ends and the gateway's (`G1`–`G6`,
   [Payment gateways](Payment-gateways)) or the application's begins.
@@ -78,7 +78,7 @@ The gateway charged, but the answer was lost.
   classified so; the default, anything unclassified, is unknown).
 - **Boundary:** an error the application marks definite while the gateway did charge is resent
   without a lookup — safe only while the gateway keeps the key. Mark only the errors your gateway
-  documents as "nothing was processed" ([Payment gateways](Payment-gateways#rules-that-follow)).
+  documents as "nothing was processed" ([Payment gateways](Payment-gateways#the-requirements)).
 - **Proof:** `s14-ambiguous-answer-reconciled` — the gateway charges and its answer is lost (a 502),
   the pod is killed in the failed tree's undo, the gateway forgets the key, the order is paid
   again: reconciled, one payment; its sabotage (every error definite, as before #657) pays twice
@@ -185,7 +185,8 @@ version.
 - **Guarantee:** P1, P3. Assumptions: A1, A6.
 - **Boundary:** while intents are in flight, keep three things the same across versions: the
   business key's text, the effect's name and the request the fingerprint is made of. Set
-  `shutdownTimeout` below the platform's grace period.
+  `shutdownTimeout` below the platform's grace period, and close the app on `SIGTERM`
+  (`createApp(App, { handleSignals: true })` or `serveAppHttp`; by default `createApp` takes no signal).
 - **Proof:** `s01-sigterm-drains`, `s01b-sigterm-shorter-than-step`, `s11-short-grace`,
   `s11b-shutdown-timeout-above-grace`. Full example: `ps12`.
 
@@ -370,9 +371,11 @@ weekend, an operator's retry, a customer paying again the next day.
     the pending attempt started (`lookup.attemptStartedAt`) and how old the key is
     (`lookup.keyAge`, from the first attempt), on the store's clock — the database's own on
     PostgreSQL, the same on every pod and after a takeover. A call that declares the key's replay — `recovery: OutboundRecovery.replayWithin(window)` or `lookupWithin(window, …)`, the gateway's
-    retention (Stripe `hours(24)`, Checkout.com `hours(72)`, Adyen `hours(168)`) — sends
+    retention (Stripe `hours(24)`, Adyen `hours(168)`) — sends
     again only while `keyAge + timeout` is below the window; past it, or with the age
     unknown, nothing is sent: `OutboundCallError.Unreconciled`, the execution held for an operator (#1843).
+    Checkout.com keeps a key `hours(72)` but saves only a 2xx answer, so it runs a repeat after a 5xx again:
+    a replay alone is no recovery there, look the payment up.
 - **Guarantee:** P3. Assumptions: A7 (G3), A12 (retention), A15 (honest classification) and A16
   (the window at most the gateway's documented minimum, declared with `replayWithin` or `lookupWithin`
   wherever a resend relies on a replay — every call says its recovery, #795).

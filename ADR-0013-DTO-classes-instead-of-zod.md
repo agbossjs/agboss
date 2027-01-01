@@ -3,6 +3,8 @@
 - **Status:** Accepted (supersedes the zod part of [ADR-0003](ADR-0003-Typed-tools-and-MCP-facades))
 - **Issue:** #118 (spikes #113, #115)
 
+> **Today (0.1.4):** the decision stands; every DTO class name ends in `Dto` ([ADR-0019](ADR-0019-Flow-as-paths-with-path-scope)), so the names in this record (`FileRead`, `FileContent`, `TextAnswer`) are old. The current ones: [Standard DTOs](Standard-DTOs).
+
 ## Decision
 
 - Data shapes — tool inputs and outputs, server tools — are **classes with one field decorator per

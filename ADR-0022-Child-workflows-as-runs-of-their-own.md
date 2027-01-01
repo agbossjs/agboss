@@ -3,6 +3,8 @@
 - **Status:** Accepted (#333 S3, S4) — reverses #263 S24; implemented in #333 PR 1–4
 - **Issue:** #333 (the epic); #360 (cross-instance cancel, its PR 0)
 
+> **Today (0.1.4):** the placements are `ChildPlacement.CurrentProcess` (the default, was `ParentInstance`), `AnyWorker` (was `AnyInstance`), `OtherWorker` and `IsolatedWorker`. Placement is never written in the flow: the child's own `@Workflow({ placement })` says it, else `@Application({ defaults: { workflows: { placement } } })` ([Workflow as a step](Workflow-as-a-step#on-any-instance-333-pr-2)).
+
 ## Context
 
 A child workflow (#263) — `.toWorkflow(W)`, `route(W)`, `.toParallelWorkflows(W, …)`, `ThisWorkflow`

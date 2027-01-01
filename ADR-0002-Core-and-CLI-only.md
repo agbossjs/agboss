@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Issue:** #12 (triage of triggers: #5–#11, closed as not planned)
 
+> **Today (0.1.4):** replaced in practice. AGBoss is a framework with packages, not a template; the entry point is `createApp(App)` and `app.execute` ([App](App)), not `runAgent` / `createAppDeps`. The core now ships what this decision left out: durable executions, a root queue, [schedules](Schedules), channels, HTTP and A2A listeners ([Architecture](Architecture)).
+
 ## Context
 
 Triage for running agents from outside the CLI produced a service: HTTP server, async runs with a

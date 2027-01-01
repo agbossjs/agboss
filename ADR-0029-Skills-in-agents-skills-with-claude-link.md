@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Issue:** #983 (refines ADR-0021, #305)
 
+> **Today (0.1.4):** there are three managed skills, `agboss`, `agboss-evolve` and `agboss-pipeline`, each in its own folder of `.agents/skills/`.
+
 ## Context
 
 ADR-0021 put the project skills in `.claude/skills/agboss/`, which only Claude Code (and Cursor,

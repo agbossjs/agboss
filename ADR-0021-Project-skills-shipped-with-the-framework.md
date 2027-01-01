@@ -3,6 +3,8 @@
 - **Status:** Accepted; the location of the managed folder is superseded by ADR-0029
 - **Issue:** #305
 
+> **Today (0.1.4):** besides the folder, which [ADR-0029](ADR-0029-Skills-in-agents-skills-with-claude-link) moved and commits, the package now ships three skills: `agboss`, `agboss-evolve` and `agboss-pipeline`.
+
 ## Context
 
 Projects are written and changed by coding agents (Claude Code, Cursor, Codex). Their models do not

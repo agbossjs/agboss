@@ -8,7 +8,7 @@ own venv, `uv sync --frozen`).
 ## What runs
 
 - **The TCK**: tag `1.0.0.alpha3`, commit `5daf0144b4a4adbdefb62180739b13c5bd7d8196`, Python 3.12,
-  the JSON-RPC transport (the only binding AGBoss 0.1.1 serves). Pinned in
+  the JSON-RPC transport (the only binding an AGBoss agent serves). Pinned in
   `packages/agboss/tests/a2a-tck/tck-expected.json`.
 - **The agent**: the conformance application `packages/agboss/tests/a2a-tck/tck.application.ts`,
   served by the real `a2aHttpListener` on `127.0.0.1` (`tck-serve.ts`). One exported skill — the TCK
@@ -29,12 +29,17 @@ own venv, `uv sync --frozen`).
 
 ## The results (5daf014)
 
-| Run | Tests passed | failed | skipped | MUST requirements passing |
-| --- | --- | --- | --- | --- |
-| as published | 69 | 7 | 189 | 50 |
-| with `tck-defects.patch` | 88 | 1 | 176 | 66 of 67 |
+The JSON-RPC tests, as `tck-expected.json` pins them:
 
-The tests skipped are the gRPC and HTTP+JSON variants (no such interface on the card), the push
+| Run | Tests | passed | failed | skipped |
+| --- | --- | --- | --- | --- |
+| as published | 87 | 64 | 8 | 15 |
+| with `tck-defects.patch` | 99 | 83 | 1 | 15 |
+
+As published, every failure is one of the two TCK defects below, six of them `MUST` requirements. With the patch no `MUST`
+requirement fails: the one failure is a `MAY` ([below](#what-agboss-does-not-do-expected-failures)).
+
+The requirements that do not run on JSON-RPC, or are not triggered, are the gRPC and HTTP+JSON variants (no such interface on the card), the push
 notification methods (`capabilities.pushNotifications: false`), and requirements this TCK does not
 automate (authorization, signed cards, binding equivalence, a client's version header). The job
 prints every requirement that does not pass with its reason.
@@ -54,7 +59,7 @@ prints every requirement that does not pass with its reason.
   (`ErrorInfo` reason `CONTENT_TYPE_NOT_SUPPORTED`); with no `expected_error`, the TCK takes any
   error as a failure. The patch declares it.
 
-### What AGBoss 0.1.1 does not do (expected failures)
+### What AGBoss does not do (expected failures)
 
 - **CORE-HIST-004 (MAY)**: no task history beyond the status message.
 
@@ -63,8 +68,8 @@ prints every requirement that does not pass with its reason.
 - **DM-MSG-001 (MUST)**: the conformance agent exposes a second skill, `tck-message-workflow-start`,
   that answers with a direct `Message` (`A2AReply.Message`, "Direct message response"); the TCK
   names no skill, so the adapter (`tck-serve.ts`) names it in a `tck-message-response-*` message's
-  `metadata[A2A_SKILLS_EXTENSION].skill`, and every other scenario runs the expose's `defaultSkill`,
-  the task skill. 67 of 67 `MUST` requirements pass — see
+  `metadata[A2A_SKILLS_EXTENSION].skill`, and every other scenario runs the endpoint's `defaultSkill`,
+  the task skill. See
   [A2A → direct replies](A2A#direct-replies--a2areplymessage-860).
 
 ## Passing since #859

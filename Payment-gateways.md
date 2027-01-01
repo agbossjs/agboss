@@ -15,56 +15,70 @@ with or endorsed by any of them ([the notice](Payments#the-notice)).
 
 | # | Requirement | What AGBoss gives with it | Without it |
 | --- | --- | --- | --- |
-| G1 | Accepts a client idempotency key per request | A resend after `notSent()` or a definite failure (the same key) is deduplicated by the gateway | A crash after sending can charge twice; only `reconcile` with G2 prevents it |
-| G2 | Finds a payment by that key, or by a client reference you set | `reconcile` asks what happened: never a blind resend | An unknown outcome stays `unknown`: `OutboundCallUnreconciledError`, a person decides |
-| G3 | Keeps keys at least as long as the longest recovery: the lease (30 s), the sweep (30 s), a pause or an operator's retry, stated in days | Replays inside the window are safe; declared as the call's `notSent: { trust: NotSentTrust.KeyReplay, keyRetention }`, a replay past it is refused (#658, #795) | A late replay after the window is a new charge — unless `keyRetention` refuses it |
+| G1 | Accepts a client idempotency key per request | A resend after `Reconciliation.notExecuted()` or a definite failure (the same key) is deduplicated by the gateway | A crash after sending can charge twice; a lookup (G2) prevents it only when the first request is no longer on its way |
+| G2 | Finds a payment by that key, or by a client reference you set | The call's `recovery` asks what happened: never a blind resend | An unknown outcome stays unknown: `OutboundCallError.Unreconciled`, the execution is [held](Held-executions), a person decides |
+| G3 | Keeps keys at least as long as the longest recovery: the lease (30 s), the sweep (30 s), a pause or an operator's retry, stated in days | Replays inside the window are safe; declared as the call's `recovery: OutboundRecovery.replayWithin(window)`, a replay past it is refused (#658, #795) | A late replay after the window is a new charge — unless the declared window refuses it |
 | G4 | Returns the first response on a repeat | A repeat carries the real receipt | A repeat cannot be told from a new charge |
 | G5 | Refuses the same key with other parameters | A bug or a tampered request is caught at the gateway too | Only AGBoss's own check catches it (a business key's fingerprint, #508) |
-| G6 | Tells late outcomes: a status API or webhooks | `unknown` turns into a decision later | Pending intents need manual review |
+| G6 | Tells late outcomes: a status API or webhooks | An unknown outcome turns into a decision later | Pending intents need manual review |
 
 ## Can I be charged twice?
 
 | The gateway supports | A crash before the answer | A provider error, then a retry | A late replay (days later) |
 | --- | --- | --- | --- |
-| G1 + G2 + G3 | No: `reconcile` finds the payment by its key | No: an error of unknown outcome is reconciled first (#657); a definite one moved no money | No: `reconcile` finds it by a reference that does not expire |
-| G1 + G3, no G2 | No while the key lives, if you make `reconcile` answer `notSent()` and rely on G1 to deduplicate, and declare `NotSentTrust.KeyReplay` with its `keyRetention`; with `unknown()`, a person decides | No, the same way | No: past `keyRetention` the replay is refused, a person decides (#658) |
-| G2, no G1 | No: `reconcile` finds it, if it looks the payment up by your reference | No: the error is of unknown outcome unless you mark it definite, so `reconcile` decides (#657) | No while `reconcile` still finds it by your reference; **yes** once the gateway no longer finds it |
-| Neither | **Yes**: nothing can tell what happened; `reconcile` can only answer `unknown` | **Yes** | **Yes** |
+| G1 + G2 + G3 | No: the lookup finds the payment, and the gateway takes a resend that meets a first request still on its way as the same payment | No: an error of unknown outcome is looked up first (#657); a definite one moved no money | No: a pending call is looked up by a reference that does not expire; a completed one replays its stored receipt for the call's `ttl` |
+| G1 + G3, no G2 | No: with `OutboundRecovery.replayWithin(window)` the call is sent again under its key only while the gateway keeps the key; a lookup that answers `Reconciliation.unknown(reason)` leaves it to a person | No, the same way | No: past the window the replay is refused, a person decides (#658) |
+| G2, no G1 | **Possible**: the lookup, by your reference, finds a payment that was made; but a first request still on its way when the lookup answers "not there" and the resend are two charges, and no key stops the second | **Possible**, the same way; otherwise the lookup decides (#657) | No while the lookup still finds it by your reference; **yes** once the gateway no longer finds it |
+| Neither | **Yes, if it is sent again**: nothing can tell what happened, so the lookup may only answer `Reconciliation.unknown(reason)`, and a person decides | **Yes, if it is sent again** | **Yes, if it is sent again** |
 
-Rules that follow:
+The table is about one call, known by its business key ([Several instances](Several-instances#business-idempotency-keys-508)),
+while AGBoss keeps its row. A pending call is never removed. A completed one is kept for the call's
+`ttl`: after it, the same order is a new call, and a new charge once the gateway has forgotten the key too. Keep a
+lasting "paid" record per order ([PS17](Payment-scenarios#ps17-the-idempotency-key-expires-before-a-retry)).
+
+### Rules that follow
 
 - **Mark an error definite only when the gateway says nothing was charged (#657).** An error
-  `send` throws is of unknown outcome by default: the intent stays `Pending`, and the next attempt
-  asks `reconcile` before anything is sent again. Return `true` from `isDefiniteFailure(error)`
+  `send` throws is of unknown outcome by default: the intent stays `Pending`, the execution is
+  [held](Held-executions) (`effect-outcome-unknown`, #1843; `onUnknown: "fail"` gives the error to the
+  workflow instead), and the call's `recovery` runs before anything is sent again. Return `true` from `isDefiniteFailure(error)`
   only for an answer the gateway documents as final and money-free: a request refused by its
   validation (a 400 naming a parameter), a card decline (Stripe's 402 `card_error`). Never for a
   5xx (Stripe saves even a 500 under the key; Checkout.com saves no 4xx or 5xx, so a repeat runs
   again), a 409 "a request with this key is in progress", a 429, a reset connection, a DNS failure
   or the SDK's own timeout, which come after or regardless of the gateway acting. When in doubt,
-  leave it out: an unknown error costs one lookup, a wrong "definite" can cost a second charge.
-- **Say how far `notSent()` is trusted — every call does (#658, #795).** `notSent` is required on
-  every `send`. `reconcile` gets `lookup.attemptStartedAt` and `lookup.keyAge` (the store's clock).
-  If your `notSent()` means "send it again under the key and let the gateway replay the first
-  answer" — a gateway with no lookup, or a search that lags —, declare `notSent: { trust:
-  NotSentTrust.KeyReplay, keyRetention }` with the gateway's documented minimum (Stripe `hours(24)`,
-  Checkout.com `hours(72)`, Adyen `hours(168)`): past it the framework sends nothing and fails the
-  step with `OutboundCallUnreconciledError` for a person. A lookup that proves a payment never
-  arrived — the gateway's own records, by a reference that does not expire (a refunds list, an
-  order's GET) — is `notSent: { trust: NotSentTrust.Lookup }`, trusted at any age. A call that says
-  neither is refused before anything is sent (`InvalidNotSentTrustError`).
+  leave it out: an unknown error costs a lookup or a person's look, a wrong "definite" can cost a second charge.
+- **Say how an unknown outcome is recovered — every call does (#658, #795, #1317).** `recovery` is
+  required on every `Idempotency.sendOnce`. A lookup gets `lookup.attemptStartedAt` and `lookup.keyAge`
+  (the store's clock), and answers `Reconciliation.completed(result)`, `.notExecuted()` or `.unknown(reason)`:
+  - `OutboundRecovery.permanentLookup(lookup)`: the gateway's own records, by a reference that does
+    not lag or expire (a refunds list, an order's GET). Its `notExecuted()` is trusted at any age.
+  - `OutboundRecovery.lookupWithin(window, lookup)`: a lookup that may miss a payment (a search that
+    lags). Its `notExecuted()` sends the call again under the same key, so that the gateway replays its first
+    answer, only inside the window.
+  - `OutboundRecovery.replayWithin(window)`: no lookup; the call is sent again under its key, only
+    inside the window. After an error (not a crash) the execution waits for a person: AGBoss
+    [asks again by itself](Held-executions) only where there is a lookup.
+
+  The window is the gateway's documented minimum key retention (Stripe `hours(24)`, Adyen
+  `hours(168)`). It must be above the call's `timeout` and at most its `ttl`. Once the key's age plus the call's
+  `timeout` reaches it, the framework sends nothing: `OutboundCallError.Unreconciled`, for a person. Do not
+  rely on a replay alone where the gateway saves no answer for an error: Checkout.com runs a repeat of a
+  5xx again, so look the payment up. A `recovery` that is missing or not valid is refused before
+  anything is recorded or sent (`OutboundCallError.InvalidRecovery`).
 - **A send that never returns is bounded, and then G1 is what prevents a second charge.** Another
-  instance sees a pending call in flight while its holder's lease is live — for at most
-  `@Application({ outboundCalls: { attemptTimeout } })` (default `minutes(2)`, from the attempt's
-  start) plus up to the lease's 30 s. A send still hung past this bound can coincide with a
-  reconcile and a resend; the provider must deduplicate on `call.idempotencyKey` (G1). The hung
-  send's own answer, when it comes, is fenced and logged (`outbound-call.answered-after-hand-over`),
-  never stored ([Several instances](Several-instances#business-idempotency-keys-508)).
-- **Fit the key to the gateway, never by cutting it.** `call.idempotencyKey` has no fixed length:
-  the step's key and the call's name (about 60 characters with a UUID execution id), or the tenant,
-  the URI-encoded business key and the name (up to hundreds). A gateway with a shorter limit —
-  Adyen takes 64 characters, Square 45, CardCom 25 — gets a fixed-length digest of it from your
-  adapter, such as its SHA-256 in base64url (43 characters; for CardCom its first 25, 150 bits):
-  the same call always sends the same key and two calls never share one. A key cut short can make two orders one payment ([#532](https://github.com/agbossjs/agboss/issues/532)).
+  instance sees a pending call in flight while its holder's lease is live: for at most the call's
+  `timeout` (required, at most 24 hours, from the attempt's start) plus up to the lease's 30 s. A send still
+  hung past this bound can coincide with a lookup and a resend; the provider must deduplicate on
+  `call.idempotencyKey` (G1). The hung send's own answer, when it comes, is fenced and logged
+  (`outbound-call.answered-after-hand-over`), never stored
+  ([Several instances](Several-instances#business-idempotency-keys-508)).
+- **Fit the key to the gateway with `call.shortKey`.** `call.idempotencyKey` is always 43 characters of
+  base64url: an HMAC of the call's key under the application's `idempotencySecret`, never the business
+  key itself. It fits Stripe (255), Adyen (64) and Square (45). For a shorter limit take
+  `call.shortKey(25)` (CardCom; 16 to 43 characters, 25 of them carry 150 bits), and `lookup.shortKey(25)` in the
+  lookup: the same call always sends the same key. Never cut a business key of your own: that can make
+  two orders one payment ([#532](https://github.com/agbossjs/agboss/issues/532)).
 - **Make the business key once, in one form.** Two texts that look the same are two keys to
   AGBoss and to the gateway: a key with a zero-width space, a bidi control or "e" + U+0301 would be
   a second charge of one order, and so would `" order-1"`, `"order-1 "`, `"order  1"` or a
@@ -72,15 +86,15 @@ Rules that follow:
   non-NFC text; #547: a space other than U+0020 or a line or paragraph separator, and a U+0020 at
   an edge or doubled; #556: a character that renders as nothing — a variation selector, so an
   emoji with U+FE0F too, a Hangul filler, the combining grapheme joiner —, private use, a
-  noncharacter, an unassigned code point, the braille blank U+2800 — `InvalidBusinessKeyError`
+  noncharacter, an unassigned code point, the braille blank U+2800 — `IdempotencyError.InvalidKey`
   naming the rule), so normalize an imported
   identifier where it enters your system (`text.normalize("NFC")`, invisible characters stripped,
   spaces trimmed, collapsed and made U+0020) and never fold case or width afterwards
   ([Several instances](Several-instances#business-idempotency-keys-508)).
-- **Look up by key, not by the request.** `reconcile` gets the request as stored, masked by the PII
-  policies; `lookup.idempotencyKey` is what the gateway knows the call by.
-- **Keep keys longer than your longest recovery.** A paused execution answered tomorrow replays
-  its step tomorrow.
+- **Look up by key or by your own reference, not by the stored request.** `lookup.storedRequest` is
+  masked by the PII policies; `lookup.idempotencyKey` is what the gateway knows the call by.
+- **Keep keys longer than your longest recovery.** An execution taken over or lifted from a hold
+  tomorrow runs its step again tomorrow. Give the call a `ttl` at least that long too.
 
 ## The ten gateways
 
@@ -96,7 +110,7 @@ rely on a row.
 2. a way to learn the outcome of a request whose answer was lost (G2). That is a read by a key, a
    reference or an id the application holds before money moves, or a replay of the same key
    inside a **documented** retention window. With only the replay, support is bounded by that
-   window: past it, `reconcile` answers `unknown`.
+   window: past it, the outcome stays unknown, for a person.
 
 A duplicate check that refuses a repeat, with no documented machine-readable answer, is not a key.
 A gateway whose API docs are not public is not supported.
@@ -183,30 +197,32 @@ All read 2026-11-01.
 ### What it means
 
 - **Stripe:** reconcile by your own reference in `metadata`. The search lags, so an empty search
-  is not "not sent": inside the 24 h a replay under the same key is the safe answer (`notSent()`
-  sends it again, and Stripe returns the first payment); later, `unknown`.
-- **Adyen:** no read API. Inside 7 days, `notSent()` replays the key and gets the first response.
-  Past that, `unknown`. A capture's or refund's answer only says it was received: its outcome is a
+  is not "not sent": use `OutboundRecovery.lookupWithin(hours(24), …)`. Inside the 24 h `notExecuted()` sends
+  it again under the same key, and Stripe returns the first payment; later it stays unknown.
+- **Adyen:** no read API: `OutboundRecovery.replayWithin(hours(168))`. Inside 7 days the resend under the
+  same key gets the first response. Past that, the outcome stays unknown. A capture's or refund's answer only says it was received: its outcome is a
   webhook, stored by your code.
-- **Both:** declare the key's replay and its retention (`notSent: { trust: NotSentTrust.KeyReplay,
-  keyRetention: hours(24) }` for Stripe, `hours(168)` for Adyen, #658, #795). A `notSent()` that replays the key is then sent only while the key is younger than
-  that by `attemptTimeout`; later, nothing is sent and a person decides. `lookup.keyAge` tells a
-  `reconcile` of its own the same age, on the store's clock.
+- **Both:** the call is sent again only while the key's age plus the call's `timeout` is below the
+  window (#658, #795); later, nothing is sent and a person decides. `lookup.keyAge` tells a lookup
+  the same age, on the store's clock.
 - **PayPal:** money moves at the capture (or authorize), never at the order's creation. Keep the
   order id the first call returned, and reconcile a capture by the order's GET. A repeat returns
   the current status, not the first answer.
 - **Checkout.com:** reconcile by `reference`, set to the order. The reference is not unique, so
   match the reference, the amount and the currency of every hit. A 4xx or 5xx is not saved under the key: a repeat runs again — so a 5xx is never
-  `isDefiniteFailure` (#657): it stays pending and is reconciled by `reference`.
-- **CardCom:** charges only. Send `ExternalUniqUniqTranIdResponse: true` and a 25-character key,
+  `isDefiniteFailure` (#657): it stays pending and is reconciled by `reference`. Checkout.com does not document whether the list lags.
+  The [`checkout-com`](https://github.com/agbossjs/agboss-examples/tree/main/12-payment-gateways/src/gateways/checkout-com)
+  example uses `OutboundRecovery.permanentLookup`, which trusts an empty list at any age and sends the charge again. If you
+  cannot show that your list never lags, answer `Reconciliation.unknown(reason)` for an empty list, so that a person decides.
+- **CardCom:** charges only. Send `ExternalUniqUniqTranIdResponse: true` and a 25-character key (`call.shortKey(25)`),
   and reconcile by `GetTransactionByExternalUniqTran`. A refund is not keyed by the gateway:
-  AGBoss never sends it twice itself, but one whose answer is lost is `unknown`, for a person.
+  AGBoss never sends it twice itself, but one whose answer is lost stays unknown, for a person.
   Webhooks are unsigned: re-query before trusting one.
 
 ## The checklist, offline
 
-`paymentGatewayChecklist` (`@agboss/core/testing`) probes G1–G5 through your adapter and returns
-one result per requirement, with its evidence. Against `FakePaymentGateway` it runs offline in a
+`paymentGatewayChecklist` (`@agboss/core/testing`) probes G1–G5 through your adapter (`send`, and
+`lookup` when the gateway has one) and returns one result per requirement, with its evidence. Against `FakePaymentGateway` it runs offline in a
 test; against your gateway's sandbox you run it by hand. G6 needs the gateway's own events and is
 not probed.
 
@@ -219,6 +235,7 @@ import { expect, it } from "vitest";
 import {
   FakePaymentGateway,
   GatewayCheckStatus,
+  GatewayRequirement,
   paymentGatewayChecklist,
   VirtualClock,
 } from "@agboss/core/testing";
@@ -230,10 +247,11 @@ it("our gateway's capabilities, as the checklist sees them", async () => {
 
   const report = await paymentGatewayChecklist({
     send: (charge) => gateway.charge(charge), // your adapter: amount + idempotencyKey → receipt
+    // lookup: (key) => gateway.lookup(key), // when yours finds a payment by its key
     clock, // moves the gateway's time for G3; without it G3 is skipped
   });
 
-  const lookup = report.results.find((result) => result.requirement === "G2");
+  const lookup = report.results.find((result) => result.requirement === GatewayRequirement.LookupByKey);
   expect(lookup?.status).toBe(GatewayCheckStatus.Failed);
   expect(lookup?.evidence).toMatch(/reconciliation cannot work/);
 });
