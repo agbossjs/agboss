@@ -41,10 +41,10 @@ request leaves unanswered:
 - **G3 personal data against domain data** — `@PiiPolicy` for people, never for prices or volumes a
   later node reads.
 - **G4 bounds** — `@Budget` per execution, tenant and day, `loopPolicy`, `holdPolicy` and who is told.
-- **G5 topology** — only for a cloud target: `ExecutionRole` split.
+- **G5 topology** — one process or an `ExecutionRole` split; for a cloud target also the secrets.
 
-A conversational app (a support desk) usually opens G2 and G3 only; a high-frequency harness (candles,
-telemetry) opens G1 to G4 and G5 for the cloud. A question for a conversational app:
+A conversational app (a support desk) opens G2 to G5; a high-frequency harness (candles, telemetry)
+opens all five. A question for a conversational app:
 
 ```question
 Situation: your support desk answers customers on a chat and keeps each conversation so an agent can read the thread later.

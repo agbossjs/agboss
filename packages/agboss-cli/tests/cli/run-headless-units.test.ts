@@ -118,10 +118,10 @@ describe("tty-guard unit branches", () => {
     });
     expect(plain.code).toBe("usage.tty-required");
     expect(plain.message).toContain(
-      "agboss create asks questions on a terminal: pass --yes to take the defaults without one",
+      "agboss create asks questions on a terminal: without one, a coding agent first asks the person (retention, budgets, personal data, where it runs); --yes takes the defaults for what nobody answered",
     );
     expect(plain.advice).toEqual({
-      hint: "pass --yes (and optional --agents / --tools / --mcp / --rag flags) for non-interactive project creation",
+      hint: "working for a person: ask them first what the project does, how long data is kept, what a run may cost, which data is personal and where it runs; then pass --yes with --agents / --tools / --mcp / --rag. In CI pass --yes",
       nextCommand: "agboss create desk --yes",
     });
 

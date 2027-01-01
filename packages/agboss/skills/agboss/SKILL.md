@@ -1,6 +1,6 @@
 ---
 name: agboss
-description: How to write and change AGBoss applications (decorators, the flow DSL, DI, budgets, tests, CLI). Use on any task in this project that touches src/, tests/ or an agboss command.
+description: How to create, write and change AGBoss applications (decorators, the flow DSL, DI, budgets, tests, CLI). Use BEFORE running any agboss command, `npx agboss create <name>` above all, even when that command is the whole request - it says what to ask the person first. Use on any task that touches src/ or tests/ of an AGBoss project.
 license: Apache-2.0
 metadata:
   agboss-version: "0.1.3"
@@ -17,6 +17,20 @@ and a CLI. This file is always read first; it routes every task to one reference
 reference before writing code: the names here are the installed version's, and older names you may
 remember (`thinking`, `timeoutMs`, `createApp(Workflow)`, `ctx`, zod schemas, `ToolFailedError`,
 `@Guardrail`, `@ChannelRole`, `@PauseListener`, `@A2AExpose`, built-in model providers) do not exist.
+
+## Before `npx agboss create`: ask, then run
+
+`--yes` fills in every policy nobody chose: budgets, and history kept for ever. So with a person in the
+conversation, first read `references/00-quiz-protocol.md`, then, in this order:
+
+1. **Language.** The request is only a command, code or a log: your whole first reply is the one-line
+   question which language they prefer. Run nothing yet.
+2. **The policies.** Ask every open decision of the protocol's section 2, and wait for the answers. A
+   description of the product is not an answer about retention, money or personal data.
+3. **Only then** `npx agboss create <name> --yes …`, and write the answers into the generated files.
+
+A shell without a terminal, or no question tool, does not mean that nobody is there: end your reply
+with the question. Skip the quiz only in CI, or when the person tells you to take the defaults.
 
 ## The 11 invariants
 

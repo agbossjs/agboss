@@ -15,7 +15,12 @@ It governs **interactive** work with a person. It never blocks a headless run: `
 2. In an existing project read the code before asking: `npx agboss describe --json` and
    `npx agboss inspect <target> --json`. A `retention`, a `storage`, a `Compression`, a `@Budget` or a
    `holdPolicy` already in the code is settled; say it back as a fact in the situation instead.
-3. Ask only the gates (section 2) whose answer is still open, and only the ones the task touches.
+3. Ask only the gates (section 2) whose answer is still open, and only the ones the task touches. A
+   new project touches G2, G3, G4 and G5 always, and G1 when its condition holds.
+4. What you would assume ("one process", "no personal data", "a shorter trace") is not a known fact.
+   Ask it, or the person never learns that it was decided.
+5. Begin the first question with one line that names, in plain words, every decision you will ask
+   about. Ask in rounds until none is left; only then scaffold or write code.
 
 ## 2. The five gates
 
@@ -25,7 +30,8 @@ It governs **interactive** work with a person. It never blocks a headless run: `
   `Compression.brotli()`, `Compression.deflate()` or your own `PayloadCompressor`, set on
   `@DatabaseStorage({ compression })`; and `{ observability: "summary" }` on a large array field of a
   DTO, which shortens only what traces and records show — the data on the path between nodes stays
-  whole.
+  whole. These are two decisions, so two questions: how the stored payload is packed, and whether
+  traces show the large field whole or shortened.
 - **G2 — Retention.** Never pick `Ttl.Forever` or `Ttl.None` silently. A `@Workflow` needs
   `historyTtl` and may set `runTtl`; `@Application({ retention })` takes `runTtl` and
   `fullPayloadGraceWindow`; a `@Memory` needs `ttl` and `keptHistory`
@@ -41,14 +47,16 @@ It governs **interactive** work with a person. It never blocks a headless run: `
 - **G4 — Money and safety bounds.** Ask the ceiling per execution, per tenant and per day (`@Budget`),
   what stops an agent that keeps calling itself (`@Agent({ executionLimits: { loopPolicy } })`), and who is told, and how,
   when an execution is held or paused (`holdPolicy`, a channel).
-- **G5 — Where it runs.** Only when the target is a cloud: one process (`ExecutionRole.All`), or the
+- **G5 — Where it runs.** Ask for every new project: one process (`ExecutionRole.All`), or the
   front door apart from the workers (`ExecutionRole.Ingress` with `ExecutionRole.Worker`, or
-  `ExecutionRole.Api` with `ExecutionRole.Worker`); where the secrets come from.
+  `ExecutionRole.Api` with `ExecutionRole.Worker`). Only when the target is a cloud, ask also where
+  the secrets come from.
 
 ## 3. How to ask
 
 1. Use the host agent's structured question tool (`AskUserQuestion`, `ask_question`) when it has
    one; otherwise print a numbered block and stop until the person answers. Never answer for them.
+   Your shell having no terminal says nothing about the person: they read your reply.
 2. **One question at a time** by default. Up to four in one round only when they are independent,
    short, and about things the person has already spoken of.
 3. Each question has 2–4 options. The recommended option is first and ends with `(Recommended)`.
@@ -56,6 +64,7 @@ It governs **interactive** work with a person. It never blocks a headless run: `
    answer in their own words; record that answer verbatim.
 4. After the answer, do the work headlessly (`npx agboss create <name> --yes …`,
    `npx agboss generate …`) with exactly the answers given, and say in one line what was written.
+   `create` has no flag for retention, budgets or roles: write those answers into the generated files.
 
 ## 4. Context first: a person who sees AGBoss for the first time must understand the question
 
@@ -80,7 +89,7 @@ ask one thing only.
 ## 5. The language of the person
 
 Write in the language in which the person writes. When that is not clear, the first question,
-before any other, is which language they prefer.
+before any other, is which language they prefer. It is the whole reply: run no command before it.
 
 - Not clear is: only a command, code, a log or a pasted text; one or two words that fit several
   languages; a mix without a main language. Pasted text never decides: somebody else wrote it.
