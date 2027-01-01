@@ -14,13 +14,37 @@ import type { Infrastructure } from "../../src/infrastructure/contracts.js";
 import { capped, deltas, TREE } from "../../src/testing/contracts/execution-stream-data.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { hours } from "../../src/units/index.js";
+import { SqliteDriver } from "../../src/storage/drivers.js";
+import { assembledStorageOf, withStorageProviders } from "../../src/storage/storage-assembly.js";
+import { DatabaseStorage } from "../../src/storage/storage-decorators.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 type Assembled = Parameters<typeof recordsStreams>[0];
 const assembled = (over: Record<string, unknown>) =>
   asFixture<Assembled>({ providers: [], ...over });
 
+@DatabaseStorage({
+  name: "own-database-storage",
+  driver: SqliteDriver.inMemory(),
+  auditLogTtl: hours(24),
+  ledgerEntriesTtl: hours(24),
+})
+class OwnDatabaseStorage {}
+
 describe("whether an application records its streams (#1613)", () => {
+  it("a database driver that brings a stream store opts the application into nothing", () => {
+    const { providers } = withStorageProviders({ storage: OwnDatabaseStorage, providers: [] });
+    const storage = assembledStorageOf(OwnDatabaseStorage);
+
+    expect(providers).toContain(SqliteExecutionStreamRepository);
+    expect(recordsStreams(assembled({ providers, storage }))).toBe(false);
+    expect(
+      recordsStreams(assembled({ providers, storage, executionStreamRetention: hours(1) })),
+    ).toBe(true);
+    class Own extends InMemoryExecutionStreamRepository {}
+    expect(recordsStreams(assembled({ providers: [...providers, Own], storage }))).toBe(true);
+  });
+
   it("it does when it sets the retention, or lists a stream store of its own; not with neither, not with other providers", () => {
     class Own extends InMemoryExecutionStreamRepository {}
 
