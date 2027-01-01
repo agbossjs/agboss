@@ -3,7 +3,7 @@ import type { RagSearchResultDto } from "../../rag/dto.js";
 import type { JsonPrimitive } from "../../infrastructure/fenced-effect.repository.js";
 import { chunkMarkdown, ftsQuery } from "../../rag/sqlite-fts-chunks.js";
 import { requireFts5 } from "../../rag/sqlite-fts-schema.js";
-import type { RagRetrieval, RagRetrieveOptions } from "../../rag/types.js";
+import type { RagStandIn } from "../../rag/loaded-read.js";
 import { usd } from "../../units/index.js";
 import { TestSetupError } from "../errors.js";
 
@@ -24,12 +24,6 @@ export interface RagFixtureDocument {
   readonly scopeId?: string;
 }
 
-/** The retrieval a fixture stands in for: `fetch` of `knowledgeRetrieveOf`. */
-export type RagFixtureFetch = (
-  query: string,
-  options: RagRetrieveOptions<unknown>,
-) => Promise<RagRetrieval>;
-
 const MAX_CHUNK = 800;
 
 const scopeKeyOf = (tenantId: string | undefined, scopeId: string | undefined): string =>
@@ -39,11 +33,18 @@ const scopeKeyOf = (tenantId: string | undefined, scopeId: string | undefined): 
 const documentKey = ({ tenantId, scopeId }: RagFixtureDocument): string =>
   scopeKeyOf(tenantId, scopeId ?? tenantId);
 
+/** A scope none of the documents belongs to is empty. */
+const emptinessOf = (documents: readonly RagFixtureDocument[]): RagStandIn["isEmpty"] => {
+  const loaded = new Set(documents.map(documentKey));
+  return ({ tenantId, scopeId }) => Promise.resolve(!loaded.has(scopeKeyOf(tenantId, scopeId)));
+};
+
 /**
  * An in-memory SQLite FTS5 index of the documents (the same chunking, query and BM25 as
- * `SqliteFtsRagSource`), read by the scope key of each retrieval: the passages of that scope only.
+ * `SqliteFtsRagSource`), read by the scope key of each retrieval: the passages of that scope only. A scope with no
+ * document of its own is empty, as an index never built is.
  */
-export function fixtureFetchOf(documents: readonly RagFixtureDocument[]): RagFixtureFetch {
+export function fixtureStandInOf(documents: readonly RagFixtureDocument[]): RagStandIn {
   let db: DatabaseSync | undefined;
   const open = (): DatabaseSync => {
     if (db !== undefined) return db;
@@ -65,7 +66,7 @@ export function fixtureFetchOf(documents: readonly RagFixtureDocument[]): RagFix
     db = created;
     return created;
   };
-  return (query, { topK, signal, tenantId, scopeId }) => {
+  const retrieve: RagStandIn["retrieve"] = (query, { topK, signal, tenantId, scopeId }) => {
     signal.throwIfAborted();
     const match = ftsQuery(query);
     if (match === undefined) return Promise.resolve({ results: [], costUsd: usd(0) });
@@ -91,4 +92,5 @@ export function fixtureFetchOf(documents: readonly RagFixtureDocument[]): RagFix
     });
     return Promise.resolve({ results, costUsd: usd(0) });
   };
+  return { retrieve, isEmpty: emptinessOf(documents) };
 }

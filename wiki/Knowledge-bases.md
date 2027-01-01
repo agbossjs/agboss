@@ -9,13 +9,14 @@ tokens into the budgets, tracing — so a caller cannot bypass any of it: `retri
 [ADR-0010](ADR-0010-RAG-as-a-contract).
 
 <!-- snippet-context
-import type { RagIndexReport, RagRetrieval, RagRetrieveOptions, RagIndexOptions } from "@agboss/core/rag";
+import type { RagEmptyOptions, RagIndexReport, RagRetrieval, RagRetrieveOptions, RagIndexOptions } from "@agboss/core/rag";
 -->
 
 ```ts no-check: the contract in outline, declarations only
 abstract class RagSource<TFilter = never> {
   protected abstract retrieve(query: string, options: RagRetrieveOptions<TFilter>): RagRetrieval | Promise<RagRetrieval>;
   protected index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>; // optional: build / update one scope's index
+  protected isEmpty?(options: RagEmptyOptions): boolean | Promise<boolean>; // required with `index`: has the scope no documents?
   resolveScope?(context: TContext): string; // RagScope.Custom only
   fingerprint?(): Promise<string>; // an identity of the data it serves (an eval replay keys on it)
   search(query: string, options?: { topK?: number; filter?: TFilter }): Promise<RagSearchResultsDto>;
@@ -129,7 +130,7 @@ export class SearchCompanyDocsTool {
 | Way              | What happens                                                                                   | On error                       |
 | ---------------- | ---------------------------------------------------------------------------------------------- | ------------------------------ |
 | `rag: [Docs]`    | before the agent's loop the core retrieves `topK` results for its input message, appended as `Knowledge (<name>):` | the step fails (no silent turn without its knowledge) |
-| a `@Tool` / `@Action` that calls `search(query)` | the agent decides when and what to search; `@BeforeTool` / `@AfterTool`, `timeout`, `maxResultSize` apply as to any tool | returned to the model (any tool) |
+| a `@Tool` / `@Action` that calls `search(query)` | the agent decides when and what to search; `@BeforeTool` / `@AfterTool`, `timeout`, `maxResultSize` apply as to any tool | returned to the model (any tool); [an empty index](#an-index-with-no-documents) and a [failed reranker](#reranking) fail the step |
 
 Both ask the model to cite `[source]`. A tool can compose several knowledge bases or filter by
 metadata (`RagSource<TFilter>`, `search(query, { filter })`). Omitting `topK`, `scope` or `retrieve`
@@ -227,6 +228,11 @@ re-index (what a `RetrievalExpectation` names); `deleteScope` of one scope erase
 another scope of the tenant and the same id in another tenant stay —; and `deleteScope` with no `scopeId`
 erases every scope of the tenant and no other tenant's. A source of a `Tenant`, `Owner` or `Custom` scope
 without `deleteScope` fails both erasure cases.
+
+Two cases prove `isEmpty`, for every retrieval the source serves: an index never built is empty, one with documents is
+not, whatever a query finds, and it is empty again once its documents are gone or its scope is erased; another tenant's
+documents, and the same scope id in another tenant, do not fill it. A source with an `index` and no `isEmpty` fails them;
+one with neither skips them, saying why.
 
 A **shared** source (`scope: RagScope.Shared`) says so to the suite. In place of the isolation cases
 it checks that every asker — the fifteen near-identical ids too — gets the same results for the
@@ -536,6 +542,59 @@ the span `rag:<name>`. The output of a search tool never holds cost or tokens.
 npx agboss rag index --tenant acme   # every knowledge base of the application [--rag company_docs]
 # company_docs: 3 documents, 5 chunks, 0 unchanged · $0.000000
 ```
+
+### An index with no documents
+
+An agent whose documents were never loaded must not answer as if it had read them. When a search finds nothing, the
+core asks the source whether the index of that scope holds any documents. If it holds none, the step fails with
+`StepError.RagIndexEmpty` (`step.rag-index-empty`), which names the knowledge base, whose documents are missing and the
+command that loads them:
+
+```text
+Knowledge base "company_docs": its index holds no documents of this execution's tenant — load them with
+`agboss rag index --rag company_docs --tenant <id>`, or declare @Rag({ onEmptyIndex: EmptyIndexPolicy.Continue })
+to go on without them
+```
+
+The ids of the tenant, the owner or the custom scope are not in the message. The failure is the same for the
+context (`rag: [Docs]`) and for a `search` of a tool or an action, in a child workflow and in a dry run. The model never
+sees it as a tool error, nothing retries it, and `.onError(StepError.RagIndexEmpty, …)` may take it. What the search cost
+is billed. Once the documents are loaded, the next execution reads them without a restart.
+
+Where a scope may have no documents yet (a new tenant, an owner who uploaded nothing), say so on the knowledge base:
+
+```ts
+import { EmptyIndexPolicy, Rag, RagScope, SqliteFtsRagSource } from "@agboss/core/rag";
+
+@Rag({
+  name: "tenant_docs",
+  description: "The documents a tenant uploaded",
+  scope: RagScope.Tenant,
+  topK: 4,
+  onEmptyIndex: EmptyIndexPolicy.Continue, // the search finds nothing and the step goes on
+})
+export class TenantDocs extends SqliteFtsRagSource {
+  constructor() {
+    super({ directory: "docs", path: ".agboss/rag/tenant-docs.sqlite" });
+  }
+}
+```
+
+| `onEmptyIndex`                        | The scope has no documents | Its documents do not match the query |
+| ------------------------------------- | -------------------------- | ------------------------------------ |
+| `EmptyIndexPolicy.FailStep` (default) | the step fails             | no results, the step goes on         |
+| `EmptyIndexPolicy.Continue`           | no results, the step goes on | no results, the step goes on       |
+
+- **Cost.** A search with results asks nothing more. Only one that found nothing makes one existence check.
+- **Retrieval by meaning.** With `mode: "dense"` or `"hybrid"`, documents indexed without vectors count as no documents.
+  A hybrid search whose words match still answers from them, so the missing vectors show up only when the words find
+  nothing.
+- **Your own source.** A source with an `index` implements `isEmpty({ tenantId, scopeId, scope, retrieval, signal })`; without it
+  the application does not assemble (`[rag.empty-check-missing]`). Answer by the same scope key as `retrieve`, with an
+  existence check and not a count. A `filter` is not passed: documents that a filter leaves out are no match. A source
+  with neither method (a search API) keeps no index the core can call empty, so its empty answer is always no match; it
+  may implement `isEmpty` alone, and then the error names no command.
+- **Replays.** A fork or a shadow run that answers from the kept searches does not ask the index again.
 
 ## The reference implementation — `SqliteFtsRagSource`
 

@@ -8,7 +8,7 @@ import { checkRags } from "../../rag/rag-checks.js";
 import { rerankerKeyOf } from "../scripted-gateway.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
-import { fixtureFetchOf, type RagFixtureDocument } from "./unit-rag-documents.js";
+import { fixtureStandInOf, type RagFixtureDocument } from "./unit-rag-documents.js";
 import { callFrameOf, UnitSite } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
@@ -28,7 +28,8 @@ export interface RagUnitOptions<
   /**
    * Inline documents in place of the source's own: its `retrieve` is not called, an in-memory
    * SQLite FTS5 index of these answers (the scope of each call picks the documents of its
-   * `tenantId` / `scopeId`); the reranker, the scope and the cost stay the pipeline's.
+   * `tenantId` / `scopeId`); the reranker, the scope and the cost stay the pipeline's. A scope none of them
+   * belongs to is an empty index (`StepError.RagIndexEmpty`, unless `@Rag({ onEmptyIndex })` says `Continue`).
    */
   readonly documents?: readonly RagFixtureDocument[];
 }
@@ -53,7 +54,7 @@ export function ragUnit<
   checkRags([rag]); // as assembly does
   const site = new UnitSite(
     options,
-    options.documents === undefined ? {} : { ragFetch: fixtureFetchOf(options.documents) },
+    options.documents === undefined ? {} : { ragStandIn: fixtureStandInOf(options.documents) },
   );
   const found = meta.reranker === undefined ? undefined : componentOf(meta.reranker);
   if (found?.kind === "reranker")

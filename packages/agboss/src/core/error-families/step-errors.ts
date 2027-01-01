@@ -35,6 +35,7 @@ export type StepError =
   | StepError.Guardrail
   | StepError.ToolBlocked
   | StepError.RerankFailed
+  | StepError.RagIndexEmpty
   | StepError.Memory
   | StepError.ModelFileLimit
   | StepError.FileMaskingFailed
@@ -137,6 +138,21 @@ export declare namespace StepError {
   /** A reranker failed. */
   export type RerankFailed = PaidErrorVariant<StepErrorKind.RerankFailed, "step.rerank-failed"> &
     StepCoordinates & { readonly rag: string; readonly reranker: string };
+  /**
+   * A knowledge base was searched and its index holds no documents for the scope (`EmptyIndexPolicy.FailStep`, the
+   * default): they were never loaded. `command` builds the index; absent for a source that is filled another way. Never
+   * retried: nothing changes until the documents are loaded.
+   */
+  export type RagIndexEmpty = PaidErrorVariant<
+    StepErrorKind.RagIndexEmpty,
+    "step.rag-index-empty"
+  > &
+    StepCoordinates & {
+      readonly rag: string;
+      /** Whose documents are missing; the scope's id is never named. */
+      readonly scope: import("../../rag/types.js").RagScope;
+      readonly command?: string | undefined;
+    };
   /** A memory's compaction failed. */
   export type Memory = PaidErrorVariant<StepErrorKind.Memory, "step.memory"> &
     StepCoordinates & { readonly memory: string };
@@ -186,6 +202,7 @@ export const StepError: FamilyConstructor<
     Guardrail: StepError.Guardrail;
     ToolBlocked: StepError.ToolBlocked;
     RerankFailed: StepError.RerankFailed;
+    RagIndexEmpty: StepError.RagIndexEmpty;
     Memory: StepError.Memory;
     ModelFileLimit: StepError.ModelFileLimit;
     FileMaskingFailed: StepError.FileMaskingFailed;
@@ -221,6 +238,7 @@ export const StepError: FamilyConstructor<
     Guardrail: MORE_STEP_SPECS.guardrail,
     ToolBlocked: MORE_STEP_SPECS.toolBlocked,
     RerankFailed: MORE_STEP_SPECS.rerankFailed,
+    RagIndexEmpty: MORE_STEP_SPECS.ragIndexEmpty,
     Memory: ["a memory's compaction failed"],
     ModelFileLimit: MORE_STEP_SPECS.modelFileLimit,
     FileMaskingFailed: MORE_STEP_SPECS.fileMaskingFailed,

@@ -4,11 +4,13 @@ import {
   canDeleteScope,
   deleteScopeOf,
   indexOf,
+  isEmptyOf,
   retrieveOf,
   RagSource,
 } from "../../../src/rag/rag-source.js";
 import type {
   RagDeleteOptions,
+  RagEmptyOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,
@@ -80,6 +82,10 @@ class LeakyVectors extends RagSource {
         };
       }),
     }));
+  }
+
+  protected override isEmpty({ retrieval: _r, ...scope }: RagEmptyOptions): Promise<boolean> {
+    return isEmptyOf(this.scoped, scope);
   }
 
   protected override deleteScope(options: RagDeleteOptions): Promise<number> {

@@ -1,10 +1,19 @@
 import { afterEach, describe, it } from "vitest";
 import { rerankedRetrieval } from "../../rag/rerank.js";
-import { canDeleteScope, deleteScopeOf, indexOf, retrieveOf } from "../../rag/rag-source.js";
+import {
+  canDeleteScope,
+  canTellEmpty,
+  deleteScopeOf,
+  hasIndex,
+  indexOf,
+  isEmptyOf,
+  retrieveOf,
+} from "../../rag/rag-source.js";
 import { RagScope } from "../../rag/types.js";
 import { boundRerankerOf, describeAsk, hybridContextOf, scopeOf } from "./rag-source-policy.js";
 import { RAG_SOURCE_CASES } from "./rag-source.cases.js";
 import { HYBRID_CASES } from "./rag-source-hybrid.cases.js";
+import { EMPTY_INDEX_CASES } from "./rag-source-empty.cases.js";
 import {
   liveSignal,
   type ContractRetrieve,
@@ -18,7 +27,8 @@ import {
  * `ragSourceContract(target)`: the rules every knowledge base source keeps, as the core's reference
  * `SqliteFtsRagSource` runs them — registered as `RAG source contract (<name>)`, each case on a
  * fresh source: scope isolation (near-identical ids too), re-indexing that replaces, `topK`, the
- * abort signal, a cost the ledger can add, well-formed results. With `rerank: { by }` every
+ * abort signal, a cost the ledger can add, well-formed results, an index never built told from a query
+ * that matches nothing (`isEmpty`). With `rerank: { by }` every
  * retrieval goes through that reranker under `RerankFailurePolicy.FailStep`: one that throws or
  * returns a passage that is no candidate fails the case.
  *
@@ -41,7 +51,7 @@ export function ragSourceContract<TSource extends object>(
     );
   describe(`RAG source contract (${target.name})`, () => {
     if (target.reset !== undefined) afterEach(target.reset);
-    for (const contractCase of [...RAG_SOURCE_CASES, ...HYBRID_CASES]) {
+    for (const contractCase of [...RAG_SOURCE_CASES, ...EMPTY_INDEX_CASES, ...HYBRID_CASES]) {
       if (!contractCase.scopes.includes(scope)) continue;
       it(contractCase.name, async (vitest) => {
         const context = await contextOf(target, scope);
@@ -53,6 +63,11 @@ export function ragSourceContract<TSource extends object>(
               ? `the source does not serve ${describeAsk(needs)} (its static capabilities)`
               : `the source declares no static capabilities: its ${describeAsk(needs)} is not proven — declare them to run this case`,
           );
+          return;
+        }
+        const note = contractCase.skips?.(context);
+        if (note !== undefined) {
+          vitest.skip(note);
           return;
         }
         await contractCase.run(context);
@@ -117,14 +132,14 @@ function observedSource(own: object, scope: RagScope, calls: ObservedRagCall[]):
     return report;
   };
   const deleteScope: ContractSource["deleteScope"] = (options) => deleteScopeOf(own, options);
+  const isEmpty: ContractSource["isEmpty"] = (options) => isEmptyOf(own, carried(options));
   return {
     retrieve,
     ...(hasIndex(own) ? { index } : {}),
     ...(canDeleteScope(own) ? { deleteScope } : {}),
+    ...(canTellEmpty(own) ? { isEmpty } : {}),
   };
 }
-
-const hasIndex = (own: object): boolean => typeof Reflect.get(own, "index") === "function";
 
 /** A case's retrieval: the source's own, or through the core's reranking. */
 function retrieveThrough<TSource extends object>(

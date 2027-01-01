@@ -517,6 +517,7 @@ export interface AgentSettings extends ModelSettings {
         name: string;
         topK: number;
         scope: RagScope;
+        onEmptyIndex?: EmptyIndexPolicy | undefined;
         rerank?: {
             reranker: string;
             candidates: number;
@@ -5338,7 +5339,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "memory.kept-history-required" | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "limits.max-takeovers-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "application.records-backend-undeclared" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | ReflectionRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "memory.kept-history-required" | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "limits.max-takeovers-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | "rag.empty-check-missing" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "application.records-backend-undeclared" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | ReflectionRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -13883,6 +13884,8 @@ export interface StepDefaulted {
     // (undocumented)
     QualityGate: "component" | "nodeId" | "visitNumber";
     // (undocumented)
+    RagIndexEmpty: "component" | "nodeId" | "visitNumber";
+    // (undocumented)
     RerankFailed: "component" | "nodeId" | "visitNumber";
     // (undocumented)
     Router: ("component" | "nodeId" | "visitNumber") | "router";
@@ -13920,7 +13923,7 @@ export interface StepEffects {
 }
 
 // @public
-export type StepError = StepError.Agent | StepError.AgentAnswerInvalid | StepError.QualityGate | StepError.Action | StepError.ActionOutcomeUnknown | StepError.CodeTimeout | StepError.Router | StepError.RouterDecision | StepError.ExternalTask | StepError.PauseExpired | StepError.Arbiter | StepError.QuorumNotReached | StepError.Child | StepError.ChildWorkerUnavailable | StepError.Guardrail | StepError.ToolBlocked | StepError.RerankFailed | StepError.Memory | StepError.ModelFileLimit | StepError.FileMaskingFailed | StepError.TranscriptionIncomplete;
+export type StepError = StepError.Agent | StepError.AgentAnswerInvalid | StepError.QualityGate | StepError.Action | StepError.ActionOutcomeUnknown | StepError.CodeTimeout | StepError.Router | StepError.RouterDecision | StepError.ExternalTask | StepError.PauseExpired | StepError.Arbiter | StepError.QuorumNotReached | StepError.Child | StepError.ChildWorkerUnavailable | StepError.Guardrail | StepError.ToolBlocked | StepError.RerankFailed | StepError.RagIndexEmpty | StepError.Memory | StepError.ModelFileLimit | StepError.FileMaskingFailed | StepError.TranscriptionIncomplete;
 
 // @public
 export namespace StepError {
@@ -13984,6 +13987,11 @@ export namespace StepError {
         readonly reason: string;
         readonly expired?: readonly string[] | undefined;
     };
+    export type RagIndexEmpty = PaidErrorVariant<StepErrorKind.RagIndexEmpty, "step.rag-index-empty"> & StepCoordinates & {
+        readonly rag: string;
+        readonly scope: RagScope;
+        readonly command?: string | undefined;
+    };
     export type RerankFailed = PaidErrorVariant<StepErrorKind.RerankFailed, "step.rerank-failed"> & StepCoordinates & {
         readonly rag: string;
         readonly reranker: string;
@@ -14026,6 +14034,7 @@ export const StepError: FamilyConstructor<StepError, {
     Guardrail: StepError.Guardrail;
     ToolBlocked: StepError.ToolBlocked;
     RerankFailed: StepError.RerankFailed;
+    RagIndexEmpty: StepError.RagIndexEmpty;
     Memory: StepError.Memory;
     ModelFileLimit: StepError.ModelFileLimit;
     FileMaskingFailed: StepError.FileMaskingFailed;
@@ -14066,6 +14075,8 @@ export enum StepErrorKind {
     QualityGate = "quality-gate",
     // (undocumented)
     QuorumNotReached = "quorum-not-reached",
+    // (undocumented)
+    RagIndexEmpty = "rag-index-empty",
     // (undocumented)
     RerankFailed = "rerank-failed",
     // (undocumented)
@@ -16439,6 +16450,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Guardrail".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ToolBlocked".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "RerankFailed".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "RagIndexEmpty".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Memory".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ModelFileLimit".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "FileMaskingFailed".
@@ -16456,6 +16468,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Guardrail".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ToolBlocked".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "RerankFailed".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "RagIndexEmpty".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ModelFileLimit".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "FileMaskingFailed".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "TranscriptionIncomplete".

@@ -43,6 +43,10 @@ export class EnvRag extends RagSource {
   }
 
   /** The number of documents is the folder's name length: the run shows which value it got. */
+  protected override isEmpty(): boolean {
+    return false;
+  }
+
   protected override index(_options: RagIndexOptions): RagIndexReport {
     return { documents: this.config.docs.length, chunks: 1, skipped: 0 };
   }

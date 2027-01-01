@@ -2,7 +2,7 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import type { RagRuntime } from "../rag/rag-source.js";
 import type { RecordedRerankerMeta } from "../rag/reranker.decorator.js";
-import { RerankFailurePolicy, type KnowledgeSource } from "../rag/types.js";
+import { EmptyIndexPolicy, RerankFailurePolicy, type KnowledgeSource } from "../rag/types.js";
 import {
   declaresRetrieval,
   resolvedRetrievalOf,
@@ -137,11 +137,13 @@ export const ragSettings = (
 ): AgentsConfigOf<string>["agents"][string]["rag"] & {} =>
   (agent.rag ?? []).map((cls) => {
     const meta = ragMeta(cls);
-    const { name, topK, scope } = meta;
+    const { name, topK, scope, onEmptyIndex } = meta;
     return {
       name,
       topK,
       scope,
+      // the default is no setting: only a base that may go on without its documents says so
+      ...(onEmptyIndex === EmptyIndexPolicy.Continue ? { onEmptyIndex } : {}),
       ...rerankSettingOf(meta),
       ...embeddingSettingOf(cls),
       ...retrievalSettingOf(cls),

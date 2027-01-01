@@ -80,6 +80,7 @@ shape:
   reflection.unbounded-ttl reflection.invalid-reservoir reflection.invalid-window reflection.invalid-duration
   reflection.invalid-judge
   rag.invalid-dimensions rag.invalid-retrieval rag.invalid-fusion rag.unsupported-capability
+  rag.empty-check-missing
   schedule.calendar-search-window-invalid schedule.cron-invalid schedule.cron-unreachable schedule.input-conflict
   schedule.input-invalid schedule.input-missing schedule.interval-invalid schedule.misfire-grace-invalid
   schedule.option-invalid schedule.timezone-invalid schedule.timezone-required

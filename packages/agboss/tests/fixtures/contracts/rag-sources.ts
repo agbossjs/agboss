@@ -2,6 +2,7 @@ import { usd, type Usd } from "../../../src/units/index.js";
 import { RagSource } from "../../../src/rag/rag-source.js";
 import type {
   RagDeleteOptions,
+  RagEmptyOptions,
   RagIndexReport,
   RagIndexOptions,
   RagRetrieval,
@@ -28,6 +29,8 @@ export interface ConnectorFlaws {
   readonly costUsd?: number;
   /** #1519: an id that changes on every retrieval, not `${source}#${chunkIndex}`. */
   readonly unstableIds?: boolean;
+  /** What `isEmpty` answers whatever the scope holds, or by every scope's documents together. */
+  readonly empty?: "always" | "never" | "by-every-scope";
   /** #1519: an erasure of one scope that erases every scope. */
   readonly erasesEverything?: boolean;
 }
@@ -83,6 +86,14 @@ export class MemorySource extends RagSource {
       results: taken.map(({ chunk, score }) => ({ ...chunk, id: idOf(chunk.source), score })),
       costUsd: (this.flaws.costUsd ?? 0) as Usd,
     });
+  }
+
+  protected override isEmpty({ scopeId }: RagEmptyOptions): boolean {
+    const { empty } = this.flaws;
+    if (empty === "always" || empty === "never") return empty === "always";
+    if (empty === "by-every-scope")
+      return ![...this.chunks.values()].some((chunks) => chunks.length > 0);
+    return (this.chunks.get(this.key(scopeId ?? ""))?.length ?? 0) === 0;
   }
 
   /** #1471: the scope's chunks and documents gone (every scope of the tenant: its own scope, keyed by its id). */

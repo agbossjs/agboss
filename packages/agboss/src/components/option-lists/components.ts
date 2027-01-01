@@ -83,6 +83,7 @@ export const RAG_KEYS = optionKeys<RagOptions>()([
   "scope",
   "topK",
   "reranker",
+  "onEmptyIndex",
   "version",
   "embeddingModel",
   "dimensions",

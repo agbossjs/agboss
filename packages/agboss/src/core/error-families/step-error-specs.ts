@@ -38,6 +38,7 @@ export enum StepErrorKind {
   Guardrail = "guardrail",
   ToolBlocked = "tool-blocked",
   RerankFailed = "rerank-failed",
+  RagIndexEmpty = "rag-index-empty",
   Memory = "memory",
   ModelFileLimit = "model-file-limit",
   FileMaskingFailed = "file-masking-failed",
@@ -143,6 +144,7 @@ export interface StepDefaulted {
   Guardrail: "component" | "nodeId" | "visitNumber";
   ToolBlocked: "component" | "nodeId" | "visitNumber";
   RerankFailed: "component" | "nodeId" | "visitNumber";
+  RagIndexEmpty: "component" | "nodeId" | "visitNumber";
   ModelFileLimit: "component" | "nodeId" | "visitNumber";
   FileMaskingFailed: "component" | "nodeId" | "visitNumber";
   TranscriptionIncomplete: "component" | "nodeId" | "visitNumber";

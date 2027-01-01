@@ -93,6 +93,29 @@ export interface RagRetrieveOptions<TFilter = never> {
   readonly queryVector?: Float32Array;
 }
 
+/** What a source is asked before a search that found nothing counts as "no match" (`RagSource.isEmpty`). */
+export interface RagEmptyOptions {
+  /** The scope the search read, as its `retrieve` was given it; none for `RagScope.Shared`. */
+  readonly tenantId?: string;
+  readonly scopeId?: string;
+  /** The `@Rag`'s declared scope. */
+  readonly scope?: RagScope;
+  readonly signal: AbortSignal;
+  /** How the search read (its `@Rag`'s resolved `retrieval`): what it reads has to hold something — its vectors too. */
+  readonly retrieval?: ResolvedRagRetrievalPolicy;
+}
+
+/** What a search does when the index of its scope holds no documents at all: the default is `FailStep`. */
+export enum EmptyIndexPolicy {
+  /** `step.rag-index-empty` fails the step (the default): the documents were never loaded. */
+  FailStep = "fail-step",
+  /** The search finds nothing and the step goes on: a scope with no documents yet is legitimate. */
+  Continue = "continue",
+}
+
+/** The code of a search over an index with no documents under `EmptyIndexPolicy.FailStep`. */
+export const RAG_INDEX_EMPTY_CODE = "step.rag-index-empty";
+
 /** What one index build is asked for. */
 export interface RagIndexOptions {
   /** The scope (its tenant and its id) to build or update: index into it only; none for `RagScope.Shared`. */

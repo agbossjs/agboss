@@ -21,6 +21,10 @@ export class OwnerNotesRag extends RagSource {
     return { results: [] };
   }
 
+  protected override isEmpty(): boolean {
+    return false;
+  }
+
   // the documents say whose index was built: the tenant and the owner both
   protected override index({ tenantId, scopeId }: RagIndexOptions): RagIndexReport {
     return {

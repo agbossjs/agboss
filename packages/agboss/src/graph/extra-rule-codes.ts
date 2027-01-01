@@ -132,6 +132,8 @@ export type ExtraRuleCode =
   | "rag.invalid-retrieval"
   | "rag.invalid-fusion"
   | "rag.unsupported-capability"
+  // a source that builds an index says when it holds nothing, reported by `src/rag/empty-index-checks.ts`
+  | "rag.empty-check-missing"
   | EvalRuleCode
   | FileRuleCode
   | HistoryTtlRuleCode

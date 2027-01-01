@@ -7,7 +7,7 @@ import { ModelKind } from "../models/model-kind.js";
 import { z } from "zod";
 import { RagRetrievalSettingSchema } from "./rag-retrieval-schema.js";
 import { ReasoningEffort, type Reasoning } from "../models/reasoning.js";
-import { RagScope, RerankFailurePolicy } from "../rag/types.js";
+import { EmptyIndexPolicy, RagScope, RerankFailurePolicy } from "../rag/types.js";
 import { CachedPart, CacheRetention, type PromptCaching } from "../models/prompt-caching.js";
 import { CompactionStrategy, CUSTOM_COMPACTION } from "../memory/memory.decorator.js";
 
@@ -161,6 +161,8 @@ export const AgentSettingsSchema = ModelSettingsSchema.extend({
         topK: z.number().int().positive(),
         /** Whose content it serves. */
         scope: z.enum(RagScope),
+        /** Present when a search of an index with no documents goes on (`Continue`). */
+        onEmptyIndex: z.enum(EmptyIndexPolicy).optional(),
         /** Reranked: its `@RagReranker`, the candidates fetched, what a failure does. */
         rerank: z
           .object({

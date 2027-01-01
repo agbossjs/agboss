@@ -30,8 +30,8 @@ const REINDEX = "#1551: $0 re-index";
 const ERASURE = "#1551: deleteScope erases a scope's vectors too";
 
 describe("#1551 AC3: a hybrid source that breaks a rule fails the RAG contract suite", () => {
-  it("the sound in-memory hybrid source passes every case, none skipped (19)", () => {
-    expect(casesOf("sound hybrid").map((found) => found.state)).toEqual(Array(19).fill("pass"));
+  it("the sound in-memory hybrid source passes every case, none skipped (21)", () => {
+    expect(casesOf("sound hybrid").map((found) => found.state)).toEqual(Array(21).fill("pass"));
   });
 
   it.each([

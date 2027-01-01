@@ -880,6 +880,7 @@ export class InMemoryVectorRagSource extends RagSource {
     static readonly capabilities: RagCapabilities;
     protected deleteScope(input: RagDeleteOptions): Promise<number>;
     protected index(options: RagIndexOptions): Promise<RagIndexReport>;
+    protected isEmpty(options: RagEmptyOptions): boolean;
     put(scope: {
         readonly tenantId?: string;
         readonly scopeId?: string;

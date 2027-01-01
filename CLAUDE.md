@@ -1913,6 +1913,9 @@ scopeId?, filter? })`, optional `protected index`, `resolveScope?(context)` for 
 modelProvider? })` (an empty class is the LLM reranker on its provider's model through the cascade —
   no default model of the core's own, `[model.missing]`; a class with `rerank()` is code); `1 ≤ topK ≤
 candidates` (`[rag.rerank-invalid]`); `onFailure` defaults to `RerankFailurePolicy.FailStep`.
+  A search that finds nothing asks the source's `isEmpty` (required with `index`, `[rag.empty-check-missing]`): a scope
+  with no documents fails the step (`StepError.RagIndexEmpty`, never a tool error) unless `@Rag({ onEmptyIndex:
+EmptyIndexPolicy.Continue })`; documents that do not match stay an empty answer.
   `SqliteFtsRagSource({ directory, path, maxChunkLength? })` keys every chunk by its scope (a
   shared source has one copy; an index file of an older version is rebuilt, never migrated; a
   `node:sqlite` without FTS5, Node 22.13–22.15, is `rag.fts5-unavailable` on first use, #1226), a

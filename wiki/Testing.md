@@ -1308,7 +1308,8 @@ it("looks the order up in the book it is given", async () => {
   replaces only that read with an in-memory SQLite FTS5 index of the documents (the chunking and
   BM25 of `SqliteFtsRagSource`; `retrieve` is not called): the call's scope (`Shared`, `Tenant`,
   `Owner`, `Custom`) picks the documents of its `tenantId` / `scopeId`, and the reranker and the
-  spend stay the pipeline's (#996).
+  spend stay the pipeline's (#996). A scope none of the documents belongs to is an empty index: the run
+  rejects with `StepError.RagIndexEmpty`, unless the `@Rag` says `onEmptyIndex: EmptyIndexPolicy.Continue`.
 - **A judge**: `output` is a plain object of the judge's `output` (`JudgeHandler<TOutput>`: a
   `JobReportDto`, `OfferDto | RefusalDto`, `{ text }` for `PlainTextDto`; the items of a `listOf(A, B)`),
   passed to it as an instance of its class, which a `oneOf` or a list of several classes finds by their

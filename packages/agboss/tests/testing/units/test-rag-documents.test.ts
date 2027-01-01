@@ -1,6 +1,7 @@
 /** #996: `testUnit(Rag, { documents })` — inline fixtures, `evaluateRetrieval`, `toMatchRetrieval`. */
 import { describe, expect, it } from "vitest";
 import { Rag } from "../../../src/components/decorators.js";
+import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { RagSource } from "../../../src/rag/rag-source.js";
 import { RagScope, type RagRetrieval } from "../../../src/rag/types.js";
 import {
@@ -69,10 +70,10 @@ describe("testUnit(Rag, { documents })", () => {
     const search = testUnit(NotesRag, { documents });
 
     const { output } = await search("refund", { tenant: { tenantId: "acme" } });
-    const other = await search("refund");
 
     expect(output.map(({ id }) => id)).toEqual(["acme-refund"]);
-    expect(other.output).toEqual([]);
+    // the default tenant has none: an empty index, as in production
+    await expect(search("refund")).rejects.toBeInstanceOf(StepError.RagIndexEmpty);
   });
 
   it("an owner scope reads its owner's documents of the tenant", async () => {

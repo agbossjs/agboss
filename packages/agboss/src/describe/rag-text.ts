@@ -1,3 +1,7 @@
+/** A knowledge base that goes on over an index with no documents (`EmptyIndexPolicy.Continue`), as describe prints it. */
+export const emptyIndexText = (onEmptyIndex: string | undefined): string =>
+  onEmptyIndex === undefined ? "" : `, on empty index ${onEmptyIndex}`;
+
 /** A knowledge base's embedding model as describe prints it (#1519). */
 export const embeddingText = (
   embedding:

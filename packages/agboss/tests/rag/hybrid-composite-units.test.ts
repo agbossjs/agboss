@@ -52,6 +52,8 @@ function partOf(
     }
   }
   if (report !== undefined)
+    Object.defineProperty(Part.prototype, "isEmpty", { value: () => false });
+  if (report !== undefined)
     Object.defineProperty(Part.prototype, "index", {
       value(options: RagIndexOptions) {
         asked.push({ part: name, call: "index", options });

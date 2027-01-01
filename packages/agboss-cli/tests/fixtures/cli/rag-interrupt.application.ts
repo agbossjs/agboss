@@ -38,6 +38,10 @@ export class SlowRag extends RagSource {
     return { results: [] };
   }
 
+  protected override isEmpty(): boolean {
+    return false;
+  }
+
   protected override index({ signal }: RagIndexOptions): Promise<RagIndexReport> {
     const probe = interruptProbe();
     probe.started = true;

@@ -1763,5 +1763,5 @@ A vector or hybrid database behind a `@Rag` is a `RagSource`, not a store of thi
 capabilities: RagCapabilities` (its lexical kinds, its vectors' `maxDimensions` and similarities, the fusions it runs
 natively, whether it applies a `filter`), reads `options.retrieval` and `options.queryVector` in `retrieve`, embeds
 only its changed chunks with `options.embedDocuments` in `index`, keys every row by the pair (`tenantId`, `scopeId`)
-and implements `deleteScope` — then proves it with `ragSourceContract`, whose dense and hybrid cases run on what its
+and implements `deleteScope` and `isEmpty` ([an index with no documents](Knowledge-bases#an-index-with-no-documents)) — then proves it with `ragSourceContract`, whose dense and hybrid cases run on what its
 capabilities say ([Knowledge-bases → Hybrid retrieval](Knowledge-bases#hybrid-retrieval-1551)).
