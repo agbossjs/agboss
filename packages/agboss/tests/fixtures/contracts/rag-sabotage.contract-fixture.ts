@@ -2,7 +2,7 @@
 // per rule; tests/testing/contracts/rag-sabotage.test.ts reads which cases each fails.
 import { RagScope } from "../../../src/rag/types.js";
 import { ragSourceContract } from "../../../src/testing/contracts/index.js";
-import { memoryTarget } from "./rag-sources.js";
+import { MemorySource, memoryTarget } from "./rag-sources.js";
 
 ragSourceContract(memoryTarget("sound"));
 ragSourceContract(memoryTarget("ignores the tenant", { keyOf: () => "everyone" }));
@@ -18,6 +18,17 @@ ragSourceContract(memoryTarget("reports NaN", { costUsd: Number.NaN }));
 // #1519: ids that change between retrievals, an erasure that erases every scope
 ragSourceContract(memoryTarget("changes its ids", { unstableIds: true }));
 ragSourceContract(memoryTarget("erases every scope", { erasesEverything: true }));
+// an index nobody built that reads as no match, a loaded one that reads as empty, one scope filled by another's
+ragSourceContract(memoryTarget("never says it is empty", { empty: "never" }));
+ragSourceContract(memoryTarget("always says it is empty", { empty: "always" }));
+ragSourceContract(memoryTarget("is empty by every scope", { empty: "by-every-scope" }));
+// a source with an index that cannot tell, and one that keeps no index at all
+class Untold extends MemorySource {}
+Object.defineProperty(Untold.prototype, "isEmpty", { value: undefined });
+ragSourceContract({ ...memoryTarget("cannot tell"), source: () => new Untold() });
+class SearchApi extends Untold {}
+Object.defineProperty(SearchApi.prototype, "index", { value: undefined });
+ragSourceContract({ ...memoryTarget("keeps no index"), source: () => new SearchApi() });
 // #703 AC5: a reranker in place does not hide a source that ignores the tenant
 ragSourceContract({
   ...memoryTarget("ignores the tenant, reranked", { keyOf: () => "everyone" }),

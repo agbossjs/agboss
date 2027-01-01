@@ -443,7 +443,7 @@ A `switch` that covers every value of one of these no longer compiles, or falls 
 | `StoreErrorKind` | `Unavailable`, `PayloadTooLarge`, `UnknownCompressionCodec`, `CredentialsUnavailable`, `DatabaseAuthFailed` |
 | `StoreOutcomeSource` | `Store` |
 | `ExecutionErrorKind` | `UnknownExecution`, `RoleForbidden` |
-| `StepErrorKind` | `TranscriptionIncomplete` |
+| `StepErrorKind` | `TranscriptionIncomplete`, `RagIndexEmpty` |
 | `ConfigErrorKind` | `CredentialsUnavailable` |
 | `HoldReason` | `EffectOutcomeUnknown`, `VariantUnavailable`, `AnswerNotTaken`, `TakeoverLimit`, `TakeoverCeiling`, `Unrecognised` |
 | `ExecutionAuditEventKind` | `Forked`, `OutboundCallLeft`, `OutboundCallSettled`, `ToolAnswerWithheld`, `Unrecognised` |
@@ -527,6 +527,18 @@ export const cost = ModelCost.fromPrices({
 | `MAX_DECISION_QUESTIONS` | removed; the framework sets no limit, the provider answers with `DecisionError.InvalidRequest` |
 | `[model.unsupported-input]` at the start for a decision model's files | not checked at the start; the provider refuses what it cannot take |
 | a Vertex driver with no `credentials` fails for the missing key | it signs in as the workload (`GcpAuth.workloadIdentity()`); `credentials` still works |
+
+#### A knowledge base with no documents fails the step
+
+In 0.1.3 an agent whose knowledge base was never indexed answered without the documents, and nothing said so. Now the step fails with
+`StepError.RagIndexEmpty` when the index of the scope holds no documents. A query that matches none of the documents is no failure, as before.
+
+- Run `agboss rag index` for every knowledge base, and for every tenant where its scope is not `Shared`, before you start 0.1.4.
+- Where a scope may have no documents yet, such as a new tenant, declare `@Rag({ onEmptyIndex: EmptyIndexPolicy.Continue })`.
+- A `RagSource` of your own with an `index` also implements `isEmpty(options)`. Without it the application does not assemble
+  (`[rag.empty-check-missing]`).
+
+See [An index with no documents](Knowledge-bases#an-index-with-no-documents).
 
 ### Channels and pauses
 

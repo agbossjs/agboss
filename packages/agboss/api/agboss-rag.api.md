@@ -29,6 +29,7 @@ export class CompositeHybridRagSource extends RagSource {
     static readonly capabilities: RagCapabilities;
     protected deleteScope(options: RagDeleteOptions): Promise<number>;
     protected index(options: RagIndexOptions): Promise<RagIndexReport>;
+    protected isEmpty(options: RagEmptyOptions): Promise<boolean>;
     onDestroy(): Promise<void>;
     protected retrieve(query: string, options: RagRetrieveOptions): Promise<RagRetrieval>;
     protected retrieveArms(query: string, options: RagRetrieveOptions): Promise<RagArmRetrievals>;
@@ -72,6 +73,12 @@ export interface EmbedOptions {
     readonly modelProvider?: Class;
     readonly signal?: AbortSignal;
     readonly taskType?: EmbeddingTask;
+}
+
+// @public
+export enum EmptyIndexPolicy {
+    Continue = "continue",
+    FailStep = "fail-step"
 }
 
 // @public
@@ -125,6 +132,17 @@ export interface RagDenseMode {
     readonly embeddingModel: string;
     // (undocumented)
     readonly similarity?: RagSimilarity;
+}
+
+// @public
+export interface RagEmptyOptions {
+    readonly retrieval?: ResolvedRagRetrievalPolicy;
+    readonly scope?: RagScope;
+    // (undocumented)
+    readonly scopeId?: string;
+    // (undocumented)
+    readonly signal: AbortSignal;
+    readonly tenantId?: string;
 }
 
 // @public
@@ -199,6 +217,7 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
     readonly embeddingProvider?: Class;
     // (undocumented)
     readonly name: string;
+    readonly onEmptyIndex?: EmptyIndexPolicy;
     readonly reranker?: Class;
     readonly retrieval?: RagRetrievalPolicy;
     readonly scope: RagScope;
@@ -315,6 +334,7 @@ export abstract class RagSource<TFilter = never> {
     protected deleteScope?(options: RagDeleteOptions): number | Promise<number>;
     fingerprint?(): Promise<string>;
     protected index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>;
+    protected isEmpty?(options: RagEmptyOptions): boolean | Promise<boolean>;
     resolveScope?(context: ExecutionContext): string;
     protected abstract retrieve(query: string, options: RagRetrieveOptions<TFilter>): RagRetrieval | Promise<RagRetrieval>;
     protected retrieveArms?(query: string, options: RagRetrieveOptions<TFilter>): RagArmRetrievals | Promise<RagArmRetrievals>;
@@ -425,6 +445,7 @@ export class SqliteFtsRagSource extends RagSource {
     protected deleteScope(options: RagDeleteOptions): Promise<number>;
     fingerprint(): Promise<string>;
     protected index(input: RagIndexOptions): Promise<RagIndexReport>;
+    protected isEmpty(options: RagEmptyOptions): Promise<boolean>;
     onDestroy(): void;
     // (undocumented)
     protected retrieve(query: string, options: RagRetrieveOptions): Promise<RagRetrieval>;
@@ -475,6 +496,8 @@ export class SqliteFtsRagSource extends RagSource {
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "costUsd".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "signal".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "scopeId".
+// src/rag/types.ts - (ae-undocumented) Missing documentation for "scopeId".
+// src/rag/types.ts - (ae-undocumented) Missing documentation for "signal".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "scopeId".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "signal".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "tenantId".

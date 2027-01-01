@@ -21,7 +21,7 @@ import { storeOutsideComponent } from "../../app/store-call-bound.js";
 import type { ModelGateway } from "../../llm/gateway.js";
 import { bindingsOf } from "../services.js";
 import { bindUnitRag } from "./unit-rag.js";
-import type { RagFetch } from "../../components/rag-retrieval.js";
+import type { RagStandIn } from "../../rag/loaded-read.js";
 import type { UnitFencedEffects } from "./unit-fenced-effects.js";
 import type { UnitOptions } from "./unit-types.js";
 import { envOverridesOf, envResolverOf } from "../../application/env-overrides.js";
@@ -47,7 +47,7 @@ export interface UnitContainerExtras {
   readonly values?: ReadonlyMap<Token, unknown>;
   readonly created?: unknown[];
   /** What a `@Rag` reads its passages with instead of its source (`testUnit(Rag, { documents })`). */
-  readonly ragFetch?: RagFetch;
+  readonly ragStandIn?: RagStandIn;
 }
 
 /** `instance` of `cls` as an application hands it out: a store's work is not judged by the rule of the unit that calls it (#1759). */
@@ -100,7 +100,7 @@ export function unitContainer(
         extra.created?.push(instance);
         fencedEffects.onCreate(instance);
         // a `@Rag` source gets its pipeline: the scope, the reranker and the spend of an application
-        bindUnitRag(instance, contexts, container, gateway, extra.ragFetch);
+        bindUnitRag(instance, contexts, container, gateway, extra.ragStandIn);
       },
     },
   );

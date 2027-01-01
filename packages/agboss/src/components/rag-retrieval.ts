@@ -1,11 +1,11 @@
 import type { ModelCascade } from "../models/model-cascade.js";
 import { indexOf, retrieveArmsOf, retrieveOf, type RagRuntime } from "../rag/rag-source.js";
+import { emptyCheckOf, loadedRead, type RagFetch, type RagStandIn } from "../rag/loaded-read.js";
 import { capabilitiesOf, hasRetrieveArms } from "../rag/capabilities.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { usd } from "../units/index.js";
 import type {
   KnowledgeRetrieval,
-  RagRetrieval,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieveOptions,
@@ -25,22 +25,16 @@ import { inSearch, searchIdentityOf, type RagSearchIdentity } from "../rag/searc
 import { replayedAnswer } from "../app/dry-run-scope.js";
 import { scopeKeyOfRetrieval, tenantOfRetrieval } from "./rag-scope.js";
 
-/** What reads the passages of a scope: the source's `retrieve`, or (a test's) a stand-in for it. */
-export type RagFetch = (
-  query: string,
-  options: RagRetrieveOptions<unknown>,
-) => Promise<RagRetrieval>;
-
 /** A read of the source under its declared policy (#1551); the plain read for a `@Rag` that declares none. */
 function policyRead(
   source: object,
   plain: RagFetch,
-  fetchOver: RagFetch | undefined,
+  standIn: RagStandIn | undefined,
   wiring: RetrievalWiring | undefined,
 ): RagFetch {
   if (wiring === undefined) return plain;
   const arms =
-    fetchOver === undefined && hasRetrieveArms(source.constructor)
+    standIn === undefined && hasRetrieveArms(source.constructor)
       ? (query: string, options: RagRetrieveOptions<unknown>) =>
           retrieveArmsOf(source, query, options)
       : undefined;
@@ -71,8 +65,8 @@ async function keptRetrieval(
 }
 
 /**
- * The core's retrieval of a knowledge base: the scope's, reranked when it says so. `fetch` replaces
- * only the read of the source (a test's inline documents); the scope and the reranker stay. A `@Rag` that declares
+ * The core's retrieval of a knowledge base: the scope's, reranked when it says so. `standIn` replaces
+ * only the reads of the source (a test's inline documents); the scope and the reranker stay. A `@Rag` that declares
  * a retrieval (#1551) is read under it: the query embedded once and the arms fused, inside the same spend collector.
  */
 export function knowledgeRetrieveOf(
@@ -80,11 +74,13 @@ export function knowledgeRetrieveOf(
   source: object,
   reranker: BoundReranker | undefined,
   services: WorkflowServices,
-  fetchOver?: RagFetch,
+  standIn?: RagStandIn,
   wiring?: RetrievalWiring,
 ): RagRuntime["retrieve"] {
-  const plain: RagFetch = fetchOver ?? ((query, options) => retrieveOf(source, query, options));
-  const counted = withEmbeddingSpend(policyRead(source, plain, fetchOver, wiring));
+  const plain: RagFetch =
+    standIn?.retrieve ?? ((query, options) => retrieveOf(source, query, options));
+  const spent = withEmbeddingSpend(policyRead(source, plain, standIn, wiring));
+  const counted = loadedRead(meta, source, spent, emptyCheckOf(source, standIn), wiring?.policy);
   const mode = wiring?.policy.mode ?? "lexical";
   // every read of the source is a counted retrieval (#1612)
   const read: RagFetch = (query, options) =>
@@ -199,14 +195,14 @@ export function buildRagRuntime(
   instance: (cls: Class) => unknown,
   services: WorkflowServices,
   cascade: ModelCascade,
-  fetch?: RagFetch,
+  standIn?: RagStandIn,
 ): RagRuntime {
   const reranker = boundRerankerOf(meta, instance, services, cascade);
   const wiring = retrievalWiringOf(meta, source, instance, services);
   return {
     name: meta.name,
     topK: meta.topK,
-    retrieve: knowledgeRetrieveOf(meta, source, reranker, services, fetch, wiring),
+    retrieve: knowledgeRetrieveOf(meta, source, reranker, services, standIn, wiring),
     ...(wiring === undefined ? {} : { retrieval: retrievalTraceOf(wiring.policy) }),
   };
 }

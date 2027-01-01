@@ -30,6 +30,13 @@ const childStep: VariantMore = {
   }),
 };
 
+/** Whose documents an empty index misses, by its `RagScope`: never the id, which may name a person. */
+const EMPTY_SCOPES: Readonly<Record<string, string>> = {
+  tenant: " of this execution's tenant",
+  owner: " of this execution's owner",
+  custom: " of the scope this execution reads",
+};
+
 export const MORE_STEP_SPECS = {
   pauseExpired: plainly(
     [
@@ -135,6 +142,20 @@ export const MORE_STEP_SPECS = {
     ],
     ["rag"],
     "a reranker failed",
+  ),
+  ragIndexEmpty: plainly(
+    [
+      (f: { rag?: string; scope?: string; command?: string }) => {
+        const whose = EMPTY_SCOPES[f.scope ?? ""] ?? "";
+        const load =
+          f.command === undefined ? "load them into its source" : `load them with \`${f.command}\``;
+        return `Knowledge base "${f.rag ?? ""}": its index holds no documents${whose} — ${load}, or declare @Rag({ onEmptyIndex: EmptyIndexPolicy.Continue }) to go on without them`;
+      },
+      undefined,
+      stepOf(ComponentKind.Rag, (f: { rag?: string }) => f.rag ?? ""),
+    ],
+    ["rag"],
+    "a knowledge base's index holds no documents",
   ),
   modelFileLimit: plainly(
     [

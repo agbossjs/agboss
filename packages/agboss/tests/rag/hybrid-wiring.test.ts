@@ -139,7 +139,14 @@ describe("#1551: which read the pipeline takes", () => {
   ) => {
     const meta = ragMeta(cls);
     const wiring = retrievalWiringOf(meta, source, instanceWith(mock()), services);
-    return knowledgeRetrieveOf(meta, source, undefined, services, fetch, wiring);
+    return knowledgeRetrieveOf(
+      meta,
+      source,
+      undefined,
+      services,
+      fetch && { retrieve: fetch },
+      wiring,
+    );
   };
 
   it("a source with arms and no stand-in: its arms", async () => {

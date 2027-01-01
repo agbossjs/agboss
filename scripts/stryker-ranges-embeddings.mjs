@@ -45,6 +45,11 @@ export function ragHybridShard() {
       "src/rag/composite-hybrid-source.ts",
       // #1477: what tells a kept search from another one
       "src/rag/search-identity.ts",
+      // an index nobody built told from a search that matches nothing, and the rule that a source can tell
+      "src/rag/empty-index.ts",
+      "src/rag/empty-index-checks.ts",
+      "src/rag/loaded-read.ts",
+      "src/rag/composite-empty.ts",
     ],
   };
 }

@@ -6,6 +6,7 @@ import { RagSource } from "../rag/rag-source.js";
 import type { RagSimilarity } from "../rag/retrieval-policy.js";
 import type {
   RagDeleteOptions,
+  RagEmptyOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,
@@ -183,6 +184,14 @@ export class InMemoryVectorRagSource extends RagSource {
       topK,
     );
     return Promise.resolve({ results, costUsd: usd(0) });
+  }
+
+  /** Whether the scope has nothing indexed; for a retrieval by meaning, nothing with a vector. */
+  protected override isEmpty(options: RagEmptyOptions): boolean {
+    options.signal.throwIfAborted();
+    const chunks = [...(this.indexed.get(keyOf(options))?.values() ?? [])];
+    const mode = options.retrieval?.mode ?? "lexical";
+    return !chunks.some((chunk) => mode === "lexical" || chunk.vector !== undefined);
   }
 
   /** Erases one scope of a tenant, or every scope of it; never the shared corpus. */

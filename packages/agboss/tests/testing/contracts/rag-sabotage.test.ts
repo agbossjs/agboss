@@ -50,6 +50,9 @@ const IDS =
 const DELETE_ONE = "#1519: deleteScope of one scope erases its passages only";
 const DELETE_TENANT =
   "#1519: deleteScope with no scopeId erases every scope of the tenant (a tenant's erasure), never another tenant's";
+const LOADED =
+  "isEmpty: an index never built is empty; one with documents is not, whatever a query finds; one whose documents are all gone is empty again";
+const OWN_SCOPE = "isEmpty: a scope is empty by its own documents only";
 /** The cases whose retrievals find passages: each goes through the reranker. */
 const RETRIEVING = [
   ISOLATION,
@@ -64,8 +67,8 @@ const RETRIEVING = [
 ];
 
 describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite", () => {
-  it("the sound source passes every case (10)", () => {
-    expect(ranOf("sound").map((found) => found.state)).toEqual(Array(10).fill("pass"));
+  it("the sound source passes every case (12)", () => {
+    expect(ranOf("sound").map((found) => found.state)).toEqual(Array(12).fill("pass"));
   });
 
   it("#1551: a source that declares no capabilities skips the dense and hybrid cases, saying so — never a pass", () => {
@@ -77,27 +80,41 @@ describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite"
       );
   });
 
-  it("#799 AC2: a sound reranker in place passes every case (10)", () => {
-    expect(ranOf("sound, reranked").map((found) => found.state)).toEqual(Array(10).fill("pass"));
+  it("a source that keeps no index skips the cases of an empty one, saying so", () => {
+    const notes = skippedOf("keeps no index").filter((found) => found.name.startsWith("isEmpty: "));
+    expect(notes.map((found) => found.note)).toEqual(
+      Array(2).fill(expect.stringMatching(/neither index nor isEmpty/u)),
+    );
+  });
+
+  it("#799 AC2: a sound reranker in place passes every case (12)", () => {
+    expect(ranOf("sound, reranked").map((found) => found.state)).toEqual(Array(12).fill("pass"));
   });
 
   it.each([
     // its re-index of one tenant replaces the other's too
-    ["ignores the tenant", [ISOLATION, NEAR, REINDEX, DELETE_ONE, DELETE_TENANT]],
+    ["ignores the tenant", [ISOLATION, NEAR, REINDEX, DELETE_ONE, DELETE_TENANT, OWN_SCOPE]],
     ["folds the tenant id", [NEAR]],
-    ["appends on re-index", [REINDEX]],
+    ["appends on re-index", [REINDEX, LOADED]],
     ["ignores topK", [TOP_K]],
     ["ignores the signal", [ABORT]],
     ["reports NaN", [COST]],
-    ["ignores the tenant, reranked", [ISOLATION, NEAR, REINDEX, DELETE_ONE, DELETE_TENANT]],
+    [
+      "ignores the tenant, reranked",
+      [ISOLATION, NEAR, REINDEX, DELETE_ONE, DELETE_TENANT, OWN_SCOPE],
+    ],
     ["changes its ids", [IDS]],
-    ["erases every scope", [DELETE_ONE, DELETE_TENANT]],
+    ["erases every scope", [DELETE_ONE, DELETE_TENANT, OWN_SCOPE]],
+    ["never says it is empty", [LOADED, OWN_SCOPE]],
+    ["always says it is empty", [LOADED, OWN_SCOPE]],
+    ["is empty by every scope", [OWN_SCOPE]],
+    ["cannot tell", [LOADED, OWN_SCOPE]],
   ])("a source that %s fails %j only", (target, expected) => {
     expect(failedOf(target)).toEqual(expected);
   });
 
   it.each(["shared", "shared, reranked"])(
-    "#818 AC5: a %s corpus passes the Shared cases and the cases of every scope (8)",
+    "#818 AC5: a %s corpus passes the Shared cases and the cases of every scope (9)",
     (target) => {
       const cases = ranOf(target);
       expect(skippedOf(target)).toHaveLength(7);
@@ -110,8 +127,9 @@ describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite"
         SHARED_REINDEX,
         EVERY_TENANT_SERVED,
         IDS.split(" — ")[0],
+        LOADED,
       ]);
-      expect(cases.map((found) => found.state)).toEqual(Array(8).fill("pass"));
+      expect(cases.map((found) => found.state)).toEqual(Array(9).fill("pass"));
     },
   );
 
@@ -123,6 +141,7 @@ describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite"
       SHARED_REINDEX,
       EVERY_TENANT_SERVED,
       IDS,
+      LOADED,
     ]);
   });
 

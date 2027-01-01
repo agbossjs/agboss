@@ -13,6 +13,7 @@ import type {
   KnowledgeRetrieval,
   RagArmRetrievals,
   RagDeleteOptions,
+  RagEmptyOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,
@@ -100,6 +101,15 @@ export abstract class RagSource<TFilter = never> {
   protected index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>;
 
   /**
+   * Whether the scope's index holds no documents a search with `options.retrieval` could ever find (with a dense arm,
+   * no vectors either). Asked only after a search that found nothing, so that "never loaded" fails the step
+   * (`@Rag({ onEmptyIndex })`) and "no match" does not. A cheap existence check, by the same scope key as `retrieve`
+   * and without the search's filter. Required of a source with an `index` (`[rag.empty-check-missing]`); a source with
+   * neither (a search API) keeps no index the framework can call empty.
+   */
+  protected isEmpty?(options: RagEmptyOptions): boolean | Promise<boolean>;
+
+  /**
    * Optional: delete the passages of one scope of a tenant, or of every scope of it, and answer how many went
    * (`app.eraseData`, #1471). A source of a `Tenant`, `Owner` or `Custom` scope that keeps passages and has
    * none fails an erasure closed: the request is refused before anything changes.
@@ -160,6 +170,7 @@ interface Sourced {
     options: RagRetrieveOptions<unknown>,
   ): RagArmRetrievals | Promise<RagArmRetrievals>;
   deleteScope?(options: RagDeleteOptions): number | Promise<number>;
+  isEmpty?(options: RagEmptyOptions): boolean | Promise<boolean>;
 }
 
 /** The core's way into a source's protected `retrieve` (internal). */
@@ -193,6 +204,20 @@ export async function indexOf(
   liveSeam("rag.write");
   const sourced = source as Sourced;
   return sourced.index === undefined ? undefined : await sourced.index(options);
+}
+
+/** Whether a source (or its class's prototype) keeps an index it builds itself (internal). */
+export const hasIndex = (source: object): boolean =>
+  typeof Reflect.get(source, "index") === "function";
+
+/** Whether a source (or its class's prototype) can say that a scope's index holds nothing (internal). */
+export const canTellEmpty = (source: object): boolean =>
+  typeof Reflect.get(source, "isEmpty") === "function";
+
+/** The core's way into a source's protected `isEmpty` (internal); a source that cannot tell is never empty. */
+export async function isEmptyOf(source: object, options: RagEmptyOptions): Promise<boolean> {
+  const sourced = source as Sourced;
+  return sourced.isEmpty === undefined ? false : await sourced.isEmpty(options);
 }
 
 /** Whether the source can delete a scope's passages (internal). */

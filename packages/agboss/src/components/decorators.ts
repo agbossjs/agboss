@@ -8,7 +8,7 @@ import {
   TOOL_KEYS,
 } from "./decorator-options.js";
 import type { McpServerConfig } from "../config/mcp-server-config.js";
-import type { RagScope } from "../rag/types.js";
+import type { EmptyIndexPolicy, RagScope } from "../rag/types.js";
 import type { RagSource } from "../rag/rag-source.js";
 import type { RagRetrievalPolicy } from "../rag/retrieval-policy.js";
 import type { DtoClass } from "../dto/types.js";
@@ -256,6 +256,12 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
   readonly topK: number;
   /** A `@RagReranker` class: fetch its `candidates`, keep `topK`. */
   readonly reranker?: Class;
+  /**
+   * What a search does when the index of its scope holds no documents at all — not when its documents do not match:
+   * `EmptyIndexPolicy.FailStep` (default: `step.rag-index-empty`, they were never loaded) or
+   * `EmptyIndexPolicy.Continue` (it finds nothing: a new tenant with no documents yet is legitimate).
+   */
+  readonly onEmptyIndex?: EmptyIndexPolicy;
   /**
    * The version of the data it serves, bumped when the corpus changes (#863): an eval replay cache
    * keys the step on it. A source that implements `fingerprint()` needs none; one with neither is an

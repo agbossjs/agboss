@@ -26,6 +26,10 @@ export class NotesRag extends RagSource {
     return { results: [] };
   }
 
+  protected override isEmpty(): boolean {
+    return false;
+  }
+
   // each scope its own index — another one has more documents here
   protected override index({ scopeId }: RagIndexOptions): RagIndexReport {
     const documents = scopeId === "default" ? 2 : 7;
@@ -54,6 +58,10 @@ export class HandbookRag extends RagSource {
 export class GuidesRag extends RagSource {
   protected override retrieve(): RagRetrieval {
     return { results: [] };
+  }
+
+  protected override isEmpty(): boolean {
+    return false;
   }
 
   // a shared corpus: built once, for no scope

@@ -134,3 +134,18 @@ export function openSchema(db: DatabaseSync): void {
     db.exec(`PRAGMA user_version = ${String(FTS_SCHEMA_VERSION)}`);
   });
 }
+
+const FileRow = z.object({ source: z.string(), hash: z.string() });
+
+/** The documents the scope's index holds, by source, with the hash each was indexed at. */
+export function knownFilesOf(db: DatabaseSync, key: string): ReadonlyMap<string, string> {
+  return new Map(
+    db
+      .prepare("SELECT source, hash FROM files WHERE scope_id = ?")
+      .all(key)
+      .map((row) => {
+        const r = FileRow.parse(row);
+        return [r.source, r.hash] as const;
+      }),
+  );
+}

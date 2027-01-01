@@ -12,10 +12,12 @@ import { chunkMarkdown, ftsQuery } from "./sqlite-fts-chunks.js";
 import { indexFingerprintOf } from "./sqlite-fts-fingerprint.js";
 import { folderOf, type SqliteFtsDirectory } from "./sqlite-fts-directory.js";
 import { deletedScope, writeScope } from "./sqlite-fts-write.js";
+import { knownFilesOf } from "./sqlite-fts-schema.js";
 import { openIndex } from "./sqlite-fts-open.js";
 import {
   type RagScope,
   type RagDeleteOptions,
+  type RagEmptyOptions,
   type RagIndexOptions,
   type RagIndexReport,
   type RagRetrieval,
@@ -55,7 +57,6 @@ interface ReadDocument {
 
 const Hit = z.object({ id: z.string(), source: z.string(), text: z.string(), rank: z.number() });
 const Count = z.object({ n: z.number() });
-const FileRow = z.object({ source: z.string(), hash: z.string() });
 
 /**
  * Reference knowledge base: SQLite FTS5 full-text search ranked by BM25 over a folder of Markdown —
@@ -120,7 +121,7 @@ export class SqliteFtsRagSource extends RagSource {
     const key = keyOf(scope);
     signal.throwIfAborted();
     const db = await this.ready();
-    const known = this.knownFilesOf(db, key);
+    const known = knownFilesOf(db, key);
     const documents = await this.documentsOf(scope, signal);
     const changed = documents.filter(({ hash, source }) => known.get(source) !== hash);
     const sources = new Set(documents.map(({ source }) => source));
@@ -159,20 +160,17 @@ export class SqliteFtsRagSource extends RagSource {
     return deletedScope(await this.ready(), options);
   }
 
+  /** Whether the scope has no indexed document, its first look at the folder taken: one look at the `files` key. */
+  protected override async isEmpty(options: RagEmptyOptions): Promise<boolean> {
+    const { db, key } = await this.looked(options);
+    return this.fileCount(db, key) === 0;
+  }
+
   protected override async retrieve(
     query: string,
     options: RagRetrieveOptions,
   ): Promise<RagRetrieval> {
-    const { tenantId, scopeId, scope, signal } = options;
-    const key = keyOf({
-      ...(tenantId === undefined ? {} : { tenantId }),
-      ...(scopeId === undefined ? {} : { scopeId }),
-    });
-    signal.throwIfAborted();
-    if (scope !== undefined) this.declared.set(key, scope);
-    await this.firstLook.run(key, signal);
-    signal.throwIfAborted();
-    const db = await this.ready();
+    const { db, key } = await this.looked(options);
     const match = ftsQuery(query);
     if (match === undefined) return { results: [], costUsd: usd(0) };
     const hits = db
@@ -190,6 +188,19 @@ export class SqliteFtsRagSource extends RagSource {
       })),
       costUsd: usd(0),
     };
+  }
+
+  /** The index as a read of the scope finds it: a scope never indexed is built first, once per instance (#818). */
+  private async looked(
+    options: RagScopeKey & { readonly signal: AbortSignal },
+  ): Promise<{ readonly db: DatabaseSync; readonly key: string }> {
+    const { scope, signal } = options;
+    const key = keyOf(options);
+    signal.throwIfAborted();
+    if (scope !== undefined) this.declared.set(key, scope);
+    await this.firstLook.run(key, signal);
+    signal.throwIfAborted();
+    return { db: await this.ready(), key };
   }
 
   /**
@@ -229,19 +240,6 @@ export class SqliteFtsRagSource extends RagSource {
       documents.push({ source, text, hash: hashOf(text) });
     }
     return documents;
-  }
-
-  /** The documents the scope's index holds, by source, with the hash each was indexed at. */
-  private knownFilesOf(db: DatabaseSync, key: string): ReadonlyMap<string, string> {
-    return new Map(
-      db
-        .prepare("SELECT source, hash FROM files WHERE scope_id = ?")
-        .all(key)
-        .map((row) => {
-          const r = FileRow.parse(row);
-          return [r.source, r.hash] as const;
-        }),
-    );
   }
 
   private fileCount(db: DatabaseSync, key: string): number {

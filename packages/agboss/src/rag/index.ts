@@ -12,10 +12,11 @@ export {
   RagSourceReferenceDto,
 } from "./dto.js";
 export { RagSource } from "./rag-source.js";
-export { RagScope, RerankFailurePolicy } from "./types.js";
+export { EmptyIndexPolicy, RagScope, RerankFailurePolicy } from "./types.js";
 export type {
   RagArmRetrievals,
   RagDeleteOptions,
+  RagEmptyOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,

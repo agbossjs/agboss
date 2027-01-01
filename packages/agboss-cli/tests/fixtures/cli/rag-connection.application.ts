@@ -75,6 +75,10 @@ export class ArchiveRag extends RagSource {
     return { results: [] };
   }
 
+  protected override isEmpty(): boolean {
+    return false;
+  }
+
   protected override index(): RagIndexReport {
     return { documents: this.connection.count(), chunks: 1, skipped: 0 };
   }

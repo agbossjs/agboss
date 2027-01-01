@@ -6,6 +6,7 @@ import {
   lexicalProblem,
   type RagCapabilities,
 } from "./capabilities.js";
+import { arePartsEmpty, assertPartsTell } from "./composite-empty.js";
 import { fuseRetrievals } from "./fusion.js";
 import {
   canDeleteScope,
@@ -23,6 +24,7 @@ import type {
 import type {
   RagArmRetrievals,
   RagDeleteOptions,
+  RagEmptyOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,
@@ -118,6 +120,7 @@ export class CompositeHybridRagSource extends RagSource {
       throw unsupported(
         `CompositeHybridRagSource: its dense part ${dense.constructor.name} holds no vectors`,
       );
+    assertPartsTell([lexical, dense]);
     this.lexical = lexical;
     this.dense = dense;
   }
@@ -171,6 +174,11 @@ export class CompositeHybridRagSource extends RagSource {
     const lexical = await indexOf(this.lexical, lexicalIndexOptions(options));
     const dense = await indexOf(this.dense, denseIndexOptions(options));
     return joinedReports([lexical, dense]);
+  }
+
+  /** Whether an arm the retrieval reads holds nothing (`arePartsEmpty`). */
+  protected override isEmpty(options: RagEmptyOptions): Promise<boolean> {
+    return arePartsEmpty(this.lexical, this.dense, options);
   }
 
   /** Erases the scope from both parts; a part that cannot erase refuses before anything changes. */

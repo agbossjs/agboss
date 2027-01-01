@@ -7,6 +7,7 @@ import type {
 } from "../../rag/retrieval-policy.js";
 import type {
   RagDeleteOptions,
+  RagEmptyOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,
@@ -34,6 +35,8 @@ export interface ContractSource {
   readonly index?: (options: RagIndexOptions) => Promise<RagIndexReport>;
   /** Its `deleteScope` (#1471), as the core's erasure calls it; absent when it has none. */
   readonly deleteScope?: (options: RagDeleteOptions) => Promise<number>;
+  /** Its `isEmpty`, as the core asks it after a search that found nothing; absent when it has none. */
+  readonly isEmpty?: (options: RagEmptyOptions) => Promise<boolean>;
 }
 
 /** A code reranker as the suite runs it: a `@RagReranker` class's `rerank`. */
@@ -153,6 +156,8 @@ export interface RagContractCase {
   readonly scopes: readonly RagScope[];
   /** What the source must serve for the rule to apply (#1551); a source that does not skips it, saying why. */
   readonly needs?: ContractRetrievalAsk;
+  /** Why the rule does not apply to the source, the skip's note; `undefined` when it does. */
+  readonly skips?: (context: RagCaseContext) => string | undefined;
   readonly run: (context: RagCaseContext) => Promise<void>;
 }
 

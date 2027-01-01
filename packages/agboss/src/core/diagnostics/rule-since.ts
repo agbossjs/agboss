@@ -107,6 +107,7 @@ export const SINCE_TEXT = `
   hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo hold-policy.invalid-channel
   hold-policy.invalid-duration
 0.1.4:
+  rag.empty-check-missing
   application.records-backend-undeclared
   ask.channel-ignored hold-policy.action-on-unrecognised hold-policy.invalid-assignees
   limits.max-answer-takes-invalid

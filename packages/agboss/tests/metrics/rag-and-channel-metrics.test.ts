@@ -220,9 +220,11 @@ describe("#1612 AC2: a retrieval of a @Rag is counted by its mode", () => {
     const source = new cls();
 
     await runInFrame(frame, () =>
-      knowledgeRetrieveOf(ragMeta(cls), source, undefined, services, async (_q, _o) => {
-        await clock.advance("3s");
-        return { results: [{ id: "a#0", source: "a", text: "a" }] };
+      knowledgeRetrieveOf(ragMeta(cls), source, undefined, services, {
+        retrieve: async (_q, _o) => {
+          await clock.advance("3s");
+          return { results: [{ id: "a#0", source: "a", text: "a" }] };
+        },
       })("q", { topK: 2, signal }),
     );
 

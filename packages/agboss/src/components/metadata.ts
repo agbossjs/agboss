@@ -87,6 +87,8 @@ export type ComponentMeta =
         readonly topK: number;
         /** A `@RagReranker` class: fetch its `candidates`, keep `topK`. */
         readonly reranker?: Class;
+        /** What a search of an index with no documents does; absent: `FailStep`. */
+        readonly onEmptyIndex?: import("../rag/types.js").EmptyIndexPolicy;
         /** Its embedding model, vector length and provider (#1519); checked at assembly. */
         readonly embeddingModel?: string;
         readonly dimensions?: number;

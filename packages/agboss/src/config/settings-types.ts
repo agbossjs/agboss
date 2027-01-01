@@ -9,7 +9,7 @@ import type { CompactionStrategy } from "../memory/memory.decorator.js";
 import type { ModelKind } from "../models/model-kind.js";
 import type { CachedPart, CacheRetention } from "../models/prompt-caching.js";
 import type { ReasoningEffort } from "../models/reasoning.js";
-import type { RagScope, RerankFailurePolicy } from "../rag/types.js";
+import type { EmptyIndexPolicy, RagScope, RerankFailurePolicy } from "../rag/types.js";
 import type { TurnLimit } from "./types.js";
 
 /** An output ceiling: a whole number of tokens from 1 (#1462: no "what the model allows"). */
@@ -107,6 +107,8 @@ export interface AgentSettings extends ModelSettings {
         name: string;
         topK: number;
         scope: RagScope;
+        /** Present when a search of an index with no documents goes on (`Continue`). */
+        onEmptyIndex?: EmptyIndexPolicy | undefined;
         rerank?:
           { reranker: string; candidates: number; onFailure: RerankFailurePolicy } | undefined;
         /** Its embedding model (#1519). */

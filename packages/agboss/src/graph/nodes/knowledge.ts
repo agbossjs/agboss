@@ -2,7 +2,7 @@ import { RunnableLambda, type RunnableConfig } from "../../langchain-adapter/run
 import type { UsageRecord } from "../../finops/usage.js";
 import type { RagSearchReport } from "../../flow/runtime/rag-calls.js";
 import { CITE_INSTRUCTION, knowledgeBlock } from "../../prompts/rag.js";
-import { RERANK_FAILED_CODE, type KnowledgeSource } from "../../rag/types.js";
+import { RAG_INDEX_EMPTY_CODE, RERANK_FAILED_CODE, type KnowledgeSource } from "../../rag/types.js";
 import { searchFieldOf } from "../../rag/search-identity.js";
 import { retrievalRecordsOf } from "../../rag/retrieval-spend.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
@@ -18,19 +18,28 @@ async function boundedBlock(block: string, maxResultSize: Bytes): Promise<string
   return `${kept}${marker}`;
 }
 
-/** A reranking that failed under `RerankFailurePolicy.FailStep` (by its code: its class loads lazily). */
-export const isRerankFailure = (error: unknown): boolean =>
-  error instanceof Error && Reflect.get(error, "code") === RERANK_FAILED_CODE;
+const KNOWLEDGE_FAILURES: ReadonlySet<unknown> = new Set([
+  RERANK_FAILED_CODE,
+  RAG_INDEX_EMPTY_CODE,
+]);
+
+/**
+ * A search that must fail the step, whoever asked for it: a reranking that failed under `RerankFailurePolicy.FailStep`,
+ * an index with no documents under `EmptyIndexPolicy.FailStep` (by its code: its class loads lazily).
+ */
+export const isKnowledgeFailure = (error: unknown): boolean =>
+  error instanceof Error && KNOWLEDGE_FAILURES.has(Reflect.get(error, "code"));
 
 /**
  * Before the agent's loop, each knowledge base is asked for the task's top-k search results. Each
  * retrieval is a named runnable (`rag:<name>`), so it is a span in the trace; its cost and tokens
  * are billed to `rag:<name>`, a reranker's to `reranker:<name>` (both the rag category). A failure
  * fails the step — a broken endpoint, credentials, a source that cannot name its scope, a reranker
- * that failed under `RerankFailurePolicy.FailStep` (the default), a block rule of a PII policy on
+ * that failed under `RerankFailurePolicy.FailStep` (the default), an index that holds no documents
+ * under `EmptyIndexPolicy.FailStep` (the default), a block rule of a PII policy on
  * what the reranker's model would read — never a silent turn without the knowledge the agent was
  * given. A knowledge base that is allowed to degrade says so: its `RagReranker` has
- * `onFailure: RerankFailurePolicy.Fallback`.
+ * `onFailure: RerankFailurePolicy.Fallback`, its `@Rag` has `onEmptyIndex: EmptyIndexPolicy.Continue`.
  */
 export async function gatherKnowledge(
   sources: readonly KnowledgeSource[],
