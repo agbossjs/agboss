@@ -361,6 +361,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "scope",
       "topK",
       "reranker",
+      "onEmptyIndex",
       "version",
       "embeddingModel",
       "dimensions",
