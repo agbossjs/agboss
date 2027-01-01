@@ -2,7 +2,10 @@
  * Writes `shop-013.sqlite.gz` and `sealed-013.sqlite.gz` with the published 0.1.3 (#1609). Not run by any gate: the files
  * are what 0.1.3 left, once. To write them again, in an empty folder outside the repository:
  *
- *   npm init -y && npm i @agboss/core@0.1.3 esbuild
+ *   npm init -y && npm i @agboss/core@0.1.3 esbuild <each @langchain package at the "floor" of langchain-matrix.json>
+ *
+ * The floor: both bands must read the files, and LangGraph does not promise that an older release reads what a newer one
+ * wrote.
  *   node <this folder>/write-013.mjs <that folder>
  */
 import { spawnSync } from "node:child_process";
