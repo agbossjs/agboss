@@ -127,7 +127,7 @@ export function keyRetentionRefusalOf<TRequest, TResult>(
     keyAge === undefined
       ? "when the key was first sent is not recorded"
       : `the key was first sent ${String(Math.round(keyAge))} ms ago`;
-  return `reconcile answered notSent(), but ${age}; ${kept}: a resend may be a new call, not a replay`;
+  return `reconcile answered notExecuted(), but ${age}; ${kept}: a resend may be a new call, not a replay`;
 }
 
 /** One attempt of a call, as it was sent. */

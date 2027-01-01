@@ -3,20 +3,25 @@ import type { ExecutionObserver } from "../core/observer-hooks.js";
 import { infrastructureContractOf, type Infrastructure } from "../infrastructure/contracts.js";
 import { ExecutionStreamRepository } from "../infrastructure/execution-stream.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
+import { storageProvidersOf } from "../storage/storage-assembly.js";
 import { minutes } from "../units/index.js";
 import type { StreamRecording } from "../app/stream-recording.js";
 import type { AssembledApplication } from "./assemble.js";
 
 /**
  * Whether an application records its execution streams (#1613): it opts in with `retention.executionStream`, or by listing an
- * `ExecutionStreamRepository` of its own in `providers`. Otherwise nothing is recorded and the model calls are made as before.
+ * `ExecutionStreamRepository` of its own in `providers` — the store a storage driver brings opts into nothing. Otherwise nothing is
+ * recorded and the model calls are made as before.
  */
 export function recordsStreams(assembled: AssembledApplication): boolean {
   if (assembled.executionStreamRetention !== undefined) return true;
+  const fromStorage =
+    assembled.storage === undefined ? undefined : storageProvidersOf(assembled.storage).owned;
   return assembled.providers.some(
     (provider) =>
       typeof provider === "function" &&
-      infrastructureContractOf(provider) === ExecutionStreamRepository,
+      infrastructureContractOf(provider) === ExecutionStreamRepository &&
+      fromStorage?.has(provider) !== true,
   );
 }
 
