@@ -3,12 +3,12 @@ name: agboss
 description: How to create, write and change AGBoss applications (decorators, the flow DSL, DI, budgets, tests, CLI). Use BEFORE running any agboss command, `npx agboss create <name>` above all, even when that command is the whole request - it says what to ask the person first. Use on any task that touches src/ or tests/ of an AGBoss project.
 license: Apache-2.0
 metadata:
-  agboss-version: "0.1.3"
+  agboss-version: "0.1.4"
 ---
 
-<!-- agboss-skills-version: 0.1.3 — managed by `agboss check`; edits here are replaced -->
+<!-- agboss-skills-version: 0.1.4 — managed by `agboss check`; edits here are replaced -->
 
-# AGBoss 0.1.3
+# AGBoss 0.1.4
 
 AGBoss is a TypeScript framework over LangGraph: an **application** (`@Application`) lists its
 **workflows** (`@Workflow`), each a list of **paths** through decorated components — starts,

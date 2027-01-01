@@ -6,39 +6,39 @@
 
 `@agboss/cli` is the command line of [**AGBoss**](https://agboss.dev) — HarnessDSL, a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). It provides the `agboss` command (`agboss c` and `agboss g` are short for `create` and `generate`): the compiler check (`agboss check`) that rejects the harness that would break in production before any model is called, the project scaffolder (`agboss create`), the code generator (`agboss generate`), the evaluation runner (`agboss eval`), and the local Mesh Hub UI (`agboss hub`).
 
-**Version 0.1.3 · Released 2026-12-16 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.3](https://github.com/agbossjs/agboss/blob/v0.1.3/CHANGELOG.md)
+**Version 0.1.4 · Updated 2027-01-01 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
 
-> **Current release (`v0.1.3`):** [`@agboss/core@0.1.3`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.3`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.3`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
+> **Packages of `v0.1.4`:** [`@agboss/core@0.1.4`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.4`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.4`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
 
 ## How do I install @agboss/cli and start a project?
 
-`@agboss/cli` 0.1.3 runs on Node.js 22.16 or newer (the `engines` field of its
-[`package.json`](https://github.com/agbossjs/agboss/blob/v0.1.3/packages/agboss-cli/package.json)) and is
+`@agboss/cli` 0.1.4 runs on Node.js 22.16 or newer (the `engines` field of its
+[`package.json`](https://github.com/agbossjs/agboss/blob/v0.1.4/packages/agboss-cli/package.json)) and is
 used in one of two ways: through `npm exec` to scaffold a new AGBoss project, or installed as a dev
 dependency next to `@agboss/core` in a project you already have. The subsections show both.
 
 ### How do I create a new AGBoss project with @agboss/cli?
 
-`agboss create` from `@agboss/cli` 0.1.3 writes a complete AGBoss project: [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)
+`agboss create` from `@agboss/cli` 0.1.4 writes a complete AGBoss project: [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)
 in `dependencies`, [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli) in `devDependencies`,
 `AGENTS.md`, and `CLAUDE.md` (`@AGENTS.md`). Three commands create and install it:
 
 ```bash
-npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app
+npm exec --yes --package=@agboss/cli@0.1.4 -- agboss create my-app
 cd my-app
 npm install
 ```
 
-- `npx --yes --package=@agboss/cli@0.1.3 agboss create my-app` is the same command through `npx`.
+- `npx --yes --package=@agboss/cli@0.1.4 agboss create my-app` is the same command through `npx`.
 - `npm install` runs the project's `"postinstall": "agboss check --sync-only"`, which writes
   `.agboss/types.d.ts` and unpacks the version-matched skills into `.agents/skills/` for your AI coding
   agent: the `agboss` skill is `SKILL.md` plus 14 reference guides
-  ([`references/00..13`](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/skills/agboss/references)),
+  ([`references/00..13`](https://github.com/agbossjs/agboss/tree/v0.1.4/packages/agboss/skills/agboss/references)),
   linked as `.claude/skills/agboss`.
 
 ### How do I add @agboss/cli to an existing project?
 
-An existing TypeScript project adds AGBoss 0.1.3 with two installs, `@agboss/core` as a dependency and
+An existing TypeScript project adds AGBoss 0.1.4 with two installs, `@agboss/core` as a dependency and
 `@agboss/cli` as a dev dependency. `npx agboss check` then verifies the application whose path the
 project's `package.json` names (`"agboss": { "application": "src/<name>.application.ts" }`), before any
 model is called.
@@ -60,9 +60,9 @@ machines and in CI.
 
 ## Which commands does the agboss CLI provide?
 
-The `agboss` command of `@agboss/cli` 0.1.3 groups its commands by task: scaffolding and code
+The `agboss` command of `@agboss/cli` 0.1.4 groups its commands by task: scaffolding and code
 generation, the compiler check and project gates, running and describing an application, evaluation,
-and local UIs. The table lists the main ones; `agboss help` lists every command by group, `agboss help
+operations, deployment and local UIs. The table lists the main ones; `agboss help` lists every command by group, `agboss help
 <command>` prints its options and examples, and `agboss help --json` describes all of them for a machine.
 
 | Command                                                       | Description                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -88,12 +88,21 @@ and local UIs. The table lists the main ones; `agboss help` lists every command 
 | `agboss executions export`                                    | Export stored `ExecutionRecord`s (`ExecutionHistoryRepository`) for `--tenant <id>` or `--all-tenants` to `--out <file.jsonl>` (`--since`, `--until`)                                                                                                                                                                                                                                                               |
 | `agboss hub show <path...> [--html <file>]` / `agboss hub ui` | Stitch `describe --json` snapshots and `.jsonl` execution records into a global Agent Mesh graph, cross-service execution trees, Progressive Crystallization Radar, and Blast Radius                                                                                                                                                                                                                                |
 | `agboss rag index`                                            | Build or update `@Rag` knowledge-base indexes (`--rag <name>`): a `Shared` base is built once; any other scope needs `--tenant <id>` (`rag.tenant-required`), and an `Owner` or `Custom` one also `--scope <id>` (`rag.scope-required`); without them it exits 2 and builds nothing                                                                                                                                 |
-| `agboss migrate imports` / `agboss db migrate`                | Rewrite imports of removed entries and renamed names to the current `@agboss/core` entries (`imports`), or move a database to the current store schema (`db`)                                                                                                                                                                                                                                                       |
+| `agboss migrate imports`                                      | Rewrite imports of removed entries and renamed names to the current `@agboss/core` entries                                                                                                                                                                                                                                                                                                                          |
+| `agboss db status` / `db check` / `db migrate`                | Read the schema of the application's store and its pending steps (`status`, `check`), or move it to the current schema (`migrate`, once every old instance is stopped; `--dry-run` first)                                                                                                                                                                                                                           |
+| `agboss inspect` / `rename` / `remove <target>`               | Print one component's place in the flow, inputs, prompt hash and tests (`inspect`), or rename or remove it together with its references; a change needs `--dry-run` or `--yes`                                                                                                                                                                                                                                      |
+| `agboss test [<target…>]`                                     | Run the tests of the named components, or all of them; `--fuzz` and `--chaos` add generated paths and injected failures                                                                                                                                                                                                                                                                                             |
+| `agboss mcp-cli`                                              | Serve the CLI to a coding agent as an MCP server (`--read-only` leaves out the commands that change something)                                                                                                                                                                                                                                                                                                      |
+| `agboss holds` / `pauses` / `threads` / `schedules` / `steer` | Operate executions: lift or cancel a hold, answer or reassign a pause, cancel, stop or pause a thread, pause or trigger a schedule; `--remote <url>` does it on a running instance through its control plane                                                                                                                                                                                                        |
+| `agboss executions settle-outbound <id>`                      | Record what really happened to a call whose outcome is unknown (`--outcome executed` or `not-executed`), after you looked it up in the other system                                                                                                                                                                                                                                                                 |
+| `agboss erase tenant` / `owner` / `thread` / `actor`          | Erase the data of a tenant, an owner or a thread, or anonymise an actor, as a durable job; `--dry-run` shows what it reaches                                                                                                                                                                                                                                                                                        |
+| `agboss deploy generate` / `helm` / `check`                   | Write Kubernetes, Cloud Run or ECS manifests or a Helm chart for the application, or check existing manifests against its shutdown, probes, replicas and connection budget                                                                                                                                                                                                                                          |
+| `agboss observability generate` / `check`                     | Write the OpenTelemetry collector config, Prometheus rules and Grafana dashboard of the application, or check the committed ones for drift                                                                                                                                                                                                                                                                          |
 
 ## What do the agboss exit codes mean?
 
 Every `agboss` command of `@agboss/cli` ends with one of eleven exit codes, defined in
-[`src/cli/command-spec.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss-cli/src/cli/command-spec.ts),
+[`src/cli/command-spec.ts`](https://github.com/agbossjs/agboss/blob/v0.1.4/packages/agboss-cli/src/cli/command-spec.ts),
 so a script or a coding agent can act on the outcome without reading prose. `agboss explain --list --json`
 lists every failure code with its exit code.
 
@@ -125,5 +134,5 @@ projects whose `check` and `test` scripts run in CI.
 ## Which licence covers @agboss/cli?
 
 `@agboss/cli` is licensed under the Apache License 2.0, like the rest of AGBoss. The full terms are in
-[`LICENSE`](https://github.com/agbossjs/agboss/blob/v0.1.3/LICENSE) and the attribution notices in
-[`NOTICE`](https://github.com/agbossjs/agboss/blob/v0.1.3/NOTICE), both shipped in the npm package.
+[`LICENSE`](https://github.com/agbossjs/agboss/blob/v0.1.4/LICENSE) and the attribution notices in
+[`NOTICE`](https://github.com/agbossjs/agboss/blob/v0.1.4/NOTICE), both shipped in the npm package.

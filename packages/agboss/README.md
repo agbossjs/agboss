@@ -9,61 +9,83 @@
 
 **AGBoss** ([agboss.dev](https://agboss.dev)) is **HarnessDSL**: a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). You write a harness as strictly typed decorator classes (agents, routers, tools, actions) assembled in an `@Application`; the compiler, `agboss check`, rejects a harness that would break in production before any model is called, and the runtime keeps its guarantees when things fail, proven by tests that break it on purpose. **Verified before they run. Correct when things go wrong. Built to evolve for years.**
 
-**Version 0.1.3 · Released 2026-12-16 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.3](https://github.com/agbossjs/agboss/blob/v0.1.3/CHANGELOG.md)
+**Version 0.1.4 · Updated 2027-01-01 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.4](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) · [Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)
 
-> **Current release (`v0.1.3`):** [`@agboss/core@0.1.3`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.3`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.3`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
+> **Packages of `v0.1.4`:** [`@agboss/core@0.1.4`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.4`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.4`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
 
 **Documentation:** [https://agboss.dev](https://agboss.dev) · **Quick Start:** [https://agboss.dev/getting-started/quick-start/](https://agboss.dev/getting-started/quick-start/) · **CLI Reference:** [https://agboss.dev/cli/](https://agboss.dev/cli/) · **Examples:** [https://github.com/agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples)
 
 ## What is AGBoss and what does it give you?
 
-AGBoss 0.1.3 is a TypeScript framework for AI agent harnesses that are checked before they run and keep
+AGBoss 0.1.4 is a TypeScript framework for AI agent harnesses that are checked before they run and keep
 their guarantees when a step or a process fails. `@agboss/core` is the runtime and `@agboss/cli` the
 compiler and tooling. The table maps each need of a production agent to what AGBoss provides for it and
 to the npm package where that feature lives.
 
-| You need                                         | AGBoss gives you                                                                                                                                        | Where it lives                                         |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A harness that cannot be wired wrong             | `agboss check` verifies the flow, the data each step reads (Path Scope), names, limits and budgets at compile time, before any model call               | `@agboss/cli`                                          |
-| Correct behaviour when a step or a process fails | Fenced execution leases, child work-stealing across instances, declared compensation (`compensateWith` / `committedBy`) with automatic LIFO rollback    | `@agboss/core`                                         |
-| A hard cap on what a run may spend               | `@Budget` per execution, tenant and application, in dollars and tokens, checked before each call                                                        | `@agboss/core`                                         |
-| A person in the loop                             | Pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                                  | `@agboss/core`                                         |
-| Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                        | `@agboss/core`                                         |
-| Many instances on one database                   | In-memory and SQLite (WAL) stores built in; PostgreSQL, MongoDB and Redis stores for production                                                         | `@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis` |
-| Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                      | `@agboss/core`                                         |
-| Proof that it works                              | `testWith` for whole applications, `testUnit` for single components, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose | `@agboss/core`, the store packages                     |
+| You need                                         | AGBoss gives you                                                                                                                                        | Where it lives                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A harness that cannot be wired wrong             | `agboss check` verifies the flow, the data each step reads (Path Scope), names, limits and budgets at compile time, before any model call               | `@agboss/cli`                                                           |
+| Correct behaviour when a step or a process fails | Fenced execution leases, child work-stealing across instances, declared compensation (`compensateWith` / `committedBy`) with automatic LIFO rollback    | `@agboss/core`                                                          |
+| A hard cap on what a run may spend               | `@Budget` per execution, tenant and application, in dollars and tokens, checked before each call                                                        | `@agboss/core`                                                          |
+| A person in the loop                             | Pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                                  | `@agboss/core`                                                          |
+| Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                        | `@agboss/core`                                                          |
+| Many instances on one database                   | In-memory and SQLite (WAL) stores built in; PostgreSQL, MySQL, MongoDB and Redis stores for production                                                  | `@agboss/postgres`, `@agboss/mysql`, `@agboss/mongodb`, `@agboss/redis` |
+| Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                      | `@agboss/core`                                                          |
+| Proof that it works                              | `testWith` for whole applications, `testUnit` for single components, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose | `@agboss/core`, the store packages                                      |
+
+## What is new in AGBoss 0.1.4?
+
+AGBoss 0.1.4 adds a durable queue with worker roles, schedules, operator commands against a running
+instance, dry runs and forks, two model drivers and deployment manifests. It has no rolling update from
+0.1.3: stop every old instance, back up, migrate, then start
+([Upgrading to 0.1.4](https://github.com/agbossjs/agboss/wiki/Upgrading-to-0.1.4)).
+
+- **Queue and roles:** `app.enqueue` accepts work that worker instances run (`createApp(App, { role })`), and
+  `@Schedule` starts workflows on time ([Schedules](https://github.com/agbossjs/agboss/wiki/Schedules)).
+- **Operations:** `agboss holds`, `pauses`, `threads`, `executions` and `schedules` work on the application's
+  store, or on a running instance with `--remote <url>` ([CLI](https://github.com/agbossjs/agboss/wiki/CLI)).
+- **Unknown outcomes:** a call to another system whose outcome is unknown holds the run instead of failing its
+  step; `app.settleOutboundCall` records what really happened ([Held executions](https://github.com/agbossjs/agboss/wiki/Held-executions)).
+- **Try before you act:** `app.simulate` runs a workflow dry, and `app.fork` starts a new execution from a
+  step of a kept one ([App](https://github.com/agbossjs/agboss/wiki/App)).
+- **Models and cloud:** `AzureOpenAIDriver` and `BedrockDriver`, cloud logins and rotating secrets
+  ([Model providers](https://github.com/agbossjs/agboss/wiki/Model-providers)).
+- **Deployment:** `agboss deploy generate`, `helm` and `check`, and `serveAppHttp` of `@agboss/core/http`
+  ([Deploying on Kubernetes](https://github.com/agbossjs/agboss/wiki/Deploying-on-Kubernetes)).
+
+**Before the first start on data of 0.1.3**, read the upgrade page: `runTtl`, `keptHistory` and `historyTtl`
+now delete data older than their limits, and that cannot be undone.
 
 ## Which AGBoss packages are there, and which are released with the core?
 
 AGBoss is split into packages that share one version line. `@agboss/core`, `@agboss/cli` and
-`@agboss/langfuse` are built from this repository and released together as 0.1.3 on 2026-12-16. The
-PostgreSQL, MongoDB and Redis stores live in repositories of their own and publish their 0.1.3 right
-after the core. The MySQL store and the GitHub, Telegram and Slack channels are not on npm yet: each is
-released separately from the core, from its own repository.
+`@agboss/langfuse` are built from this repository. The PostgreSQL, MySQL, MongoDB and Redis stores and the
+GitHub, Telegram and Slack channels live in repositories of their own and are released together with the
+core, at the same version.
 
-| Package                                                              | Release relative to the core 0.1.3    | Role                                                                                                                               |
-| -------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.3, this repository                | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                            |
-| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.3, this repository                | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                 |
-| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.3, this repository                | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans |
-| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.3, published right after the core | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))             |
-| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.3, published right after the core | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
-| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.3, published right after the core | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
-| [`@agboss/mysql`](https://github.com/agbossjs/mysql)                 | Not on npm yet; released separately   | MySQL stores: leases, checkpoints, records, queue, A2A tasks                                                                       |
-| [`@agboss/github`](https://github.com/agbossjs/github)               | Not on npm yet; released separately   | GitHub channel: Issue and PR approvals by a comment (`/approve`, `/reject`), signed webhooks and NAT-free polling, no vendor SDK   |
-| [`@agboss/telegram`](https://github.com/agbossjs/telegram)           | Not on npm yet; released separately   | Telegram channel: inline approval buttons, threaded replies, signed webhooks and NAT-free polling, no vendor SDK                   |
-| [`@agboss/slack`](https://github.com/agbossjs/slack)                 | Not on npm yet; released separately   | Slack channel: Block Kit approval cards, signed webhooks and Socket Mode behind NAT, no vendor SDK                                 |
+| Package                                                              | Release relative to the core 0.1.4 | Role                                                                                                                               |
+| -------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.4, this repository             | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                            |
+| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.4, this repository             | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                 |
+| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.4, this repository             | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans |
+| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.4, its own repository          | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))             |
+| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.4, its own repository          | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
+| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.4, its own repository          | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
+| [`@agboss/mysql`](https://www.npmjs.com/package/@agboss/mysql)       | 0.1.4, its own repository          | MySQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/mysql))                     |
+| [`@agboss/github`](https://www.npmjs.com/package/@agboss/github)     | 0.1.4, its own repository          | GitHub channel: Issue and PR approvals by a comment (`/approve`, `/reject`), signed webhooks and NAT-free polling, no vendor SDK   |
+| [`@agboss/telegram`](https://www.npmjs.com/package/@agboss/telegram) | 0.1.4, its own repository          | Telegram channel: inline approval buttons, threaded replies, signed webhooks and NAT-free polling, no vendor SDK                   |
+| [`@agboss/slack`](https://www.npmjs.com/package/@agboss/slack)       | 0.1.4, its own repository          | Slack channel: Block Kit approval cards, signed webhooks and Socket Mode behind NAT, no vendor SDK                                 |
 
-## Which LangGraph and LangChain versions does @agboss/core 0.1.3 support?
+## Which LangGraph and LangChain versions does @agboss/core 0.1.4 support?
 
-`@agboss/core` 0.1.3 depends on `^<floor>` of each LangChain package in the table and is tested at both
+`@agboss/core` 0.1.4 depends on `^<floor>` of each LangChain package in the table and is tested at both
 ends of that range: the **floor**, the oldest release it supports, and the **ceiling**, the newest
-release its lockfile resolves. The versions live in [`langchain-matrix.json`](https://github.com/agbossjs/agboss/blob/v0.1.3/langchain-matrix.json),
+release its lockfile resolves. The versions live in [`langchain-matrix.json`](https://github.com/agbossjs/agboss/blob/v0.1.4/langchain-matrix.json),
 and a test keeps this table equal to that file.
 
 - Pull requests run the ceiling; every night both bands run the unit, checkpoint-conformance and fault
-  suites ([`langchain-matrix.yml`](https://github.com/agbossjs/agboss/blob/v0.1.3/.github/workflows/langchain-matrix.yml)).
-- A weekly job ([`langchain-bump.yml`](https://github.com/agbossjs/agboss/blob/v0.1.3/.github/workflows/langchain-bump.yml)) opens a pull request
+  suites ([`langchain-matrix.yml`](https://github.com/agbossjs/agboss/blob/v0.1.4/.github/workflows/langchain-matrix.yml)).
+- A weekly job ([`langchain-bump.yml`](https://github.com/agbossjs/agboss/blob/v0.1.4/.github/workflows/langchain-bump.yml)) opens a pull request
   that moves the ceiling to the newest stable release. The floor moves only by a maintainer's decision,
   noted in the changelog.
 - Every LangChain import of the framework goes through one adapter (`src/langchain-adapter/`), so a
@@ -82,7 +104,7 @@ and a test keeps this table equal to that file.
 
 ## Which questions about AGBoss come up most often?
 
-The short answers below say what AGBoss 0.1.3 is, how it relates to LangGraph, what it needs to run,
+The short answers below say what AGBoss 0.1.4 is, how it relates to LangGraph, what it needs to run,
 how to start a project and which licence applies. Each answer stands on its own; the sections further
 down and the documentation at [agboss.dev](https://agboss.dev) give the details.
 
@@ -101,14 +123,15 @@ model boundary, fenced leases for several instances, and tests that inject failu
 
 ### What do I need to run AGBoss?
 
-`@agboss/core` 0.1.3 needs Node.js 22.16 or newer (the `engines` field of its
-[`package.json`](https://github.com/agbossjs/agboss/blob/v0.1.3/packages/agboss/package.json)) and TypeScript. Models come through a model
+`@agboss/core` 0.1.4 needs Node.js 22.16 or newer (the `engines` field of its
+[`package.json`](https://github.com/agbossjs/agboss/blob/v0.1.4/packages/agboss/package.json)) and TypeScript. Models come through a model
 provider you list in the `@Application`: a driver for OpenRouter, any OpenAI-compatible API, Anthropic's
-API, Gemini on Google AI Studio or Vertex AI, the Decisions API for decision models, or your own transport.
+API, Gemini on Google AI Studio or Vertex AI, AWS Bedrock, Azure OpenAI, the Decisions API for decision
+models, or your own transport.
 
 ### How do I start an AGBoss project?
 
-Run `npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app`, then `cd my-app && npm install`.
+Run `npm exec --yes --package=@agboss/cli@0.1.4 -- agboss create my-app`, then `cd my-app && npm install`.
 The generated AGBoss project comes with a working agent, a test that runs offline, and reference guides
 for AI coding agents; the [Quick Start](https://agboss.dev/getting-started/quick-start/) walks through
 the next steps.
@@ -116,38 +139,39 @@ the next steps.
 ### Which licence does AGBoss use?
 
 AGBoss is open source under the Apache License 2.0. `@agboss/core`, `@agboss/cli` and `@agboss/langfuse`
-each ship the [`LICENSE`](https://github.com/agbossjs/agboss/blob/v0.1.3/LICENSE) and [`NOTICE`](https://github.com/agbossjs/agboss/blob/v0.1.3/NOTICE) files in their npm package, so
+each ship the [`LICENSE`](https://github.com/agbossjs/agboss/blob/v0.1.4/LICENSE) and [`NOTICE`](https://github.com/agbossjs/agboss/blob/v0.1.4/NOTICE) files in their npm package, so
 the terms travel with every installed copy.
 
 ## How do I install and start using AGBoss?
 
-AGBoss 0.1.3 installs from npm in one of two ways: scaffold a new project with `agboss create`, or add
+AGBoss 0.1.4 installs from npm in one of two ways: scaffold a new project with `agboss create`, or add
 `@agboss/core` and `@agboss/cli` to a project you already have. Either way `@agboss/core` goes into
 `dependencies` and `@agboss/cli` into `devDependencies`. The subsections below show both paths, then the
 classes a harness is made of: an agent, a workflow, model providers and the application.
 
 ### How do I create a new AGBoss project?
 
-`agboss create` from `@agboss/cli` 0.1.3 scaffolds a complete AGBoss project whose `package.json` lists
+`agboss create` from `@agboss/cli` 0.1.4 scaffolds a complete AGBoss project whose `package.json` lists
 `@agboss/core` in `dependencies` and `@agboss/cli` in `devDependencies`, next to `AGENTS.md` and
 `CLAUDE.md` (`@AGENTS.md`). Three commands create and install it:
 
 ```bash
-npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app
+npm exec --yes --package=@agboss/cli@0.1.4 -- agboss create my-app
 cd my-app
 npm install
 ```
 
-- `npx --yes --package=@agboss/cli@0.1.3 agboss create my-app` is the same command through `npx`.
+- `npx --yes --package=@agboss/cli@0.1.4 agboss create my-app` is the same command through `npx`.
 - `npm install` runs the project's `"postinstall": "agboss check --sync-only"`, which writes
   `.agboss/types.d.ts` for TypeScript and unpacks the version-matched skills into `.agents/skills/` for
   your AI coding agent: the `agboss` skill is `SKILL.md` plus 14 reference guides
-  ([`references/00..13`](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/skills/agboss/references)), linked as `.claude/skills/agboss`.
+  ([`references/00..13`](https://github.com/agbossjs/agboss/tree/v0.1.4/packages/agboss/skills/agboss/references)), linked as `.claude/skills/agboss`.
 
 Then, in the new project:
 
 ```bash
-cp .env.example .env && npx agboss chat
+# put your OPENROUTER_API_KEY in .env: agboss create wrote the file, with a random PII_SECRET
+npx agboss chat
 # every name is the full one, as in `name` (#268): the CLI never adds a suffix for you
 npx agboss g tool refund-tool --workflow my-app-workflow --agent my-app-assistant-agent
 # one tool per OpenAPI 3 operation (DTOs, a client in services/, tests), wired into the agent
@@ -160,7 +184,7 @@ npx agboss g workflow onboarding-workflow   # a second workflow, listed in the @
 
 ### How do I add AGBoss to an existing project?
 
-An existing TypeScript project adds AGBoss 0.1.3 with two installs: the runtime `@agboss/core` as a
+An existing TypeScript project adds AGBoss 0.1.4 with two installs: the runtime `@agboss/core` as a
 dependency and the compiler `@agboss/cli` as a dev dependency. `npx agboss check` then verifies the
 application whose path the project's `package.json` names (`"agboss": { "application": "src/<name>.application.ts" }`),
 before any model is called.
@@ -435,9 +459,9 @@ More about the application, in the repository wiki:
 
 ## How do AI coding agents learn AGBoss in my project?
 
-`@agboss/core` 0.1.3 ships its own guide for coding agents ([#305](https://github.com/agbossjs/agboss/issues/305)), written for the installed version:
+`@agboss/core` 0.1.4 ships its own guide for coding agents ([#305](https://github.com/agbossjs/agboss/issues/305)), written for the installed version:
 `skills/agboss/` in the package holds `SKILL.md` and 14 references
-([folder](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/skills/agboss/references)), from composition and the flow DSL to tests,
+([folder](https://github.com/agbossjs/agboss/tree/v0.1.4/packages/agboss/skills/agboss/references)), from composition and the flow DSL to tests,
 the error catalog and migrating a LangGraph graph ([#424](https://github.com/agbossjs/agboss/issues/424)), every snippet compiled by the gate.
 `agboss create` writes four things for agents:
 
@@ -492,12 +516,12 @@ published `@agboss/core`, and the in-repository `examples/flow-patterns`, whose 
 model key. The wiki page [The examples](https://github.com/agbossjs/agboss/wiki/Core-Examples) lists
 every example with what it proves.
 
-## Which entry points does @agboss/core 0.1.3 export?
+## Which entry points does @agboss/core 0.1.4 export?
 
-`@agboss/core` 0.1.3 has one root entry, the authoring API, and subpath entries that keep integrations
+`@agboss/core` 0.1.4 has one root entry, the authoring API, and subpath entries that keep integrations
 focused; `@agboss/cli` is its dev and CI companion. The list follows the `exports` map of the package's
-[`package.json`](https://github.com/agbossjs/agboss/blob/v0.1.3/packages/agboss/package.json), and every entry's public surface is recorded in
-[`packages/agboss/api/`](https://github.com/agbossjs/agboss/tree/v0.1.3/packages/agboss/api) (`npm run api:update` after an intended API change).
+[`package.json`](https://github.com/agbossjs/agboss/blob/v0.1.4/packages/agboss/package.json), and every entry's public surface is recorded in
+[`packages/agboss/api/`](https://github.com/agbossjs/agboss/tree/v0.1.4/packages/agboss/api) (`npm run api:update` after an intended API change).
 
 - `@agboss/core`, the authoring API — `@Workflow`, `@Agent`, `@Router`, `@Arbiter`, `@Tool`, `@ToolInterceptor`,
   `@Injectable`, `@Action`, `@WorkflowStart` / `@WorkflowFinish`, `@Judge`, `@InputGuardrail` / `@OutputGuardrail`,
@@ -541,7 +565,7 @@ Importing `@agboss/core` has no side effects: tracing, the MCP SDK and SQLite lo
 them. The entries 0.1.0 kept as deprecated re-exports (`@agboss/core/core`, `/graph`, `/router`, `/tool`,
 `/channels`) were removed in 0.1.1 ([#1324d](https://github.com/agbossjs/agboss/issues/1324)); `agboss migrate imports` rewrites imports of them and of
 renamed names, such as `TestClock` → `VirtualClock` and `Duration` → `ClockDuration` of
-`@agboss/core/testing` ([the moves](https://github.com/agbossjs/agboss/blob/v0.1.3/packages/agboss-cli/src/migrate/moves.ts)).
+`@agboss/core/testing` ([the moves](https://github.com/agbossjs/agboss/blob/v0.1.4/packages/agboss-cli/src/migrate/moves.ts)).
 
 ## How is the AGBoss repository organised?
 
@@ -867,7 +891,7 @@ is `usd(40)` — and an application test reaches an exhausted one the real way:
 (`replyWith(…, { cost: usd(0.02) })`).
 
 Steps are not money: `@Workflow({ executionLimits: { maxSteps } })` limits them (`LimitError.Steps`). Its
-default is (agents + routers + actions + external tasks) × 3 ([`steps.ts`](https://github.com/agbossjs/agboss/blob/v0.1.3/packages/agboss/src/flow/analyse/steps.ts)),
+default is (agents + routers + actions + external tasks) × 3 ([`steps.ts`](https://github.com/agbossjs/agboss/blob/v0.1.4/packages/agboss/src/flow/analyse/steps.ts)),
 checked at assembly too — `[limits.max-steps-too-low]` when no finish fits in a hand-set `maxSteps`, or
 when the default cannot hold the worst case of a per-item launch (`maxItems` runs: set `maxSteps`),
 `[limits.branch-exceeds-max-steps]`, `[limits.max-steps-unused]`.
@@ -916,7 +940,7 @@ export class WebSearchTool {
 ## How do I trace AGBoss runs locally with Langfuse?
 
 AGBoss emits vendor-neutral OpenTelemetry spans, and `@agboss/langfuse` sends them to Langfuse. For a
-local, self-hosted Langfuse, the repository's [`scripts/langfuse.sh`](https://github.com/agbossjs/agboss/blob/v0.1.3/scripts/langfuse.sh) starts
+local, self-hosted Langfuse, the repository's [`scripts/langfuse.sh`](https://github.com/agbossjs/agboss/blob/v0.1.4/scripts/langfuse.sh) starts
 it in Docker and writes its keys to `.env`; tracing is optional and off until an application is given a
 tracer provider.
 
@@ -941,7 +965,7 @@ produces.
 | In progress → Test | `implement`    | independent issues in parallel; branch + PR per issue, merged to `main`; manual-test handoff          |
 | Done               | a human        | after manual acceptance                                                                               |
 
-Rules and the delivery pipeline: [`WORKFLOW.md`](https://github.com/agbossjs/agboss/blob/v0.1.3/WORKFLOW.md) · [`QUALITY.md`](https://github.com/agbossjs/agboss/blob/v0.1.3/QUALITY.md) · [`CLAUDE.md`](https://github.com/agbossjs/agboss/blob/v0.1.3/CLAUDE.md). Full documentation lives at [https://agboss.dev](https://agboss.dev) and in the [GitHub Wiki](https://github.com/agbossjs/agboss/wiki).
+Rules and the delivery pipeline: [`WORKFLOW.md`](https://github.com/agbossjs/agboss/blob/v0.1.4/WORKFLOW.md) · [`QUALITY.md`](https://github.com/agbossjs/agboss/blob/v0.1.4/QUALITY.md) · [`CLAUDE.md`](https://github.com/agbossjs/agboss/blob/v0.1.4/CLAUDE.md). Full documentation lives at [https://agboss.dev](https://agboss.dev) and in the [GitHub Wiki](https://github.com/agbossjs/agboss/wiki).
 
 ## How do I contribute to AGBoss, report a vulnerability or see what changed?
 
@@ -949,14 +973,14 @@ AGBoss takes contributions through issues and pull requests on GitHub, takes vul
 privately by email, and records every release's changes in its changelog. The three files below say how
 each works.
 
-- [`CONTRIBUTING.md`](https://github.com/agbossjs/agboss/blob/v0.1.3/CONTRIBUTING.md) — how a change goes from an issue to a merged pull request.
-- [`SECURITY.md`](https://github.com/agbossjs/agboss/blob/v0.1.3/SECURITY.md) — report a vulnerability privately to security@agboss.dev;
+- [`CONTRIBUTING.md`](https://github.com/agbossjs/agboss/blob/v0.1.4/CONTRIBUTING.md) — how a change goes from an issue to a merged pull request.
+- [`SECURITY.md`](https://github.com/agbossjs/agboss/blob/v0.1.4/SECURITY.md) — report a vulnerability privately to security@agboss.dev;
   supported versions and what to expect.
-- [`CHANGELOG.md`](https://github.com/agbossjs/agboss/blob/v0.1.3/CHANGELOG.md) — what each release changes; the per-pull-request log with every
+- [`CHANGELOG.md`](https://github.com/agbossjs/agboss/blob/v0.1.4/CHANGELOG.md) — what each release changes; the per-pull-request log with every
   breaking change is the [Wiki's Changelog](https://github.com/agbossjs/agboss/wiki/Changelog).
 
 ## Which licence covers AGBoss?
 
 AGBoss — `@agboss/core`, `@agboss/cli` and `@agboss/langfuse` — is licensed under the Apache License 2.0.
-The full terms are in [`LICENSE`](https://github.com/agbossjs/agboss/blob/v0.1.3/LICENSE) and the attribution notices in [`NOTICE`](https://github.com/agbossjs/agboss/blob/v0.1.3/NOTICE),
+The full terms are in [`LICENSE`](https://github.com/agbossjs/agboss/blob/v0.1.4/LICENSE) and the attribution notices in [`NOTICE`](https://github.com/agbossjs/agboss/blob/v0.1.4/NOTICE),
 both shipped in each npm package.
