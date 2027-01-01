@@ -25,19 +25,20 @@ import { keepingSpend } from "../finops/report-to-frame.js";
 import { answeredUsageOf, chargedCall, reportToFrame } from "../finops/charged-call.js";
 
 /**
- * Reading a free-text reply to a pause (#267 PR 3): the pause's role's interpreter gets the pause's
- * original question and the reply, and what it gives is validated like a decision. A reply nobody
- * can read — a code interpreter's `ChannelInterpretation.notUnderstood({ reason })` (S124 b) or its
- * crash (a throw), a model that gives no answer, an answer that is not valid — is `unreadable`: the
- * caller throws `PauseError.UninterpretableReply` and the pause stays pending. What a model interpreter
- * spent is reported either way. A decision-model interpreter makes one `Decision.boolean` (S124 a,
- * `reply-decision.ts`); a chat-model interpreter makes one chat call under the cost caller
+ * Reading a free-text reply to a pause (#267 PR 3): what the readers share — their input and result
+ * types — and the chat-model reading. `reply-reading.ts` picks the reader (code, decision model or
+ * chat model), runs it in the pause's execution frame — its step's `ExecutionContext`, its tenant for
+ * the rate limits — and validates what it gives like a decision; `reply-code.ts` and
+ * `reply-decision.ts` are the other two. A reply nobody can read — a code interpreter's
+ * `ChannelInterpretation.notUnderstood(reason)` (S124 b) or its crash (a throw), a model that gives no
+ * answer, an answer that is not valid — is `unreadable`: the caller throws
+ * `PauseError.UninterpretableReply` and the pause stays pending. What a model spent is reported either
+ * way. A chat-model interpreter makes one chat call under the cost caller
  * `channel-interpreter:<name>` — its instructions after the framework's system text, the question and
- * the reply in the input message, one answer tool of the role's answer DTO; no answer is a decline.
- * Its model reads them through the application's PII policies and its answer is revealed before
- * validation, like an agent's (#120): a token no map knows is a decline, a `block` value
- * in them throws `PiiError.Refused`. Either kind reads in the pause's execution frame — its step's
- * `ExecutionContext`, its tenant for the rate limits.
+ * the reply in the input message, an answer tool of the role's answer DTO and a "not understood" tool
+ * (#648); no answer is a decline. Its model reads them through the application's PII policies and its
+ * answer is revealed before validation, like an agent's (#120): a token no map knows is a decline, a
+ * `block` value in them throws `PiiError.Refused`.
  */
 
 /** What the interpreter reads: the pause's original question and the free-text reply. */
