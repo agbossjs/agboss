@@ -11,6 +11,9 @@ import {
   Action,
   defineEnv,
   env,
+  Injectable,
+  InjectionToken,
+  provide,
   secret,
   Ttl,
   Workflow,
@@ -80,5 +83,36 @@ describe("#1324b: referencedVariablesOf walks a workflow's components' deps", ()
       ["DEPS_UPSTREAM_URL", "value", "DepsAction.deps.upstream"],
       ["DEPS_UPSTREAM_TOKEN", "secret", "DepsAction.deps.token"],
     ]);
+  });
+});
+
+interface ArchiveSettings {
+  readonly url: string;
+}
+const ARCHIVE_SETTINGS = new InjectionToken<ArchiveSettings>("ARCHIVE_SETTINGS");
+const archiveEnv = defineEnv({ url: env("DEPS_ARCHIVE_URL") });
+
+@Injectable({ deps: [archiveEnv] })
+class ArchiveSettingsOfEnv implements ArchiveSettings {
+  readonly url: string;
+  constructor(values: InferEnv<typeof archiveEnv>) {
+    this.url = values.url;
+  }
+}
+
+@Application({
+  name: "archive-application",
+  version: "1.0.0",
+  workflows: [DepsWorkflow],
+  providers: [provide(ARCHIVE_SETTINGS, ArchiveSettingsOfEnv)],
+  budgets: TEST_BUDGETS,
+})
+class ArchiveApplication {}
+
+describe("referencedVariablesOf walks a class given for a token", () => {
+  it("provide(TOKEN, Class): the variables its deps: [env] reads are the application's", async () => {
+    const found = referencedVariablesOf(await applicationOf(ArchiveApplication));
+
+    expect(found.map((one) => one.variable)).toContain("DEPS_ARCHIVE_URL");
   });
 });

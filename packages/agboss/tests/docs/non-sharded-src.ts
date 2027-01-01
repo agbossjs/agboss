@@ -639,6 +639,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/components/workflow-tool-classes.ts",
   ]),
   ...reviewed("the dependency container's assembly: wiring of the components", [
+    "src/components/container/assembled-modules.ts",
     "src/components/container/container.ts",
     "src/components/container/graph-check.ts",
     "src/components/container/lifecycle.ts",
