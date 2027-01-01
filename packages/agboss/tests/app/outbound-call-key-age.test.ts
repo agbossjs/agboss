@@ -135,7 +135,7 @@ describe("#658: a lookupWithin's window — a notSent() past the key's retention
     expect(outcome).toBeInstanceOf(OutboundCallError.Unreconciled);
     expect((outcome as OutboundCallError.Unreconciled).reason).toBe("key-retention.passed");
     expect((outcome as OutboundCallError.Unreconciled).detail).toMatch(
-      /notSent\(\), but the key was first sent 86385000 ms ago; gateway keeps keys for 86400000 ms \(the recovery window\), and a resend may take 15000 ms to arrive \(the call's timeout\)/u,
+      /notExecuted\(\), but the key was first sent 86385000 ms ago; gateway keeps keys for 86400000 ms \(the recovery window\), and a resend may take 15000 ms to arrive \(the call's timeout\)/u,
     );
     expect(gateway.payments).toHaveLength(1);
     expect(await frame.store.findByKey(lookupKeyOf(key))).toMatchObject({
