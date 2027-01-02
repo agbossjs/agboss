@@ -226,6 +226,23 @@ describe("what the failure says", () => {
     expect(asked).toStrictEqual([{ signal }]);
   });
 
+  it("a retrieval is passed on: the source answers for the arms it reads", async () => {
+    const asked: RagEmptyOptions[] = [];
+    const isEmpty = (options: RagEmptyOptions) => {
+      asked.push(options);
+      return Promise.resolve(false);
+    };
+    const retrieval = resolvedRetrievalOf({ topK: 2 });
+
+    await assertIndexLoaded(
+      { rag: "r", hasIndex: true, isEmpty },
+      { results: [] },
+      { signal, retrieval },
+    );
+
+    expect(asked).toStrictEqual([{ signal, retrieval }]);
+  });
+
   it("a source that is filled another way has no command", async () => {
     const failed = (await failureOf(search(declared(new Bare())))) as StepError.RagIndexEmpty;
 

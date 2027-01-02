@@ -57,6 +57,8 @@ export default defineConfig({
       "tests/rag/ledger-rag-spend.test.ts",
       "tests/metrics/rag-and-channel-metrics.test.ts",
       "tests/rag/ledger-rag-meta.test.ts",
+      // #2015: whether a source keeps an index and can say it is empty (rag-source.ts), the setting shown (rag.ts)
+      "tests/rag/empty-index*.test.ts",
       // #1519: a @Rag's embedding settings and its embeddings spend joined once
       "tests/rag/ledger-rag-embeddings.test.ts",
       // #1551: the retrieval policy's wiring, the query embedded once, the arms of one scope fused
